@@ -1,0 +1,26 @@
+# J Disk Doctor
+
+Application locale pour **comprendre, nettoyer et sauvegarder intelligemment** une machine Linux de développeur.
+
+> Libérer de l'espace sans rien perdre d'important.
+
+## Ce que fera l'application
+
+| Module | Rôle |
+|---|---|
+| **Scan & Explorateur** | Indexer tout le disque, naviguer en treemap / tableau, voir tailles, dates, activité |
+| **Gros fichiers** | Lister les plus gros fichiers et dossiers avec filtres (type, âge, taille) |
+| **Caches** | Détecter les caches connus (navigateurs, npm, pip, Gradle, Android…) avec niveau de risque |
+| **Doublons** | Trouver les fichiers identiques et proposer lequel garder |
+| **Environnement dev** | Inventorier Node/nvm, SDK Android, Gradle, Python, Docker… et repérer ce qu'aucun projet n'utilise plus |
+| **Docker** | Images, build cache, volumes, conteneurs arrêtés |
+| **Panier & Journal** | Rien n'est supprimé sans revue ; corbeille par défaut ; historique des actions |
+| **Snapshot & Migration** | Sauvegarder uniquement l'essentiel (configs) et générer de quoi réinstaller une nouvelle machine |
+
+## État
+
+🟡 **Phase de cadrage** : aucune ligne de code pour l'instant.
+
+- [Périmètre et principes](docs/SCOPE.md)
+- [Backlog](docs/BACKLOG.md)
+- [Décisions à prendre](docs/DECISIONS.md)

@@ -1,0 +1,139 @@
+# Backlog
+
+Priorités : **P0** indispensable au MVP · **P1** V1 · **P2** plus tard.
+Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (voir [DECISIONS.md](DECISIONS.md)).
+
+## Jalons
+
+| Jalon | Contenu | But |
+|---|---|---|
+| **M0 · Cadrage** | Scope, décisions, backlog, dépôt git | ✅ en cours de finalisation |
+| **M1 · Socle** | Stack, structure, scanner + index, API de base, interface vide | Scanner le disque entier et voir les chiffres |
+| **M2 · MVP nettoyage** | Explorateur, gros fichiers, caches, panier + corbeille, journal | Premier vrai gain d'espace en sécurité |
+| **M3 · Dev & Docker** | Inventaire environnement dev, cartographie projets, Docker | Supprimer les toolchains et caches inutilisés |
+| **M4 · Doublons** | Recherche et résolution des doublons | Nettoyer Downloads & données perso |
+| **M5 · Snapshot & Migration** | Sauvegarde de l'essentiel, script de réinstallation | Changer de machine sans douleur |
+
+---
+
+## E0 · Cadrage et socle technique
+
+| ID | Tâche | Prio | Statut |
+|---|---|---|---|
+| E0-1 | Rédiger scope, décisions, backlog ; initialiser le dépôt | P0 | ✅ |
+| E0-2 | Choisir la stack | P0 | 🟡 D-10 |
+| E0-3 | Décider des droits de scan du disque entier | P0 | 🟡 D-11 |
+| E0-4 | Mettre à jour Node (≥ 20) si stack web | P0 | ⬜ |
+| E0-5 | Squelette du dépôt (backend, frontend, Makefile, lint, tests) | P0 | ⬜ |
+| E0-6 | Commande de lancement unique (démarre l'API + ouvre le navigateur, `localhost` uniquement) | P0 | ⬜ |
+| E0-7 | CI GitHub Actions (lint + tests) | P1 | ⬜ |
+
+## E1 · Scanner et index
+
+| ID | Tâche | Prio | Statut |
+|---|---|---|---|
+| E1-1 | Parcours du disque entier sans traverser les autres FS (`/proc`, `/sys`, snaps montés, réseau) | P0 | ⬜ |
+| E1-2 | Index SQLite : chemin, taille apparente et réelle, mtime, atime, inode, propriétaire, type | P0 | ⬜ |
+| E1-3 | Tailles agrégées par dossier + date du fichier le plus récent | P0 | ⬜ |
+| E1-4 | Progression en direct pendant le scan (SSE/WebSocket) | P0 | ⬜ |
+| E1-5 | Gestion des zones illisibles (liste + option scan privilégié) | P0 | 🟡 D-11 |
+| E1-6 | Liens physiques comptés une seule fois ; liens symboliques non suivis | P0 | ⬜ |
+| E1-7 | Rescan incrémental (seulement ce qui a changé) | P1 | ⬜ |
+| E1-8 | Historique des scans + graphique d'évolution de l'espace | P1 | ⬜ |
+| E1-9 | Exclusions configurables | P1 | ⬜ |
+| E1-10 | Avertir que `atime` est peu fiable (montage `relatime`) | P1 | ⬜ |
+
+## E2 · Explorateur et gros fichiers
+
+| ID | Tâche | Prio | Statut |
+|---|---|---|---|
+| E2-1 | Tableau triable des dossiers avec navigation (fil d'Ariane) | P0 | ⬜ |
+| E2-2 | Treemap interactive | P0 | ⬜ |
+| E2-3 | Fiche d'un élément : taille, dates, nb fichiers, catégorie, risque, explication | P0 | ⬜ |
+| E2-4 | Top des plus gros fichiers avec filtres (type, âge, taille, emplacement) | P0 | ⬜ |
+| E2-5 | Classification par type (vidéo, archive, ISO, APK, image disque, BDD…) | P0 | ⬜ |
+| E2-6 | Ouvrir dans le gestionnaire de fichiers | P1 | ⬜ |
+| E2-7 | Répartition de l'espace par catégorie (graphique) | P1 | ⬜ |
+
+## E3 · Caches d'applications
+
+| ID | Tâche | Prio | Statut |
+|---|---|---|---|
+| E3-1 | Format de règles YAML (chemins, description, risque, régénération, commande officielle) | P0 | ⬜ |
+| E3-2 | Règles initiales : Chrome/Firefox, npm, yarn, pip, typescript, playwright, miniatures, corbeille | P0 | ⬜ |
+| E3-3 | Règles dev : Gradle, Android (AVD, system-images), Expo, node-gyp | P0 | ⬜ |
+| E3-4 | Règles système : apt, journald, snap (anciennes révisions), flatpak | P1 | ⬜ |
+| E3-5 | Règles IDE : VS Code, JetBrains | P1 | ⬜ |
+| E3-6 | Analyse de `~/.config` (13 Go) : séparer configs et caches d'applis | P1 | ⬜ |
+| E3-7 | Utiliser la commande officielle de nettoyage quand elle existe | P1 | ⬜ |
+| E3-8 | Commandes sudo affichées à copier | P1 | 🟡 D-13 |
+
+## E4 · Panier, actions, sécurité
+
+| ID | Tâche | Prio | Statut |
+|---|---|---|---|
+| E4-1 | Panier global avec total récupérable | P0 | ⬜ |
+| E4-2 | Mise à la corbeille (spec freedesktop) | P0 | ⬜ |
+| E4-3 | Chemins protégés (`~/.ssh`, `~/.gnupg`, chemins système critiques…) | P0 | ⬜ |
+| E4-4 | Protection des dépôts git avec travail non commité / non poussé | P0 | ⬜ |
+| E4-5 | Journal des actions | P0 | ⬜ |
+| E4-6 | Suppression définitive pour le 🟢 avec double confirmation | P1 | 🟡 D-12 |
+| E4-7 | Vue corbeille : taille, restauration, vidage | P1 | ⬜ |
+| E4-8 | Mode simulation (affiche ce qui serait fait) | P1 | ⬜ |
+
+## E5 · Environnement de développement
+
+| ID | Tâche | Prio | Statut |
+|---|---|---|---|
+| E5-1 | Détection des projets (dépôts git) | P0 | 🟡 D-15 |
+| E5-2 | Fiche projet : dernier commit, état git, dossiers régénérables et leur taille | P0 | ⬜ |
+| E5-3 | Inventaire Node : versions nvm, paquets globaux npm/yarn | P0 | ⬜ |
+| E5-4 | Inventaire Android : platforms, build-tools, system-images, NDK, AVD | P0 | ⬜ |
+| E5-5 | Inventaire Gradle : distributions wrapper, caches | P0 | ⬜ |
+| E5-6 | Inventaire Python : versions, pipx, venvs disséminés | P0 | ⬜ |
+| E5-7 | Inventaire Java (JDK) et autres gestionnaires (cargo, go, composer…) | P1 | ⬜ |
+| E5-8 | Extraction des besoins par projet : Node, Gradle, compileSdk/buildTools/NDK, Python, images Docker | P0 | ⬜ |
+| E5-9 | Vue croisée « outil/version → projets utilisateurs » | P0 | ⬜ |
+| E5-10 | Vue « installé mais utilisé par aucun projet » | P0 | ⬜ |
+| E5-11 | Projets inactifs : proposer de supprimer `node_modules`, `venv`, `build`… | P0 | ⬜ |
+| E5-12 | Commande de réinstallation affichée pour chaque élément supprimé | P1 | ⬜ |
+
+## E6 · Docker
+
+| ID | Tâche | Prio | Statut |
+|---|---|---|---|
+| E6-1 | Inventaire images, conteneurs, volumes, build cache avec tailles | P0 | ⬜ |
+| E6-2 | Règle « garder le dernier tag par dépôt » (tri par date, configurable) | P0 | ⬜ |
+| E6-3 | Images utilisées par aucun conteneur ni aucun projet (lien avec E5-8) | P1 | ⬜ |
+| E6-4 | Conteneurs arrêtés, volumes orphelins (🟠) | P1 | ⬜ |
+| E6-5 | Nettoyage du build cache avec rétention | P0 | ⬜ |
+
+## E7 · Doublons
+
+| ID | Tâche | Prio | Statut |
+|---|---|---|---|
+| E7-1 | Recherche : taille → hash partiel → hash complet | P1 | 🟡 D-14 |
+| E7-2 | Prise en compte des liens physiques | P1 | ⬜ |
+| E7-3 | Suggestion de l'exemplaire à garder | P1 | ⬜ |
+| E7-4 | Dossiers entièrement dupliqués | P2 | ⬜ |
+| E7-5 | Images similaires (non identiques) | P2 | ⬜ |
+
+## E8 · Snapshot & Migration
+
+| ID | Tâche | Prio | Statut |
+|---|---|---|---|
+| E8-1 | Choisir stockage et chiffrement des secrets | P2 | 🟡 D-16 |
+| E8-2 | Inventaire « à sauvegarder » : dotfiles, `~/.config` utile, SSH/GPG, systemd/crontab perso, `/etc` modifié | P2 | ⬜ |
+| E8-3 | Inventaire « à lister » : dépôts git (URL/branche), apt manuel, snap, flatpak, nvm + npm globaux, pipx, extensions VS Code, SDK Android, images Docker | P2 | ⬜ |
+| E8-4 | Création du snapshot (archive des configs + manifeste) | P2 | ⬜ |
+| E8-5 | Détection du nouveau système (distribution, version, architecture) | P2 | ⬜ |
+| E8-6 | Génération du script de restauration adapté | P2 | ⬜ |
+| E8-7 | Exécution manuelle étape par étape ou automatique | P2 | 🟡 D-17 |
+
+## E9 · Confort
+
+| ID | Tâche | Prio | Statut |
+|---|---|---|---|
+| E9-1 | Thème sombre / clair | P1 | ⬜ |
+| E9-2 | Scans planifiés et alerte « disque presque plein » | P2 | 🟡 D-18 |
+| E9-3 | Export des rapports (CSV / Markdown) | P2 | ⬜ |
