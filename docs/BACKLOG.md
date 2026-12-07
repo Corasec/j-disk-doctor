@@ -24,7 +24,7 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 | E0-2 | Choisir la stack | P0 | ✅ D-10 (Rust + Ratatui) |
 | E0-3 | Décider des droits de scan du disque entier | P0 | ✅ D-11 |
 | E0-4 | Installer la toolchain Rust (rustup, stable, clippy, rustfmt) | P0 | ✅ rustc 1.100.1 |
-| E0-5 | Maquettes texte des écrans principaux, validées avant le code | P0 | ⬜ |
+| E0-5 | Maquettes texte des écrans principaux, validées avant le code ([MAQUETTES.md](MAQUETTES.md)) | P0 | 🔄 |
 | E0-6 | Squelette Cargo : binaire `jdd`, sous-commandes (`jdd` = interface, `jdd scan`), clippy, rustfmt, tests | P0 | ⬜ |
 | E0-7 | Base de l'interface : boucle d'événements, thème, couche « zones cliquables » (clic, molette, survol) | P0 | ⬜ |
 | E0-8 | CI GitHub Actions (fmt + clippy + tests) | P1 | ⬜ |
