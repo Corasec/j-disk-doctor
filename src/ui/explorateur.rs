@@ -12,6 +12,8 @@ use std::path::PathBuf;
 
 use crate::index::Index;
 use crate::index::lecture::LigneDossier;
+use crate::panier::admissibilite::{self, Contexte, Refus};
+use crate::regles::Regles;
 use crate::scan::arbre::{Fichier, Totaux};
 
 /// Une ligne du tableau.
@@ -232,6 +234,40 @@ impl Explorateur {
             Ligne::Fichier(f) => Some(self.pile.last()?.chemin.join(&f.nom)),
             Ligne::PetitsFichiers(_) => self.pile.last().map(|n| n.chemin.clone()),
         }
+    }
+
+    /// Les dépôts git qui partiraient avec cette ligne. Une ligne `.git`
+    /// elle-même : c'est le dépôt du dossier courant.
+    pub fn depots_git(&self, ligne: &Ligne) -> anyhow::Result<Vec<PathBuf>> {
+        let Some(index) = &self.index else {
+            return Ok(Vec::new());
+        };
+        match ligne {
+            Ligne::Dossier(d) if d.nom == ".git" => Ok(self
+                .pile
+                .last()
+                .map(|n| n.chemin.clone())
+                .into_iter()
+                .collect()),
+            Ligne::Dossier(d) => index.depots_git(d.id),
+            Ligne::Partition { dossier, .. } => index.depots_git(dossier.id),
+            Ligne::Fichier(_) | Ligne::PetitsFichiers(_) => Ok(Vec::new()),
+        }
+    }
+
+    /// Le refus qui se décide sans toucher au disque (règles, type de ligne).
+    pub fn refus_immediat(&self, ligne: &Ligne, regles: &Regles) -> Option<Refus> {
+        let chemin = self.chemin_de(ligne)?;
+        admissibilite::refus_immediat(&Contexte {
+            est_partition: matches!(ligne, Ligne::Partition { .. }),
+            est_petits_fichiers: matches!(ligne, Ligne::PetitsFichiers(_)),
+            regle: regles.pour(&chemin),
+            protege_dedans: if ligne.est_ouvrable() {
+                regles.protege_a_l_interieur(&chemin)
+            } else {
+                None
+            },
+        })
     }
 
     /// Taille totale du niveau courant (pour les proportions).

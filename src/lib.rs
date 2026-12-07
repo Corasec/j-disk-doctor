@@ -9,6 +9,7 @@
 pub mod cli;
 pub mod format;
 pub mod index;
+pub mod panier;
 pub mod regles;
 pub mod risque;
 pub mod scan;

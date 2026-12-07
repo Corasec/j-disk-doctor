@@ -65,6 +65,9 @@ src/
 │   ├── emplacement.rs où ranger l'index, et pour qui (XDG, sudo/doas/pkexec)
 │   ├── ecriture.rs    enregistrement : brouillon privé, copie sans suivre de lien, renommage
 │   └── lecture.rs     consultation en lecture seule
+├── panier/        le panier (en mémoire), sans action sur le disque
+│   ├── mod.rs         ajout, retrait, éléments couverts par un dossier, total
+│   └── admissibilite.rs ce qui peut entrer : règles, droits, dépôts git (E4-4)
 ├── regles/        ce que l'outil sait des dossiers connus (D-24, guide : docs/REGLES.md)
 │   ├── mod.rs         lecture et vérification des règles TOML, règle qui s'applique à un chemin
 │   ├── motif.rs       résolution de ~ et des variables XDG, motifs `*`
@@ -83,6 +86,7 @@ src/
     ├── tache_scan.rs  scan en arrière-plan (fil séparé, progression partagée)
     ├── explorateur.rs navigation dans l'index (niveaux, sélection, tri), sans dessin
     ├── vue_explorateur.rs  dessin de l'Explorateur : fil d'Ariane, tableau, fiche
+    ├── vue_panier.rs  fenêtre du panier, par-dessus l'écran
     ├── theme.rs   couleurs (24 bits ou 256 couleurs selon COLORTERM) et styles
     └── aide.rs    contenu de l'onglet Aide
 tests/             tests d'intégration

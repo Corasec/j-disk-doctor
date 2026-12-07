@@ -1,0 +1,228 @@
+//! La fenêtre du panier, dessinée par-dessus l'écran (maquette 9a).
+
+use std::path::Path;
+
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::Style;
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Clear, Paragraph, Wrap};
+
+use super::app::App;
+use super::vue::ligne_cliquable;
+use super::vue_explorateur::ajuster;
+use super::zones::{Action, Cible, Zones};
+use crate::format;
+use crate::panier::Element;
+use crate::regles::Environnement;
+
+const LARGEUR_TAILLE: usize = 10;
+const LARGEUR_RISQUE: usize = 10;
+const LARGEUR_ACTION: usize = 10;
+
+/// Dessine la fenêtre, centrée dans `ecran`.
+pub fn dessiner(frame: &mut Frame, ecran: Rect, app: &mut App, zones: &mut Zones) {
+    // Tout l'écran derrière la fenêtre absorbe les clics (fenêtre « modale »).
+    zones.ajouter(ecran, Cible::Fond);
+
+    let fenetre = centrer(ecran, 96, 80);
+    // `Clear` efface ce qui était dessiné dessous.
+    frame.render_widget(Clear, fenetre);
+    let cadre = Block::bordered().title(" Panier ");
+    let interieur = cadre.inner(fenetre);
+    frame.render_widget(cadre, fenetre);
+    if interieur.height < 6 {
+        return;
+    }
+
+    let [resume, entete, liste, avertissement, boutons] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Min(1),
+        Constraint::Length(2),
+        Constraint::Length(1),
+    ])
+    .areas(interieur);
+
+    let panier = &app.panier;
+    frame.render_widget(
+        Line::from(Span::styled(
+            format!(
+                " {} élément{} · {}",
+                panier.len(),
+                if panier.len() > 1 { "s" } else { "" },
+                format::taille(panier.total())
+            ),
+            Style::new().bold(),
+        )),
+        resume,
+    );
+
+    let largeur = usize::from(liste.width);
+    let largeur_nom = largeur
+        .saturating_sub(2 + LARGEUR_TAILLE + 2 + LARGEUR_RISQUE + 2 + LARGEUR_ACTION)
+        .max(10);
+    frame.render_widget(
+        Line::from(Span::styled(
+            format!(
+                "  {}{:>LARGEUR_TAILLE$}  {:<LARGEUR_RISQUE$}  {:<LARGEUR_ACTION$}",
+                ajuster("Élément", largeur_nom),
+                "Taille",
+                "Risque",
+                "Action"
+            ),
+            Style::new().dim(),
+        )),
+        entete,
+    );
+
+    if panier.is_empty() {
+        frame.render_widget(
+            Paragraph::new(
+                "  Le panier est vide. Dans l'Explorateur : Espace, ou clic sur la case [ ].",
+            )
+            .style(Style::new().dim()),
+            liste,
+        );
+    } else {
+        let home = Environnement::actuel().map(|e| e.home);
+        // Défilement simple : la sélection reste visible.
+        let hauteur = usize::from(liste.height).max(1);
+        let debut = app.selection_panier.saturating_sub(hauteur - 1);
+        for (i, element) in panier
+            .elements()
+            .iter()
+            .enumerate()
+            .skip(debut)
+            .take(hauteur)
+        {
+            let y = liste.y + u16::try_from(i - debut).unwrap_or(u16::MAX);
+            let rect = Rect::new(liste.x, y, liste.width, 1);
+            let mut spans = ligne_element(element, largeur_nom, home.as_deref(), app);
+            let cible = Cible::LignePanier(i);
+            let style = if i == app.selection_panier {
+                app.palette.selection()
+            } else if app.survol == Some(cible) {
+                Style::new().fg(app.palette.accent())
+            } else {
+                Style::new()
+            };
+            spans.insert(0, Span::raw("  "));
+            frame.render_widget(Line::from(spans).style(style), rect);
+            zones.ajouter(rect, cible);
+        }
+    }
+
+    // Règle S-7 : l'espace n'est libéré qu'une fois la corbeille vidée.
+    frame.render_widget(
+        Paragraph::new(
+            " ⚠ La corbeille est sur le même disque : l'espace n'est libéré qu'une fois \
+             la corbeille vidée. Vous pourrez le faire juste après l'exécution.",
+        )
+        .wrap(Wrap { trim: true })
+        .style(Style::new().fg(app.palette.couleur_risque(crate::risque::Risque::AVerifier))),
+        avertissement,
+    );
+
+    let bouton = |libelle: &str, action: Action| -> (Span<'static>, Option<Cible>) {
+        let cible = Cible::Action(action);
+        let style = if app.survol == Some(cible) {
+            app.palette.survol()
+        } else {
+            app.palette.touche()
+        };
+        (Span::styled(format!("[{libelle}]"), style), Some(cible))
+    };
+    let espace = || (Span::raw("  "), None);
+    let aide = |texte: &str| (Span::styled(texte.to_string(), Style::new().dim()), None);
+    ligne_cliquable(
+        frame,
+        boutons,
+        vec![
+            (Span::raw(" "), None),
+            bouton("Retirer", Action::RetirerDuPanier),
+            espace(),
+            bouton("Vider le panier", Action::ViderPanier),
+            espace(),
+            bouton("Exécuter…", Action::Executer),
+            espace(),
+            bouton("Fermer", Action::FermerPanier),
+            aide("   ↑↓ · Espace retirer · Échap fermer"),
+        ],
+        zones,
+    );
+}
+
+/// Une ligne du panier : chemin, taille, risque, action.
+fn ligne_element(
+    element: &Element,
+    largeur_nom: usize,
+    home: Option<&Path>,
+    app: &App,
+) -> Vec<Span<'static>> {
+    let chemin = abreger(&element.chemin, home);
+    let risque = match element.risque {
+        Some(r) => app.palette.span_risque(r),
+        None => Span::raw(""),
+    };
+    let largeur_risque = risque.width();
+    vec![
+        Span::raw(ajuster(&chemin, largeur_nom)),
+        Span::raw(format!(
+            "{:>LARGEUR_TAILLE$}  ",
+            format::taille(element.taille)
+        )),
+        risque,
+        Span::raw(" ".repeat(LARGEUR_RISQUE.saturating_sub(largeur_risque) + 2)),
+        Span::styled("corbeille", Style::new().dim()),
+    ]
+}
+
+/// `/home/ana/.cache/pip` → `~/.cache/pip`.
+pub fn abreger(chemin: &Path, home: Option<&Path>) -> String {
+    match home.and_then(|h| chemin.strip_prefix(h).ok()) {
+        Some(reste) if reste.as_os_str().is_empty() => "~".into(),
+        Some(reste) => format!("~/{}", reste.display()),
+        None => chemin.display().to_string(),
+    }
+}
+
+/// Un rectangle centré, en pourcentage de l'écran.
+fn centrer(ecran: Rect, largeur_pct: u16, hauteur_pct: u16) -> Rect {
+    let largeur = ecran.width * largeur_pct / 100;
+    let hauteur = (ecran.height * hauteur_pct / 100).max(10).min(ecran.height);
+    Rect::new(
+        ecran.x + (ecran.width - largeur) / 2,
+        ecran.y + (ecran.height - hauteur) / 2,
+        largeur,
+        hauteur,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn le_dossier_personnel_est_abrege_en_tilde() {
+        let home = Path::new("/home/ana");
+        assert_eq!(
+            abreger(Path::new("/home/ana/.cache/pip"), Some(home)),
+            "~/.cache/pip"
+        );
+        assert_eq!(abreger(Path::new("/home/ana"), Some(home)), "~");
+        assert_eq!(
+            abreger(Path::new("/home/anabelle/x"), Some(home)),
+            "/home/anabelle/x"
+        );
+        assert_eq!(abreger(Path::new("/opt/x"), None), "/opt/x");
+    }
+
+    #[test]
+    fn la_fenetre_centree_tient_dans_l_ecran() {
+        let ecran = Rect::new(0, 0, 100, 24);
+        let f = centrer(ecran, 96, 80);
+        assert!(f.right() <= ecran.right() && f.bottom() <= ecran.bottom());
+        assert_eq!(f.width, 96);
+    }
+}

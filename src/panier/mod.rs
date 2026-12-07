@@ -1,0 +1,219 @@
+//! Le panier : ce que l'utilisateur a choisi d'enlever, avant revue et
+//! confirmation (principe 1 de docs/SCOPE.md).
+//!
+//! Le panier vit en mémoire pour la session (D-27) : il est vidé en quittant.
+//! Il ne touche jamais au disque ; l'exécution viendra avec la corbeille.
+//!
+//! - `admissibilite` : ce qui peut entrer dans le panier, et sinon pourquoi.
+
+pub mod admissibilite;
+
+use std::path::{Path, PathBuf};
+
+use crate::risque::Risque;
+
+/// Un élément du panier.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Element {
+    pub chemin: PathBuf,
+    /// Taille sur le disque, d'après l'index.
+    pub taille: u64,
+    pub est_dossier: bool,
+    /// Le risque donné par la règle qui s'applique, s'il y en a une.
+    pub risque: Option<Risque>,
+    /// Le nom de la règle (ou de son dossier, si elle est héritée).
+    pub regle: Option<String>,
+}
+
+/// Où en est un chemin par rapport au panier.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Etat {
+    Absent,
+    /// Le chemin lui-même est dans le panier.
+    Coche,
+    /// Un de ses dossiers parents est dans le panier : il partira avec lui.
+    Couvert(PathBuf),
+}
+
+/// Ce qu'a donné un ajout.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Ajout {
+    Ajoute {
+        /// Les éléments déjà présents à l'intérieur, retirés car désormais
+        /// couverts par le nouvel élément.
+        remplaces: usize,
+    },
+    /// Déjà couvert par ce dossier du panier : rien à faire.
+    DejaCouvert(PathBuf),
+    DejaPresent,
+}
+
+/// Le panier.
+#[derive(Debug, Default, Clone)]
+pub struct Panier {
+    elements: Vec<Element>,
+}
+
+impl Panier {
+    /// Ajoute un élément. Aucun élément du panier n'est jamais à l'intérieur
+    /// d'un autre : le total ne compte rien deux fois.
+    pub fn ajouter(&mut self, element: Element) -> Ajout {
+        match self.etat(&element.chemin) {
+            Etat::Coche => return Ajout::DejaPresent,
+            Etat::Couvert(parent) => return Ajout::DejaCouvert(parent),
+            Etat::Absent => {}
+        }
+        let avant = self.elements.len();
+        // `retain` garde les éléments pour lesquels la condition est vraie.
+        // `Path::starts_with` compare composant par composant : `/a/bc` ne
+        // commence pas par `/a/b`.
+        self.elements
+            .retain(|e| !e.chemin.starts_with(&element.chemin));
+        let remplaces = avant - self.elements.len();
+        self.elements.push(element);
+        Ajout::Ajoute { remplaces }
+    }
+
+    /// Retire un élément. Renvoie `true` s'il était dans le panier.
+    pub fn retirer(&mut self, chemin: &Path) -> bool {
+        let avant = self.elements.len();
+        self.elements.retain(|e| e.chemin != chemin);
+        avant != self.elements.len()
+    }
+
+    pub fn etat(&self, chemin: &Path) -> Etat {
+        for e in &self.elements {
+            if e.chemin == chemin {
+                return Etat::Coche;
+            }
+            if chemin.starts_with(&e.chemin) {
+                return Etat::Couvert(e.chemin.clone());
+            }
+        }
+        Etat::Absent
+    }
+
+    /// Taille totale, en octets.
+    pub fn total(&self) -> u64 {
+        self.elements.iter().map(|e| e.taille).sum()
+    }
+
+    pub fn len(&self) -> usize {
+        self.elements.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.elements.is_empty()
+    }
+
+    pub fn elements(&self) -> &[Element] {
+        &self.elements
+    }
+
+    /// Nombre d'éléments marqués « à vérifier ».
+    pub fn a_verifier(&self) -> usize {
+        self.elements
+            .iter()
+            .filter(|e| e.risque == Some(Risque::AVerifier))
+            .count()
+    }
+
+    pub fn vider(&mut self) {
+        self.elements.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn element(chemin: &str, taille: u64) -> Element {
+        Element {
+            chemin: PathBuf::from(chemin),
+            taille,
+            est_dossier: true,
+            risque: None,
+            regle: None,
+        }
+    }
+
+    #[test]
+    fn ajouter_puis_retirer() {
+        let mut p = Panier::default();
+
+        assert_eq!(
+            p.ajouter(element("/h/.cache", 10)),
+            Ajout::Ajoute { remplaces: 0 }
+        );
+        assert_eq!(p.total(), 10);
+        assert!(p.retirer(Path::new("/h/.cache")));
+        assert!(p.is_empty());
+        assert!(!p.retirer(Path::new("/h/.cache")), "déjà retiré");
+    }
+
+    #[test]
+    fn ajouter_deux_fois_ne_compte_qu_une_fois() {
+        let mut p = Panier::default();
+        p.ajouter(element("/h/a", 10));
+
+        assert_eq!(p.ajouter(element("/h/a", 10)), Ajout::DejaPresent);
+        assert_eq!(p.total(), 10);
+    }
+
+    #[test]
+    fn un_dossier_remplace_les_elements_qu_il_contient() {
+        let mut p = Panier::default();
+        p.ajouter(element("/h/.cache/pip", 3));
+        p.ajouter(element("/h/.cache/yarn", 4));
+        p.ajouter(element("/h/autre", 1));
+
+        let ajout = p.ajouter(element("/h/.cache", 20));
+
+        assert_eq!(ajout, Ajout::Ajoute { remplaces: 2 });
+        assert_eq!(p.len(), 2);
+        assert_eq!(p.total(), 21, "rien n'est compté deux fois");
+    }
+
+    #[test]
+    fn un_element_dans_un_dossier_du_panier_est_deja_couvert() {
+        let mut p = Panier::default();
+        p.ajouter(element("/h/.cache", 20));
+
+        let ajout = p.ajouter(element("/h/.cache/pip", 3));
+
+        assert_eq!(ajout, Ajout::DejaCouvert(PathBuf::from("/h/.cache")));
+        assert_eq!(p.total(), 20);
+        assert_eq!(
+            p.etat(Path::new("/h/.cache/pip/x")),
+            Etat::Couvert(PathBuf::from("/h/.cache"))
+        );
+    }
+
+    #[test]
+    fn un_nom_qui_commence_pareil_n_est_pas_a_l_interieur() {
+        // `/h/.cachette` n'est pas dans `/h/.cache`.
+        let mut p = Panier::default();
+        p.ajouter(element("/h/.cache", 20));
+
+        assert_eq!(p.etat(Path::new("/h/.cachette")), Etat::Absent);
+        assert_eq!(
+            p.ajouter(element("/h/.cachette", 1)),
+            Ajout::Ajoute { remplaces: 0 }
+        );
+    }
+
+    #[test]
+    fn compter_les_elements_a_verifier() {
+        let mut p = Panier::default();
+        p.ajouter(Element {
+            risque: Some(Risque::AVerifier),
+            ..element("/h/a", 1)
+        });
+        p.ajouter(Element {
+            risque: Some(Risque::Regenerable),
+            ..element("/h/b", 1)
+        });
+
+        assert_eq!(p.a_verifier(), 1);
+    }
+}
