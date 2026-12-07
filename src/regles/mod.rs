@@ -1,0 +1,703 @@
+//! Les règles : ce que l'outil sait des dossiers connus (caches, données,
+//! éléments protégés), au format TOML (décision D-24).
+//!
+//! - Les règles fournies sont dans `integrees/*.toml`, intégrées au binaire.
+//! - L'utilisateur peut ajouter les siennes dans
+//!   `$XDG_CONFIG_HOME/j-disk-doctor/regles/*.toml`. Une règle de
+//!   l'utilisateur qui porte le même `id` qu'une règle fournie la remplace.
+//!
+//! Quand plusieurs règles couvrent un même chemin, une règle `protege`
+//! l'emporte toujours ; sinon, la plus précise (le chemin le plus long) gagne.
+
+pub mod motif;
+
+use std::path::{Path, PathBuf};
+
+use serde::Deserialize;
+
+use crate::risque::Risque;
+pub use motif::{Environnement, Motif};
+
+/// Les fichiers de règles fournis. `include_str!` copie le contenu du
+/// fichier dans le binaire au moment de la compilation.
+const INTEGREES: &[(&str, &str)] = &[
+    ("protege.toml", include_str!("integrees/protege.toml")),
+    (
+        "navigateurs.toml",
+        include_str!("integrees/navigateurs.toml"),
+    ),
+    ("dev.toml", include_str!("integrees/dev.toml")),
+    ("bureau.toml", include_str!("integrees/bureau.toml")),
+];
+
+/// Comment enlever ce que couvre une règle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Methode {
+    /// Mise à la corbeille, restaurable.
+    #[default]
+    Corbeille,
+    /// La commande officielle de l'outil concerné (champ `commande`).
+    Commande,
+    /// Désinstaller le logiciel (gestionnaire de paquets, lanceur…).
+    Desinstaller,
+}
+
+impl Methode {
+    pub fn libelle(self) -> &'static str {
+        match self {
+            Methode::Corbeille => "corbeille",
+            Methode::Commande => "commande officielle",
+            Methode::Desinstaller => "désinstaller",
+        }
+    }
+}
+
+/// Une règle telle qu'écrite dans le fichier, avant vérification.
+///
+/// `deny_unknown_fields` : un champ mal orthographié (`risk` au lieu de
+/// `risque`) est une erreur, au lieu d'être ignoré en silence.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RegleEcrite {
+    id: String,
+    nom: String,
+    famille: String,
+    chemins: Vec<String>,
+    risque: Risque,
+    c_est_quoi: String,
+    // `default` : champ facultatif, vide s'il est absent.
+    #[serde(default)]
+    on_perd: String,
+    #[serde(default)]
+    recuperer: String,
+    #[serde(default)]
+    methode: Methode,
+    #[serde(default)]
+    commande: Vec<String>,
+    #[serde(default)]
+    fermer_avant: Vec<String>,
+}
+
+/// Un fichier de règles : une liste de tables `[[regle]]`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FichierRegles {
+    #[serde(default)]
+    regle: Vec<RegleEcrite>,
+}
+
+/// Une règle vérifiée, ses chemins résolus pour cette machine.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Regle {
+    pub id: String,
+    pub nom: String,
+    pub famille: String,
+    /// Les chemins tels qu'écrits (pour l'affichage).
+    pub chemins: Vec<String>,
+    motifs: Vec<Motif>,
+    pub risque: Risque,
+    pub c_est_quoi: String,
+    pub on_perd: String,
+    pub recuperer: String,
+    pub methode: Methode,
+    /// La commande officielle : une liste d'arguments, jamais une ligne de
+    /// shell (règle de sécurité S-10).
+    pub commande: Vec<String>,
+    /// Programmes à fermer avant d'agir.
+    pub fermer_avant: Vec<String>,
+}
+
+/// Une règle qui couvre un chemin.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Correspondance<'a> {
+    pub regle: &'a Regle,
+    /// `true` : la règle désigne ce chemin lui-même. `false` : le chemin est
+    /// à l'intérieur de ce que désigne la règle (risque hérité).
+    pub exacte: bool,
+}
+
+/// L'ensemble des règles chargées.
+#[derive(Debug, Clone, Default)]
+pub struct Regles {
+    regles: Vec<Regle>,
+}
+
+impl Regles {
+    /// Les règles fournies avec l'outil.
+    pub fn integrees(env: &Environnement) -> Self {
+        let mut regles = Self::default();
+        for (nom, texte) in INTEGREES {
+            // Une règle fournie invalide est un bogue, détecté par les tests
+            // (`les_regles_integrees_sont_toutes_valides`).
+            let lues = analyser(texte, nom, env)
+                .unwrap_or_else(|erreur| panic!("règle intégrée invalide : {erreur}"));
+            regles.ajouter(lues);
+        }
+        regles
+    }
+
+    /// Les règles fournies, puis celles de l'utilisateur dans `dossier`.
+    /// Renvoie aussi les avertissements (fichier ignoré, erreur de syntaxe…) :
+    /// une erreur dans une règle de l'utilisateur ne bloque pas l'outil.
+    pub fn charger(env: &Environnement, dossier: Option<&Path>) -> (Self, Vec<String>) {
+        let mut regles = Self::integrees(env);
+        let mut avertissements = Vec::new();
+        if let Some(dossier) = dossier {
+            for (nom, resultat) in lire_dossier_utilisateur(dossier) {
+                match resultat.and_then(|texte| analyser(&texte, &nom, env)) {
+                    Ok(lues) => regles.ajouter(lues),
+                    Err(erreur) => avertissements.push(erreur),
+                }
+            }
+        }
+        (regles, avertissements)
+    }
+
+    /// Ajoute des règles ; une règle de même `id` qu'une existante la remplace.
+    pub fn ajouter(&mut self, regles: Vec<Regle>) {
+        for regle in regles {
+            match self.regles.iter_mut().find(|r| r.id == regle.id) {
+                Some(existante) => *existante = regle,
+                None => self.regles.push(regle),
+            }
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.regles.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.regles.is_empty()
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &Regle> {
+        self.regles.iter()
+    }
+
+    /// La règle qui s'applique à ce chemin, s'il y en a une.
+    pub fn pour(&self, chemin: &Path) -> Option<Correspondance<'_>> {
+        // Toutes les règles qui couvrent le chemin, avec la profondeur du motif.
+        let candidates = self.regles.iter().flat_map(|regle| {
+            regle.motifs.iter().filter_map(move |motif| {
+                motif
+                    .couvre(chemin)
+                    .map(|exacte| (regle, exacte, motif.profondeur()))
+            })
+        });
+        // Le meilleur candidat : protégé d'abord, puis le plus profond. La
+        // comparaison stricte `>` garde le premier défini en cas d'égalité.
+        // Comparer deux tuples compare le premier élément, puis le second.
+        let mut meilleure: Option<(&Regle, bool, usize)> = None;
+        for candidate in candidates {
+            let cle = |(r, _, p): (&Regle, bool, usize)| (r.risque == Risque::Protege, p);
+            if meilleure.is_none_or(|m| cle(candidate) > cle(m)) {
+                meilleure = Some(candidate);
+            }
+        }
+        meilleure.map(|(regle, exacte, _)| Correspondance { regle, exacte })
+    }
+
+    /// Une règle protégée qui désigne quelque chose **à l'intérieur** de ce
+    /// chemin : le dossier ne peut alors pas partir en entier (règle S-6).
+    pub fn protege_a_l_interieur(&self, chemin: &Path) -> Option<&Regle> {
+        self.regles
+            .iter()
+            .find(|r| r.risque == Risque::Protege && r.motifs.iter().any(|m| m.est_dans(chemin)))
+    }
+}
+
+/// Lit et vérifie un fichier de règles. `source` sert aux messages d'erreur.
+pub fn analyser(texte: &str, source: &str, env: &Environnement) -> Result<Vec<Regle>, String> {
+    let fichier: FichierRegles =
+        toml::from_str(texte).map_err(|erreur| format!("{source} : {erreur}"))?;
+
+    let mut regles: Vec<Regle> = Vec::new();
+    for ecrite in fichier.regle {
+        let erreur = |message: String| format!("{source}, règle « {} » : {message}", ecrite.id);
+
+        if ecrite.id.is_empty()
+            || !ecrite
+                .id
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        {
+            return Err(erreur(
+                "l'id ne doit contenir que des minuscules, chiffres et tirets".into(),
+            ));
+        }
+        if regles.iter().any(|r| r.id == ecrite.id) {
+            return Err(erreur("id déjà utilisé dans ce fichier".into()));
+        }
+        if ecrite.nom.trim().is_empty() || ecrite.c_est_quoi.trim().is_empty() {
+            return Err(erreur("« nom » et « c_est_quoi » sont obligatoires".into()));
+        }
+        if ecrite.chemins.is_empty() {
+            return Err(erreur("au moins un chemin est nécessaire".into()));
+        }
+        match (ecrite.methode, ecrite.commande.is_empty()) {
+            (Methode::Commande, true) => {
+                return Err(erreur("methode = \"commande\" demande une commande".into()));
+            }
+            (Methode::Corbeille | Methode::Desinstaller, false) => {
+                return Err(erreur(
+                    "une commande n'a de sens qu'avec methode = \"commande\"".into(),
+                ));
+            }
+            _ => {}
+        }
+        if ecrite.commande.iter().any(|argument| argument.is_empty()) {
+            return Err(erreur("argument vide dans la commande".into()));
+        }
+
+        let motifs = ecrite
+            .chemins
+            .iter()
+            .map(|c| Motif::analyser(c, env))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(erreur)?;
+
+        regles.push(Regle {
+            id: ecrite.id,
+            nom: ecrite.nom,
+            famille: ecrite.famille,
+            chemins: ecrite.chemins,
+            motifs,
+            risque: ecrite.risque,
+            c_est_quoi: ecrite.c_est_quoi,
+            on_perd: ecrite.on_perd,
+            recuperer: ecrite.recuperer,
+            methode: ecrite.methode,
+            commande: ecrite.commande,
+            fermer_avant: ecrite.fermer_avant,
+        });
+    }
+    Ok(regles)
+}
+
+/// Le dossier des règles de l'utilisateur.
+pub fn dossier_utilisateur(env: &Environnement) -> PathBuf {
+    env.config.join("j-disk-doctor").join("regles")
+}
+
+/// Les fichiers `*.toml` du dossier de l'utilisateur, dans l'ordre
+/// alphabétique, avec leur contenu ou la raison pour laquelle ils sont ignorés.
+fn lire_dossier_utilisateur(dossier: &Path) -> Vec<(String, Result<String, String>)> {
+    if !dossier.exists() {
+        return Vec::new();
+    }
+    if let Err(raison) = verifier_fiable(dossier) {
+        return vec![(dossier.display().to_string(), Err(raison))];
+    }
+    let Ok(entrees) = std::fs::read_dir(dossier) else {
+        return vec![(
+            dossier.display().to_string(),
+            Err(format!("{} : lecture impossible", dossier.display())),
+        )];
+    };
+    let mut fichiers: Vec<PathBuf> = entrees
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|e| e == "toml"))
+        .collect();
+    fichiers.sort();
+
+    fichiers
+        .into_iter()
+        .map(|chemin| {
+            let nom = chemin.display().to_string();
+            let contenu = verifier_fiable(&chemin).and_then(|()| {
+                std::fs::read_to_string(&chemin).map_err(|e| format!("{nom} : {e}"))
+            });
+            (nom, contenu)
+        })
+        .collect()
+}
+
+/// Règle S-12 : un fichier (ou dossier) de règles doit appartenir à
+/// l'utilisateur et ne pas être modifiable par les autres. Sinon, quelqu'un
+/// d'autre pourrait faire passer ses données pour régénérables.
+///
+/// - Modifiable par tous : toujours refusé.
+/// - Modifiable par le groupe : accepté seulement si c'est le groupe
+///   principal de l'utilisateur. Beaucoup de distributions (Debian, Ubuntu,
+///   Fedora…) donnent à chaque utilisateur un groupe privé dont il est le seul
+///   membre, et créent les fichiers modifiables par ce groupe (umask 002).
+///
+/// Les liens symboliques sont suivis (gestionnaires de dotfiles comme
+/// `stow`), mais c'est la cible qui est vérifiée.
+fn verifier_fiable(chemin: &Path) -> Result<(), String> {
+    use std::os::unix::fs::MetadataExt;
+    let infos = std::fs::metadata(chemin).map_err(|e| format!("{} : {e}", chemin.display()))?;
+    let moi = rustix::process::geteuid().as_raw();
+    if infos.uid() != moi {
+        return Err(format!(
+            "{} ignoré : il n'appartient pas à l'utilisateur",
+            chemin.display()
+        ));
+    }
+    let par_tous = infos.mode() & 0o002 != 0;
+    let par_un_autre_groupe =
+        infos.mode() & 0o020 != 0 && infos.gid() != rustix::process::getegid().as_raw();
+    if par_tous || par_un_autre_groupe {
+        return Err(format!(
+            "{} ignoré : d'autres utilisateurs peuvent le modifier (corriger avec chmod go-w)",
+            chemin.display()
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn env() -> Environnement {
+        Environnement::depuis(Path::new("/home/ana"), |_| None)
+    }
+
+    const UNE_REGLE: &str = r#"
+[[regle]]
+id = "gradle-caches"
+nom = "Caches de Gradle"
+famille = "Dev"
+chemins = ["~/.gradle/caches"]
+risque = "regenerable"
+c_est_quoi = "Bibliothèques téléchargées par Gradle."
+"#;
+
+    fn regles(texte: &str) -> Regles {
+        let mut r = Regles::default();
+        r.ajouter(analyser(texte, "test.toml", &env()).unwrap());
+        r
+    }
+
+    fn erreur(texte: &str) -> String {
+        analyser(texte, "test.toml", &env()).unwrap_err()
+    }
+
+    // --- Lecture et vérification -------------------------------------------------
+
+    #[test]
+    fn une_regle_minimale_est_lue_avec_les_valeurs_par_defaut() {
+        let lues = analyser(UNE_REGLE, "test.toml", &env()).unwrap();
+
+        assert_eq!(lues.len(), 1);
+        assert_eq!(lues[0].risque, Risque::Regenerable);
+        assert_eq!(lues[0].methode, Methode::Corbeille);
+        assert!(lues[0].commande.is_empty());
+    }
+
+    #[test]
+    fn un_champ_inconnu_est_une_erreur() {
+        let texte = UNE_REGLE.replace("famille", "familly");
+        assert!(erreur(&texte).contains("familly"));
+    }
+
+    #[test]
+    fn un_risque_inconnu_est_une_erreur() {
+        let texte = UNE_REGLE.replace("\"regenerable\"", "\"jetable\"");
+        assert!(erreur(&texte).contains("jetable"));
+    }
+
+    #[test]
+    fn l_erreur_de_syntaxe_indique_le_fichier_et_la_ligne() {
+        let message = erreur("[[regle]]\nid = ");
+        assert!(message.starts_with("test.toml"), "{message}");
+        assert!(message.contains("line 2"), "{message}");
+    }
+
+    #[test]
+    fn la_methode_commande_exige_une_commande_et_inversement() {
+        let sans = UNE_REGLE.to_string() + "methode = \"commande\"\n";
+        let en_trop = UNE_REGLE.to_string() + "commande = [\"gradle\", \"--stop\"]\n";
+        assert!(erreur(&sans).contains("demande une commande"));
+        assert!(erreur(&en_trop).contains("n'a de sens"));
+    }
+
+    #[test]
+    fn une_commande_est_une_liste_d_arguments_et_pas_une_ligne_de_shell() {
+        // Une chaîne seule (au lieu d'une liste) est refusée par le format.
+        let texte = UNE_REGLE.to_string()
+            + "methode = \"commande\"\ncommande = \"npm cache clean; rm -rf ~\"\n";
+        assert!(analyser(&texte, "test.toml", &env()).is_err());
+    }
+
+    #[test]
+    fn un_id_invalide_ou_en_double_est_refuse() {
+        assert!(
+            erreur(&UNE_REGLE.replace("gradle-caches", "Gradle Caches")).contains("minuscules")
+        );
+        assert!(erreur(&format!("{UNE_REGLE}{UNE_REGLE}")).contains("déjà utilisé"));
+    }
+
+    #[test]
+    fn un_chemin_invalide_est_refuse() {
+        let texte = UNE_REGLE.replace("~/.gradle/caches", "gradle/caches");
+        assert!(erreur(&texte).contains("doit commencer"));
+    }
+
+    // --- Correspondance ------------------------------------------------------------
+
+    const TROIS_REGLES: &str = r#"
+[[regle]]
+id = "cache"
+nom = "Cache"
+famille = "Système"
+chemins = ["~/.cache"]
+risque = "regenerable"
+c_est_quoi = "Caches."
+
+[[regle]]
+id = "pip"
+nom = "Cache de pip"
+famille = "Dev"
+chemins = ["~/.cache/pip"]
+risque = "regenerable"
+c_est_quoi = "Paquets Python."
+
+[[regle]]
+id = "cles"
+nom = "Clés"
+famille = "Perso"
+chemins = ["~/.cache/cles"]
+risque = "protege"
+c_est_quoi = "Clés."
+
+[[regle]]
+id = "tout-le-home"
+nom = "Dossier personnel"
+famille = "Perso"
+chemins = ["~"]
+risque = "a-verifier"
+c_est_quoi = "Vos fichiers."
+"#;
+
+    fn id_pour(r: &Regles, chemin: &str) -> Option<(String, bool)> {
+        r.pour(Path::new(chemin))
+            .map(|c| (c.regle.id.clone(), c.exacte))
+    }
+
+    #[test]
+    fn la_regle_la_plus_precise_gagne() {
+        let r = regles(TROIS_REGLES);
+
+        assert_eq!(
+            id_pour(&r, "/home/ana/.cache/pip"),
+            Some(("pip".into(), true))
+        );
+        assert_eq!(
+            id_pour(&r, "/home/ana/.cache"),
+            Some(("cache".into(), true))
+        );
+        assert_eq!(
+            id_pour(&r, "/home/ana/.cache/autre"),
+            Some(("cache".into(), false))
+        );
+    }
+
+    #[test]
+    fn le_contenu_herite_de_la_regle_de_son_dossier() {
+        let r = regles(TROIS_REGLES);
+
+        assert_eq!(
+            id_pour(&r, "/home/ana/.cache/pip/http/a/b"),
+            Some(("pip".into(), false))
+        );
+    }
+
+    #[test]
+    fn protege_l_emporte_toujours() {
+        // Même si une règle plus précise existait sous un dossier protégé.
+        let texte = format!(
+            "{TROIS_REGLES}{}",
+            r#"
+[[regle]]
+id = "sous-cles"
+nom = "Sous-dossier"
+famille = "Dev"
+chemins = ["~/.cache/cles/tmp"]
+risque = "regenerable"
+c_est_quoi = "x"
+"#
+        );
+        let r = regles(&texte);
+
+        assert_eq!(
+            id_pour(&r, "/home/ana/.cache/cles/tmp"),
+            Some(("cles".into(), false))
+        );
+    }
+
+    #[test]
+    fn hors_de_toute_regle_rien_ne_s_applique() {
+        assert_eq!(id_pour(&regles(TROIS_REGLES), "/opt/jeu"), None);
+    }
+
+    #[test]
+    fn un_dossier_qui_contient_un_protege_est_signale() {
+        let r = regles(TROIS_REGLES);
+
+        assert_eq!(
+            r.protege_a_l_interieur(Path::new("/home/ana/.cache"))
+                .map(|r| r.id.as_str()),
+            Some("cles")
+        );
+        assert!(
+            r.protege_a_l_interieur(Path::new("/home/ana/.cache/pip"))
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn une_regle_utilisateur_de_meme_id_remplace_la_regle_fournie() {
+        let mut r = regles(UNE_REGLE);
+        let modifiee = UNE_REGLE.replace("\"regenerable\"", "\"a-verifier\"");
+
+        r.ajouter(analyser(&modifiee, "perso.toml", &env()).unwrap());
+
+        assert_eq!(r.len(), 1);
+        assert_eq!(r.iter().next().unwrap().risque, Risque::AVerifier);
+    }
+
+    // --- Règles fournies -------------------------------------------------------------
+
+    #[test]
+    fn les_regles_integrees_sont_toutes_valides() {
+        for (nom, texte) in INTEGREES {
+            if let Err(e) = analyser(texte, nom, &env()) {
+                panic!("{e}");
+            }
+        }
+    }
+
+    #[test]
+    fn les_ids_des_regles_integrees_sont_uniques() {
+        let mut ids: Vec<String> = Regles::integrees(&env())
+            .iter()
+            .map(|r| r.id.clone())
+            .collect();
+        let total = ids.len();
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), total, "id en double entre deux fichiers");
+    }
+
+    #[test]
+    fn les_cles_ssh_sont_protegees_et_bloquent_le_dossier_personnel() {
+        let r = Regles::integrees(&env());
+
+        let ssh = r.pour(Path::new("/home/ana/.ssh")).unwrap();
+        assert_eq!(ssh.regle.risque, Risque::Protege);
+        assert!(r.protege_a_l_interieur(Path::new("/home/ana")).is_some());
+    }
+
+    #[test]
+    fn les_caches_connus_sont_regenerables() {
+        let r = Regles::integrees(&env());
+        for chemin in [
+            "/home/ana/.gradle/caches",
+            "/home/ana/.cache/pip",
+            "/home/ana/.npm/_cacache",
+            "/home/ana/.cache/thumbnails",
+            "/home/ana/.config/Slack/Cache",
+            "/home/ana/.cache/mozilla/firefox/abcd.default/cache2",
+        ] {
+            let c = r
+                .pour(Path::new(chemin))
+                .unwrap_or_else(|| panic!("{chemin} inconnu"));
+            assert_eq!(c.regle.risque, Risque::Regenerable, "{chemin}");
+        }
+    }
+
+    #[test]
+    fn les_commandes_des_regles_integrees_sont_des_listes_non_vides() {
+        for regle in Regles::integrees(&env()).iter() {
+            if regle.methode == Methode::Commande {
+                assert!(!regle.commande.is_empty(), "{}", regle.id);
+                assert!(
+                    !regle.commande[0].contains(' '),
+                    "{} : le programme doit être seul dans le premier argument",
+                    regle.id
+                );
+            }
+        }
+    }
+
+    // --- Règles de l'utilisateur ------------------------------------------------------
+
+    use std::os::unix::fs::PermissionsExt;
+
+    fn regle_perso() -> String {
+        UNE_REGLE.replace("gradle-caches", "regle-perso")
+    }
+
+    #[test]
+    fn les_regles_de_l_utilisateur_sont_chargees() {
+        let dossier = tempfile::TempDir::new().unwrap();
+        std::fs::write(dossier.path().join("perso.toml"), regle_perso()).unwrap();
+
+        let (r, avertissements) = Regles::charger(&env(), Some(dossier.path()));
+
+        assert!(avertissements.is_empty(), "{avertissements:?}");
+        assert!(r.iter().any(|r| r.id == "regle-perso"));
+    }
+
+    #[test]
+    fn une_regle_utilisateur_en_erreur_est_signalee_sans_bloquer() {
+        let dossier = tempfile::TempDir::new().unwrap();
+        std::fs::write(dossier.path().join("casse.toml"), "[[regle]]\nid =").unwrap();
+
+        let (r, avertissements) = Regles::charger(&env(), Some(dossier.path()));
+
+        assert_eq!(avertissements.len(), 1);
+        assert!(avertissements[0].contains("casse.toml"));
+        assert_eq!(
+            r.len(),
+            Regles::integrees(&env()).len(),
+            "règles fournies gardées"
+        );
+    }
+
+    #[test]
+    fn un_fichier_de_regles_modifiable_par_les_autres_est_ignore() {
+        let dossier = tempfile::TempDir::new().unwrap();
+        let fichier = dossier.path().join("perso.toml");
+        std::fs::write(&fichier, regle_perso()).unwrap();
+        std::fs::set_permissions(&fichier, std::fs::Permissions::from_mode(0o666)).unwrap();
+
+        let (r, avertissements) = Regles::charger(&env(), Some(dossier.path()));
+
+        assert!(
+            avertissements[0].contains("chmod go-w"),
+            "{avertissements:?}"
+        );
+        assert!(
+            r.iter().all(|r| r.id != "regle-perso"),
+            "règle chargée malgré tout"
+        );
+    }
+
+    #[test]
+    fn modifiable_par_son_propre_groupe_principal_est_accepte() {
+        // Cas courant (umask 002, groupe privé de l'utilisateur).
+        let dossier = tempfile::TempDir::new().unwrap();
+        let fichier = dossier.path().join("perso.toml");
+        std::fs::write(&fichier, regle_perso()).unwrap();
+        std::fs::set_permissions(dossier.path(), std::fs::Permissions::from_mode(0o775)).unwrap();
+        std::fs::set_permissions(&fichier, std::fs::Permissions::from_mode(0o664)).unwrap();
+
+        let (r, avertissements) = Regles::charger(&env(), Some(dossier.path()));
+
+        assert!(avertissements.is_empty(), "{avertissements:?}");
+        assert!(r.iter().any(|r| r.id == "regle-perso"));
+    }
+
+    #[test]
+    fn un_dossier_de_regles_absent_ne_donne_aucun_avertissement() {
+        let (_, avertissements) =
+            Regles::charger(&env(), Some(Path::new("/chemin/qui/n/existe/pas")));
+        assert!(avertissements.is_empty());
+    }
+}

@@ -1,0 +1,79 @@
+# Règles : écrire les siennes
+
+Une règle dit à J Disk Doctor ce qu'est un dossier connu : un cache qui se régénère, des données à vérifier, ou un élément à ne jamais toucher. L'Explorateur l'affiche dans la colonne **Risque** et dans la **fiche**.
+
+- Les règles fournies sont dans [`src/regles/integrees/`](../src/regles/integrees/) et intégrées au binaire.
+- Vos règles vont dans `~/.config/j-disk-doctor/regles/*.toml` (ou `$XDG_CONFIG_HOME/j-disk-doctor/regles/`). Elles sont lues au démarrage de `jdd`.
+- Une de vos règles qui porte le même `id` qu'une règle fournie **la remplace**. Vous pouvez ainsi corriger une règle fournie.
+
+Format : [TOML](https://toml.io/fr/) (décision D-24).
+
+## Exemple
+
+```toml
+[[regle]]
+id        = "gradle-caches"
+nom       = "Caches de Gradle"
+famille   = "Dev"
+chemins   = ["~/.gradle/caches", "~/.gradle/wrapper/dists"]
+risque    = "regenerable"
+c_est_quoi = "Bibliothèques et versions de Gradle téléchargées."
+on_perd    = "Rien, sauf du temps. Tout est retéléchargé au prochain build."
+recuperer  = "Relancer un build."
+fermer_avant = ["java"]
+
+[[regle]]
+id       = "go-modules"
+nom      = "Modules Go"
+famille  = "Dev"
+chemins  = ["~/go/pkg/mod"]
+risque   = "regenerable"
+c_est_quoi = "Modules Go téléchargés."
+methode  = "commande"
+commande = ["go", "clean", "-modcache"]
+```
+
+## Champs
+
+| Champ | Obligatoire | Rôle |
+|---|---|---|
+| `id` | oui | Identifiant unique : minuscules, chiffres et tirets |
+| `nom` | oui | Nom affiché |
+| `famille` | oui | Regroupement : `Dev`, `Navigateurs`, `Bureau`, `Système`… |
+| `chemins` | oui | Un ou plusieurs chemins (voir plus bas) |
+| `risque` | oui | `regenerable` (● régén.), `a-verifier` (▲ vérif.) ou `protege` (■ protégé) |
+| `c_est_quoi` | oui | Ce que c'est, en une phrase |
+| `on_perd` | non | Ce qu'on perd en le supprimant. C'est la phrase affichée en mode épuré |
+| `recuperer` | non | Comment le récupérer ou le régénérer |
+| `methode` | non | `corbeille` (par défaut), `commande` ou `desinstaller` |
+| `commande` | si `methode = "commande"` | La commande officielle, **sous forme de liste d'arguments** |
+| `fermer_avant` | non | Programmes à fermer avant d'agir |
+
+Un champ inconnu (faute de frappe) est une erreur : la règle n'est pas chargée et l'interface affiche pourquoi.
+
+## Chemins
+
+Un chemin doit commencer par :
+- `~` : votre dossier personnel ;
+- une variable XDG : `$XDG_CACHE_HOME` (par défaut `~/.cache`), `$XDG_CONFIG_HOME` (`~/.config`), `$XDG_DATA_HOME` (`~/.local/share`), `$XDG_STATE_HOME` (`~/.local/state`) ;
+- `/` : un chemin absolu.
+
+`*` remplace n'importe quelle suite de caractères **dans un seul niveau** : `$XDG_CONFIG_HOME/*/Cache` couvre `~/.config/Slack/Cache`, mais pas `~/.config/a/b/Cache`. `..` est interdit.
+
+Une règle couvre son chemin et tout ce qu'il contient. Le contenu affiche le risque **hérité**, atténué.
+
+## Quand plusieurs règles s'appliquent
+
+1. Une règle `protege` l'emporte toujours.
+2. Sinon, la plus précise gagne (le chemin le plus long) : `~/.cache/pip` passe devant `~/.cache`.
+3. Un dossier qui **contient** un élément protégé ne pourra pas aller au panier en entier (règle de sécurité S-6). La fiche le signale.
+
+## Sécurité
+
+- **Commandes** : toujours une liste d'arguments, jamais une ligne de shell. `commande = "npm cache clean; rm -rf ~"` est refusé par le format. La commande est affichée avant d'être exécutée, et jamais lancée en root (S-10).
+- **Fichiers de règles** : un fichier ou un dossier de règles qui ne vous appartient pas, ou que d'autres peuvent modifier, est ignoré (S-12). Sinon, quelqu'un d'autre pourrait faire passer vos données pour un cache. Un fichier modifiable par votre propre groupe principal est accepté, car c'est le réglage par défaut de nombreuses distributions (umask 002). Corriger avec `chmod go-w <fichier>`.
+- Les liens symboliques sont suivis (gestionnaires de dotfiles comme `stow`) ; c'est leur cible qui est vérifiée.
+
+## Contribuer une règle
+
+Ajouter la règle dans le bon fichier de `src/regles/integrees/`, puis lancer `cargo test`. Le test `les_regles_integrees_sont_toutes_valides` vérifie toutes les règles fournies. Pour un cache courant, ajouter son chemin d'exemple dans le test `les_caches_connus_sont_regenerables`. Penser à la portabilité (D-23) : chemins XDG plutôt que `~/.cache` en dur, variantes Flatpak (`~/.var/app/…`) et Snap (`~/snap/…`).

@@ -18,6 +18,7 @@ use super::zones::{Action, Cible, Zones};
 use crate::format;
 use crate::index::emplacement::Destination;
 use crate::index::{Index, Resume};
+use crate::regles::{self, Environnement, Regles};
 
 /// Nombre de lignes défilées par cran de molette.
 const LIGNES_PAR_CRAN: i32 = 3;
@@ -51,6 +52,8 @@ pub struct App {
     pub message: Option<String>,
     /// Navigation dans l'index du dernier scan.
     pub explorateur: Explorateur,
+    /// Ce que l'outil sait des dossiers connus (risque, explications).
+    pub regles: Regles,
     /// Le dernier clic (sa cible et son heure), pour reconnaître un double-clic.
     /// `pub(super)` : visible dans le module `ui` (la vue et ses tests), pas au-delà.
     pub(super) dernier_clic: Option<(Cible, Instant)>,
@@ -81,6 +84,7 @@ impl Default for App {
             resume: None,
             message: None,
             explorateur: Explorateur::default(),
+            regles: Regles::default(),
             dernier_clic: None,
         }
     }
@@ -95,6 +99,20 @@ impl App {
         };
         let mut app = Self::avec_config(config);
         app.palette = Palette::detecter();
+        // Les règles fournies, plus celles de l'utilisateur.
+        if let Some(env) = Environnement::actuel() {
+            let (regles, avertissements) =
+                Regles::charger(&env, Some(&regles::dossier_utilisateur(&env)));
+            app.regles = regles;
+            if let Some(premier) = avertissements.first() {
+                let autres = avertissements.len() - 1;
+                app.message = Some(if autres > 0 {
+                    format!("Règle ignorée : {premier} (+{autres} autres)")
+                } else {
+                    format!("Règle ignorée : {premier}")
+                });
+            }
+        }
         Ok(app)
     }
 
@@ -102,6 +120,11 @@ impl App {
     pub fn avec_config(config: Config) -> Self {
         let mut app = Self {
             config: Some(config),
+            // Les règles fournies seulement : résultat identique sur toutes
+            // les machines, quelles que soient les règles de l'utilisateur.
+            regles: Environnement::actuel()
+                .map(|env| Regles::integrees(&env))
+                .unwrap_or_default(),
             ..Self::default() // « le reste comme dans `default()` »
         };
         app.charger_index();

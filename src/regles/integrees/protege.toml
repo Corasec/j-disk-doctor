@@ -1,0 +1,89 @@
+# Éléments protégés : jamais proposés au nettoyage, et un dossier qui en
+# contient un ne peut pas partir en entier (règle S-6).
+# Une règle « protege » l'emporte toujours sur les autres.
+
+# --- Données personnelles sensibles -------------------------------------------------
+
+[[regle]]
+id = "cles-ssh"
+nom = "Clés SSH"
+famille = "Données personnelles"
+chemins = ["~/.ssh"]
+risque = "protege"
+c_est_quoi = "Vos clés SSH et la liste des serveurs connus."
+on_perd = "L'accès à vos serveurs et à vos dépôts git distants."
+
+[[regle]]
+id = "cles-gpg"
+nom = "Clés GPG"
+famille = "Données personnelles"
+chemins = ["~/.gnupg"]
+risque = "protege"
+c_est_quoi = "Vos clés de chiffrement et de signature GPG."
+on_perd = "La possibilité de déchiffrer vos fichiers et de signer."
+
+[[regle]]
+id = "mots-de-passe"
+nom = "Mots de passe et certificats"
+famille = "Données personnelles"
+chemins = ["~/.password-store", "$XDG_DATA_HOME/keyrings", "~/.pki"]
+risque = "protege"
+c_est_quoi = "Trousseaux de mots de passe (pass, GNOME Keyring) et certificats."
+on_perd = "Vos mots de passe enregistrés."
+
+[[regle]]
+id = "portefeuilles"
+nom = "Portefeuilles de cryptomonnaie"
+famille = "Données personnelles"
+chemins = ["~/.bitcoin", "~/.electrum", "~/.ethereum", "~/.monero"]
+risque = "protege"
+c_est_quoi = "Portefeuilles et clés de cryptomonnaie."
+on_perd = "L'accès aux fonds, définitivement."
+
+[[regle]]
+id = "profils-mozilla"
+nom = "Profils Firefox et Thunderbird"
+famille = "Données personnelles"
+chemins = ["~/.mozilla", "~/.thunderbird"]
+risque = "protege"
+c_est_quoi = "Favoris, mots de passe, historique, courriels. Le cache de Firefox est ailleurs (~/.cache/mozilla)."
+on_perd = "Vos profils de navigation et vos courriels."
+
+[[regle]]
+id = "corbeille"
+nom = "Corbeille"
+famille = "Données personnelles"
+chemins = ["$XDG_DATA_HOME/Trash"]
+risque = "protege"
+c_est_quoi = "Les fichiers que vous avez mis à la corbeille. Elle se vide depuis la vue Corbeille (à venir), jamais par le panier."
+on_perd = "Vider la corbeille supprime définitivement son contenu."
+
+# --- Système ------------------------------------------------------------------------
+
+[[regle]]
+id = "systeme"
+nom = "Fichiers du système"
+famille = "Système"
+chemins = ["/etc", "/boot", "/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/root"]
+risque = "protege"
+c_est_quoi = "Le système d'exploitation, sa configuration et son démarrage."
+on_perd = "Le système peut ne plus démarrer."
+
+[[regle]]
+id = "bases-paquets"
+nom = "Bases des gestionnaires de paquets"
+famille = "Système"
+chemins = ["/var/lib/dpkg", "/var/lib/rpm", "/var/lib/pacman", "/var/lib/apk", "/snap"]
+risque = "protege"
+c_est_quoi = "Ce que le système sait des logiciels installés (apt, dnf, pacman, apk, snap)."
+on_perd = "Le gestionnaire de paquets ne sait plus ce qui est installé."
+recuperer = "Désinstaller les logiciels avec leur gestionnaire, jamais à la main (S-13)."
+
+[[regle]]
+id = "lost-found"
+nom = "Fichiers récupérés par fsck"
+famille = "Système"
+chemins = ["/lost+found"]
+risque = "a-verifier"
+c_est_quoi = "Morceaux de fichiers retrouvés lors d'une réparation du disque."
+on_perd = "Des fragments de fichiers, en général inutilisables."

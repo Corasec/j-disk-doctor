@@ -220,7 +220,13 @@ impl Explorateur {
 
     /// Chemin complet de la ligne sélectionnée sur le disque.
     pub fn chemin_selection(&self) -> Option<PathBuf> {
-        match self.ligne_selectionnee()? {
+        self.chemin_de(self.ligne_selectionnee()?)
+    }
+
+    /// Chemin complet d'une ligne du niveau courant. Pour le résumé des
+    /// petits fichiers, c'est le dossier courant qui les contient.
+    pub fn chemin_de(&self, ligne: &Ligne) -> Option<PathBuf> {
+        match ligne {
             Ligne::Partition { chemin, .. } => Some(chemin.clone()),
             Ligne::Dossier(d) => Some(self.pile.last()?.chemin.join(&d.nom)),
             Ligne::Fichier(f) => Some(self.pile.last()?.chemin.join(&f.nom)),

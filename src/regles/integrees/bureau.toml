@@ -1,0 +1,58 @@
+# Caches du bureau et des applications. La spécification XDG réserve
+# ~/.cache aux données non essentielles.
+
+[[regle]]
+id = "cache-utilisateur"
+nom = "Caches des applications"
+famille = "Bureau"
+chemins = ["$XDG_CACHE_HOME"]
+risque = "regenerable"
+c_est_quoi = "Données non essentielles gardées par les applications pour aller plus vite (norme XDG)."
+on_perd = "Rien d'essentiel. Certaines applis retéléchargeront des données (modèles, paquets), ce qui peut être long."
+
+[[regle]]
+id = "miniatures"
+nom = "Miniatures"
+famille = "Bureau"
+chemins = ["$XDG_CACHE_HOME/thumbnails", "~/.thumbnails"]
+risque = "regenerable"
+c_est_quoi = "Aperçus des images et vidéos affichés par le gestionnaire de fichiers."
+on_perd = "Rien, les aperçus sont recréés en parcourant les dossiers."
+
+[[regle]]
+id = "electron-caches"
+nom = "Caches d'applis Electron et Chromium"
+famille = "Bureau"
+chemins = [
+    "$XDG_CONFIG_HOME/*/Cache",
+    "$XDG_CONFIG_HOME/*/Code Cache",
+    "$XDG_CONFIG_HOME/*/GPUCache",
+    "$XDG_CONFIG_HOME/*/DawnCache",
+    "$XDG_CONFIG_HOME/*/CachedData",
+    "$XDG_CONFIG_HOME/*/Service Worker/CacheStorage",
+    "$XDG_CONFIG_HOME/*/*/Cache",
+    "$XDG_CONFIG_HOME/*/*/Code Cache",
+    "$XDG_CONFIG_HOME/*/*/GPUCache",
+    "$XDG_CONFIG_HOME/*/*/Service Worker/CacheStorage",
+]
+risque = "regenerable"
+c_est_quoi = "Caches rangés dans ~/.config par les applis Electron (VS Code, Slack, Discord…) et les navigateurs Chromium."
+on_perd = "Rien, l'appli les recrée. Fermez-la avant."
+
+[[regle]]
+id = "config-utilisateur"
+nom = "Configuration des applications"
+famille = "Bureau"
+chemins = ["$XDG_CONFIG_HOME"]
+risque = "a-verifier"
+c_est_quoi = "Réglages de vos applications. Certaines y rangent aussi des caches, signalés à part."
+on_perd = "Vos réglages, les applis repartent de zéro."
+
+[[regle]]
+id = "flatpak-caches"
+nom = "Caches d'applis Flatpak et Snap"
+famille = "Bureau"
+chemins = ["~/.var/app/*/cache", "~/snap/*/common/.cache"]
+risque = "regenerable"
+c_est_quoi = "Le dossier de cache propre à chaque appli Flatpak ou Snap."
+on_perd = "Rien d'essentiel, l'appli le recrée."

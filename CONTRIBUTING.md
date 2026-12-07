@@ -63,8 +63,12 @@ src/
 ├── format.rs      tailles, nombres et durées à la française
 ├── index/         index SQLite du dernier scan complet
 │   ├── emplacement.rs où ranger l'index, et pour qui (XDG, sudo/doas/pkexec)
-│   ├── ecriture.rs    enregistrement avec remplacement d'un bloc (fichier temporaire puis renommage)
+│   ├── ecriture.rs    enregistrement : brouillon privé, copie sans suivre de lien, renommage
 │   └── lecture.rs     consultation en lecture seule
+├── regles/        ce que l'outil sait des dossiers connus (D-24, guide : docs/REGLES.md)
+│   ├── mod.rs         lecture et vérification des règles TOML, règle qui s'applique à un chemin
+│   ├── motif.rs       résolution de ~ et des variables XDG, motifs `*`
+│   └── integrees/     règles fournies (protege, navigateurs, dev, bureau), intégrées au binaire
 ├── scan/          scanner du disque
 │   ├── montages.rs    table des montages : quelles partitions scanner (D-20)
 │   ├── parcours.rs    parcours parallèle, lecture seule (D-19)
