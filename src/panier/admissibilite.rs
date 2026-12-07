@@ -10,7 +10,8 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use crate::regles::{Correspondance, Methode, Regle};
+use super::Identite;
+use crate::regles::{Correspondance, Methode, Regle, Regles};
 use crate::risque::Risque;
 
 /// La raison pour laquelle un élément ne peut pas aller au panier.
@@ -80,6 +81,37 @@ pub struct Contexte<'a> {
     pub regle: Option<Correspondance<'a>>,
     /// Une règle protégée qui désigne quelque chose à l'intérieur.
     pub protege_dedans: Option<&'a Regle>,
+}
+
+/// Ce qu'on propose d'ajouter au panier, quel que soit l'onglet d'où on vient
+/// (Explorateur, Gros fichiers, Caches).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Candidat {
+    pub chemin: PathBuf,
+    /// Identité notée au scan ; absente pour la ligne des petits fichiers.
+    pub identite: Option<Identite>,
+    pub taille: u64,
+    pub est_dossier: bool,
+    /// Identifiant du dossier dans l'index, pour y chercher les dépôts git.
+    pub id_dossier: Option<i64>,
+    pub est_partition: bool,
+    pub est_petits_fichiers: bool,
+}
+
+impl Candidat {
+    /// Le refus qui se décide sans toucher au disque (règles, nature).
+    pub fn refus_immediat(&self, regles: &Regles) -> Option<Refus> {
+        refus_immediat(&Contexte {
+            est_partition: self.est_partition,
+            est_petits_fichiers: self.est_petits_fichiers,
+            regle: regles.pour(&self.chemin),
+            protege_dedans: if self.est_dossier {
+                regles.protege_a_l_interieur(&self.chemin)
+            } else {
+                None
+            },
+        })
+    }
 }
 
 /// Le refus qui se décide sans toucher au disque, s'il y en a un.

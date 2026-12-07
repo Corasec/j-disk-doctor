@@ -61,6 +61,8 @@ src/
 ├── cli.rs         ligne de commande (clap) : `jdd`, `jdd scan [--privileged]`
 ├── risque.rs      niveaux de risque (● régén., ▲ vérif., ■ protégé), sans dépendance à l'interface
 ├── format.rs      tailles, nombres et durées à la française
+├── types.rs       nature d'un fichier d'après son extension (vidéo, archive, image disque…)
+├── caches.rs      caches présents : règles régénérables retrouvées dans l'index
 ├── journal.rs     journal des actions (journal.sqlite, privé), une ligne par élément traité
 ├── corbeille/     mise à la corbeille freedesktop, la seule partie qui déplace des fichiers
 │   ├── mod.rs         vérifications de dernière minute, .trashinfo, renommage sans écraser
@@ -96,6 +98,9 @@ src/
     ├── vue_explorateur.rs  dessin de l'Explorateur : fil d'Ariane, tableau, fiche
     ├── vue_panier.rs  fenêtres du panier, de confirmation, du compte rendu et de « libérer »
     ├── vue_corbeille.rs vue corbeille et sa confirmation
+    ├── curseur.rs     sélection et défilement communs aux listes
+    ├── gros_fichiers.rs, vue_gros_fichiers.rs  onglet Gros fichiers (état, dessin)
+    ├── onglet_caches.rs, vue_caches.rs          onglet Caches (état, dessin)
     ├── vue_journal.rs onglet Journal
     ├── theme.rs   couleurs (24 bits ou 256 couleurs selon COLORTERM) et styles
     └── aide.rs    contenu de l'onglet Aide

@@ -123,6 +123,13 @@ pub struct Regles {
     regles: Vec<Regle>,
 }
 
+impl Regle {
+    /// Les chemins de la règle, résolus pour cette machine.
+    pub fn motifs(&self) -> &[Motif] {
+        &self.motifs
+    }
+}
+
 impl Regles {
     /// Les règles fournies avec l'outil.
     pub fn integrees(env: &Environnement) -> Self {

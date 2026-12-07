@@ -20,6 +20,7 @@ use super::theme::Palette;
 use super::vue::ligne_cliquable;
 use super::zones::{Action, Cible, Zones};
 use crate::format;
+use crate::panier::admissibilite::Candidat;
 use crate::panier::{Etat, Panier};
 use crate::regles::{Correspondance, Methode, Regles};
 use crate::risque::Risque;
@@ -34,7 +35,7 @@ const LARGEUR_MARQUE: usize = 7;
 
 /// La case du panier d'une ligne.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Case {
+pub(super) enum Case {
     /// Ne peut pas aller au panier : pas de case.
     Aucune,
     Vide,
@@ -46,11 +47,7 @@ enum Case {
 /// Dessine l'Explorateur dans `zone` : le tableau à gauche, la fiche à droite
 /// (si l'écran est assez large).
 pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones) {
-    let largeur_fiche = match zone.width {
-        w if w >= 90 => 36,
-        w if w >= 72 => 30,
-        _ => 0,
-    };
+    let largeur_fiche = largeur_fiche(zone.width);
     let [liste, fiche] =
         Layout::horizontal([Constraint::Min(0), Constraint::Length(largeur_fiche)]).areas(zone);
 
@@ -170,14 +167,38 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
 /// La case du panier d'une ligne. Seules les vérifications rapides (règles)
 /// décident ici ; les droits et les dépôts git sont vérifiés à l'ajout.
 fn case_de(ex: &Explorateur, regles: &Regles, panier: &Panier, ligne: &Ligne) -> Case {
-    let Some(chemin) = ex.chemin_de(ligne) else {
-        return Case::Aucune;
-    };
-    match panier.etat(&chemin) {
+    match ex.candidat(ligne) {
+        Some(candidat) => case_pour(&candidat, regles, panier),
+        None => Case::Aucune,
+    }
+}
+
+/// La case du panier pour un élément proposé (commune aux onglets).
+pub(super) fn case_pour(candidat: &Candidat, regles: &Regles, panier: &Panier) -> Case {
+    match panier.etat(&candidat.chemin) {
         Etat::Coche => Case::Cochee,
         Etat::Couvert(_) => Case::Couverte,
-        Etat::Absent if ex.refus_immediat(ligne, regles).is_some() => Case::Aucune,
+        Etat::Absent if candidat.refus_immediat(regles).is_some() => Case::Aucune,
         Etat::Absent => Case::Vide,
+    }
+}
+
+/// La case dessinée : `[ ]`, `[x]`, ou rien si l'élément ne peut pas y aller.
+pub(super) fn span_case(case: Case, palette: Palette) -> Span<'static> {
+    match case {
+        Case::Aucune => Span::raw("   "),
+        Case::Vide => Span::styled("[ ]", Style::new().dim()),
+        Case::Cochee => Span::styled("[x]", Style::new().fg(palette.accent()).bold()),
+        Case::Couverte => Span::styled("[x]", Style::new().dim()),
+    }
+}
+
+/// Largeur de la fiche à droite selon la largeur disponible (0 : pas de fiche).
+pub(super) fn largeur_fiche(largeur: u16) -> u16 {
+    match largeur {
+        w if w >= 90 => 36,
+        w if w >= 72 => 30,
+        _ => 0,
     }
 }
 
@@ -250,15 +271,9 @@ fn cellules(
         (false, false) => "   ",
     };
 
-    let (texte_case, style_case) = match case {
-        Case::Aucune => ("   ", Style::new()),
-        Case::Vide => ("[ ]", Style::new().dim()),
-        Case::Cochee => ("[x]", Style::new().fg(palette.accent()).bold()),
-        Case::Couverte => ("[x]", Style::new().dim()),
-    };
     let mut spans = vec![
         Span::raw(" "),
-        Span::styled(texte_case, style_case),
+        span_case(case, palette),
         Span::raw(marque),
         Span::styled(
             ajuster(&ligne.nom(), largeur_nom(largeur, detaille)),
@@ -605,10 +620,20 @@ fn etat_panier(
     panier: &Panier,
     palette: Palette,
 ) -> Line<'static> {
-    let Some(chemin) = ex.chemin_de(ligne) else {
-        return Line::default();
-    };
-    match panier.etat(&chemin) {
+    match ex.candidat(ligne) {
+        Some(candidat) => etat_panier_pour(&candidat, regles, panier, palette),
+        None => Line::default(),
+    }
+}
+
+/// Où en est un élément proposé par rapport au panier (commun aux onglets).
+pub(super) fn etat_panier_pour(
+    candidat: &Candidat,
+    regles: &Regles,
+    panier: &Panier,
+    palette: Palette,
+) -> Line<'static> {
+    match panier.etat(&candidat.chemin) {
         Etat::Coche => Line::from(Span::styled(
             "[x] Dans le panier. Espace pour le retirer.",
             Style::new().fg(palette.accent()),
@@ -617,7 +642,7 @@ fn etat_panier(
             "[x] Partira avec {}, dans le panier.",
             format::nom_affichable(&parent.display().to_string())
         )),
-        Etat::Absent => match ex.refus_immediat(ligne, regles) {
+        Etat::Absent => match candidat.refus_immediat(regles) {
             Some(refus) => Line::from(Span::styled(
                 format!("Pas de panier : {}.", refus.explication()),
                 Style::new().dim(),
@@ -631,7 +656,11 @@ fn etat_panier(
 }
 
 /// Ce que dit la règle : une phrase en mode épuré, le détail sinon.
-fn lignes_regle(c: Correspondance, detaille: bool, palette: Palette) -> Vec<Line<'static>> {
+pub(super) fn lignes_regle(
+    c: Correspondance,
+    detaille: bool,
+    palette: Palette,
+) -> Vec<Line<'static>> {
     let r = c.regle;
     let mut risque = palette.span_risque(r.risque);
     risque.style = risque.style.add_modifier(Modifier::BOLD);
@@ -711,7 +740,7 @@ fn phrase(ligne: &Ligne, maintenant: i64) -> String {
 }
 
 /// Une date relative (`il y a 3 j`), ou `—` si inconnue.
-fn date(secondes: i64) -> String {
+pub(super) fn date(secondes: i64) -> String {
     if secondes > 0 {
         format::depuis(format::secondes_depuis(secondes))
     } else {
