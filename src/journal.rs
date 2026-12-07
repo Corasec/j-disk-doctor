@@ -18,7 +18,7 @@ const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS actions (
     id          INTEGER PRIMARY KEY,
     date        INTEGER NOT NULL,   -- secondes depuis 1970
-    action      TEXT NOT NULL,      -- « corbeille »
+    action      TEXT NOT NULL,      -- « corbeille », « suppression », « restauration »
     chemin      BLOB NOT NULL,      -- octets bruts du chemin
     taille      INTEGER NOT NULL,
     resultat    TEXT NOT NULL,      -- « fait » ou « refuse »
@@ -29,8 +29,9 @@ CREATE TABLE IF NOT EXISTS actions (
 /// Ce qu'est devenue une action.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Resultat {
-    /// Faite : l'élément est à cet endroit.
-    Fait { destination: PathBuf },
+    /// Faite. `destination` : où est l'élément maintenant (aucune pour une
+    /// suppression définitive).
+    Fait { destination: Option<PathBuf> },
     /// Pas faite, pour cette raison. Rien n'a bougé.
     Refuse { raison: String },
 }
@@ -69,9 +70,11 @@ impl Journal {
 
     pub fn noter(&self, entree: &Entree) -> anyhow::Result<()> {
         let (resultat, destination, detail) = match &entree.resultat {
-            Resultat::Fait { destination } => {
-                ("fait", Some(destination.as_os_str().as_bytes()), "")
-            }
+            Resultat::Fait { destination } => (
+                "fait",
+                destination.as_ref().map(|d| d.as_os_str().as_bytes()),
+                "",
+            ),
             Resultat::Refuse { raison } => ("refuse", None, raison.as_str()),
         };
         self.connexion.execute(
@@ -107,11 +110,12 @@ impl Journal {
                 action: r.get(1)?,
                 chemin: chemin(r.get(2)?),
                 taille: u64::try_from(r.get::<_, i64>(3)?).unwrap_or(0),
-                resultat: match (resultat.as_str(), destination) {
-                    ("fait", Some(d)) => Resultat::Fait {
-                        destination: chemin(d),
-                    },
-                    _ => Resultat::Refuse { raison: r.get(6)? },
+                resultat: if resultat == "fait" {
+                    Resultat::Fait {
+                        destination: destination.map(chemin),
+                    }
+                } else {
+                    Resultat::Refuse { raison: r.get(6)? }
                 },
             })
         })?;
@@ -135,7 +139,7 @@ mod tests {
             chemin: "/h/.cache/pip".into(),
             taille: 42,
             resultat: Resultat::Fait {
-                destination: "/h/.local/share/Trash/files/pip".into(),
+                destination: Some("/h/.local/share/Trash/files/pip".into()),
             },
         };
         let refuse = Entree {
@@ -147,10 +151,18 @@ mod tests {
             ..fait.clone()
         };
 
+        let supprime = Entree {
+            date: 102,
+            action: "suppression".into(),
+            resultat: Resultat::Fait { destination: None },
+            ..fait.clone()
+        };
+
         journal.noter(&fait).unwrap();
         journal.noter(&refuse).unwrap();
+        journal.noter(&supprime).unwrap();
 
-        assert_eq!(journal.dernieres(10).unwrap(), vec![refuse, fait]);
+        assert_eq!(journal.dernieres(10).unwrap(), vec![supprime, refuse, fait]);
     }
 
     #[test]

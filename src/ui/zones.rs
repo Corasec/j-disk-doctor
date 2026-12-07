@@ -62,6 +62,10 @@ pub enum Action {
     /// Renoncer : revenir au panier.
     AnnulerConfirmation,
     FermerCompteRendu,
+    /// Depuis le compte rendu : « Libérer l'espace maintenant… » (D-12).
+    Liberer,
+    ConfirmerLiberation,
+    AnnulerLiberation,
 }
 
 /// La liste des zones cliquables d'un écran.

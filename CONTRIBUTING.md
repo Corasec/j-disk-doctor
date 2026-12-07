@@ -66,7 +66,8 @@ src/
 │   ├── mod.rs         vérifications de dernière minute, .trashinfo, renommage sans écraser
 │   ├── emplacement.rs quelle corbeille (même partition, S-8), ouverte sans suivre les liens
 │   ├── verifications.rs identité, montages, programmes en cours (S-4, S-5, S-9)
-│   └── execution.rs   exécuter le panier élément par élément, compte rendu, journal
+│   ├── execution.rs   exécuter le panier élément par élément, compte rendu, « libérer » (D-12)
+│   └── vidage.rs      suppression définitive dans la corbeille, sans lien ni montage, bilan honnête (S-7)
 ├── index/         index SQLite du dernier scan complet
 │   ├── emplacement.rs où ranger l'index, et pour qui (XDG, sudo/doas/pkexec)
 │   ├── ecriture.rs    enregistrement : brouillon privé, copie sans suivre de lien, renommage

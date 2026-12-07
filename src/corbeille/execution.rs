@@ -2,7 +2,8 @@
 
 use std::path::PathBuf;
 
-use super::{Blocage, Contexte, mettre};
+use super::vidage::{self, Bilan};
+use super::{Blocage, Contexte, emplacement, mettre};
 use crate::journal::{Entree, Journal, Resultat};
 use crate::panier::Element;
 
@@ -49,7 +50,7 @@ pub fn executer(elements: &[Element], ctx: &Contexte, journal: &Journal) -> Comp
             taille: element.taille,
             resultat: match &resultat {
                 Ok(destination) => Resultat::Fait {
-                    destination: destination.clone(),
+                    destination: Some(destination.clone()),
                 },
                 Err(blocage) => Resultat::Refuse {
                     raison: blocage.explication(),
@@ -65,4 +66,71 @@ pub fn executer(elements: &[Element], ctx: &Contexte, journal: &Journal) -> Comp
         });
     }
     compte_rendu
+}
+
+/// Ce qu'a donné « Libérer l'espace maintenant ».
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Liberation {
+    /// Chaque élément et ce qu'il a rendu, ou pourquoi il est resté dans la corbeille.
+    pub issues: Vec<(Element, Result<Bilan, String>)>,
+    pub erreur_journal: Option<String>,
+}
+
+impl Liberation {
+    /// Le total rendu au disque.
+    pub fn total(&self) -> Bilan {
+        let mut total = Bilan::default();
+        for bilan in self.issues.iter().filter_map(|(_, r)| r.as_ref().ok()) {
+            total += *bilan;
+        }
+        total
+    }
+
+    pub fn nombre_echecs(&self) -> usize {
+        self.issues.iter().filter(|(_, r)| r.is_err()).count()
+    }
+}
+
+/// Supprime définitivement de la corbeille **les seuls éléments que cette
+/// exécution y a mis** (D-12), jamais le reste de la corbeille.
+pub fn liberer(compte_rendu: &CompteRendu, journal: &Journal) -> Liberation {
+    let mut liberation = Liberation::default();
+    for issue in &compte_rendu.issues {
+        let Ok(destination) = &issue.resultat else {
+            continue;
+        };
+        let resultat = supprimer_de_la_corbeille(destination, issue);
+        let entree = Entree {
+            date: crate::format::maintenant(),
+            action: "suppression".into(),
+            chemin: issue.element.chemin.clone(),
+            taille: issue.element.taille,
+            resultat: match &resultat {
+                Ok(_) => Resultat::Fait { destination: None },
+                Err(raison) => Resultat::Refuse {
+                    raison: raison.clone(),
+                },
+            },
+        };
+        if let Err(erreur) = journal.noter(&entree) {
+            liberation.erreur_journal = Some(format!("{erreur:#}"));
+        }
+        liberation.issues.push((issue.element.clone(), resultat));
+    }
+    liberation
+}
+
+/// `destination` est `<corbeille>/files/<nom>` : on retrouve la corbeille et le nom.
+fn supprimer_de_la_corbeille(
+    destination: &std::path::Path,
+    issue: &Issue,
+) -> Result<Bilan, String> {
+    let (Some(nom), Some(dossier)) = (
+        destination.file_name(),
+        destination.parent().and_then(std::path::Path::parent),
+    ) else {
+        return Err("emplacement dans la corbeille inconnu".into());
+    };
+    let corbeille = emplacement::ouvrir_existante(dossier, None).map_err(|e| format!("{e:#}"))?;
+    vidage::supprimer(&corbeille, nom, Some(issue.element.identite))
 }

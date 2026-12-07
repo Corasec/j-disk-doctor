@@ -127,6 +127,20 @@ pub(super) fn ouvrir_de_partition(racine: &Path) -> anyhow::Result<Corbeille> {
     finir(fd, dossier, Some(racine.to_path_buf()))
 }
 
+/// Ouvre une corbeille qui existe déjà, sans rien créer (pour la vider ou la
+/// lister). Mêmes garanties : pas de lien, et elle doit nous appartenir.
+pub fn ouvrir_existante(dossier: &Path, racine: Option<PathBuf>) -> anyhow::Result<Corbeille> {
+    let parent = dossier.parent().context("corbeille sans dossier parent")?;
+    let nom = dossier.file_name().context("corbeille sans nom")?;
+    let fd = ouvrir_a_nous(&ouvrir_dossier(parent)?, nom, dossier)?;
+    Ok(Corbeille {
+        fichiers: ouvrir_a_nous(&fd, OsStr::new("files"), &dossier.join("files"))?,
+        infos: ouvrir_a_nous(&fd, OsStr::new("info"), &dossier.join("info"))?,
+        dossier: dossier.to_path_buf(),
+        racine,
+    })
+}
+
 /// Ouvre (ou crée) `files/` et `info/`.
 fn finir(fd: OwnedFd, dossier: PathBuf, racine: Option<PathBuf>) -> anyhow::Result<Corbeille> {
     let fichiers = ouvrir_ou_creer(&fd, OsStr::new("files"), &dossier.join("files"))?;
@@ -157,6 +171,12 @@ fn ouvrir_ou_creer(parent: &impl AsFd, nom: &OsStr, affiche: &Path) -> anyhow::R
             return Err(e).with_context(|| format!("création de {} impossible", affiche.display()));
         }
     }
+    ouvrir_a_nous(parent, nom, affiche)
+}
+
+/// Ouvre le sous-dossier `nom` de `parent` sans suivre de lien, et vérifie
+/// qu'il nous appartient.
+fn ouvrir_a_nous(parent: &impl AsFd, nom: &OsStr, affiche: &Path) -> anyhow::Result<OwnedFd> {
     let fd = rustix::fs::openat(
         parent,
         nom,

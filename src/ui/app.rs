@@ -16,7 +16,7 @@ use super::tache_scan::TacheScan;
 use super::theme::Palette;
 use super::zones::{Action, Cible, Zones};
 use crate::corbeille::Contexte;
-use crate::corbeille::execution::{self, CompteRendu};
+use crate::corbeille::execution::{self, CompteRendu, Liberation};
 use crate::format;
 use crate::index::emplacement::{self, Destination};
 use crate::index::{Index, Resume};
@@ -84,6 +84,14 @@ pub enum Fenetre {
     },
     /// Ce qu'a donné l'exécution, élément par élément.
     CompteRendu(CompteRendu),
+    /// « Supprimer définitivement de la corbeille ce qu'on vient d'y mettre ? »
+    /// (D-12). On garde le compte rendu pour y revenir si on annule.
+    ConfirmerLiberation {
+        compte_rendu: CompteRendu,
+        confirmer_choisi: bool,
+    },
+    /// L'espace rendu au disque.
+    Liberation(Liberation),
 }
 
 /// Réglages de l'application.
@@ -322,7 +330,22 @@ impl App {
                 KeyCode::Enter | KeyCode::Esc => self.fenetre = Some(Fenetre::Panier),
                 _ => {}
             },
-            Some(Fenetre::CompteRendu(_)) => {
+            Some(Fenetre::CompteRendu(_)) => match code {
+                KeyCode::Char('l') => self.demander_liberation(),
+                KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q') => self.fenetre = None,
+                _ => {}
+            },
+            Some(Fenetre::ConfirmerLiberation {
+                confirmer_choisi, ..
+            }) => match code {
+                KeyCode::Tab | KeyCode::BackTab | KeyCode::Left | KeyCode::Right => {
+                    *confirmer_choisi = !*confirmer_choisi;
+                }
+                KeyCode::Enter if *confirmer_choisi => self.liberer(),
+                KeyCode::Enter | KeyCode::Esc => self.annuler_liberation(),
+                _ => {}
+            },
+            Some(Fenetre::Liberation(_)) => {
                 if matches!(code, KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q')) {
                     self.fenetre = None;
                 }
@@ -516,6 +539,51 @@ impl App {
         self.fenetre = Some(Fenetre::CompteRendu(compte_rendu));
     }
 
+    /// Depuis le compte rendu : demander confirmation avant de supprimer
+    /// définitivement ce qui vient d'aller à la corbeille.
+    fn demander_liberation(&mut self) {
+        // `take()` sort la valeur de l'`Option` et y laisse `None` : on peut
+        // ainsi déplacer le compte rendu dans la nouvelle fenêtre sans copie.
+        match self.fenetre.take() {
+            Some(Fenetre::CompteRendu(compte_rendu)) if compte_rendu.reussis().count() > 0 => {
+                self.fenetre = Some(Fenetre::ConfirmerLiberation {
+                    compte_rendu,
+                    confirmer_choisi: false,
+                });
+            }
+            autre => self.fenetre = autre,
+        }
+    }
+
+    fn annuler_liberation(&mut self) {
+        if let Some(Fenetre::ConfirmerLiberation { compte_rendu, .. }) = self.fenetre.take() {
+            self.fenetre = Some(Fenetre::CompteRendu(compte_rendu));
+        }
+    }
+
+    /// Confirmé : supprime de la corbeille les seuls éléments de cette exécution.
+    pub fn liberer(&mut self) {
+        let Some(Fenetre::ConfirmerLiberation { compte_rendu, .. }) = self.fenetre.take() else {
+            return;
+        };
+        let journal = match self.ouvrir_journal() {
+            Ok(journal) => journal,
+            Err(erreur) => {
+                self.fenetre = Some(Fenetre::CompteRendu(compte_rendu));
+                self.message = Some(format!(
+                    "Journal inaccessible, rien n'a été fait : {erreur:#}"
+                ));
+                return;
+            }
+        };
+        let liberation = execution::liberer(&compte_rendu, &journal);
+        self.message = Some(format!(
+            "Espace libéré : {}.",
+            format::taille(liberation.total().liberes)
+        ));
+        self.fenetre = Some(Fenetre::Liberation(liberation));
+    }
+
     fn ouvrir_journal(&self) -> anyhow::Result<Journal> {
         let config = self
             .config
@@ -581,7 +649,15 @@ impl App {
                 cible,
                 Cible::Action(Action::Confirmer | Action::AnnulerConfirmation)
             ),
-            Some(Fenetre::CompteRendu(_)) => {
+            Some(Fenetre::CompteRendu(_)) => matches!(
+                cible,
+                Cible::Action(Action::FermerCompteRendu | Action::Liberer)
+            ),
+            Some(Fenetre::ConfirmerLiberation { .. }) => matches!(
+                cible,
+                Cible::Action(Action::ConfirmerLiberation | Action::AnnulerLiberation)
+            ),
+            Some(Fenetre::Liberation(_)) => {
                 matches!(cible, Cible::Action(Action::FermerCompteRendu))
             }
         };
@@ -627,6 +703,9 @@ impl App {
             Cible::Action(Action::BasculerPanier) => self.basculer_panier(),
             Cible::Action(Action::FermerPanier | Action::FermerCompteRendu) => self.fenetre = None,
             Cible::Action(Action::Confirmer) => self.confirmer(),
+            Cible::Action(Action::Liberer) => self.demander_liberation(),
+            Cible::Action(Action::ConfirmerLiberation) => self.liberer(),
+            Cible::Action(Action::AnnulerLiberation) => self.annuler_liberation(),
             Cible::Action(Action::AnnulerConfirmation) => self.fenetre = Some(Fenetre::Panier),
             Cible::Action(Action::RetirerDuPanier) => self.retirer_du_panier(),
             Cible::Action(Action::ViderPanier) => {

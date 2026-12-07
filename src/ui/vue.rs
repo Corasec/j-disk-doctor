@@ -365,7 +365,15 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
                 ("Entrée", "valider"),
                 ("Échap", "revenir au panier"),
             ],
-            Fenetre::CompteRendu(_) => &[("Entrée", "fermer")],
+            Fenetre::CompteRendu(_) => {
+                &[("l", "libérer l'espace maintenant"), ("Entrée", "fermer")]
+            }
+            Fenetre::ConfirmerLiberation { .. } => &[
+                ("Tab", "changer de bouton"),
+                ("Entrée", "valider"),
+                ("Échap", "revenir au compte rendu"),
+            ],
+            Fenetre::Liberation(_) => &[("Entrée", "fermer")],
         };
         for (i, (touche, description)) in touches.iter().enumerate() {
             if i > 0 {

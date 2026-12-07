@@ -13,7 +13,7 @@ use super::app::{App, Fenetre};
 use super::vue::ligne_cliquable;
 use super::vue_explorateur::ajuster;
 use super::zones::{Action, Cible, Zones};
-use crate::corbeille::execution::CompteRendu;
+use crate::corbeille::execution::{CompteRendu, Liberation};
 use crate::format;
 use crate::panier::Element;
 use crate::regles::Environnement;
@@ -40,6 +40,27 @@ pub fn dessiner_fenetre(frame: &mut Frame, ecran: Rect, app: &App, zones: &mut Z
         Some(Fenetre::CompteRendu(compte_rendu)) => {
             if let Some(interieur) = cadre(frame, centrer(ecran, 96, 80), " Compte rendu ") {
                 dessiner_compte_rendu(frame, interieur, app, compte_rendu, zones);
+            }
+        }
+        Some(Fenetre::ConfirmerLiberation {
+            compte_rendu,
+            confirmer_choisi,
+        }) => {
+            if let Some(interieur) = cadre(frame, centrer_fixe(ecran, 72, 11), " Libérer l'espace ")
+            {
+                dessiner_confirmer_liberation(
+                    frame,
+                    interieur,
+                    app,
+                    compte_rendu,
+                    *confirmer_choisi,
+                    zones,
+                );
+            }
+        }
+        Some(Fenetre::Liberation(liberation)) => {
+            if let Some(interieur) = cadre(frame, centrer(ecran, 96, 80), " Espace libéré ") {
+                dessiner_liberation(frame, interieur, app, liberation, zones);
             }
         }
         None => {}
@@ -301,6 +322,123 @@ fn dessiner_compte_rendu(
         Style::new().dim(),
     )));
 
+    let [texte, boutons] =
+        Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(interieur);
+    frame.render_widget(Paragraph::new(lignes).wrap(Wrap { trim: false }), texte);
+    let mut morceaux = vec![(Span::raw(" "), None)];
+    if reussis > 0 {
+        morceaux.push(bouton(
+            app,
+            "Libérer l'espace maintenant…",
+            Action::Liberer,
+            false,
+        ));
+        morceaux.push((Span::raw("  "), None));
+    }
+    morceaux.push(bouton(
+        app,
+        "Fermer",
+        Action::FermerCompteRendu,
+        reussis == 0,
+    ));
+    ligne_cliquable(frame, boutons, morceaux, zones);
+}
+
+/// « Supprimer définitivement ce qu'on vient de mettre à la corbeille ? »
+fn dessiner_confirmer_liberation(
+    frame: &mut Frame,
+    interieur: Rect,
+    app: &App,
+    compte_rendu: &CompteRendu,
+    confirmer_choisi: bool,
+    zones: &mut Zones,
+) {
+    let nombre = compte_rendu.reussis().count();
+    let lignes = vec![
+        Line::from(Span::styled(
+            format!(
+                " Supprimer définitivement {nombre} élément{} ({}) de la corbeille ?",
+                if nombre > 1 { "s" } else { "" },
+                format::taille(compte_rendu.taille_deplacee())
+            ),
+            Style::new().bold(),
+        )),
+        Line::default(),
+        Line::from(" Seulement ce que vous venez d'y mettre : le reste n'est pas touché."),
+        Line::from(Span::styled(
+            " Ils ne seront plus récupérables.",
+            Style::new().fg(app.palette.couleur_risque(crate::risque::Risque::AVerifier)),
+        )),
+    ];
+    let [texte, boutons] =
+        Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(interieur);
+    frame.render_widget(Paragraph::new(lignes).wrap(Wrap { trim: false }), texte);
+    ligne_cliquable(
+        frame,
+        boutons,
+        vec![
+            (Span::raw(" "), None),
+            bouton(app, "Annuler", Action::AnnulerLiberation, !confirmer_choisi),
+            (Span::raw("  "), None),
+            bouton(
+                app,
+                "Supprimer définitivement",
+                Action::ConfirmerLiberation,
+                confirmer_choisi,
+            ),
+        ],
+        zones,
+    );
+}
+
+/// L'espace rendu, dit honnêtement (S-7).
+fn dessiner_liberation(
+    frame: &mut Frame,
+    interieur: Rect,
+    app: &App,
+    liberation: &Liberation,
+    zones: &mut Zones,
+) {
+    let total = liberation.total();
+    let attention = Style::new().fg(app.palette.couleur_risque(crate::risque::Risque::AVerifier));
+    let mut lignes = vec![
+        Line::from(Span::styled(
+            format!(
+                " Espace rendu au disque : {}",
+                format::taille(total.liberes)
+            ),
+            Style::new().bold(),
+        )),
+        Line::default(),
+    ];
+    if total.partages > 0 {
+        lignes.push(Line::from(format!(
+            " {} non libérés : ces fichiers ont d'autres noms ailleurs (liens physiques).",
+            format::taille(total.partages)
+        )));
+    }
+    if total.instantanes_possibles {
+        lignes.push(Line::from(
+            " Disque btrfs ou ZFS : si un instantané contient ces fichiers, l'espace ne \
+             reviendra qu'une fois l'instantané supprimé.",
+        ));
+    }
+    let home = Environnement::actuel().map(|e| e.home);
+    for (element, resultat) in &liberation.issues {
+        if let Err(raison) = resultat {
+            let chemin = format::nom_affichable(&abreger(&element.chemin, home.as_deref()));
+            lignes.push(Line::from(vec![
+                Span::styled(" ✗ ", attention),
+                Span::raw(format!("{chemin} : {raison} (resté dans la corbeille)")),
+            ]));
+        }
+    }
+    if let Some(erreur) = &liberation.erreur_journal {
+        lignes.push(Line::from(Span::styled(
+            format!(" ⚠ Journal incomplet : {erreur}"),
+            attention,
+        )));
+    }
     let [texte, boutons] =
         Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(interieur);
     frame.render_widget(Paragraph::new(lignes).wrap(Wrap { trim: false }), texte);

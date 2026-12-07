@@ -11,6 +11,7 @@
 pub mod emplacement;
 pub mod execution;
 pub mod verifications;
+pub mod vidage;
 
 use std::ffi::{OsStr, OsString};
 use std::io::Write;
