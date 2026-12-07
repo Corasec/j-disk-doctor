@@ -2,7 +2,7 @@
 
 Ce guide explique comment installer l'environnement de développement, compiler, tester et proposer des changements.
 
-> **État actuel :** le cadrage est terminé et le code n'est pas encore commencé. Les commandes `cargo` ci-dessous s'appliquent dès que le squelette du projet existe (tâche E0-6 du [backlog](docs/BACKLOG.md)).
+> **État actuel :** squelette en place. `jdd` ouvre une interface vide avec les onglets, et `jdd scan` n'est pas encore implémenté. Voir le [backlog](docs/BACKLOG.md).
 
 ## Comprendre le projet d'abord
 
@@ -52,6 +52,23 @@ cargo build --release       # binaire optimisé : target/release/jdd
 cargo install --path .      # installe jdd dans ~/.cargo/bin
 ```
 
+## Organisation du code
+
+```
+src/
+├── main.rs        point d'entrée du binaire `jdd` : lit la ligne de commande et délègue
+├── lib.rs         déclare les modules (utilisables aussi par les tests de tests/)
+├── cli.rs         ligne de commande (clap) : `jdd`, `jdd scan [--privileged]`
+├── scan/          scanner du disque
+└── ui/            interface terminal (Ratatui)
+    ├── onglet.rs  liste des onglets, touches associées
+    ├── app.rs     état de l'interface et réaction aux touches (testable sans terminal)
+    └── vue.rs     dessin de l'écran à partir de l'état
+tests/             tests d'intégration
+```
+
+Principe : l'**état** (`app.rs`) est séparé du **dessin** (`vue.rs`). Le comportement se teste sans terminal, et le dessin se teste dans un faux terminal (`ratatui::backend::TestBackend`).
+
 ## Utilisation prévue
 
 | Commande | Rôle |
@@ -66,7 +83,7 @@ L'interface ne doit **jamais** être lancée en root (décision D-11).
 
 ```bash
 cargo fmt                       # formate le code
-cargo clippy -- -D warnings     # analyse ; aucun avertissement toléré
+cargo clippy --all-targets -- -D warnings   # analyse, tests compris ; aucun avertissement toléré
 cargo test                      # tests
 ```
 

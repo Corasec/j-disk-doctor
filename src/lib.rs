@@ -1,0 +1,11 @@
+//! J Disk Doctor : comprendre, nettoyer et sauvegarder une machine Linux de développeur.
+//!
+//! Le code est organisé en bibliothèque (`lib.rs`) + un petit binaire (`main.rs`).
+//! Intérêt : les tests d'intégration du dossier `tests/` peuvent utiliser
+//! directement les modules déclarés ici.
+
+// `pub mod x;` déclare un module : Rust cherche son code dans `src/x.rs`
+// ou `src/x/mod.rs`. `pub` le rend visible hors de la bibliothèque.
+pub mod cli;
+pub mod scan;
+pub mod ui;

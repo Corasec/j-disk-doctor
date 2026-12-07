@@ -19,9 +19,9 @@ Application terminal (Rust + Ratatui, pilotable à la souris) pour **comprendre,
 
 ## État
 
-🟡 **Cadrage terminé, code non commencé.** Stack choisie : **Rust + Ratatui**.
+🟡 **Jalon M1 en cours.** Le squelette est en place : `jdd` ouvre une interface vide avec ses onglets. Stack : **Rust + Ratatui**.
 
-## Installation rapide (dès que le code existe)
+## Installation rapide
 
 ```bash
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y   # Rust
