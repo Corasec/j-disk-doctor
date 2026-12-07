@@ -14,6 +14,7 @@ use super::aide;
 use super::app::App;
 use super::onglet::Onglet;
 use super::vue_explorateur;
+use super::vue_panier;
 use super::zones::{Action, Cible, Zones};
 use crate::format;
 
@@ -30,11 +31,17 @@ pub fn dessiner(frame: &mut Frame, app: &mut App) {
 
     let mut zones = Zones::default();
 
-    dessiner_titre(frame, titre, app);
+    dessiner_titre(frame, titre, app, &mut zones);
     dessiner_onglets(frame, onglets, app, &mut zones);
     zones.ajouter(contenu, Cible::Contenu);
     dessiner_contenu(frame, contenu, app, &mut zones);
     dessiner_bas(frame, bas, app, &mut zones);
+
+    // La fenêtre du panier, par-dessus tout le reste. Ses zones, ajoutées en
+    // dernier, passent devant celles de l'écran.
+    if app.panier_ouvert {
+        vue_panier::dessiner(frame, frame.area(), app, &mut zones);
+    }
 
     app.zones = zones;
 }
@@ -69,7 +76,7 @@ pub(super) fn ligne_cliquable(
     frame.render_widget(Line::from(spans), zone);
 }
 
-fn dessiner_titre(frame: &mut Frame, zone: Rect, app: &App) {
+fn dessiner_titre(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
     let etat = if let Some(scan) = &app.scan {
         match scan.avancement() {
             Some(a) => format!("· scan en cours ≈ {:.0} %", a * 100.0),
@@ -84,11 +91,39 @@ fn dessiner_titre(frame: &mut Frame, zone: Rect, app: &App) {
     } else {
         "· aucun scan pour l'instant".to_string()
     };
+    // À droite, le panier, toujours visible (cliquable pour l'ouvrir).
+    let libelle_panier = if app.panier.is_empty() {
+        " Panier vide ".to_string()
+    } else {
+        format!(
+            " Panier : {} ({}) ",
+            format::taille(app.panier.total()),
+            app.panier.len()
+        )
+    };
+    let cible = Cible::Action(Action::OuvrirPanier);
+    let style_panier = if app.survol == Some(cible) {
+        app.palette.survol()
+    } else if app.panier.is_empty() {
+        Style::new().dim()
+    } else {
+        app.palette.touche()
+    };
+    let largeur_panier = u16::try_from(Span::raw(libelle_panier.as_str()).width()).unwrap_or(0);
+    let [gauche, droite] =
+        Layout::horizontal([Constraint::Min(0), Constraint::Length(largeur_panier)]).areas(zone);
+
     let titre = Line::from(vec![
         Span::styled(" J Disk Doctor ", Style::new().bold()),
         Span::styled(etat, Style::new().dim()),
     ]);
-    frame.render_widget(titre, zone);
+    frame.render_widget(titre, gauche);
+    ligne_cliquable(
+        frame,
+        droite,
+        vec![(Span::styled(libelle_panier, style_panier), Some(cible))],
+        zones,
+    );
 }
 
 /// Une ligne d'un panneau (accueil, scan en cours).
@@ -328,16 +363,15 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
         actions.extend([
             ("Entrée", "ouvrir".to_string(), Action::Ouvrir),
             ("Retour", "remonter".to_string(), Action::Remonter),
-            (
-                "s",
-                format!("tri : {}", app.explorateur.tri.libelle()),
-                Action::TriSuivant,
-            ),
+            ("Espace", "panier".to_string(), Action::BasculerPanier),
+            ("s", "tri".to_string(), Action::TriSuivant),
             ("d", mode.to_string(), Action::Details),
         ]);
     }
     if app.scan.is_some() {
         actions.push(("Échap", "annuler le scan".to_string(), Action::AnnulerScan));
+    } else if explorateur {
+        actions.push(("r", "scan".to_string(), Action::LancerScan));
     } else {
         actions.push(("r", "scanner".to_string(), Action::LancerScan));
     }

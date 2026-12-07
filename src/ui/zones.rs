@@ -25,6 +25,12 @@ pub enum Cible {
     Fil(usize),
     /// Un en-tête de colonne : trier selon cette colonne.
     Colonne(Tri),
+    /// La case `[ ]` d'une ligne du tableau : ajouter ou retirer du panier.
+    Case(usize),
+    /// Une ligne de la fenêtre du panier.
+    LignePanier(usize),
+    /// Le fond derrière une fenêtre : un clic dessus ne fait rien.
+    Fond,
 }
 
 /// Les actions déclenchables depuis la barre du bas.
@@ -42,6 +48,15 @@ pub enum Action {
     TriSuivant,
     /// Basculer entre mode épuré et mode détaillé.
     Details,
+    /// Ajouter au panier la ligne sélectionnée, ou l'en retirer.
+    BasculerPanier,
+    OuvrirPanier,
+    FermerPanier,
+    /// Retirer du panier l'élément sélectionné dans sa fenêtre.
+    RetirerDuPanier,
+    ViderPanier,
+    /// Passer à la confirmation (exécution : prochaine étape).
+    Executer,
 }
 
 /// La liste des zones cliquables d'un écran.

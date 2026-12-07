@@ -47,10 +47,17 @@ const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
-        "Panier (à venir)",
+        "Panier",
         &[
-            ("Espace", "ajouter ou retirer l'élément du panier"),
-            ("p", "ouvrir le panier pour revoir et confirmer"),
+            (
+                "Espace",
+                "ajouter ou retirer l'élément du panier (ou clic sur [ ])",
+            ),
+            (
+                "p",
+                "ouvrir le panier (ou clic sur « Panier » dans le titre)",
+            ),
+            ("Échap", "fermer le panier"),
         ],
     ),
     ("Affichage (à venir)", &[("/", "filtrer")]),

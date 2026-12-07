@@ -372,3 +372,31 @@ fn un_dossier_d_index_qui_est_un_lien_est_refuse() {
         "rien écrit"
     );
 }
+
+// --- Dépôts git ----------------------------------------------------------------
+
+#[test]
+fn les_depots_git_d_un_dossier_sont_retrouves_dans_l_index() {
+    // Préparer : deux dépôts (dont un imbriqué) et un dossier ordinaire
+    let tmp = TempDir::new().unwrap();
+    fs::create_dir_all(tmp.path().join("projets/app/.git/objects")).unwrap();
+    fs::create_dir_all(tmp.path().join("projets/app/vendor/lib/.git")).unwrap();
+    fs::create_dir_all(tmp.path().join("projets/notes")).unwrap();
+    let rapport = scanner(tmp.path(), &Options::default(), &Progression::default()).unwrap();
+    let donnees = TempDir::new().unwrap();
+    let index = Index::ouvrir(&enregistrer_rapport(&rapport, donnees.path())).unwrap();
+    let racine = index.racines().unwrap()[0].dossier.id;
+
+    // Agir
+    let mut depots = index.depots_git(racine).unwrap();
+    depots.sort();
+
+    // Vérifier
+    assert_eq!(
+        depots,
+        [
+            tmp.path().join("projets/app"),
+            tmp.path().join("projets/app/vendor/lib")
+        ]
+    );
+}

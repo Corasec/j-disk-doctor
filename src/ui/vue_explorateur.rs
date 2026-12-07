@@ -20,6 +20,7 @@ use super::theme::Palette;
 use super::vue::ligne_cliquable;
 use super::zones::{Action, Cible, Zones};
 use crate::format;
+use crate::panier::{Etat, Panier};
 use crate::regles::{Correspondance, Methode, Regles};
 use crate::risque::Risque;
 
@@ -28,8 +29,19 @@ const LARGEUR_BARRE: usize = 16;
 const LARGEUR_FICHIERS: usize = 6;
 const LARGEUR_RECENT: usize = 7;
 const LARGEUR_RISQUE: usize = 11;
-/// Marge gauche et symbole `▸ ` devant le nom.
-const LARGEUR_MARQUE: usize = 3;
+/// Marge, case du panier `[ ]`, puis alerte et symbole `▸ ` devant le nom.
+const LARGEUR_MARQUE: usize = 7;
+
+/// La case du panier d'une ligne.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Case {
+    /// Ne peut pas aller au panier : pas de case.
+    Aucune,
+    Vide,
+    Cochee,
+    /// Un dossier parent est dans le panier : elle partira avec lui.
+    Couverte,
+}
 
 /// Dessine l'Explorateur dans `zone` : le tableau à gauche, la fiche à droite
 /// (si l'écran est assez large).
@@ -44,7 +56,14 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
 
     dessiner_liste(frame, liste, app, zones);
     if largeur_fiche > 0 {
-        dessiner_fiche(frame, fiche, &app.explorateur, &app.regles, app.palette);
+        dessiner_fiche(
+            frame,
+            fiche,
+            &app.explorateur,
+            &app.regles,
+            &app.panier,
+            app.palette,
+        );
     }
 }
 
@@ -58,6 +77,7 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
     // car il voit qu'ils ne se chevauchent pas.
     let message = &app.message;
     let regles = &app.regles;
+    let panier = &app.panier;
     let ex = &mut app.explorateur;
 
     let mut cadre = Block::bordered().title(" Explorer ");
@@ -107,9 +127,14 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
         return;
     }
 
-    let plus_gros = ex.lignes.iter().map(Ligne::taille).max().unwrap_or(0);
-    let maintenant = format::maintenant();
     let largeur = usize::from(corps.width);
+    let tableau = Tableau {
+        largeur,
+        detaille: ex.detaille,
+        plus_gros: ex.lignes.iter().map(Ligne::taille).max().unwrap_or(0),
+        maintenant: format::maintenant(),
+        palette,
+    };
 
     // `skip` saute les lignes défilées, `take` s'arrête au bas de l'écran.
     for (i, ligne) in ex
@@ -124,15 +149,8 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
         let cible = Cible::Ligne(i);
 
         let risque = risque_de(ex, regles, ligne);
-        let spans = cellules(
-            ligne,
-            risque,
-            largeur,
-            ex.detaille,
-            plus_gros,
-            maintenant,
-            palette,
-        );
+        let case = case_de(ex, regles, panier, ligne);
+        let spans = cellules(ligne, case, risque, &tableau);
         let style = if i == ex.selection {
             palette.selection()
         } else if survol == Some(cible) {
@@ -142,6 +160,24 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
         };
         frame.render_widget(Line::from(spans).style(style), rect);
         zones.ajouter(rect, cible);
+        if case != Case::Aucune {
+            // La case elle-même, ajoutée après la ligne pour passer devant.
+            zones.ajouter(Rect::new(rect.x + 1, y, 3, 1), Cible::Case(i));
+        }
+    }
+}
+
+/// La case du panier d'une ligne. Seules les vérifications rapides (règles)
+/// décident ici ; les droits et les dépôts git sont vérifiés à l'ajout.
+fn case_de(ex: &Explorateur, regles: &Regles, panier: &Panier, ligne: &Ligne) -> Case {
+    let Some(chemin) = ex.chemin_de(ligne) else {
+        return Case::Aucune;
+    };
+    match panier.etat(&chemin) {
+        Etat::Coche => Case::Cochee,
+        Etat::Couvert(_) => Case::Couverte,
+        Etat::Absent if ex.refus_immediat(ligne, regles).is_some() => Case::Aucune,
+        Etat::Absent => Case::Vide,
     }
 }
 
@@ -171,15 +207,31 @@ fn largeur_nom(largeur: usize, detaille: bool) -> usize {
 }
 
 /// Les cellules d'une ligne du tableau.
-fn cellules(
-    ligne: &Ligne,
-    risque: Option<Correspondance>,
+/// Ce qui vaut pour toutes les lignes du tableau.
+#[derive(Clone, Copy)]
+struct Tableau {
     largeur: usize,
     detaille: bool,
+    /// Taille de la plus grosse ligne (pour les barres de proportion).
     plus_gros: u64,
     maintenant: i64,
     palette: Palette,
+}
+
+fn cellules(
+    ligne: &Ligne,
+    case: Case,
+    risque: Option<Correspondance>,
+    tableau: &Tableau,
 ) -> Vec<Span<'static>> {
+    // On « déstructure » la structure : chaque champ devient une variable locale.
+    let Tableau {
+        largeur,
+        detaille,
+        plus_gros,
+        maintenant,
+        palette,
+    } = *tableau;
     let attenue = matches!(ligne, Ligne::PetitsFichiers(_));
     let style_nom = if attenue {
         Style::new().dim()
@@ -198,7 +250,15 @@ fn cellules(
         (false, false) => "   ",
     };
 
+    let (texte_case, style_case) = match case {
+        Case::Aucune => ("   ", Style::new()),
+        Case::Vide => ("[ ]", Style::new().dim()),
+        Case::Cochee => ("[x]", Style::new().fg(palette.accent()).bold()),
+        Case::Couverte => ("[x]", Style::new().dim()),
+    };
     let mut spans = vec![
+        Span::raw(" "),
+        Span::styled(texte_case, style_case),
         Span::raw(marque),
         Span::styled(
             ajuster(&ligne.nom(), largeur_nom(largeur, detaille)),
@@ -395,6 +455,7 @@ fn dessiner_fiche(
     zone: Rect,
     ex: &Explorateur,
     regles: &Regles,
+    panier: &Panier,
     palette: Palette,
 ) {
     let cadre = Block::bordered()
@@ -402,7 +463,12 @@ fn dessiner_fiche(
         .padding(Padding::horizontal(1));
     let largeur = usize::from(cadre.inner(zone).width);
     let lignes = match ex.ligne_selectionnee() {
-        Some(ligne) => lignes_fiche(ex, ligne, largeur, regles, palette),
+        Some(ligne) => {
+            let mut lignes = lignes_fiche(ex, ligne, largeur, regles, palette);
+            lignes.push(Line::default());
+            lignes.push(etat_panier(ex, ligne, regles, panier, palette));
+            lignes
+        }
         None => Vec::new(),
     };
     let texte = Paragraph::new(lignes)
@@ -529,6 +595,39 @@ pub fn lignes_fiche(
         ));
     }
     lignes
+}
+
+/// Où en est l'élément par rapport au panier, en une ligne.
+fn etat_panier(
+    ex: &Explorateur,
+    ligne: &Ligne,
+    regles: &Regles,
+    panier: &Panier,
+    palette: Palette,
+) -> Line<'static> {
+    let Some(chemin) = ex.chemin_de(ligne) else {
+        return Line::default();
+    };
+    match panier.etat(&chemin) {
+        Etat::Coche => Line::from(Span::styled(
+            "[x] Dans le panier. Espace pour le retirer.",
+            Style::new().fg(palette.accent()),
+        )),
+        Etat::Couvert(parent) => Line::from(format!(
+            "[x] Partira avec {}, dans le panier.",
+            format::nom_affichable(&parent.display().to_string())
+        )),
+        Etat::Absent => match ex.refus_immediat(ligne, regles) {
+            Some(refus) => Line::from(Span::styled(
+                format!("Pas de panier : {}.", refus.explication()),
+                Style::new().dim(),
+            )),
+            None => Line::from(Span::styled(
+                "Espace : ajouter au panier.",
+                Style::new().dim(),
+            )),
+        },
+    }
 }
 
 /// Ce que dit la règle : une phrase en mode épuré, le détail sinon.

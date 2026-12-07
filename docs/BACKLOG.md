@@ -75,10 +75,10 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 
 | ID | Tâche | Prio | Statut |
 |---|---|---|---|
-| E4-1 | Panier global avec total récupérable, en mémoire pour la session (D-27) | P0 | ⬜ |
+| E4-1 | Panier global avec total récupérable, en mémoire pour la session (D-27) | P0 | ✅ cases, total dans le titre, fenêtre ; exécution avec E4-2 |
 | E4-2 | Mise à la corbeille (spec freedesktop) | P0 | ⬜ |
-| E4-3 | Chemins protégés (`~/.ssh`, `~/.gnupg`, chemins système critiques…) | P0 | ⬜ |
-| E4-4 | Protection des dépôts git avec travail non commité / non poussé | P0 | ⬜ |
+| E4-3 | Chemins protégés (`~/.ssh`, `~/.gnupg`, chemins système critiques…) | P0 | ✅ par les règles `protege` ; refusés au panier, ainsi que les dossiers qui en contiennent |
+| E4-4 | Protection des dépôts git avec travail non commité / non poussé | P0 | ✅ modifications, fichiers non suivis, stash, branche jamais poussée, commits non poussés ; git lancé en lecture seule |
 | E4-5 | Journal des actions | P0 | ⬜ |
 | E4-9 | Refuser de lancer l'interface en root (D-11) ; seul `jdd scan --privileged` y est autorisé | P0 | ✅ |
 | E4-10 | Index privé et écriture sans suivre de lien (S-2, S-3) | P0 | ✅ |

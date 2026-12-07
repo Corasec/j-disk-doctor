@@ -168,6 +168,27 @@ impl Index {
         Ok(lignes.collect::<Result<_, _>>()?)
     }
 
+    /// Les dépôts git situés dans un dossier (lui compris) : les dossiers qui
+    /// contiennent un sous-dossier `.git`.
+    ///
+    /// La requête « récursive » (`WITH RECURSIVE`) part du dossier et ajoute
+    /// à chaque tour les enfants des dossiers déjà trouvés, jusqu'au bout.
+    pub fn depots_git(&self, id: i64) -> anyhow::Result<Vec<PathBuf>> {
+        let mut stmt = self.connexion.prepare(
+            "WITH RECURSIVE sous(id) AS (
+                 SELECT ?1
+                 UNION ALL
+                 SELECT d.id FROM dossiers d JOIN sous ON d.parent_id = sous.id
+             )
+             SELECT d.parent_id FROM dossiers d JOIN sous ON d.id = sous.id
+             WHERE d.nom = ?2 AND d.id != ?1",
+        )?;
+        let parents: Vec<i64> = stmt
+            .query_map(params![id, b".git".as_slice()], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
+        parents.into_iter().map(|p| self.chemin(p)).collect()
+    }
+
     /// Le chemin complet d'un dossier, reconstitué en remontant ses parents.
     pub fn chemin(&self, id: i64) -> anyhow::Result<PathBuf> {
         let mut noms: Vec<OsString> = Vec::new();

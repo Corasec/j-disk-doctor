@@ -18,6 +18,8 @@ use super::zones::{Action, Cible, Zones};
 use crate::format;
 use crate::index::emplacement::Destination;
 use crate::index::{Index, Resume};
+use crate::panier::admissibilite::{self, Refus};
+use crate::panier::{Ajout, Element, Etat, Panier};
 use crate::regles::{self, Environnement, Regles};
 
 /// Nombre de lignes défilées par cran de molette.
@@ -54,6 +56,12 @@ pub struct App {
     pub explorateur: Explorateur,
     /// Ce que l'outil sait des dossiers connus (risque, explications).
     pub regles: Regles,
+    /// Le panier, en mémoire pour la session (D-27).
+    pub panier: Panier,
+    /// La fenêtre du panier est-elle ouverte ?
+    pub panier_ouvert: bool,
+    /// Ligne sélectionnée dans la fenêtre du panier.
+    pub selection_panier: usize,
     /// Le dernier clic (sa cible et son heure), pour reconnaître un double-clic.
     /// `pub(super)` : visible dans le module `ui` (la vue et ses tests), pas au-delà.
     pub(super) dernier_clic: Option<(Cible, Instant)>,
@@ -85,6 +93,9 @@ impl Default for App {
             message: None,
             explorateur: Explorateur::default(),
             regles: Regles::default(),
+            panier: Panier::default(),
+            panier_ouvert: false,
+            selection_panier: 0,
             dernier_clic: None,
         }
     }
@@ -156,6 +167,7 @@ impl App {
     pub fn explorateur_actif(&self) -> bool {
         self.onglet_actif == Onglet::Explorer
             && self.scan.is_none()
+            && !self.panier_ouvert
             && self.explorateur.est_charge()
     }
 
@@ -222,6 +234,10 @@ impl App {
     pub fn gerer_touche(&mut self, touche: KeyEvent) {
         let ctrl = touche.modifiers.contains(KeyModifiers::CONTROL);
 
+        if self.panier_ouvert && !ctrl {
+            self.gerer_touche_panier(touche.code);
+            return;
+        }
         if self.explorateur_actif() && !ctrl && self.gerer_touche_explorateur(touche.code) {
             return;
         }
@@ -230,6 +246,7 @@ impl App {
             KeyCode::Char('q') => self.doit_quitter = true,
             KeyCode::Char('c') if ctrl => self.doit_quitter = true,
             KeyCode::Char('r') => self.lancer_scan(),
+            KeyCode::Char('p') => self.ouvrir_panier(),
             KeyCode::Esc => self.annuler_scan(),
             KeyCode::Tab => self.ouvrir(self.onglet_actif.suivant()),
             KeyCode::BackTab => self.ouvrir(self.onglet_actif.precedent()),
@@ -265,9 +282,130 @@ impl App {
             KeyCode::Backspace | KeyCode::Left => ex.remonter(),
             KeyCode::Char('s') => ex.trier_par(ex.tri.suivant()),
             KeyCode::Char('d') => ex.basculer_details(),
+            KeyCode::Char(' ') => self.basculer_panier(),
             _ => return false,
         }
         true
+    }
+
+    /// Les touches de la fenêtre du panier (elle capte tout le clavier).
+    fn gerer_touche_panier(&mut self, code: KeyCode) {
+        let dernier = self.panier.len().saturating_sub(1);
+        match code {
+            KeyCode::Esc | KeyCode::Char('p') => self.panier_ouvert = false,
+            KeyCode::Char('q') => self.doit_quitter = true,
+            KeyCode::Down => self.selection_panier = (self.selection_panier + 1).min(dernier),
+            KeyCode::Up => self.selection_panier = self.selection_panier.saturating_sub(1),
+            KeyCode::Home => self.selection_panier = 0,
+            KeyCode::End => self.selection_panier = dernier,
+            KeyCode::Char(' ') | KeyCode::Delete | KeyCode::Backspace => self.retirer_du_panier(),
+            KeyCode::Enter => self.executer(),
+            _ => {}
+        }
+    }
+
+    // --- Panier -----------------------------------------------------------------
+
+    /// Ajoute la ligne sélectionnée de l'Explorateur au panier, ou l'en
+    /// retire. Si elle ne peut pas y aller, le message dit pourquoi.
+    pub fn basculer_panier(&mut self) {
+        let ex = &self.explorateur;
+        let Some(ligne) = ex.ligne_selectionnee().cloned() else {
+            return;
+        };
+        let Some(chemin) = ex.chemin_de(&ligne) else {
+            return;
+        };
+        let nom = crate::format::nom_affichable(&ligne.nom());
+
+        match self.panier.etat(&chemin) {
+            Etat::Coche => {
+                self.panier.retirer(&chemin);
+                self.message = Some(format!("« {nom} » retiré du panier."));
+                return;
+            }
+            Etat::Couvert(parent) => {
+                self.message = Some(format!(
+                    "« {nom} » partira déjà avec {} (dans le panier).",
+                    crate::format::nom_affichable(&parent.display().to_string())
+                ));
+                return;
+            }
+            Etat::Absent => {}
+        }
+
+        if let Some(refus) = self.refus_a_l_ajout(&ligne, &chemin) {
+            self.message = Some(format!(
+                "« {nom} » ne peut pas aller au panier : {}.",
+                refus.explication()
+            ));
+            return;
+        }
+
+        let correspondance = self.regles.pour(&chemin);
+        let element = Element {
+            chemin,
+            taille: ligne.taille(),
+            est_dossier: ligne.est_ouvrable(),
+            risque: correspondance.map(|c| c.regle.risque),
+            regle: correspondance.map(|c| c.regle.nom.clone()),
+        };
+        self.message = Some(match self.panier.ajouter(element) {
+            Ajout::Ajoute { remplaces: 0 } => format!("« {nom} » ajouté au panier."),
+            Ajout::Ajoute { remplaces } => format!(
+                "« {nom} » ajouté au panier ; il remplace {remplaces} élément(s) qu'il contient."
+            ),
+            Ajout::DejaPresent | Ajout::DejaCouvert(_) => {
+                format!("« {nom} » est déjà dans le panier.")
+            }
+        });
+    }
+
+    /// Toutes les vérifications avant l'ajout : règles, droits, dépôts git.
+    fn refus_a_l_ajout(
+        &self,
+        ligne: &super::explorateur::Ligne,
+        chemin: &std::path::Path,
+    ) -> Option<Refus> {
+        let ex = &self.explorateur;
+        if let Some(refus) = ex.refus_immediat(ligne, &self.regles) {
+            return Some(refus);
+        }
+        if let Some(refus) = admissibilite::verifier_droits(chemin, ligne.est_ouvrable()) {
+            return Some(refus);
+        }
+        match ex.depots_git(ligne) {
+            Ok(depots) => depots.iter().find_map(|d| admissibilite::probleme_depot(d)),
+            Err(erreur) => Some(Refus::Index(format!("{erreur:#}"))),
+        }
+    }
+
+    pub fn ouvrir_panier(&mut self) {
+        self.panier_ouvert = true;
+        self.selection_panier = self
+            .selection_panier
+            .min(self.panier.len().saturating_sub(1));
+    }
+
+    /// Retire l'élément sélectionné dans la fenêtre du panier.
+    fn retirer_du_panier(&mut self) {
+        let Some(element) = self.panier.elements().get(self.selection_panier).cloned() else {
+            return;
+        };
+        self.panier.retirer(&element.chemin);
+        self.selection_panier = self
+            .selection_panier
+            .min(self.panier.len().saturating_sub(1));
+    }
+
+    /// Passer à l'exécution. La corbeille arrive à l'étape suivante (`feat/corbeille`).
+    fn executer(&mut self) {
+        if !self.panier.is_empty() {
+            self.message = Some(
+                "L'exécution (mise à la corbeille) arrive à la prochaine étape : rien n'a été touché."
+                    .into(),
+            );
+        }
     }
 
     /// Met à jour l'état selon l'action de la souris.
@@ -306,6 +444,21 @@ impl App {
 
     /// Un clic gauche : un second clic rapide sur la même ligne l'ouvre (double-clic).
     fn cliquer(&mut self, cible: Cible) {
+        // Fenêtre du panier ouverte : seules ses propres cibles réagissent.
+        if self.panier_ouvert
+            && !matches!(
+                cible,
+                Cible::LignePanier(_)
+                    | Cible::Action(
+                        Action::FermerPanier
+                            | Action::RetirerDuPanier
+                            | Action::ViderPanier
+                            | Action::Executer
+                    )
+            )
+        {
+            return;
+        }
         let double = matches!(
             self.dernier_clic,
             Some((precedente, quand)) if precedente == cible && quand.elapsed() < DELAI_DOUBLE_CLIC
@@ -337,7 +490,23 @@ impl App {
             Cible::Ligne(ligne) => self.explorateur.selectionner(ligne),
             Cible::Fil(profondeur) => self.explorateur.aller_a(profondeur),
             Cible::Colonne(tri) => self.explorateur.trier_par(tri),
-            Cible::Contenu => {}
+            Cible::Case(ligne) => {
+                self.explorateur.selectionner(ligne);
+                self.basculer_panier();
+            }
+            Cible::Action(Action::OuvrirPanier) => self.ouvrir_panier(),
+            Cible::Action(Action::BasculerPanier) => self.basculer_panier(),
+            Cible::Action(Action::FermerPanier) => self.panier_ouvert = false,
+            Cible::Action(Action::RetirerDuPanier) => self.retirer_du_panier(),
+            Cible::Action(Action::ViderPanier) => {
+                self.panier.vider();
+                self.selection_panier = 0;
+            }
+            Cible::Action(Action::Executer) => self.executer(),
+            Cible::LignePanier(ligne) => {
+                self.selection_panier = ligne.min(self.panier.len().saturating_sub(1));
+            }
+            Cible::Contenu | Cible::Fond => {}
         }
     }
 

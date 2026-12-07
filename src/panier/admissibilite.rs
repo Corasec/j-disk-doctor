@@ -1,0 +1,543 @@
+//! Ce qui peut entrer dans le panier, et sinon pourquoi.
+//!
+//! Deux niveaux de vérification :
+//! - `refus_immediat` : ce que disent les règles et l'index, sans toucher au
+//!   disque. Assez rapide pour décider à chaque affichage si une ligne a une
+//!   case à cocher.
+//! - `verifier_droits` et `probleme_depot` : interrogent le disque et `git`,
+//!   au moment de l'ajout seulement.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use crate::regles::{Correspondance, Methode, Regle};
+use crate::risque::Risque;
+
+/// La raison pour laquelle un élément ne peut pas aller au panier.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Refus {
+    /// Couvert par une règle protégée.
+    Protege { regle: String },
+    /// Contient un élément protégé (règle S-6).
+    ContientProtege { regle: String },
+    /// Une partition entière.
+    Partition,
+    /// Le résumé des petits fichiers d'un dossier.
+    PetitsFichiers,
+    /// La règle impose sa commande officielle (exécution à venir).
+    CommandeOfficielle { commande: String },
+    /// La règle demande de désinstaller le logiciel (module Applications, à venir).
+    ADesinstaller,
+    /// Vous n'avez pas les droits pour le déplacer.
+    PasLesDroits { raison: String },
+    /// Il n'existe plus sur le disque.
+    Disparu,
+    /// Un dépôt git à l'intérieur a du travail qui n'existe nulle part ailleurs (E4-4).
+    DepotGit { depot: PathBuf, raison: String },
+    /// `git` n'est pas installé : les dépôts ne peuvent pas être vérifiés.
+    GitIntrouvable,
+    /// L'index n'a pas pu être lu.
+    Index(String),
+}
+
+impl Refus {
+    /// Une phrase pour l'utilisateur.
+    pub fn explication(&self) -> String {
+        match self {
+            Refus::Protege { regle } => format!("protégé ({regle}) : jamais proposé au nettoyage"),
+            Refus::ContientProtege { regle } => {
+                format!(
+                    "contient un élément protégé ({regle}) : choisissez plutôt ses sous-dossiers"
+                )
+            }
+            Refus::Partition => "une partition entière ne va pas au panier".into(),
+            Refus::PetitsFichiers => {
+                "les petits fichiers ne se choisissent pas un par un : prenez leur dossier".into()
+            }
+            Refus::CommandeOfficielle { commande } => {
+                format!("se nettoie avec sa commande officielle ({commande}), à venir")
+            }
+            Refus::ADesinstaller => "se désinstalle (module Applications, à venir)".into(),
+            Refus::PasLesDroits { raison } => format!("droits insuffisants : {raison}"),
+            Refus::Disparu => "n'existe plus sur le disque : relancez un scan".into(),
+            Refus::DepotGit { depot, raison } => {
+                format!("dépôt git {} : {raison}", depot.display())
+            }
+            Refus::GitIntrouvable => {
+                "contient un dépôt git, mais git est introuvable pour le vérifier".into()
+            }
+            Refus::Index(erreur) => format!("lecture de l'index impossible : {erreur}"),
+        }
+    }
+}
+
+/// Ce qu'on sait d'un élément sans toucher au disque.
+#[derive(Debug, Clone, Copy)]
+pub struct Contexte<'a> {
+    pub est_partition: bool,
+    pub est_petits_fichiers: bool,
+    /// La règle qui s'applique (exacte ou héritée).
+    pub regle: Option<Correspondance<'a>>,
+    /// Une règle protégée qui désigne quelque chose à l'intérieur.
+    pub protege_dedans: Option<&'a Regle>,
+}
+
+/// Le refus qui se décide sans toucher au disque, s'il y en a un.
+pub fn refus_immediat(c: &Contexte) -> Option<Refus> {
+    if c.est_partition {
+        return Some(Refus::Partition);
+    }
+    if c.est_petits_fichiers {
+        return Some(Refus::PetitsFichiers);
+    }
+    if let Some(correspondance) = c.regle {
+        let regle = correspondance.regle;
+        if regle.risque == Risque::Protege {
+            return Some(Refus::Protege {
+                regle: regle.nom.clone(),
+            });
+        }
+        // Une règle à commande s'applique aussi à son contenu : les modules Go,
+        // par exemple, sont en lecture seule jusque dans leurs sous-dossiers.
+        match regle.methode {
+            Methode::Commande => {
+                return Some(Refus::CommandeOfficielle {
+                    commande: regle.commande.join(" "),
+                });
+            }
+            Methode::Desinstaller => return Some(Refus::ADesinstaller),
+            Methode::Corbeille => {}
+        }
+    }
+    c.protege_dedans.map(|regle| Refus::ContientProtege {
+        regle: regle.nom.clone(),
+    })
+}
+
+/// Vérifie qu'on a le droit de déplacer cet élément vers la corbeille.
+///
+/// Déplacer demande de pouvoir modifier le dossier parent. Pour un dossier
+/// déplacé ailleurs, il faut aussi pouvoir le modifier lui-même (son entrée
+/// `..` change). Un dossier parent « collant » (sticky bit, comme `/tmp`)
+/// n'autorise à déplacer que ce qui nous appartient.
+pub fn verifier_droits(chemin: &Path, est_dossier: bool) -> Option<Refus> {
+    use rustix::fs::Access;
+    use std::os::unix::fs::MetadataExt;
+
+    let Ok(infos) = std::fs::symlink_metadata(chemin) else {
+        return Some(Refus::Disparu);
+    };
+    let Some(parent) = chemin.parent() else {
+        return Some(Refus::Partition);
+    };
+    let refus = |raison: String| Some(Refus::PasLesDroits { raison });
+
+    if rustix::fs::access(parent, Access::WRITE_OK | Access::EXEC_OK).is_err() {
+        return refus(format!(
+            "le dossier {} n'est pas modifiable par vous",
+            parent.display()
+        ));
+    }
+    let moi = rustix::process::geteuid().as_raw();
+    if let Ok(infos_parent) = std::fs::metadata(parent)
+        && infos_parent.mode() & 0o1000 != 0
+        && infos.uid() != moi
+        && infos_parent.uid() != moi
+    {
+        return refus(format!(
+            "{} est un dossier partagé : seul le propriétaire peut déplacer cet élément",
+            parent.display()
+        ));
+    }
+    if est_dossier && infos.is_dir() && rustix::fs::access(chemin, Access::WRITE_OK).is_err() {
+        return refus("ce dossier n'est pas modifiable par vous".into());
+    }
+    None
+}
+
+/// Vérifie qu'un dépôt git n'a pas de travail qui n'existe nulle part ailleurs :
+/// modifications non commitées, fichiers non suivis, stash, branche jamais
+/// poussée, commits non poussés.
+///
+/// `git` est lancé en lecture seule (`--no-optional-locks`) et sans
+/// surveillance de fichiers (`core.fsmonitor=false`, qui peut lancer une
+/// commande définie dans la configuration du dépôt). Un dépôt qui appartient
+/// à quelqu'un d'autre n'est pas examiné du tout : il est refusé.
+pub fn probleme_depot(depot: &Path) -> Option<Refus> {
+    use std::os::unix::fs::MetadataExt;
+
+    let refus = |raison: String| Refus::DepotGit {
+        depot: depot.to_path_buf(),
+        raison,
+    };
+    match std::fs::metadata(depot) {
+        Ok(infos) if infos.uid() == rustix::process::geteuid().as_raw() => {}
+        Ok(_) => {
+            return Some(refus(
+                "appartient à un autre utilisateur, impossible à vérifier".into(),
+            ));
+        }
+        Err(_) => return Some(Refus::Disparu),
+    }
+    // `examiner` renvoie `Ok(Some(raison))` s'il y a du travail à perdre,
+    // `Ok(None)` si tout est en sécurité, `Err` si git n'a pas pu répondre.
+    match examiner(depot) {
+        Ok(None) => None,
+        Ok(Some(raison)) => Some(refus(raison)),
+        Err(refus) => Some(refus),
+    }
+}
+
+/// Interroge git sur le dépôt. L'opérateur `?` arrête la fonction à la
+/// première commande qui échoue.
+fn examiner(depot: &Path) -> Result<Option<String>, Refus> {
+    let pluriel = |n: usize| if n > 1 { "s" } else { "" };
+
+    let modifies = git(depot, &["status", "--porcelain"])?.lines().count();
+    if modifies > 0 {
+        let s = pluriel(modifies);
+        return Ok(Some(format!(
+            "{modifies} fichier{s} modifié{s} ou non suivi{s}, non commité{s}"
+        )));
+    }
+    let stash = git(depot, &["stash", "list"])?.lines().count();
+    if stash > 0 {
+        return Ok(Some(format!(
+            "{stash} modification{s} mise{s} de côté (stash)",
+            s = pluriel(stash)
+        )));
+    }
+    let branches = git(
+        depot,
+        &[
+            "for-each-ref",
+            "--format=%(refname:short)\t%(upstream:short)\t%(upstream:track)",
+            "refs/heads",
+        ],
+    )?;
+    for ligne in branches.lines() {
+        let mut champs = ligne.split('\t');
+        let branche = champs.next().unwrap_or_default();
+        let amont = champs.next().unwrap_or_default();
+        let suivi = champs.next().unwrap_or_default();
+        if amont.is_empty() {
+            return Ok(Some(format!("branche « {branche} » jamais poussée")));
+        }
+        if suivi.contains("ahead") {
+            return Ok(Some(format!("branche « {branche} » : commits non poussés")));
+        }
+    }
+    Ok(None)
+}
+
+/// Lance une commande git en lecture seule dans le dépôt et renvoie sa sortie.
+fn git(depot: &Path, arguments: &[&str]) -> Result<String, Refus> {
+    let refus = |raison: String| Refus::DepotGit {
+        depot: depot.to_path_buf(),
+        raison,
+    };
+    let sortie = Command::new("git")
+        .arg("-C")
+        .arg(depot)
+        .args(["-c", "core.fsmonitor=false", "--no-optional-locks"])
+        .args(arguments)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("LC_ALL", "C")
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|erreur| match erreur.kind() {
+            std::io::ErrorKind::NotFound => Refus::GitIntrouvable,
+            _ => refus(format!("git n'a pas pu être lancé ({erreur})")),
+        })?;
+    if !sortie.status.success() {
+        let message = String::from_utf8_lossy(&sortie.stderr);
+        return Err(refus(format!(
+            "vérification impossible ({})",
+            message.lines().next().unwrap_or("erreur de git")
+        )));
+    }
+    Ok(String::from_utf8_lossy(&sortie.stdout).into_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::regles::{Environnement, Regles, analyser};
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    use tempfile::TempDir;
+
+    fn regles(texte: &str) -> Regles {
+        let env = Environnement::depuis(Path::new("/home/ana"), |_| None);
+        let mut r = Regles::default();
+        r.ajouter(analyser(texte, "test.toml", &env).unwrap());
+        r
+    }
+
+    const REGLES: &str = r#"
+[[regle]]
+id = "cles"
+nom = "Clés SSH"
+famille = "Perso"
+chemins = ["~/.ssh"]
+risque = "protege"
+c_est_quoi = "x"
+
+[[regle]]
+id = "go"
+nom = "Modules Go"
+famille = "Dev"
+chemins = ["~/go/pkg/mod"]
+risque = "regenerable"
+c_est_quoi = "x"
+methode = "commande"
+commande = ["go", "clean", "-modcache"]
+"#;
+
+    fn contexte<'a>(r: &'a Regles, chemin: &str) -> Contexte<'a> {
+        Contexte {
+            est_partition: false,
+            est_petits_fichiers: false,
+            regle: r.pour(Path::new(chemin)),
+            protege_dedans: r.protege_a_l_interieur(Path::new(chemin)),
+        }
+    }
+
+    // --- Refus sans toucher au disque ---------------------------------------------
+
+    #[test]
+    fn un_element_protege_ou_son_contenu_est_refuse() {
+        let r = regles(REGLES);
+        assert!(matches!(
+            refus_immediat(&contexte(&r, "/home/ana/.ssh")),
+            Some(Refus::Protege { .. })
+        ));
+        assert!(matches!(
+            refus_immediat(&contexte(&r, "/home/ana/.ssh/id_ed25519")),
+            Some(Refus::Protege { .. })
+        ));
+    }
+
+    #[test]
+    fn un_dossier_qui_contient_un_protege_est_refuse() {
+        let r = regles(REGLES);
+        let refus = refus_immediat(&contexte(&r, "/home/ana")).unwrap();
+        assert_eq!(
+            refus,
+            Refus::ContientProtege {
+                regle: "Clés SSH".into()
+            }
+        );
+    }
+
+    #[test]
+    fn une_regle_a_commande_officielle_est_refusee_jusque_dans_son_contenu() {
+        let r = regles(REGLES);
+        for chemin in ["/home/ana/go/pkg/mod", "/home/ana/go/pkg/mod/github.com/x"] {
+            assert!(
+                matches!(
+                    refus_immediat(&contexte(&r, chemin)),
+                    Some(Refus::CommandeOfficielle { .. })
+                ),
+                "{chemin}"
+            );
+        }
+    }
+
+    #[test]
+    fn partition_et_petits_fichiers_sont_refuses() {
+        let r = Regles::default();
+        let mut c = contexte(&r, "/data");
+        c.est_partition = true;
+        assert_eq!(refus_immediat(&c), Some(Refus::Partition));
+
+        let mut c = contexte(&r, "/data/x");
+        c.est_petits_fichiers = true;
+        assert_eq!(refus_immediat(&c), Some(Refus::PetitsFichiers));
+    }
+
+    #[test]
+    fn un_element_ordinaire_est_accepte() {
+        let r = regles(REGLES);
+        assert_eq!(refus_immediat(&contexte(&r, "/home/ana/Videos")), None);
+    }
+
+    // --- Droits sur le disque ---------------------------------------------------------
+
+    /// Remet les droits d'origine à la fin du test, même s'il échoue
+    /// (sinon le dossier temporaire ne pourrait pas être supprimé).
+    struct RestaurerDroits(PathBuf);
+    impl Drop for RestaurerDroits {
+        fn drop(&mut self) {
+            let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755));
+        }
+    }
+
+    #[test]
+    fn un_element_de_mon_dossier_peut_etre_deplace() {
+        let tmp = TempDir::new().unwrap();
+        let dossier = tmp.path().join("a");
+        fs::create_dir(&dossier).unwrap();
+
+        assert_eq!(verifier_droits(&dossier, true), None);
+    }
+
+    #[test]
+    fn un_element_dans_un_dossier_en_lecture_seule_est_refuse() {
+        let tmp = TempDir::new().unwrap();
+        let parent = tmp.path().join("lecture-seule");
+        fs::create_dir(&parent).unwrap();
+        fs::write(parent.join("f"), b"x").unwrap();
+        fs::set_permissions(&parent, fs::Permissions::from_mode(0o555)).unwrap();
+        let _garde = RestaurerDroits(parent.clone());
+
+        let refus = verifier_droits(&parent.join("f"), false);
+
+        assert!(
+            matches!(refus, Some(Refus::PasLesDroits { .. })),
+            "{refus:?}"
+        );
+    }
+
+    #[test]
+    fn un_dossier_en_lecture_seule_ne_peut_pas_etre_deplace() {
+        let tmp = TempDir::new().unwrap();
+        let dossier = tmp.path().join("verrouille");
+        fs::create_dir(&dossier).unwrap();
+        fs::set_permissions(&dossier, fs::Permissions::from_mode(0o555)).unwrap();
+        let _garde = RestaurerDroits(dossier.clone());
+
+        assert!(matches!(
+            verifier_droits(&dossier, true),
+            Some(Refus::PasLesDroits { .. })
+        ));
+    }
+
+    #[test]
+    fn un_element_disparu_est_signale() {
+        let tmp = TempDir::new().unwrap();
+        assert_eq!(
+            verifier_droits(&tmp.path().join("absent"), false),
+            Some(Refus::Disparu)
+        );
+    }
+
+    // --- Dépôts git -------------------------------------------------------------------
+
+    /// Lance git dans un dossier de test (avec une identité de test).
+    fn git(dossier: &Path, arguments: &[&str]) {
+        let ok = Command::new("git")
+            .arg("-C")
+            .arg(dossier)
+            .args([
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.invalid",
+            ])
+            .args(["-c", "init.defaultBranch=main"])
+            .args(arguments)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok, "git {arguments:?}");
+    }
+
+    fn git_present() -> bool {
+        Command::new("git").arg("--version").output().is_ok()
+    }
+
+    /// Un dépôt avec un commit, poussé vers un dépôt « distant » local.
+    fn depot_pousse(tmp: &TempDir) -> PathBuf {
+        let distant = tmp.path().join("distant.git");
+        let depot = tmp.path().join("depot");
+        fs::create_dir(&distant).unwrap();
+        fs::create_dir(&depot).unwrap();
+        git(&distant, &["init", "--bare"]);
+        git(&depot, &["init"]);
+        fs::write(depot.join("a.txt"), "a").unwrap();
+        git(&depot, &["add", "."]);
+        git(&depot, &["commit", "-m", "premier"]);
+        git(
+            &depot,
+            &["remote", "add", "origin", distant.to_str().unwrap()],
+        );
+        git(&depot, &["push", "-u", "origin", "main"]);
+        depot
+    }
+
+    #[test]
+    fn un_depot_propre_et_pousse_est_accepte() {
+        if !git_present() {
+            return;
+        }
+        let tmp = TempDir::new().unwrap();
+        let depot = depot_pousse(&tmp);
+
+        assert_eq!(probleme_depot(&depot), None);
+    }
+
+    #[test]
+    fn un_depot_avec_des_modifications_non_commitees_est_refuse() {
+        if !git_present() {
+            return;
+        }
+        let tmp = TempDir::new().unwrap();
+        let depot = depot_pousse(&tmp);
+        fs::write(depot.join("nouveau.txt"), "travail en cours").unwrap();
+
+        let refus = probleme_depot(&depot).unwrap();
+
+        assert!(refus.explication().contains("non commité"), "{refus:?}");
+    }
+
+    #[test]
+    fn un_depot_avec_des_commits_non_pousses_est_refuse() {
+        if !git_present() {
+            return;
+        }
+        let tmp = TempDir::new().unwrap();
+        let depot = depot_pousse(&tmp);
+        fs::write(depot.join("a.txt"), "modifié").unwrap();
+        git(&depot, &["commit", "-am", "local seulement"]);
+
+        let refus = probleme_depot(&depot).unwrap();
+
+        assert!(refus.explication().contains("non poussés"), "{refus:?}");
+    }
+
+    #[test]
+    fn un_depot_sans_distant_est_refuse() {
+        if !git_present() {
+            return;
+        }
+        let tmp = TempDir::new().unwrap();
+        let depot = tmp.path().join("local");
+        fs::create_dir(&depot).unwrap();
+        git(&depot, &["init"]);
+        fs::write(depot.join("a.txt"), "a").unwrap();
+        git(&depot, &["add", "."]);
+        git(&depot, &["commit", "-m", "premier"]);
+
+        let refus = probleme_depot(&depot).unwrap();
+
+        assert!(refus.explication().contains("jamais poussée"), "{refus:?}");
+    }
+
+    #[test]
+    fn un_depot_avec_un_stash_est_refuse() {
+        if !git_present() {
+            return;
+        }
+        let tmp = TempDir::new().unwrap();
+        let depot = depot_pousse(&tmp);
+        fs::write(depot.join("a.txt"), "de côté").unwrap();
+        git(&depot, &["stash"]);
+
+        let refus = probleme_depot(&depot).unwrap();
+
+        assert!(refus.explication().contains("stash"), "{refus:?}");
+    }
+}
