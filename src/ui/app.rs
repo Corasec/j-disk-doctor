@@ -7,9 +7,15 @@ use ratatui::crossterm::event::{
     KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
 
+use std::path::PathBuf;
+
 use super::onglet::Onglet;
+use super::tache_scan::TacheScan;
 use super::theme::Palette;
 use super::zones::{Action, Cible, Zones};
+use crate::format;
+use crate::index::emplacement::Destination;
+use crate::index::{Index, Resume};
 
 /// Nombre de lignes défilées par cran de molette.
 const LIGNES_PAR_CRAN: i32 = 3;
@@ -30,6 +36,24 @@ pub struct App {
     pub defilement: u16,
     /// Valeur maximale de `defilement` (calculée par la vue selon la place disponible).
     pub defilement_max: u16,
+    /// Où lire et écrire l'index, et quoi scanner. `None` : le scan est
+    /// désactivé (cas des tests qui ne doivent jamais scanner le vrai disque).
+    pub config: Option<Config>,
+    /// Le scan en cours, s'il y en a un.
+    pub scan: Option<TacheScan>,
+    /// Vue d'ensemble du dernier scan enregistré.
+    pub resume: Option<Resume>,
+    /// Dernier message à afficher (fin de scan, erreur…).
+    pub message: Option<String>,
+}
+
+/// Réglages de l'application.
+#[derive(Debug, Clone)]
+pub struct Config {
+    /// Où se trouve l'index.
+    pub destination: Destination,
+    /// `None` : scanner tout le disque. `Some` : ce dossier seulement (tests).
+    pub racine_scan: Option<PathBuf>,
 }
 
 // `Default` : la valeur « de départ » du type, obtenue avec `App::default()`.
@@ -43,16 +67,98 @@ impl Default for App {
             zones: Zones::default(),
             defilement: 0,
             defilement_max: 0,
+            config: None,
+            scan: None,
+            resume: None,
+            message: None,
         }
     }
 }
 
 impl App {
-    /// Une application qui utilise la palette adaptée au terminal.
-    pub fn nouvelle() -> Self {
-        Self {
-            palette: Palette::detecter(),
+    /// L'application réelle : palette adaptée au terminal, index de l'utilisateur.
+    pub fn nouvelle() -> anyhow::Result<Self> {
+        let config = Config {
+            destination: crate::index::emplacement::destination_utilisateur()?,
+            racine_scan: None,
+        };
+        let mut app = Self::avec_config(config);
+        app.palette = Palette::detecter();
+        Ok(app)
+    }
+
+    /// Une application avec cette configuration ; l'index existant est chargé.
+    pub fn avec_config(config: Config) -> Self {
+        let mut app = Self {
+            config: Some(config),
             ..Self::default() // « le reste comme dans `default()` »
+        };
+        app.charger_resume();
+        app
+    }
+
+    /// Relit la vue d'ensemble du dernier scan dans l'index (s'il existe).
+    pub fn charger_resume(&mut self) {
+        self.resume = self.config.as_ref().and_then(|c| {
+            Index::ouvrir(&c.destination.fichier_index())
+                .and_then(|index| index.resume())
+                .ok()
+        });
+    }
+
+    /// Lance un scan en arrière-plan, s'il n'y en a pas déjà un.
+    pub fn lancer_scan(&mut self) {
+        if self.scan.is_some() {
+            return;
+        }
+        let Some(config) = &self.config else {
+            self.message = Some("Scan indisponible.".into());
+            return;
+        };
+        match crate::scan::planifier(config.racine_scan.as_deref()) {
+            Ok(plan) => {
+                self.scan = Some(TacheScan::demarrer(plan, Some(config.destination.clone())));
+                self.message = None;
+            }
+            Err(erreur) => self.message = Some(format!("Scan impossible : {erreur:#}")),
+        }
+    }
+
+    /// Demande l'arrêt du scan en cours.
+    pub fn annuler_scan(&mut self) {
+        if let Some(scan) = &self.scan {
+            scan.annuler();
+        }
+    }
+
+    /// Si le scan est terminé : récupère son bilan, prépare le message et
+    /// recharge l'index. À appeler régulièrement (à chaque tour de boucle).
+    pub fn verifier_scan(&mut self) {
+        if !self.scan.as_ref().is_some_and(TacheScan::est_fini) {
+            return;
+        }
+        // `take` sort la tâche de l'`Option` (qui devient `None`).
+        let Some(scan) = self.scan.take() else { return };
+        self.message = Some(match scan.terminer() {
+            Ok(bilan) if bilan.interrompu => {
+                "Scan annulé : l'index précédent est conservé.".to_string()
+            }
+            Ok(bilan) => format!(
+                "Scan terminé en {} : {} fichiers, {} sur disque.",
+                format::duree(bilan.duree),
+                format::nombre(bilan.total.fichiers),
+                format::taille(bilan.total.taille_disque)
+            ),
+            Err(erreur) => format!("Échec du scan : {erreur:#}"),
+        });
+        self.charger_resume();
+    }
+
+    /// À la fermeture : arrête proprement un scan en cours.
+    pub fn arreter(&mut self) {
+        if let Some(scan) = self.scan.take() {
+            scan.annuler();
+            let _ = scan.terminer();
         }
     }
 
@@ -66,6 +172,8 @@ impl App {
         match touche.code {
             KeyCode::Char('q') => self.doit_quitter = true,
             KeyCode::Char('c') if ctrl => self.doit_quitter = true,
+            KeyCode::Char('r') => self.lancer_scan(),
+            KeyCode::Esc => self.annuler_scan(),
             KeyCode::Tab => self.ouvrir(self.onglet_actif.suivant()),
             KeyCode::BackTab => self.ouvrir(self.onglet_actif.precedent()),
             KeyCode::Down => self.defiler(1),
@@ -114,6 +222,8 @@ impl App {
             Cible::Action(Action::OngletSuivant) => self.ouvrir(self.onglet_actif.suivant()),
             Cible::Action(Action::Aide) => self.ouvrir(Onglet::Aide),
             Cible::Action(Action::Quitter) => self.doit_quitter = true,
+            Cible::Action(Action::LancerScan) => self.lancer_scan(),
+            Cible::Action(Action::AnnulerScan) => self.annuler_scan(),
             Cible::Contenu => {}
         }
     }

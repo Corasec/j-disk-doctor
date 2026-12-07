@@ -21,6 +21,16 @@ const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
+        "Scan",
+        &[
+            ("r", "lancer un scan du disque (lecture seule)"),
+            (
+                "Échap",
+                "annuler le scan en cours (l'index précédent est gardé)",
+            ),
+        ],
+    ),
+    (
         "Panier (à venir)",
         &[
             ("Espace", "ajouter ou retirer l'élément du panier"),

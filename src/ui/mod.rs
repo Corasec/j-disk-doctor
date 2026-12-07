@@ -11,17 +11,19 @@
 mod aide;
 mod app;
 mod onglet;
+mod tache_scan;
 mod theme;
 mod vue;
 mod zones;
 
-pub use app::App;
+pub use app::{App, Config};
 pub use onglet::Onglet;
 pub use theme::Palette;
 pub use vue::dessiner;
 pub use zones::{Action, Cible, Zones};
 
 use std::io::stdout;
+use std::time::Duration;
 
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{
@@ -31,6 +33,9 @@ use ratatui::crossterm::execute;
 
 /// Ouvre l'interface et la fait tourner jusqu'à ce que l'utilisateur quitte.
 pub fn lancer() -> anyhow::Result<()> {
+    verifier_pas_root(rustix::process::geteuid().is_root())?;
+    let mut app = App::nouvelle()?;
+
     // `init` passe le terminal en plein écran et installe une protection qui
     // le remet en état si le programme plante.
     let mut terminal = ratatui::init();
@@ -38,13 +43,25 @@ pub fn lancer() -> anyhow::Result<()> {
     execute!(stdout(), EnableMouseCapture)?;
     proteger_souris_en_cas_de_plantage();
 
-    let resultat = boucle(&mut terminal, &mut App::nouvelle());
+    let resultat = boucle(&mut terminal, &mut app);
+    app.arreter();
 
     // On restaure le terminal dans tous les cas, avant de renvoyer une erreur éventuelle.
     // `let _ =` : on ignore volontairement une erreur ici, on est déjà en train de sortir.
     let _ = execute!(stdout(), DisableMouseCapture);
     ratatui::restore();
     resultat
+}
+
+/// L'interface (qui pourra supprimer des fichiers) ne tourne jamais en root (D-11).
+fn verifier_pas_root(est_root: bool) -> anyhow::Result<()> {
+    if est_root {
+        anyhow::bail!(
+            "l'interface ne se lance pas en root. Lancez « jdd » sans sudo ; \
+             seul « sudo jdd scan --privileged » utilise les droits root, en lecture seule."
+        );
+    }
+    Ok(())
 }
 
 /// Si le programme plante, rend la souris au terminal avant tout le reste.
@@ -61,10 +78,22 @@ fn proteger_souris_en_cas_de_plantage() {
     }));
 }
 
-/// Boucle principale : dessiner, attendre un événement, mettre à jour l'état.
+/// Boucle principale : dessiner, attendre un événement (ou un délai), mettre à jour.
 fn boucle(terminal: &mut DefaultTerminal, app: &mut App) -> anyhow::Result<()> {
     while !app.doit_quitter {
+        app.verifier_scan();
         terminal.draw(|frame| dessiner(frame, app))?;
+
+        // On attend un événement, mais pas indéfiniment : pendant un scan, on
+        // redessine 10 fois par seconde pour animer la progression.
+        let attente = if app.scan.is_some() {
+            Duration::from_millis(100)
+        } else {
+            Duration::from_millis(500)
+        };
+        if !event::poll(attente)? {
+            continue;
+        }
 
         // L'opérateur `?` : si `event::read()` échoue, la fonction s'arrête ici
         // et renvoie l'erreur à l'appelant. Sinon on récupère la valeur.
@@ -77,4 +106,19 @@ fn boucle(terminal: &mut DefaultTerminal, app: &mut App) -> anyhow::Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn l_interface_refuse_de_se_lancer_en_root() {
+        assert!(verifier_pas_root(true).is_err());
+    }
+
+    #[test]
+    fn l_interface_se_lance_en_utilisateur_normal() {
+        assert!(verifier_pas_root(false).is_ok());
+    }
 }

@@ -13,7 +13,7 @@ pub mod emplacement;
 pub mod lecture;
 
 pub use ecriture::{Scan, enregistrer};
-pub use lecture::Index;
+pub use lecture::{Index, Resume};
 
 /// Version du schéma. À augmenter à chaque changement de structure : un index
 /// d'une autre version est refusé, il suffit alors de relancer un scan.

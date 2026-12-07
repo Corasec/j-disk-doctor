@@ -36,6 +36,20 @@ pub struct Racine {
     pub dossier: LigneDossier,
 }
 
+/// Vue d'ensemble du dernier scan, pour l'en-tête et l'accueil de l'interface.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Resume {
+    /// Date du scan, en secondes depuis le 1er janvier 1970.
+    pub date_scan: i64,
+    pub duree_ms: u64,
+    pub privilegie: bool,
+    /// Totaux de toutes les partitions scannées.
+    pub total: Totaux,
+    /// Chemin et type de système de fichiers de chaque partition.
+    pub racines: Vec<(PathBuf, String)>,
+    pub illisibles: u64,
+}
+
 const COLONNES_DOSSIER: &str = "id, nom, fichiers, sous_dossiers, taille_apparente, taille_disque,
      petits_fichiers, petits_taille_apparente, petits_taille_disque, plus_recent, illisible";
 
@@ -78,6 +92,30 @@ impl Index {
             }
             Err(e) => Err(e.into()),
         }
+    }
+
+    /// Vue d'ensemble du scan enregistré.
+    pub fn resume(&self) -> anyhow::Result<Resume> {
+        let nombre = |cle: &str| -> anyhow::Result<i64> {
+            Ok(self.meta(cle)?.and_then(|v| v.parse().ok()).unwrap_or(0))
+        };
+        let racines = self.racines()?;
+        let mut total = Totaux::default();
+        for r in &racines {
+            total += r.dossier.totaux;
+        }
+        let illisibles: i64 =
+            self.connexion
+                .query_row("SELECT COUNT(*) FROM illisibles", [], |r| r.get(0))?;
+
+        Ok(Resume {
+            date_scan: nombre("date_scan")?,
+            duree_ms: positif(nombre("duree_ms")?),
+            privilegie: nombre("privilegie")? == 1,
+            total,
+            racines: racines.into_iter().map(|r| (r.chemin, r.type_fs)).collect(),
+            illisibles: positif(illisibles),
+        })
     }
 
     /// Les partitions scannées, dans l'ordre du scan.
