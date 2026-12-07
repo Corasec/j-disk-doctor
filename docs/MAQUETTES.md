@@ -1,6 +1,6 @@
 # Maquettes de l'interface (vue d'ensemble)
 
-Statut : **en cours de validation** (tâche E0-5). Les chiffres sont fictifs mais réalistes (repris de la photographie de `SCOPE.md`).
+Statut : **validé le 2026-12-07** (tâche E0-5). Ces maquettes fixent l'esprit de l'interface ; les détails seront ajustés à l'écran pendant le développement. Les chiffres sont fictifs mais réalistes (repris de la photographie de `SCOPE.md`).
 
 Les maquettes sont dessinées pour un terminal de **100 colonnes**, soit une fenêtre de terminal ordinaire agrandie. En dessous de cette largeur, l'interface s'adapte : les onglets n'affichent plus que leur numéro, et la fiche passe sous la liste ou s'ouvre en fenêtre.
 
@@ -353,7 +353,7 @@ Le panier refuse de supprimer toutes les copies d'un groupe : au moins un exempl
 
 ## 9. Panier, confirmation, exécution
 
-> La forme du panier (fenêtre, onglet ou panneau latéral) est **en discussion**. La maquette montre la fenêtre.
+Le panier s'ouvre en **fenêtre par-dessus l'écran** (décidé le 2026-12-07). Il se présente comme un moment de revue distinct avant la confirmation. La fenêtre occupe presque tout l'écran, et sa liste se trie et se filtre comme les autres. Le total reste visible en permanence dans le titre.
 
 ### 9a. Panier (clic sur « Panier » dans le titre, ou `p`)
 
@@ -368,7 +368,7 @@ Le panier refuse de supprimer toutes les copies d'un groupe : au moins un exempl
 │                                                                                                  │
 │ ⚠ La corbeille est sur le même disque : l'espace n'est libéré qu'une fois la corbeille vidée.    │
 ├──────────────────────────────────────────────────────────────────────────────────────────────────┤
-│ [Vider le panier]  [Simuler]  [Exécuter…]                                         Échap fermer   │
+│ [Vider le panier]  [Simuler]  [Exécuter…]    s trier · / filtrer · Espace retirer · Échap fermer │
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -448,9 +448,9 @@ Un onglet de référence qui rappelle les commandes et raccourcis, la légende e
 
 ---
 
-## Questions ouvertes
+## Décisions prises sur les maquettes
 
 1. ~~Onglet Journal~~ → **onglet + accès depuis le panier** (décidé le 2026-12-07), et ajout d'un onglet **Aide**.
 2. ~~Treemap~~ → **bande en bas de l'Explorateur + onglet dédié** (décidé le 2026-12-07).
-3. **Panier** : fenêtre, onglet ou panneau latéral ? *En discussion.*
+3. ~~Panier~~ → **fenêtre par-dessus l'écran** (décidé le 2026-12-07). Écartés : un onglet (barre déjà pleine, revue moins marquée) et un panneau latéral (prend de la largeur, contraire à l'épuré).
 4. ~~Densité~~ → **mode épuré par défaut, mode détaillé avec `d`** (décidé le 2026-12-07).
