@@ -21,6 +21,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, bail};
 
 use crate::format;
+use crate::index::{self, emplacement};
 use parcours::{Options, Rapport};
 use progression::Progression;
 
@@ -39,6 +40,7 @@ pub fn lancer(chemin: Option<PathBuf>, privilegie: bool) -> anyhow::Result<()> {
         tous_les_montages.iter().map(|m| m.point.clone()).collect();
 
     // Le plan : les racines à parcourir, et la sélection des montages (scan complet).
+    let scan_complet = chemin.is_none();
     let (racines, selection) = match chemin {
         Some(chemin) => {
             let racine = std::fs::canonicalize(&chemin)
@@ -73,7 +75,51 @@ pub fn lancer(chemin: Option<PathBuf>, privilegie: bool) -> anyhow::Result<()> {
         resultat
     })?;
 
-    resume::afficher(&rapports, selection.as_ref(), debut.elapsed(), privilegie);
+    let duree = debut.elapsed();
+    resume::afficher(&rapports, selection.as_ref(), duree, privilegie);
+
+    if !scan_complet {
+        println!("\nScan d'un seul dossier : l'index du disque n'est pas modifié.");
+    } else if rapports.iter().any(|r| r.interrompu) {
+        println!("\nScan interrompu : l'index précédent est conservé.");
+    } else {
+        enregistrer_index(&rapports, selection.as_ref(), duree, privilegie)?;
+    }
+    Ok(())
+}
+
+/// Enregistre le scan complet dans l'index, chez le bon utilisateur (D-22).
+fn enregistrer_index(
+    rapports: &[Rapport],
+    selection: Option<&montages::Selection>,
+    duree: Duration,
+    privilegie: bool,
+) -> anyhow::Result<()> {
+    let destination = if privilegie {
+        emplacement::destination_privilegiee()?
+    } else {
+        emplacement::destination_utilisateur()?
+    };
+    emplacement::creer_dossier(&destination.dossier, destination.proprietaire)?;
+
+    let fichier = destination.fichier_index();
+    let debut = Instant::now();
+    let scan = index::Scan {
+        rapports,
+        selection,
+        duree,
+        privilegie,
+        seuil_gros_fichier: parcours::SEUIL_GROS_FICHIER,
+    };
+    let taille = index::enregistrer(&fichier, &scan, destination.proprietaire)
+        .context("enregistrement de l'index impossible")?;
+
+    println!(
+        "\nIndex enregistré : {} ({}, écrit en {})",
+        fichier.display(),
+        format::taille(taille),
+        format::duree(debut.elapsed())
+    );
     Ok(())
 }
 

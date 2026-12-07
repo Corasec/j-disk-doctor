@@ -58,7 +58,9 @@ Les noms de fichiers sont conservés en octets bruts : sous Linux, un nom n'est 
 - Emplacement : `$XDG_DATA_HOME/j-disk-doctor/index.sqlite`, soit par défaut `~/.local/share/j-disk-doctor/index.sqlite`.
 - Le scan écrit dans un fichier temporaire, qui remplace l'ancien index d'un seul coup (renommage) une fois le scan terminé. Un scan interrompu ne casse jamais l'index précédent.
 - En scan privilégié (`sudo`, `doas` ou `pkexec`), l'index est écrit chez l'utilisateur d'origine (`SUDO_UID`, `DOAS_USER`, `PKEXEC_UID`), puis lui est rendu (`chown`).
-- Un seul fil écrit dans SQLite, par lots ; le parcours lui envoie ses résultats. Dépendance : `rusqlite`, avec SQLite intégré au binaire.
+- Écriture **en une seule transaction à la fin du scan**, depuis l'arbre en mémoire. Dépendance : `rusqlite`, avec SQLite intégré au binaire.
+  *Ajusté le 2026-12-07 pendant l'implémentation* : le fil d'écriture dédié prévu au départ n'apporte rien. Mesure sur la machine de développement : 325 000 dossiers et 11 000 fichiers écrits en 0,4 s, pour un index de 19 Mo, avec un pic mémoire d'environ 120 Mo. À reconsidérer si la mémoire pose problème sur de très gros disques.
+- Seul un scan **complet** remplace l'index. `jdd scan <chemin>` affiche un résumé sans toucher à l'index, pour ne pas remplacer l'index du disque par celui d'un seul dossier.
 
 ### D-23 · Portabilité — détail
 Exigence de l'utilisateur : un outil général, utilisable sur n'importe quel PC Linux. Il ne doit pas être dimensionné pour la machine de développement.

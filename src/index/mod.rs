@@ -1,0 +1,86 @@
+//! Index SQLite : le résultat d'un scan, enregistré sur le disque.
+//!
+//! - `emplacement` : où ranger l'index et à qui il appartient (D-22) ;
+//! - `ecriture` : enregistrement d'un scan, avec remplacement d'un bloc ;
+//! - `lecture` : consultation de l'index (par l'interface).
+//!
+//! Contenu (D-21) : tous les dossiers avec leurs totaux, les gros fichiers un
+//! par un, les petits fichiers résumés par dossier. Les noms sont stockés en
+//! octets bruts (`BLOB`) : un nom de fichier Linux n'est pas forcément de l'UTF-8.
+
+pub mod ecriture;
+pub mod emplacement;
+pub mod lecture;
+
+pub use ecriture::{Scan, enregistrer};
+pub use lecture::Index;
+
+/// Version du schéma. À augmenter à chaque changement de structure : un index
+/// d'une autre version est refusé, il suffit alors de relancer un scan.
+pub const VERSION_SCHEMA: i64 = 1;
+
+/// Structure de la base. Les tailles sont en octets, les dates en secondes
+/// depuis le 1er janvier 1970.
+const SCHEMA: &str = "
+CREATE TABLE meta (
+    cle    TEXT PRIMARY KEY,
+    valeur TEXT NOT NULL
+);
+
+-- Un dossier par ligne. La racine d'une partition a parent_id NULL et son
+-- chemin complet comme nom.
+CREATE TABLE dossiers (
+    id                      INTEGER PRIMARY KEY,
+    parent_id               INTEGER REFERENCES dossiers(id),
+    nom                     BLOB NOT NULL,
+    fichiers                INTEGER NOT NULL,
+    sous_dossiers           INTEGER NOT NULL,
+    taille_apparente        INTEGER NOT NULL,
+    taille_disque           INTEGER NOT NULL,
+    petits_fichiers         INTEGER NOT NULL,
+    petits_taille_apparente INTEGER NOT NULL,
+    petits_taille_disque    INTEGER NOT NULL,
+    plus_recent             INTEGER NOT NULL,
+    illisible               INTEGER NOT NULL
+);
+
+-- Les fichiers dont la taille sur disque dépasse le seuil.
+CREATE TABLE fichiers (
+    id               INTEGER PRIMARY KEY,
+    dossier_id       INTEGER NOT NULL REFERENCES dossiers(id),
+    nom              BLOB NOT NULL,
+    taille_apparente INTEGER NOT NULL,
+    taille_disque    INTEGER NOT NULL,
+    modifie          INTEGER NOT NULL,
+    accede           INTEGER NOT NULL,
+    proprietaire     INTEGER NOT NULL,
+    inode            INTEGER NOT NULL,
+    liens            INTEGER NOT NULL
+);
+
+-- Les partitions (ou le dossier) scannées.
+CREATE TABLE racines (
+    dossier_id INTEGER NOT NULL REFERENCES dossiers(id),
+    chemin     BLOB NOT NULL,
+    type_fs    TEXT NOT NULL,
+    source     TEXT NOT NULL
+);
+
+CREATE TABLE illisibles (
+    chemin BLOB NOT NULL,
+    raison TEXT NOT NULL
+);
+
+CREATE TABLE montages_ignores (
+    point     BLOB NOT NULL,
+    type_fs   TEXT NOT NULL,
+    categorie TEXT NOT NULL
+);
+";
+
+/// Index créés après le remplissage (plus rapide que de les tenir à jour ligne par ligne).
+const INDEX_SQL: &str = "
+CREATE INDEX dossiers_parent ON dossiers(parent_id);
+CREATE INDEX fichiers_dossier ON fichiers(dossier_id);
+CREATE INDEX fichiers_taille ON fichiers(taille_disque DESC);
+";

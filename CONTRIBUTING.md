@@ -2,7 +2,7 @@
 
 Ce guide explique comment installer l'environnement de développement, compiler, tester et proposer des changements.
 
-> **État actuel :** `jdd` ouvre l'interface (onglets, souris, aide). `jdd scan [chemin]` parcourt le disque et affiche un résumé ; l'index n'est pas encore enregistré. Voir le [backlog](docs/BACKLOG.md).
+> **État actuel :** `jdd` ouvre l'interface (onglets, souris, aide). `jdd scan` parcourt le disque, affiche un résumé et enregistre l'index (`~/.local/share/j-disk-doctor/index.sqlite`). Voir le [backlog](docs/BACKLOG.md).
 
 ## Comprendre le projet d'abord
 
@@ -61,6 +61,10 @@ src/
 ├── cli.rs         ligne de commande (clap) : `jdd`, `jdd scan [--privileged]`
 ├── risque.rs      niveaux de risque (● régén., ▲ vérif., ■ protégé), sans dépendance à l'interface
 ├── format.rs      tailles, nombres et durées à la française
+├── index/         index SQLite du dernier scan complet
+│   ├── emplacement.rs où ranger l'index, et pour qui (XDG, sudo/doas/pkexec)
+│   ├── ecriture.rs    enregistrement avec remplacement d'un bloc (fichier temporaire puis renommage)
+│   └── lecture.rs     consultation en lecture seule
 ├── scan/          scanner du disque
 │   ├── montages.rs    table des montages : quelles partitions scanner (D-20)
 │   ├── parcours.rs    parcours parallèle, lecture seule (D-19)
@@ -86,8 +90,8 @@ Principe : l'**état** (`app.rs`) est séparé du **dessin** (`vue.rs`). Le comp
 | Commande | Rôle |
 |---|---|
 | `jdd` | Ouvre l'interface terminal (toujours en utilisateur normal) |
-| `jdd scan` | Scanne toutes les partitions locales sans interface et affiche un résumé |
-| `jdd scan <chemin>` | Scanne un seul dossier, sans franchir de point de montage |
+| `jdd scan` | Scanne toutes les partitions locales sans interface, affiche un résumé et enregistre l'index |
+| `jdd scan <chemin>` | Scanne un seul dossier, sans franchir de point de montage (résumé seulement, l'index n'est pas modifié) |
 | `sudo jdd scan --privileged` | Scanne aussi les zones réservées à root (`/var/lib/docker`, `/var/log`…), **en lecture seule**. L'index produit est rendu à l'utilisateur. |
 
 L'interface ne doit **jamais** être lancée en root (décision D-11).

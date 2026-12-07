@@ -1,0 +1,294 @@
+//! Tests de l'index : enregistrement, relecture, remplacement d'un bloc.
+
+use std::ffi::OsStr;
+use std::fs::{self, File};
+use std::io::Write;
+use std::os::unix::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use j_disk_doctor::index::ecriture::chemin_temporaire;
+use j_disk_doctor::index::{Index, Scan, enregistrer};
+use j_disk_doctor::scan::parcours::{Options, Rapport, SEUIL_GROS_FICHIER, scanner};
+use j_disk_doctor::scan::progression::Progression;
+use tempfile::TempDir;
+
+const MO: u64 = 1024 * 1024;
+
+fn fichier(chemin: &Path, taille: u64) {
+    fs::create_dir_all(chemin.parent().unwrap()).unwrap();
+    let mut f = File::create(chemin).unwrap();
+    f.write_all(&vec![0xCD_u8; taille as usize]).unwrap();
+}
+
+/// Une petite arborescence variée, scannée.
+fn arbre_scanne() -> (TempDir, Rapport) {
+    let tmp = TempDir::new().unwrap();
+    fichier(&tmp.path().join("Videos/film.mkv"), 3 * MO);
+    fichier(&tmp.path().join("Videos/bande-annonce.mp4"), 2 * MO);
+    fichier(&tmp.path().join("Documents/note.txt"), 500);
+    fichier(&tmp.path().join("Documents/projets/code.rs"), 2_000);
+    fichier(
+        &tmp.path().join(OsStr::from_bytes(b"\xFFbizarre/photo.jpg")),
+        2 * MO,
+    );
+    let rapport = scanner(tmp.path(), &Options::default(), &Progression::default()).unwrap();
+    (tmp, rapport)
+}
+
+/// Enregistre un rapport dans `dossier/index.sqlite`.
+fn enregistrer_rapport(rapport: &Rapport, dossier: &Path) -> PathBuf {
+    let chemin = dossier.join("index.sqlite");
+    let scan = Scan {
+        rapports: std::slice::from_ref(rapport),
+        selection: None,
+        duree: Duration::from_millis(1234),
+        privilegie: false,
+        seuil_gros_fichier: SEUIL_GROS_FICHIER,
+    };
+    enregistrer(&chemin, &scan, None).unwrap();
+    chemin
+}
+
+// --- Aller-retour ------------------------------------------------------------
+
+#[test]
+fn les_totaux_relus_sont_ceux_du_scan() {
+    // Préparer
+    let (arbre, rapport) = arbre_scanne();
+    let donnees = TempDir::new().unwrap();
+
+    // Agir
+    let index = Index::ouvrir(&enregistrer_rapport(&rapport, donnees.path())).unwrap();
+    let racines = index.racines().unwrap();
+
+    // Vérifier
+    assert_eq!(racines.len(), 1);
+    assert_eq!(racines[0].chemin, arbre.path());
+    assert_eq!(racines[0].dossier.totaux, rapport.racine.totaux);
+}
+
+#[test]
+fn les_sous_dossiers_sont_relus_du_plus_lourd_au_plus_leger() {
+    let (_arbre, rapport) = arbre_scanne();
+    let donnees = TempDir::new().unwrap();
+    let index = Index::ouvrir(&enregistrer_rapport(&rapport, donnees.path())).unwrap();
+    let racine = &index.racines().unwrap()[0].dossier;
+
+    let sous = index.sous_dossiers(racine.id).unwrap();
+
+    let attendus: Vec<_> = rapport
+        .racine
+        .sous_dossiers
+        .iter()
+        .map(|d| d.nom.clone())
+        .collect();
+    let relus: Vec<_> = sous.iter().map(|d| d.nom.clone()).collect();
+    assert_eq!(relus, attendus);
+    assert!(
+        sous.windows(2)
+            .all(|p| p[0].totaux.taille_disque >= p[1].totaux.taille_disque)
+    );
+}
+
+#[test]
+fn les_gros_fichiers_sont_relus_avec_leur_dossier() {
+    let (_arbre, rapport) = arbre_scanne();
+    let donnees = TempDir::new().unwrap();
+    let index = Index::ouvrir(&enregistrer_rapport(&rapport, donnees.path())).unwrap();
+    let racine = &index.racines().unwrap()[0].dossier;
+    let videos = index
+        .sous_dossiers(racine.id)
+        .unwrap()
+        .into_iter()
+        .find(|d| d.nom == "Videos")
+        .unwrap();
+
+    let fichiers = index.gros_fichiers(videos.id).unwrap();
+
+    let noms: Vec<_> = fichiers
+        .iter()
+        .map(|f| f.nom.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(noms, ["film.mkv", "bande-annonce.mp4"]);
+}
+
+#[test]
+fn le_chemin_complet_d_un_dossier_est_reconstitue() {
+    let (arbre, rapport) = arbre_scanne();
+    let donnees = TempDir::new().unwrap();
+    let index = Index::ouvrir(&enregistrer_rapport(&rapport, donnees.path())).unwrap();
+    let racine = &index.racines().unwrap()[0].dossier;
+    let documents = index
+        .sous_dossiers(racine.id)
+        .unwrap()
+        .into_iter()
+        .find(|d| d.nom == "Documents")
+        .unwrap();
+    let projets = &index.sous_dossiers(documents.id).unwrap()[0];
+
+    let chemin = index.chemin(projets.id).unwrap();
+
+    assert_eq!(chemin, arbre.path().join("Documents/projets"));
+}
+
+#[test]
+fn un_nom_non_utf8_survit_a_l_aller_retour() {
+    let (_arbre, rapport) = arbre_scanne();
+    let donnees = TempDir::new().unwrap();
+    let index = Index::ouvrir(&enregistrer_rapport(&rapport, donnees.path())).unwrap();
+    let racine = &index.racines().unwrap()[0].dossier;
+
+    let noms: Vec<_> = index
+        .sous_dossiers(racine.id)
+        .unwrap()
+        .into_iter()
+        .map(|d| d.nom)
+        .collect();
+
+    assert!(
+        noms.iter().any(|n| n.as_bytes() == b"\xFFbizarre"),
+        "noms relus : {noms:?}"
+    );
+}
+
+#[test]
+fn les_plus_gros_fichiers_de_tout_l_index_sont_tries() {
+    let (_arbre, rapport) = arbre_scanne();
+    let donnees = TempDir::new().unwrap();
+    let index = Index::ouvrir(&enregistrer_rapport(&rapport, donnees.path())).unwrap();
+
+    let top = index.plus_gros_fichiers(2).unwrap();
+
+    assert_eq!(top.len(), 2);
+    assert_eq!(top[0].1.nom, "film.mkv");
+}
+
+#[test]
+fn les_metadonnees_du_scan_sont_enregistrees() {
+    let (_arbre, rapport) = arbre_scanne();
+    let donnees = TempDir::new().unwrap();
+    let index = Index::ouvrir(&enregistrer_rapport(&rapport, donnees.path())).unwrap();
+
+    assert_eq!(index.meta("duree_ms").unwrap().as_deref(), Some("1234"));
+    assert_eq!(index.meta("privilegie").unwrap().as_deref(), Some("0"));
+    assert!(index.meta("date_scan").unwrap().is_some());
+}
+
+// --- Remplacement d'un bloc ----------------------------------------------------
+
+#[test]
+fn un_nouvel_enregistrement_remplace_l_ancien_sans_laisser_de_temporaire() {
+    // Préparer : un premier index
+    let (_arbre, rapport) = arbre_scanne();
+    let donnees = TempDir::new().unwrap();
+    let chemin = enregistrer_rapport(&rapport, donnees.path());
+
+    // Agir : un second enregistrement au même endroit
+    enregistrer_rapport(&rapport, donnees.path());
+
+    // Vérifier : un seul fichier, l'index, toujours lisible
+    let fichiers: Vec<_> = fs::read_dir(donnees.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(fichiers, ["index.sqlite"]);
+    assert!(Index::ouvrir(&chemin).is_ok());
+}
+
+#[test]
+fn un_echec_d_ecriture_laisse_l_ancien_index_intact() {
+    // Préparer : un index existant, puis on bloque le fichier temporaire en
+    // créant un dossier à sa place : l'écriture va échouer.
+    let (_arbre, rapport) = arbre_scanne();
+    let donnees = TempDir::new().unwrap();
+    let chemin = enregistrer_rapport(&rapport, donnees.path());
+    let avant = fs::read(&chemin).unwrap();
+    let temporaire = chemin_temporaire(&chemin);
+    fs::create_dir(&temporaire).unwrap();
+    fichier(&temporaire.join("bloque"), 1);
+
+    // Agir
+    let scan = Scan {
+        rapports: std::slice::from_ref(&rapport),
+        selection: None,
+        duree: Duration::ZERO,
+        privilegie: false,
+        seuil_gros_fichier: SEUIL_GROS_FICHIER,
+    };
+    let resultat = enregistrer(&chemin, &scan, None);
+
+    // Vérifier
+    assert!(resultat.is_err(), "l'écriture aurait dû échouer");
+    assert_eq!(
+        fs::read(&chemin).unwrap(),
+        avant,
+        "l'ancien index a été modifié"
+    );
+}
+
+// --- Ouverture -----------------------------------------------------------------
+
+#[test]
+fn ouvrir_un_index_absent_explique_qu_il_faut_scanner() {
+    let donnees = TempDir::new().unwrap();
+
+    let erreur = Index::ouvrir(&donnees.path().join("index.sqlite"))
+        .err()
+        .unwrap();
+
+    assert!(
+        erreur.to_string().contains("jdd scan"),
+        "message : {erreur}"
+    );
+}
+
+#[test]
+fn un_fichier_qui_n_est_pas_un_index_est_refuse() {
+    let donnees = TempDir::new().unwrap();
+    let chemin = donnees.path().join("index.sqlite");
+    rusqlite::Connection::open(&chemin)
+        .unwrap()
+        .execute_batch("CREATE TABLE autre (x INTEGER);")
+        .unwrap();
+
+    let erreur = Index::ouvrir(&chemin).err().unwrap();
+
+    assert!(
+        erreur.to_string().contains("relancez un scan"),
+        "message : {erreur}"
+    );
+}
+
+#[test]
+fn un_index_d_une_autre_version_est_refuse() {
+    let (_arbre, rapport) = arbre_scanne();
+    let donnees = TempDir::new().unwrap();
+    let chemin = enregistrer_rapport(&rapport, donnees.path());
+    rusqlite::Connection::open(&chemin)
+        .unwrap()
+        .execute(
+            "UPDATE meta SET valeur = '999' WHERE cle = 'version_schema'",
+            [],
+        )
+        .unwrap();
+
+    assert!(Index::ouvrir(&chemin).is_err());
+}
+
+#[test]
+fn ouvrir_et_lire_l_index_ne_le_modifie_pas() {
+    let (_arbre, rapport) = arbre_scanne();
+    let donnees = TempDir::new().unwrap();
+    let chemin = enregistrer_rapport(&rapport, donnees.path());
+    let avant = fs::read(&chemin).unwrap();
+
+    {
+        let index = Index::ouvrir(&chemin).unwrap();
+        let racine = index.racines().unwrap()[0].dossier.id;
+        index.sous_dossiers(racine).unwrap();
+        index.plus_gros_fichiers(10).unwrap();
+    }
+
+    assert_eq!(fs::read(&chemin).unwrap(), avant);
+}

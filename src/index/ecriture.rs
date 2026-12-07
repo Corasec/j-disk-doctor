@@ -1,0 +1,234 @@
+//! Enregistrement d'un scan dans l'index, avec remplacement d'un bloc.
+//!
+//! On écrit dans un fichier temporaire **à côté** de l'index, puis on le
+//! renomme. Sous Linux, un renommage dans un même dossier est atomique :
+//! à tout instant, l'index est soit l'ancien complet, soit le nouveau complet.
+//! Un scan interrompu ou une erreur laisse donc l'ancien index intact.
+
+use std::os::unix::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use anyhow::Context;
+use rusqlite::{Connection, Transaction, params};
+
+use super::emplacement::{Proprietaire, rendre};
+use super::{INDEX_SQL, SCHEMA, VERSION_SCHEMA};
+use crate::scan::arbre::Dossier;
+use crate::scan::montages::Selection;
+use crate::scan::parcours::Rapport;
+
+/// Tout ce qu'il faut enregistrer d'un scan.
+pub struct Scan<'a> {
+    pub rapports: &'a [Rapport],
+    /// La sélection des montages (scan complet du disque).
+    pub selection: Option<&'a Selection>,
+    pub duree: Duration,
+    pub privilegie: bool,
+    pub seuil_gros_fichier: u64,
+}
+
+/// Le fichier temporaire utilisé pendant l'écriture. Il porte le numéro du
+/// processus, pour que deux scans simultanés ne se mélangent pas.
+pub fn chemin_temporaire(index: &Path) -> PathBuf {
+    let mut nom = index.as_os_str().to_owned();
+    nom.push(format!(".tmp-{}", std::process::id()));
+    PathBuf::from(nom)
+}
+
+/// Enregistre le scan dans `index` (remplacement d'un bloc). Renvoie la taille
+/// du fichier écrit.
+pub fn enregistrer(
+    index: &Path,
+    scan: &Scan,
+    proprietaire: Option<Proprietaire>,
+) -> anyhow::Result<u64> {
+    let temporaire = chemin_temporaire(index);
+    // `match` sur le résultat : en cas d'erreur, on supprime le temporaire
+    // avant de la renvoyer, pour ne pas laisser de déchet.
+    match ecrire_puis_remplacer(index, &temporaire, scan, proprietaire) {
+        Ok(taille) => Ok(taille),
+        Err(erreur) => {
+            let _ = std::fs::remove_file(&temporaire);
+            Err(erreur)
+        }
+    }
+}
+
+fn ecrire_puis_remplacer(
+    index: &Path,
+    temporaire: &Path,
+    scan: &Scan,
+    proprietaire: Option<Proprietaire>,
+) -> anyhow::Result<u64> {
+    if temporaire.exists() {
+        std::fs::remove_file(temporaire)
+            .with_context(|| format!("suppression de {} impossible", temporaire.display()))?;
+    }
+
+    {
+        // Ce bloc limite la durée de vie de la connexion : elle est fermée
+        // (et le fichier complètement écrit) à la sortie du bloc.
+        let mut connexion = Connection::open(temporaire)
+            .with_context(|| format!("création de {} impossible", temporaire.display()))?;
+        // Fichier neuf et temporaire : pas besoin de journal ni d'attendre le
+        // disque à chaque écriture. En cas de panne, on jette simplement le
+        // temporaire. C'est beaucoup plus rapide.
+        connexion.execute_batch("PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF;")?;
+        connexion.execute_batch(SCHEMA)?;
+
+        let transaction = connexion.transaction()?;
+        remplir(&transaction, scan)?;
+        transaction.execute_batch(INDEX_SQL)?;
+        transaction.commit()?;
+        connexion.execute_batch("PRAGMA optimize;")?;
+    }
+
+    // On s'assure que le contenu est bien sur le disque avant de remplacer.
+    std::fs::File::open(temporaire)?.sync_all()?;
+    if let Some(p) = proprietaire {
+        rendre(temporaire, p)?;
+    }
+    std::fs::rename(temporaire, index)
+        .with_context(|| format!("remplacement de {} impossible", index.display()))?;
+
+    Ok(std::fs::metadata(index)?.len())
+}
+
+fn remplir(tx: &Transaction, scan: &Scan) -> anyhow::Result<()> {
+    // Métadonnées
+    let maintenant = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let meta = [
+        ("version_schema", VERSION_SCHEMA.to_string()),
+        ("version_jdd", env!("CARGO_PKG_VERSION").to_string()),
+        ("date_scan", maintenant.to_string()),
+        ("duree_ms", scan.duree.as_millis().to_string()),
+        ("privilegie", u8::from(scan.privilegie).to_string()),
+        ("seuil_gros_fichier", scan.seuil_gros_fichier.to_string()),
+    ];
+    for (cle, valeur) in meta {
+        tx.execute(
+            "INSERT INTO meta (cle, valeur) VALUES (?1, ?2)",
+            params![cle, valeur],
+        )?;
+    }
+
+    // Les arbres, partition par partition
+    let mut prochain_id: i64 = 1;
+    for (i, rapport) in scan.rapports.iter().enumerate() {
+        let id_racine = prochain_id;
+        inserer_arbre(tx, &rapport.racine, &mut prochain_id)?;
+
+        // Type et source de la partition, si on les connaît.
+        let montage = scan.selection.and_then(|s| s.a_scanner.get(i));
+        tx.execute(
+            "INSERT INTO racines (dossier_id, chemin, type_fs, source) VALUES (?1, ?2, ?3, ?4)",
+            params![
+                id_racine,
+                rapport.chemin.as_os_str().as_bytes(),
+                montage.map_or("", |m| m.type_fs.as_str()),
+                montage.map_or("", |m| m.source.as_str()),
+            ],
+        )?;
+
+        let mut stmt = tx.prepare("INSERT INTO illisibles (chemin, raison) VALUES (?1, ?2)")?;
+        for illisible in &rapport.illisibles {
+            stmt.execute(params![
+                illisible.chemin.as_os_str().as_bytes(),
+                illisible.raison
+            ])?;
+        }
+    }
+
+    // Les montages ignorés
+    if let Some(selection) = scan.selection {
+        let mut stmt = tx.prepare(
+            "INSERT INTO montages_ignores (point, type_fs, categorie) VALUES (?1, ?2, ?3)",
+        )?;
+        for (montage, categorie) in &selection.ignores {
+            stmt.execute(params![
+                montage.point.as_os_str().as_bytes(),
+                montage.type_fs,
+                categorie.description()
+            ])?;
+        }
+        for montage in &selection.doublons {
+            stmt.execute(params![
+                montage.point.as_os_str().as_bytes(),
+                montage.type_fs,
+                "montage en double"
+            ])?;
+        }
+    }
+    Ok(())
+}
+
+/// Insère un arbre de dossiers. Les identifiants sont attribués dans l'ordre
+/// du parcours ; on utilise une pile explicite plutôt que la récursion pour
+/// supporter des arborescences très profondes.
+fn inserer_arbre(tx: &Transaction, racine: &Dossier, prochain_id: &mut i64) -> anyhow::Result<()> {
+    let mut stmt_dossier = tx.prepare(
+        "INSERT INTO dossiers (id, parent_id, nom, fichiers, sous_dossiers, taille_apparente,
+             taille_disque, petits_fichiers, petits_taille_apparente, petits_taille_disque,
+             plus_recent, illisible)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+    )?;
+    let mut stmt_fichier = tx.prepare(
+        "INSERT INTO fichiers (dossier_id, nom, taille_apparente, taille_disque, modifie, accede,
+             proprietaire, inode, liens)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+    )?;
+
+    // Pile de (dossier à insérer, identifiant de son parent).
+    let mut pile: Vec<(&Dossier, Option<i64>)> = vec![(racine, None)];
+    while let Some((dossier, parent)) = pile.pop() {
+        let id = *prochain_id;
+        *prochain_id += 1;
+
+        let t = &dossier.totaux;
+        let p = &dossier.petits_fichiers;
+        stmt_dossier.execute(params![
+            id,
+            parent,
+            dossier.nom.as_bytes(),
+            entier(t.fichiers),
+            entier(t.dossiers),
+            entier(t.taille_apparente),
+            entier(t.taille_disque),
+            entier(p.fichiers),
+            entier(p.taille_apparente),
+            entier(p.taille_disque),
+            dossier.plus_recent,
+            dossier.illisible,
+        ])?;
+
+        for f in &dossier.gros_fichiers {
+            stmt_fichier.execute(params![
+                id,
+                f.nom.as_bytes(),
+                entier(f.taille_apparente),
+                entier(f.taille_disque),
+                f.modifie,
+                f.accede,
+                f.proprietaire,
+                entier(f.inode),
+                entier(f.liens),
+            ])?;
+        }
+
+        // `rev()` : pour que les sous-dossiers sortent de la pile dans leur ordre.
+        for sous in dossier.sous_dossiers.iter().rev() {
+            pile.push((sous, Some(id)));
+        }
+    }
+    Ok(())
+}
+
+/// SQLite stocke des entiers signés sur 64 bits. Une valeur au-delà (plus de
+/// 8 exaoctets !) est plafonnée plutôt que de faire échouer l'écriture.
+fn entier(n: u64) -> i64 {
+    i64::try_from(n).unwrap_or(i64::MAX)
+}
