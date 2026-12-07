@@ -79,18 +79,18 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 | E4-2 | Mise à la corbeille (spec freedesktop) | P0 | ✅ renommage + `.trashinfo`, restaurable depuis le gestionnaire de fichiers ; le cache `directorysizes` n'est pas tenu (facultatif) |
 | E4-3 | Chemins protégés (`~/.ssh`, `~/.gnupg`, chemins système critiques…) | P0 | ✅ par les règles `protege` ; refusés au panier, ainsi que les dossiers qui en contiennent |
 | E4-4 | Protection des dépôts git avec travail non commité / non poussé | P0 | ✅ modifications, fichiers non suivis, stash, branche jamais poussée, commits non poussés ; git lancé en lecture seule |
-| E4-5 | Journal des actions | P0 | ✅ `journal.sqlite` privé, une ligne par élément (fait ou refusé, avec la raison) ; sans journal, rien n'est exécuté. Affichage : onglet Journal, plus tard |
+| E4-5 | Journal des actions | P0 | ✅ `journal.sqlite` privé, une ligne par élément (fait ou refusé, avec la raison) ; sans journal, rien n'est exécuté. Onglet Journal : les 500 dernières actions |
 | E4-9 | Refuser de lancer l'interface en root (D-11) ; seul `jdd scan --privileged` y est autorisé | P0 | ✅ |
 | E4-10 | Index privé et écriture sans suivre de lien (S-2, S-3) | P0 | ✅ |
 | E4-11 | Vérifier l'identité (disque, inode, pas de lien) juste avant d'agir ; schéma d'index v2 (S-4) | P0 | ✅ (un ancien index v1 demande un nouveau scan) |
 | E4-12 | Suppression sans traverser de point de montage (S-5) ; dossier contenant un protégé refusé (S-6) | P0 | ✅ |
-| E4-13 | Espace libéré honnête : liens physiques, instantanés, corbeille non vidée (S-7) | P0 | 🔄 corbeille non vidée annoncée ; le reste avec `feat/liberer` |
+| E4-13 | Espace libéré honnête : liens physiques, instantanés, corbeille non vidée (S-7) | P0 | ✅ corbeille non vidée annoncée ; à la suppression, seuls les fichiers sans autre nom sont comptés libérés, et btrfs/ZFS préviennent des instantanés |
 | E4-14 | Corbeille sur la même partition, `.Trash-<uid>` (S-8) | P0 | ✅ aussi `.Trash/<uid>` partagé (bit collant) ; testé sur `/dev/shm` |
 | E4-15 | Détection des fichiers ouverts par un processus (S-9) | P1 | ✅ fichiers ouverts, dossier de travail, programmes « fermer avant » |
 | E4-16 | Commandes en liste d'arguments, commandes à copier échappées (S-10, S-11) | P0 | ⬜ |
 | E4-17 | Identité renforcée (S-4) : enregistrer aussi la date de naissance des fichiers et dossiers (`statx`, champ `btime`) et la comparer avant d'agir, car un numéro d'inode libéré peut être redonné à un nouveau fichier. À explorer : systèmes qui ne la fournissent pas (anciens noyaux, certains FUSE/NFS) → repli sur l'identité actuelle | P2 | 💡 à explorer |
-| E4-6 | Raccourci « libérer l'espace maintenant » : vider de la corbeille ce que l'exécution vient d'y mettre (D-12) | P1 | ⬜ |
-| E4-7 | Vue corbeille : taille, restauration, vidage | P1 | ⬜ |
+| E4-6 | Raccourci « libérer l'espace maintenant » : vider de la corbeille ce que l'exécution vient d'y mettre (D-12) | P1 | ✅ depuis le compte rendu (`l`), confirmation séparée, identité revérifiée, journal |
+| E4-7 | Vue corbeille : taille, restauration, vidage | P1 | ✅ onglet Journal → corbeille (`c`) : corbeille personnelle et celles des disques locaux et amovibles ; restaurer sans jamais écraser, supprimer un élément, tout vider (confirmations) ; tailles mesurées à l'ouverture |
 | E4-8 | Mode simulation (affiche ce qui serait fait) | P1 | ⬜ |
 
 ## E5 · Environnement de développement

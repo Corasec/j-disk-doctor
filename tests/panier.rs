@@ -523,3 +523,223 @@ fn echap_ferme_le_compte_rendu() {
 
     assert_eq!(banc.app.fenetre, None);
 }
+
+// --- Libérer l'espace maintenant (D-12) -------------------------------------------------
+
+/// Exécution faite (deux éléments à la corbeille), compte rendu affiché.
+fn banc_apres_execution() -> Banc {
+    let mut banc = banc_en_confirmation();
+    banc.app.confirmer();
+    banc
+}
+
+#[test]
+fn liberer_demande_une_confirmation_separee() {
+    let mut banc = banc_apres_execution();
+
+    touche(&mut banc.app, KeyCode::Char('l'));
+    let texte = rendu(&mut banc.app);
+
+    assert!(
+        matches!(
+            banc.app.fenetre,
+            Some(Fenetre::ConfirmerLiberation {
+                confirmer_choisi: false,
+                ..
+            })
+        ),
+        "{:?}",
+        banc.app.fenetre
+    );
+    assert!(
+        texte.contains("Supprimer définitivement 2 éléments"),
+        "{texte}"
+    );
+    assert!(banc.corbeille("files/Videos").exists());
+}
+
+#[test]
+fn entree_annule_la_liberation_et_revient_au_compte_rendu() {
+    let mut banc = banc_apres_execution();
+    touche(&mut banc.app, KeyCode::Char('l'));
+
+    touche(&mut banc.app, KeyCode::Enter);
+
+    assert!(matches!(banc.app.fenetre, Some(Fenetre::CompteRendu(_))));
+    assert!(banc.corbeille("files/Videos/film.mkv").exists());
+}
+
+#[test]
+fn liberer_supprime_seulement_ce_que_l_execution_a_mis_a_la_corbeille() {
+    // Préparer : la corbeille contenait déjà autre chose
+    let mut banc = banc_apres_execution();
+    fs::write(banc.corbeille("files/ancien.txt"), "à garder").unwrap();
+    fs::write(
+        banc.corbeille("info/ancien.txt.trashinfo"),
+        "[Trash Info]\n",
+    )
+    .unwrap();
+    touche(&mut banc.app, KeyCode::Char('l'));
+
+    // Agir
+    touche(&mut banc.app, KeyCode::Tab);
+    touche(&mut banc.app, KeyCode::Enter);
+
+    // Vérifier : nos deux éléments sont supprimés, l'ancien est resté
+    assert!(!banc.corbeille("files/Videos").exists());
+    assert!(!banc.corbeille("info/Videos.trashinfo").exists());
+    assert!(!banc.corbeille("files/Musique").exists());
+    assert!(banc.corbeille("files/ancien.txt").exists());
+    assert!(banc.corbeille("info/ancien.txt.trashinfo").exists());
+    let texte = rendu(&mut banc.app);
+    assert!(texte.contains("Espace rendu au disque : 7,"), "{texte}");
+}
+
+#[test]
+fn un_element_remplace_dans_la_corbeille_n_est_pas_supprime() {
+    // Préparer : entre-temps, « Videos » a été remplacé dans la corbeille
+    let mut banc = banc_apres_execution();
+    fs::rename(banc.corbeille("files/Videos"), banc.corbeille("files/vrai")).unwrap();
+    fs::create_dir(banc.corbeille("files/Videos")).unwrap();
+    fs::write(banc.corbeille("files/Videos/autre.txt"), "autre").unwrap();
+    touche(&mut banc.app, KeyCode::Char('l'));
+
+    // Agir
+    touche(&mut banc.app, KeyCode::Tab);
+    touche(&mut banc.app, KeyCode::Enter);
+
+    // Vérifier
+    assert!(banc.corbeille("files/Videos/autre.txt").exists());
+    let texte = rendu(&mut banc.app);
+    assert!(texte.contains("plus le même élément"), "{texte}");
+}
+
+#[test]
+fn la_suppression_est_notee_dans_le_journal() {
+    let mut banc = banc_apres_execution();
+    touche(&mut banc.app, KeyCode::Char('l'));
+
+    clic_apres_rendu(&mut banc, Cible::Action(Action::ConfirmerLiberation));
+
+    let journal = Journal::ouvrir(banc._donnees.path()).unwrap();
+    let suppressions = journal
+        .dernieres(10)
+        .unwrap()
+        .into_iter()
+        .filter(|e| e.action == "suppression")
+        .count();
+    assert_eq!(suppressions, 2);
+}
+
+fn clic_apres_rendu(banc: &mut Banc, cible: Cible) {
+    rendu(&mut banc.app);
+    clic(&mut banc.app, cible);
+}
+
+// --- Onglet Journal et vue corbeille (E4-7) ---------------------------------------------
+
+#[test]
+fn l_onglet_journal_liste_les_actions() {
+    let mut banc = banc_apres_execution();
+    touche(&mut banc.app, KeyCode::Esc);
+
+    touche(&mut banc.app, KeyCode::Char('8'));
+    let texte = rendu(&mut banc.app);
+
+    assert_eq!(banc.app.journal.len(), 2);
+    assert!(texte.contains("corbeille"), "{texte}");
+    assert!(
+        texte.contains("Videos") && texte.contains("fait"),
+        "{texte}"
+    );
+    assert!(texte.contains("[Voir la corbeille]"));
+}
+
+/// Exécution faite, compte rendu fermé, onglet Journal, vue corbeille ouverte.
+fn banc_en_corbeille() -> Banc {
+    let mut banc = banc_apres_execution();
+    touche(&mut banc.app, KeyCode::Esc);
+    touche(&mut banc.app, KeyCode::Char('8'));
+    touche(&mut banc.app, KeyCode::Char('c'));
+    banc
+}
+
+fn vue_corbeille(app: &App) -> &j_disk_doctor::ui::VueCorbeille {
+    match &app.fenetre {
+        Some(Fenetre::Corbeille(vue)) => vue,
+        autre => panic!("vue corbeille attendue : {autre:?}"),
+    }
+}
+
+#[test]
+fn la_vue_corbeille_liste_le_contenu_avec_l_origine() {
+    let mut banc = banc_en_corbeille();
+
+    let texte = rendu(&mut banc.app);
+
+    assert_eq!(vue_corbeille(&banc.app).entrees.len(), 2);
+    assert!(texte.contains("2 éléments · 7,"), "{texte}");
+    assert!(
+        texte.contains("/Videos") && texte.contains("/Musique"),
+        "{texte}"
+    );
+}
+
+#[test]
+fn r_restaure_l_element_choisi() {
+    let mut banc = banc_en_corbeille();
+    let choisi = vue_corbeille(&banc.app).entrees[0].origine.clone().unwrap();
+
+    touche(&mut banc.app, KeyCode::Char('r'));
+
+    assert!(choisi.exists(), "{}", choisi.display());
+    assert_eq!(vue_corbeille(&banc.app).entrees.len(), 1);
+    assert!(banc.app.journal.iter().any(|e| e.action == "restauration"));
+}
+
+#[test]
+fn supprimer_un_element_demande_confirmation_puis_ne_supprime_que_lui() {
+    let mut banc = banc_en_corbeille();
+    let choisi = vue_corbeille(&banc.app).entrees[0].nom.clone();
+
+    touche(&mut banc.app, KeyCode::Delete);
+    touche(&mut banc.app, KeyCode::Enter); // « Annuler » est choisi : rien
+    assert_eq!(vue_corbeille(&banc.app).entrees.len(), 2);
+    touche(&mut banc.app, KeyCode::Delete);
+    touche(&mut banc.app, KeyCode::Tab);
+    touche(&mut banc.app, KeyCode::Enter);
+
+    let restants = &vue_corbeille(&banc.app).entrees;
+    assert_eq!(restants.len(), 1);
+    assert_ne!(restants[0].nom, choisi);
+    assert!(!banc.corbeille("files").join(&choisi).exists());
+}
+
+#[test]
+fn vider_la_corbeille_depuis_le_journal() {
+    let mut banc = banc_apres_execution();
+    touche(&mut banc.app, KeyCode::Esc);
+    touche(&mut banc.app, KeyCode::Char('8'));
+    rendu(&mut banc.app);
+
+    clic(&mut banc.app, Cible::Action(Action::ViderLaCorbeille));
+    let texte = rendu(&mut banc.app);
+    assert!(texte.contains("Vider la corbeille : 2 éléments"), "{texte}");
+    touche(&mut banc.app, KeyCode::Tab);
+    touche(&mut banc.app, KeyCode::Enter);
+
+    assert!(vue_corbeille(&banc.app).entrees.is_empty());
+    assert!(
+        fs::read_dir(banc.corbeille("files"))
+            .unwrap()
+            .next()
+            .is_none()
+    );
+    assert!(
+        banc.app
+            .message
+            .as_deref()
+            .unwrap()
+            .contains("Espace rendu au disque")
+    );
+}

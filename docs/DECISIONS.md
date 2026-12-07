@@ -22,7 +22,7 @@ Format : chaque décision a un statut **🟡 ouverte** ou **✅ prise**, les opt
 | D-12 | Suppression définitive : **tout passe d'abord par la corbeille** ; raccourci « libérer l'espace maintenant » après exécution (voir détail) | 2026-12-07 |
 | D-27 | **Panier en mémoire pour la session**, vidé en quittant | 2026-12-07 |
 | D-28 | **Corbeille freedesktop écrite pour le projet** plutôt que la crate `trash` (voir détail) | 2026-12-07 |
-| D-29 | Panier, corbeille et libération en **trois branches** : `feat/panier`, `feat/corbeille`, `feat/liberer` ; protection des dépôts git (E4-4) dès le panier | 2026-12-07 |
+| D-29 | Panier, corbeille et libération en **trois branches** : `feat/panier`, `feat/corbeille`, `feat/liberer` ; protection des dépôts git (E4-4) dès le panier (✅ les trois sont faites) | 2026-12-07 |
 | D-25 | Nouveau module **Applications** : logiciels et jeux installés, avec la bonne méthode de suppression (SCOPE module 9, E10) | 2026-12-07 |
 
 ### D-10 · Stack technique — détail

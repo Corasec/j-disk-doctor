@@ -29,6 +29,8 @@ pub enum Cible {
     Case(usize),
     /// Une ligne de la fenêtre du panier.
     LignePanier(usize),
+    /// Une ligne de la vue corbeille.
+    LigneCorbeille(usize),
     /// Le fond derrière une fenêtre : un clic dessus ne fait rien.
     Fond,
 }
@@ -62,6 +64,22 @@ pub enum Action {
     /// Renoncer : revenir au panier.
     AnnulerConfirmation,
     FermerCompteRendu,
+    /// Depuis le compte rendu : « Libérer l'espace maintenant… » (D-12).
+    Liberer,
+    ConfirmerLiberation,
+    AnnulerLiberation,
+    /// Depuis l'onglet Journal : ouvrir la vue corbeille.
+    OuvrirCorbeille,
+    /// Depuis l'onglet Journal : ouvrir la vue corbeille et proposer de tout vider.
+    ViderLaCorbeille,
+    RestaurerCorbeille,
+    /// Supprimer définitivement l'élément choisi (après confirmation).
+    SupprimerCorbeille,
+    /// Tout supprimer (après confirmation).
+    ViderCorbeille,
+    FermerCorbeille,
+    ConfirmerCorbeille,
+    AnnulerCorbeille,
 }
 
 /// La liste des zones cliquables d'un écran.

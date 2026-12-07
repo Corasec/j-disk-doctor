@@ -387,3 +387,78 @@ fn sur_une_autre_partition_l_element_va_dans_la_corbeille_de_cette_partition() {
     // La fausse corbeille personnelle n'a pas servi.
     assert!(!banc.corbeille("files/essai.bin").exists());
 }
+
+// --- Contenu de la corbeille : lister, restaurer ----------------------------------------
+
+use j_disk_doctor::corbeille::contenu::{self, Emplacement};
+
+fn emplacements(banc: &Banc) -> Vec<Emplacement> {
+    vec![Emplacement {
+        dossier: banc.ctx.personnelle.clone(),
+        racine: None,
+    }]
+}
+
+#[test]
+fn ce_qui_est_mis_a_la_corbeille_y_est_liste_avec_son_origine() {
+    let banc = Banc::nouveau();
+    let fichier = banc.chemin("Mes documents/rapport.pdf");
+    fs::create_dir_all(fichier.parent().unwrap()).unwrap();
+    fs::write(&fichier, vec![1; 20_000]).unwrap();
+    corbeille::mettre(&element(&fichier), &banc.ctx).unwrap();
+
+    let entrees = contenu::lister(&emplacements(&banc));
+
+    assert_eq!(entrees.len(), 1);
+    assert_eq!(entrees[0].nom, "rapport.pdf");
+    assert_eq!(entrees[0].origine.as_deref(), Some(fichier.as_path()));
+    assert!(entrees[0].taille >= 20_000);
+    assert!(entrees[0].date.as_deref().unwrap().starts_with("20"));
+}
+
+#[test]
+fn restaurer_remet_l_element_a_sa_place() {
+    let banc = Banc::nouveau();
+    ecrire(&banc.chemin("projet/cache/x"), "x");
+    corbeille::mettre(&element(&banc.chemin("projet/cache")), &banc.ctx).unwrap();
+    let entree = contenu::lister(&emplacements(&banc)).remove(0);
+
+    let origine = contenu::restaurer(&entree).unwrap();
+
+    assert_eq!(origine, banc.chemin("projet/cache"));
+    assert_eq!(
+        fs::read_to_string(banc.chemin("projet/cache/x")).unwrap(),
+        "x"
+    );
+    assert!(contenu::lister(&emplacements(&banc)).is_empty());
+    assert!(!banc.corbeille("info/cache.trashinfo").exists());
+}
+
+#[test]
+fn restaurer_n_ecrase_jamais_un_element_revenu_a_la_meme_place() {
+    let banc = Banc::nouveau();
+    let fichier = banc.chemin("notes.txt");
+    ecrire(&fichier, "ancien");
+    corbeille::mettre(&element(&fichier), &banc.ctx).unwrap();
+    ecrire(&fichier, "nouveau");
+    let entree = contenu::lister(&emplacements(&banc)).remove(0);
+
+    let erreur = contenu::restaurer(&entree).unwrap_err();
+
+    assert!(erreur.contains("déjà ce nom"), "{erreur}");
+    assert_eq!(fs::read_to_string(&fichier).unwrap(), "nouveau");
+    assert!(banc.corbeille("files/notes.txt").exists());
+}
+
+#[test]
+fn un_element_sans_trashinfo_est_liste_sans_origine_et_non_restaurable() {
+    let banc = Banc::nouveau();
+    ecrire(&banc.chemin("x"), "x");
+    corbeille::mettre(&element(&banc.chemin("x")), &banc.ctx).unwrap();
+    fs::remove_file(banc.corbeille("info/x.trashinfo")).unwrap();
+
+    let entree = contenu::lister(&emplacements(&banc)).remove(0);
+
+    assert_eq!(entree.origine, None);
+    assert!(contenu::restaurer(&entree).is_err());
+}
