@@ -105,6 +105,7 @@ src/
     ├── treemap.rs, vue_treemap.rs  disposition des blocs (calcul pur), onglet Treemap
     ├── gros_fichiers.rs, vue_gros_fichiers.rs  onglet Gros fichiers (état, dessin)
     ├── onglet_caches.rs, vue_caches.rs          onglet Caches (état, dessin)
+    ├── onglet_doublons.rs, vue_doublons.rs      onglet Doublons (recherche en arrière-plan, groupes, dessin)
     ├── vue_journal.rs onglet Journal
     ├── theme.rs   couleurs (24 bits ou 256 couleurs selon COLORTERM) et styles
     └── aide.rs    contenu de l'onglet Aide

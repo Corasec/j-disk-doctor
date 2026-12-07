@@ -213,18 +213,38 @@ fn lire_user_dirs(texte: &str, home: &Path) -> Vec<(String, PathBuf)> {
 ///   supprimer casserait l'outil (les `libc.a` du NDK Android, par exemple).
 ///   Seules les règles « protégé » font exception : leurs fichiers restent
 ///   examinés, mais comme exemplaires à garder, jamais proposés ;
-/// - les paquets (snap, flatpak), les `node_modules` et les arborescences
-///   d'outils installés sans règle sont écartés de la même façon ;
+/// - les fichiers du système (`/usr`, `/opt`, `/var/lib`…, et `/nix`,
+///   `/gnu` sur NixOS et Guix) appartiennent aux paquets ;
+/// - les paquets et leurs données (snap, `~/snap/<appli>/<révision>`,
+///   flatpak), les `node_modules` et les arborescences d'outils installés
+///   sans règle sont écartés de la même façon ;
 /// - les fichiers d'un dépôt git (voir [`candidats`]) : ils appartiennent au
 ///   projet, que le module Dev traite.
-fn exclu(chemin: &Path, regles: &Regles) -> bool {
-    const DOSSIERS_GERES: [&str; 6] = [
+fn exclu(chemin: &Path, regles: &Regles, home: Option<&Path>) -> bool {
+    // Le système et les paquets (hiérarchie standard des distributions).
+    const DOSSIERS_GERES: [&str; 22] = [
+        "/usr",
+        "/opt",
+        "/etc",
+        "/boot",
+        "/bin",
+        "/sbin",
+        "/lib",
+        "/lib32",
+        "/lib64",
+        "/libx32",
+        "/var/lib",
+        "/var/cache",
+        "/var/log",
+        "/var/spool",
+        "/var/opt",
         "/snap",
-        "/var/lib/snapd",
-        "/var/lib/flatpak",
+        "/nix",
+        "/gnu",
         "/proc",
         "/sys",
-        "/var/lib/docker",
+        "/run",
+        "/dev",
     ];
     // Noms de dossiers d'outils : n'importe où dans le chemin.
     const COMPOSANTS_OUTILS: [&str; 10] = [
@@ -248,6 +268,9 @@ fn exclu(chemin: &Path, regles: &Regles) -> bool {
     {
         return true;
     }
+    if dans_donnees_snap(chemin, home) {
+        return true;
+    }
     let texte = chemin.to_string_lossy();
     if texte.contains("/.local/share/flatpak/") || texte.contains("/.vscode/extensions/") {
         return true;
@@ -257,10 +280,36 @@ fn exclu(chemin: &Path, regles: &Regles) -> bool {
         .is_some_and(|c| c.regle.risque != Risque::Protege)
 }
 
+/// Les données d'une appli snap : `<dossier personnel>/snap/<appli>/<révision>/…`,
+/// la révision étant un numéro, `common` ou `current`. snapd en garde une
+/// copie par révision, pour pouvoir revenir en arrière. Un dossier personnel :
+/// `home` (celui de l'utilisateur, où qu'il soit), `/root` ou `/home/<nom>`.
+fn dans_donnees_snap(chemin: &Path, home: Option<&Path>) -> bool {
+    let est_personnel = |d: &Path| {
+        Some(d) == home || d == Path::new("/root") || d.parent() == Some(Path::new("/home"))
+    };
+    chemin.ancestors().any(|dossier| {
+        // `dossier` = …/snap/<appli>/<révision>
+        let (Some(appli), Some(nom_revision)) = (dossier.parent(), dossier.file_name()) else {
+            return false;
+        };
+        let Some(snap) = appli.parent() else {
+            return false;
+        };
+        let revision = nom_revision.to_string_lossy();
+        snap.file_name().is_some_and(|n| n == "snap")
+            && snap.parent().is_some_and(est_personnel)
+            && (revision == "common"
+                || revision == "current"
+                || revision.bytes().all(|b| b.is_ascii_digit()))
+    })
+}
+
 /// Étapes 1 et 2 : les groupes de fichiers de même taille, liens physiques
 /// fusionnés, exclusions faites. Seuls restent les groupes d'au moins deux
 /// fichiers dont un au moins pourrait partir.
 pub fn candidats(index: &Index, regles: &Regles) -> anyhow::Result<Vec<Vec<Copie>>> {
+    let home = Environnement::actuel().map(|e| e.home);
     let mut chemins_dossiers: HashMap<i64, PathBuf> = HashMap::new();
     let mut par_taille: Vec<Vec<Copie>> = Vec::new();
     let depots = index.tous_les_depots_git()?;
@@ -274,7 +323,7 @@ pub fn candidats(index: &Index, regles: &Regles) -> anyhow::Result<Vec<Vec<Copie
             }
         };
         let chemin = parent.join(&f.nom);
-        if exclu(&chemin, regles) || depots.iter().any(|d| chemin.starts_with(d)) {
+        if exclu(&chemin, regles, home.as_deref()) || depots.iter().any(|d| chemin.starts_with(d)) {
             continue;
         }
         let copie = Copie {
@@ -754,6 +803,43 @@ mod tests {
                 ("XDG_DOWNLOAD_DIR".to_string(), PathBuf::from("/data/dl")),
             ]
         );
+    }
+
+    #[test]
+    fn seules_les_donnees_de_l_utilisateur_sont_examinees() {
+        let regles = Regles::default();
+        // Un dossier personnel hors de /home (D-23 : tout est possible).
+        let home = Some(Path::new("/data/ana"));
+        let exclus = [
+            "/usr/local/lib/libMagickCore.a",
+            "/opt/google/chrome/icudtl.dat",
+            "/var/cache/debconf/templates.dat",
+            "/nix/store/abc-glibc/lib/libc.so",
+            "/home/ana/snap/postman/362/.config/Postman/blob",
+            "/home/ana/snap/discord/common/cache",
+            "/data/ana/snap/firefox/4200/profil/places.sqlite",
+            "/data/ana/snap/firefox/4200/profil/places.sqlite",
+            "/home/ana/projet/node_modules/x/a.bin",
+            "/home/ana/.rustup/toolchains/stable/lib/librustc.so",
+        ];
+        let examines = [
+            "/home/ana/Téléchargements/film.mkv",
+            "/home/ana/Documents/snap/photos/1/a.jpg",
+            "/media/ana/Disque/sauvegarde/film.mkv",
+            "/tmp/archive.zip",
+        ];
+        for chemin in exclus {
+            assert!(
+                exclu(Path::new(chemin), &regles, home),
+                "{chemin} devrait être exclu"
+            );
+        }
+        for chemin in examines {
+            assert!(
+                !exclu(Path::new(chemin), &regles, home),
+                "{chemin} devrait être examiné"
+            );
+        }
     }
 
     // --- S-14 ------------------------------------------------------------------------

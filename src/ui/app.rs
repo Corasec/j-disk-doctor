@@ -15,6 +15,7 @@ use super::explorateur::Explorateur;
 use super::gros_fichiers::GrosFichiers;
 use super::onglet::Onglet;
 use super::onglet_caches::{self, OngletCaches};
+use super::onglet_doublons::{LigneDoublons, OngletDoublons, Recherche};
 use super::tache_scan::TacheScan;
 use super::theme::Palette;
 use super::treemap::{self, Coloration};
@@ -24,12 +25,13 @@ use crate::corbeille::Contexte;
 use crate::corbeille::contenu::{self, EntreeCorbeille};
 use crate::corbeille::execution::{self, CompteRendu, Liberation};
 use crate::corbeille::vidage::{self, Bilan};
+use crate::doublons::Preferences;
 use crate::format;
 use crate::index::emplacement::{self, Destination};
 use crate::index::{Index, Resume};
 use crate::journal::{self, Journal, Resultat};
 use crate::panier::admissibilite::{self, Candidat, Refus};
-use crate::panier::{Ajout, Element, Etat, Panier};
+use crate::panier::{Ajout, Element, Etat, ExemplaireGarde, Panier};
 use crate::regles::{self, Environnement, Regles};
 
 /// Nombre de lignes défilées par cran de molette.
@@ -68,6 +70,8 @@ pub struct App {
     pub gros: GrosFichiers,
     /// Onglet Caches.
     pub caches: OngletCaches,
+    /// Onglet Doublons.
+    pub doublons: OngletDoublons,
     /// Ce que dit la couleur des blocs de la treemap.
     pub couleur_treemap: Coloration,
     /// La bande de treemap en bas de l'Explorateur est-elle affichée (`t`) ?
@@ -175,6 +179,7 @@ impl Default for App {
             panier: Panier::default(),
             gros: GrosFichiers::default(),
             caches: OngletCaches::default(),
+            doublons: OngletDoublons::default(),
             couleur_treemap: Coloration::default(),
             bande_treemap: true,
             fenetre: None,
@@ -246,6 +251,8 @@ impl App {
                     self.gros.charger(index);
                     self.caches.charger(index, &self.regles);
                 }
+                // Les doublons trouvés portaient sur l'index précédent.
+                self.doublons.oublier();
             }
             Err(erreur) => {
                 self.resume = None;
@@ -269,6 +276,199 @@ impl App {
             && self.scan.is_none()
             && self.fenetre.is_none()
             && self.explorateur.est_charge()
+    }
+
+    /// L'onglet Doublons est-il à l'écran et utilisable ?
+    pub fn doublons_actif(&self) -> bool {
+        self.onglet_actif == Onglet::Doublons
+            && self.scan.is_none()
+            && self.fenetre.is_none()
+            && self.explorateur.est_charge()
+    }
+
+    /// Lance la recherche de doublons en arrière-plan (lecture seule).
+    pub fn chercher_doublons(&mut self) {
+        if self.doublons.recherche.is_some() || self.scan.is_some() {
+            return;
+        }
+        let Some(config) = &self.config else { return };
+        let Some(env) = Environnement::actuel() else {
+            self.message = Some("Dossier personnel inconnu : recherche impossible.".into());
+            return;
+        };
+        self.doublons.erreur = None;
+        self.doublons.recherche = Some(Recherche::demarrer(
+            config.destination.fichier_index(),
+            self.regles.clone(),
+            Preferences::pour(&env),
+        ));
+    }
+
+    /// Si la recherche de doublons est finie, récupère ses groupes. À
+    /// appeler régulièrement (à chaque tour de boucle).
+    pub fn verifier_doublons(&mut self) {
+        if !self
+            .doublons
+            .recherche
+            .as_ref()
+            .is_some_and(Recherche::est_finie)
+        {
+            return;
+        }
+        let Some(recherche) = self.doublons.recherche.take() else {
+            return;
+        };
+        let interrompue = recherche.avancement.est_annule();
+        match recherche.terminer() {
+            Ok(groupes) => {
+                self.message = Some(if interrompue {
+                    "Recherche de doublons annulée : résultats partiels.".into()
+                } else {
+                    format!(
+                        "Recherche terminée : {} groupe(s) de doublons.",
+                        groupes.len()
+                    )
+                });
+                self.doublons.recevoir(groupes, interrompue);
+            }
+            Err(erreur) => {
+                self.doublons.erreur = Some(format!("Recherche impossible : {erreur:#}"))
+            }
+        }
+    }
+
+    /// Les copies d'un groupe qui sont dans le panier.
+    fn copies_au_panier(&self, g: usize) -> Vec<usize> {
+        self.doublons.groupes[g]
+            .copies
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| self.panier.etat(&c.chemin) == Etat::Coche)
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    /// Ajoute une copie au panier, avec son exemplaire gardé (S-14).
+    fn ajouter_copie(&mut self, g: usize, c: usize) -> Result<Ajout, Refus> {
+        let groupe = &self.doublons.groupes[g];
+        let copie = &groupe.copies[c];
+        let candidat = Candidat {
+            chemin: copie.chemin.clone(),
+            identite: Some(copie.identite),
+            taille: copie.taille_disque,
+            est_dossier: false,
+            id_dossier: None,
+            est_partition: false,
+            est_petits_fichiers: false,
+        };
+        let garde = groupe.pour_le_panier();
+        self.ajouter_avec(candidat, Some(garde))
+    }
+
+    /// `Espace` dans l'onglet Doublons : une copie, ou toutes les copies
+    /// supprimables du groupe, entrent dans le panier ou en sortent.
+    pub fn basculer_doublon(&mut self) {
+        let Some(ligne) = self.doublons.selection() else {
+            return;
+        };
+        match ligne {
+            LigneDoublons::Copie(g, c) => {
+                let groupe = &self.doublons.groupes[g];
+                let copie = &groupe.copies[c];
+                let nom = format::nom_affichable(&copie.chemin.to_string_lossy());
+                if c == groupe.garde {
+                    self.message = Some(
+                        "C'est l'exemplaire gardé (★) : Entrée sur une autre copie pour garder celle-là."
+                            .into(),
+                    );
+                } else if copie.protegee {
+                    self.message = Some("Cette copie est dans un emplacement protégé.".into());
+                } else if self.panier.etat(&copie.chemin) == Etat::Coche {
+                    let chemin = copie.chemin.clone();
+                    self.panier.retirer(&chemin);
+                    self.message = Some(format!("« {nom} » retiré du panier."));
+                } else {
+                    self.message = Some(match self.ajouter_copie(g, c) {
+                        Ok(Ajout::Ajoute { .. }) => format!("« {nom} » ajouté au panier."),
+                        Ok(Ajout::GardeMenace(_)) => {
+                            "L'exemplaire gardé est dans le panier : retirez-le d'abord.".into()
+                        }
+                        Ok(_) => format!("« {nom} » est déjà dans le panier."),
+                        Err(refus) => format!(
+                            "« {nom} » ne peut pas aller au panier : {}.",
+                            refus.explication()
+                        ),
+                    });
+                }
+            }
+            LigneDoublons::Groupe(g) => {
+                let groupe = &self.doublons.groupes[g];
+                let supprimables: Vec<usize> = (0..groupe.copies.len())
+                    .filter(|&c| c != groupe.garde && !groupe.copies[c].protegee)
+                    .collect();
+                let au_panier = self.copies_au_panier(g);
+                if supprimables.iter().all(|c| au_panier.contains(c)) {
+                    for c in supprimables {
+                        let chemin = self.doublons.groupes[g].copies[c].chemin.clone();
+                        self.panier.retirer(&chemin);
+                    }
+                    self.message = Some("Copies retirées du panier.".into());
+                    return;
+                }
+                let mut refus = None;
+                let mut ajoutees = 0;
+                for c in supprimables {
+                    if au_panier.contains(&c) {
+                        continue;
+                    }
+                    match self.ajouter_copie(g, c) {
+                        Ok(Ajout::Ajoute { .. }) => ajoutees += 1,
+                        Ok(Ajout::GardeMenace(_)) => {
+                            refus = Some("l'exemplaire gardé est dans le panier".to_string());
+                        }
+                        Ok(_) => {}
+                        Err(r) => refus = Some(r.explication()),
+                    }
+                }
+                self.message = Some(match refus {
+                    None => {
+                        format!("{ajoutees} copie(s) ajoutée(s) au panier ; l'exemplaire ★ reste.")
+                    }
+                    Some(r) => format!("{ajoutees} copie(s) ajoutée(s) ; les autres : {r}."),
+                });
+            }
+        }
+    }
+
+    /// `Entrée` sur une copie : la garder à la place de l'exemplaire actuel.
+    /// Les copies du groupe déjà au panier y restent, rattachées au nouvel
+    /// exemplaire gardé ; la nouvelle gardée sort du panier.
+    pub fn garder_copie(&mut self) {
+        let Some(LigneDoublons::Copie(g, c)) = self.doublons.selection() else {
+            return;
+        };
+        if c == self.doublons.groupes[g].garde {
+            return;
+        }
+        let au_panier = self.copies_au_panier(g);
+        for &i in &au_panier {
+            let chemin = self.doublons.groupes[g].copies[i].chemin.clone();
+            self.panier.retirer(&chemin);
+        }
+        self.doublons.groupes[g].garder(c);
+        for i in au_panier.into_iter().filter(|&i| i != c) {
+            let _ = self.ajouter_copie(g, i);
+        }
+        // La sélection suit la copie, désormais en tête du groupe.
+        if let Some(position) = self
+            .doublons
+            .lignes()
+            .iter()
+            .position(|l| *l == LigneDoublons::Copie(g, c))
+        {
+            self.doublons.aller(position);
+        }
+        self.message = Some("Exemplaire gardé changé (★).".into());
     }
 
     /// La Treemap est-elle à l'écran et utilisable ?
@@ -375,6 +575,9 @@ impl App {
         if self.treemap_actif() && !ctrl && self.gerer_touche_treemap(touche.code) {
             return;
         }
+        if self.doublons_actif() && !ctrl && self.gerer_touche_doublons(touche.code) {
+            return;
+        }
         if self.gros_actif() && !ctrl && self.gerer_touche_gros(touche.code) {
             return;
         }
@@ -444,6 +647,44 @@ impl App {
             KeyCode::Char('d') => self.explorateur.basculer_details(),
             KeyCode::Char(' ') => self.basculer_panier(),
             KeyCode::Char('x') => self.demander_commande(),
+            _ => return false,
+        }
+        true
+    }
+
+    /// Les touches de l'onglet Doublons. Renvoie `true` si la touche a servi.
+    fn gerer_touche_doublons(&mut self, code: KeyCode) -> bool {
+        if let Some(recherche) = &self.doublons.recherche {
+            // Pendant la recherche : seule Échap (l'annuler) est propre à l'onglet.
+            if code == KeyCode::Esc {
+                recherche.avancement.annuler();
+                return true;
+            }
+            return false;
+        }
+        if !self.doublons.faite {
+            if code == KeyCode::Enter {
+                self.chercher_doublons();
+                return true;
+            }
+            return false;
+        }
+        let page = isize::try_from(self.doublons.curseur.hauteur.max(1)).unwrap_or(1);
+        match code {
+            KeyCode::Down => self.doublons.deplacer(1),
+            KeyCode::Up => self.doublons.deplacer(-1),
+            KeyCode::PageDown => self.doublons.deplacer(page),
+            KeyCode::PageUp => self.doublons.deplacer(-page),
+            KeyCode::Home => self.doublons.aller(0),
+            KeyCode::End => self.doublons.aller(usize::MAX),
+            KeyCode::Right | KeyCode::Left => self.doublons.basculer_depli(),
+            KeyCode::Enter => match self.doublons.selection() {
+                Some(LigneDoublons::Copie(..)) => self.garder_copie(),
+                _ => self.doublons.basculer_depli(),
+            },
+            KeyCode::Char(' ') => self.basculer_doublon(),
+            KeyCode::Char('f') => self.chercher_doublons(),
+            KeyCode::Char('d') => self.explorateur.basculer_details(),
             _ => return false,
         }
         true
@@ -702,6 +943,16 @@ impl App {
 
     /// Vérifie puis ajoute au panier (sans retirer s'il y est déjà).
     pub fn ajouter_candidat(&mut self, candidat: Candidat) -> Result<Ajout, Refus> {
+        self.ajouter_avec(candidat, None)
+    }
+
+    /// Vérifie puis ajoute ; `doublon` : l'exemplaire gardé, si c'est la
+    /// copie d'un doublon.
+    fn ajouter_avec(
+        &mut self,
+        candidat: Candidat,
+        doublon: Option<ExemplaireGarde>,
+    ) -> Result<Ajout, Refus> {
         let depots = self.verifier_ajout(&candidat)?;
         let identite = candidat.identite.ok_or(Refus::PetitsFichiers)?;
         let correspondance = self.regles.pour(&candidat.chemin);
@@ -715,7 +966,7 @@ impl App {
                 .map(|c| c.regle.fermer_avant.clone())
                 .unwrap_or_default(),
             depots,
-            doublon: None,
+            doublon,
             chemin: candidat.chemin,
         };
         Ok(self.panier.ajouter(element))
@@ -819,6 +1070,7 @@ impl App {
         }
         self.gros.masquer(&partis);
         self.caches.masquer(&partis);
+        self.doublons.masquer(&partis);
         self.explorateur.masquer(partis);
         self.selection_panier = 0;
         self.message = Some(format!(
@@ -1192,6 +1444,12 @@ impl App {
             MouseEventKind::ScrollUp if sur_contenu && self.gros_actif() => {
                 self.gros.deplacer(-(LIGNES_PAR_CRAN as isize));
             }
+            MouseEventKind::ScrollDown if sur_contenu && self.doublons_actif() => {
+                self.doublons.deplacer(LIGNES_PAR_CRAN as isize);
+            }
+            MouseEventKind::ScrollUp if sur_contenu && self.doublons_actif() => {
+                self.doublons.deplacer(-(LIGNES_PAR_CRAN as isize));
+            }
             MouseEventKind::ScrollDown if sur_contenu && self.caches_actif() => {
                 self.caches.deplacer(LIGNES_PAR_CRAN as isize);
             }
@@ -1273,6 +1531,16 @@ impl App {
         if double && matches!(cible, Cible::Ligne(_)) && self.onglet_actif == Onglet::Explorer {
             self.dernier_clic = None;
             self.explorateur.ouvrir_selection();
+        } else if double
+            && matches!(cible, Cible::Ligne(_))
+            && self.onglet_actif == Onglet::Doublons
+        {
+            // Double-clic sur une copie : la garder ; sur un groupe : le déplier.
+            self.dernier_clic = None;
+            match self.doublons.selection() {
+                Some(LigneDoublons::Copie(..)) => self.garder_copie(),
+                _ => self.doublons.basculer_depli(),
+            }
         } else {
             self.dernier_clic = Some((cible, Instant::now()));
             self.activer(cible);
@@ -1304,6 +1572,7 @@ impl App {
             // Une ligne ou sa case : selon l'onglet affiché.
             Cible::Ligne(ligne) => match self.onglet_actif {
                 Onglet::GrosFichiers => self.gros.aller(ligne),
+                Onglet::Doublons => self.doublons.aller(ligne),
                 Onglet::Caches => self.caches.aller(ligne),
                 _ => self.explorateur.selectionner(ligne),
             },
@@ -1319,6 +1588,10 @@ impl App {
             }
             Cible::Colonne(tri) => self.explorateur.trier_par(tri),
             Cible::Case(ligne) => match self.onglet_actif {
+                Onglet::Doublons => {
+                    self.doublons.aller(ligne);
+                    self.basculer_doublon();
+                }
                 Onglet::GrosFichiers => {
                     self.gros.aller(ligne);
                     self.basculer_gros();
@@ -1337,7 +1610,15 @@ impl App {
             Cible::Action(Action::FiltreAge) => self.gros.age_suivant(),
             Cible::Action(Action::TriGros) => self.gros.tri_suivant(),
             Cible::Action(Action::OuvrirPanier) => self.ouvrir_panier(),
+            Cible::Action(Action::ChercherDoublons) => self.chercher_doublons(),
+            Cible::Action(Action::AnnulerDoublons) => {
+                if let Some(recherche) = &self.doublons.recherche {
+                    recherche.avancement.annuler();
+                }
+            }
+            Cible::Action(Action::GarderCopie) => self.garder_copie(),
             Cible::Action(Action::BasculerPanier) => match self.onglet_actif {
+                Onglet::Doublons => self.basculer_doublon(),
                 Onglet::GrosFichiers => self.basculer_gros(),
                 Onglet::Caches => self.basculer_cache(),
                 _ => self.basculer_panier(),
