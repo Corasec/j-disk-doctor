@@ -51,7 +51,7 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 | ID | Tâche | Prio | Statut |
 |---|---|---|---|
 | E2-1 | Tableau triable des dossiers avec navigation (fil d'Ariane) | P0 | ✅ clavier, double-clic, clic droit, tri par en-tête, mode `d` |
-| E2-2 | Treemap interactive | P0 | ⬜ |
+| E2-2 | Treemap interactive | P0 | 🔄 onglet 2 fait : disposition « squarified » corrigée pour les cases du terminal, même dossier et même sélection que l'Explorateur, clic pour entrer, clic droit pour remonter, couleur par risque ou par ancienneté, petits éléments regroupés, % en mode détaillé ; restent la bande en bas de l'Explorateur (`t`), un niveau de sous-dossiers en mode détaillé, la couleur par type de contenu |
 | E2-3 | Fiche d'un élément : taille, dates, nb fichiers, catégorie, risque, explication | P0 | ✅ risque, famille, c'est quoi, on perd, récupérer, méthode ; alerte si le dossier contient un protégé |
 | E2-4 | Top des plus gros fichiers avec filtres (type, âge, taille, emplacement) | P0 | ✅ onglet 3 : les 5 000 plus gros de l'index, filtres type/taille/âge cliquables, tri, panier ; filtre d'emplacement à faire |
 | E2-5 | Classification par type (vidéo, archive, ISO, APK, image disque, BDD…) | P0 | ✅ d'après l'extension (`types.rs`) |

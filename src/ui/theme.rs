@@ -42,6 +42,46 @@ impl Palette {
         }
     }
 
+    /// Fond d'un bloc de treemap sans risque connu. `fichier` : un fichier
+    /// (ou les petits fichiers) plutôt qu'un dossier, un peu plus sombre.
+    pub fn fond_neutre(self, fichier: bool) -> Color {
+        match (self, fichier) {
+            (Palette::VraiesCouleurs, false) => Color::Rgb(96, 104, 120),
+            (Palette::VraiesCouleurs, true) => Color::Rgb(70, 74, 84),
+            (Palette::Couleurs256, false) => Color::Indexed(60),
+            (Palette::Couleurs256, true) => Color::Indexed(238),
+        }
+    }
+
+    /// Fond d'un bloc selon l'ancienneté de son contenu le plus récent :
+    /// bleu vif si récent, de plus en plus sombre en vieillissant.
+    pub fn couleur_age(self, jours: Option<i64>) -> Color {
+        // Paliers : 1 mois, 6 mois, 1 an, 2 ans ; inconnu = le plus sombre.
+        let palier = match jours {
+            Some(j) if j < 31 => 0,
+            Some(j) if j < 183 => 1,
+            Some(j) if j < 365 => 2,
+            Some(j) if j < 730 => 3,
+            _ => 4,
+        };
+        match self {
+            Palette::VraiesCouleurs => [
+                Color::Rgb(66, 135, 245),
+                Color::Rgb(70, 110, 170),
+                Color::Rgb(80, 90, 125),
+                Color::Rgb(72, 72, 88),
+                Color::Rgb(52, 52, 58),
+            ][palier],
+            Palette::Couleurs256 => [
+                Color::Indexed(33),
+                Color::Indexed(67),
+                Color::Indexed(60),
+                Color::Indexed(239),
+                Color::Indexed(236),
+            ][palier],
+        }
+    }
+
     /// La couleur d'accent : touches de raccourci, éléments survolés.
     pub fn accent(self) -> Color {
         match self {

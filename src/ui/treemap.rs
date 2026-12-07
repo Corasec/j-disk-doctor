@@ -1,0 +1,328 @@
+//! Disposition d'une treemap : des rectangles dont la surface est
+//! proportionnelle à la taille (E2-2, maquette 3).
+//!
+//! Algorithme « squarified » (Bruls, Huizing, van Wijk, 2000) : on remplit le
+//! rectangle par rangées, en ajoutant un élément à la rangée tant que cela
+//! rend les blocs plus carrés. Des blocs presque carrés se comparent bien à
+//! l'œil et laissent de la place au texte.
+//!
+//! Un caractère de terminal est environ deux fois plus haut que large : le
+//! calcul se fait en « unités visuelles » (hauteur × 2) pour que les blocs
+//! paraissent carrés à l'écran, puis revient aux cases du terminal.
+//!
+//! Ce module ne dessine rien : il calcule seulement les rectangles.
+
+use ratatui::layout::Rect;
+
+use super::explorateur::Ligne;
+
+/// Ce que dit la couleur des blocs (`c` pour changer).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Coloration {
+    /// Vert, orange, rouge selon les règles ; gris si inconnu.
+    #[default]
+    Risque,
+    /// Du bleu vif (modifié récemment) au gris sombre (intouché depuis 2 ans).
+    Age,
+}
+
+impl Coloration {
+    pub fn suivante(self) -> Self {
+        match self {
+            Coloration::Risque => Coloration::Age,
+            Coloration::Age => Coloration::Risque,
+        }
+    }
+
+    pub fn libelle(self) -> &'static str {
+        match self {
+            Coloration::Risque => "par risque",
+            Coloration::Age => "par ancienneté",
+        }
+    }
+}
+
+/// Les rangs des lignes non vides, de la plus grosse à la plus petite
+/// (l'ordre de la treemap, quel que soit le tri de l'Explorateur).
+pub fn ordre(lignes: &[Ligne]) -> Vec<usize> {
+    let mut ordre: Vec<usize> = (0..lignes.len())
+        .filter(|&i| lignes[i].taille() > 0)
+        .collect();
+    // `sort_by_key` garde l'ordre d'origine à égalité (tri « stable »).
+    ordre.sort_by_key(|&i| std::cmp::Reverse(lignes[i].taille()));
+    ordre
+}
+
+/// Rapport hauteur / largeur d'une case du terminal (approximatif).
+const RAPPORT_CASE: f64 = 2.0;
+
+/// Un rectangle en nombres à virgule, en unités visuelles.
+#[derive(Debug, Clone, Copy)]
+struct Zone {
+    x: f64,
+    y: f64,
+    largeur: f64,
+    hauteur: f64,
+}
+
+/// Dispose des éléments de tailles `tailles` (du plus gros au plus petit) dans
+/// `zone`. Renvoie un rectangle par élément, dans le même ordre. Un élément
+/// trop petit pour occuper une case reçoit un rectangle vide (largeur ou
+/// hauteur 0) : il n'est pas affiché.
+///
+/// Les rectangles ne se chevauchent jamais et, mis ensemble, couvrent toute
+/// la zone (si au moins une taille est non nulle).
+pub fn disposer(tailles: &[u64], zone: Rect) -> Vec<Rect> {
+    let total: u64 = tailles.iter().sum();
+    let mut resultat = vec![Rect::new(zone.x, zone.y, 0, 0); tailles.len()];
+    if total == 0 || zone.width == 0 || zone.height == 0 {
+        return resultat;
+    }
+    let visuelle = Zone {
+        x: 0.0,
+        y: 0.0,
+        largeur: f64::from(zone.width),
+        hauteur: f64::from(zone.height) * RAPPORT_CASE,
+    };
+    // Chaque taille devient une surface, en unités visuelles.
+    let echelle = visuelle.largeur * visuelle.hauteur / total as f64;
+    let surfaces: Vec<f64> = tailles.iter().map(|&t| t as f64 * echelle).collect();
+
+    let mut zones = vec![None; tailles.len()];
+    remplir(&surfaces, 0, visuelle, &mut zones);
+
+    for (i, z) in zones.into_iter().enumerate() {
+        if let Some(z) = z {
+            resultat[i] = vers_cases(z, zone);
+        }
+    }
+    resultat
+}
+
+/// Remplit `zone` avec les surfaces à partir de l'indice `debut`, rangée par
+/// rangée. Les surfaces nulles reçoivent `None`.
+fn remplir(surfaces: &[f64], mut debut: usize, mut zone: Zone, sortie: &mut [Option<Zone>]) {
+    while debut < surfaces.len() && surfaces[debut] > 0.0 {
+        // Une rangée s'étend le long du petit côté de la zone.
+        let cote = zone.largeur.min(zone.hauteur);
+        let mut fin = debut + 1;
+        while fin < surfaces.len()
+            && surfaces[fin] > 0.0
+            && pire_rapport(&surfaces[debut..=fin], cote)
+                <= pire_rapport(&surfaces[debut..fin], cote)
+        {
+            fin += 1;
+        }
+        zone = poser_rangee(&surfaces[debut..fin], debut, zone, sortie);
+        debut = fin;
+    }
+}
+
+/// Le plus mauvais rapport largeur/hauteur des blocs d'une rangée posée le
+/// long d'un côté de longueur `cote` (1 = carré parfait ; plus c'est grand,
+/// plus le bloc le plus allongé l'est).
+fn pire_rapport(rangee: &[f64], cote: f64) -> f64 {
+    let somme: f64 = rangee.iter().sum();
+    let (min, max) = rangee.iter().fold((f64::MAX, 0.0_f64), |(min, max), &s| {
+        (min.min(s), max.max(s))
+    });
+    let cote2 = cote * cote;
+    let somme2 = somme * somme;
+    (cote2 * max / somme2).max(somme2 / (cote2 * min))
+}
+
+/// Pose une rangée le long du petit côté et renvoie la zone qui reste.
+fn poser_rangee(rangee: &[f64], debut: usize, zone: Zone, sortie: &mut [Option<Zone>]) -> Zone {
+    let somme: f64 = rangee.iter().sum();
+    if zone.largeur >= zone.hauteur {
+        // Zone plus large que haute : une colonne à gauche, blocs empilés.
+        let epaisseur = somme / zone.hauteur;
+        let mut y = zone.y;
+        for (k, &s) in rangee.iter().enumerate() {
+            let hauteur = s / epaisseur;
+            sortie[debut + k] = Some(Zone {
+                x: zone.x,
+                y,
+                largeur: epaisseur,
+                hauteur,
+            });
+            y += hauteur;
+        }
+        Zone {
+            x: zone.x + epaisseur,
+            largeur: zone.largeur - epaisseur,
+            ..zone
+        }
+    } else {
+        // Zone plus haute que large : une ligne en haut, blocs côte à côte.
+        let epaisseur = somme / zone.largeur;
+        let mut x = zone.x;
+        for (k, &s) in rangee.iter().enumerate() {
+            let largeur = s / epaisseur;
+            sortie[debut + k] = Some(Zone {
+                x,
+                y: zone.y,
+                largeur,
+                hauteur: epaisseur,
+            });
+            x += largeur;
+        }
+        Zone {
+            y: zone.y + epaisseur,
+            hauteur: zone.hauteur - epaisseur,
+            ..zone
+        }
+    }
+}
+
+/// Convertit une zone visuelle en cases du terminal. On arrondit les
+/// **bords** (et non la largeur) : deux blocs voisins partagent alors
+/// exactement le même bord, sans trou ni chevauchement.
+fn vers_cases(z: Zone, ecran: Rect) -> Rect {
+    let bord_x = |v: f64| (v.round() as u16).min(ecran.width);
+    let bord_y = |v: f64| ((v / RAPPORT_CASE).round() as u16).min(ecran.height);
+    let (x0, x1) = (bord_x(z.x), bord_x(z.x + z.largeur));
+    let (y0, y1) = (bord_y(z.y), bord_y(z.y + z.hauteur));
+    Rect::new(
+        ecran.x + x0,
+        ecran.y + y0,
+        x1.saturating_sub(x0),
+        y1.saturating_sub(y0),
+    )
+}
+
+/// Une bande d'une seule rangée (en bas de l'Explorateur) : largeurs
+/// proportionnelles aux tailles, qui couvrent toute la largeur.
+pub fn bande(tailles: &[u64], zone: Rect) -> Vec<Rect> {
+    let total: u64 = tailles.iter().sum();
+    let mut cumul = 0u64;
+    tailles
+        .iter()
+        .map(|&t| {
+            // Bords arrondis, comme pour la treemap : pas de trou entre blocs.
+            let bord = |c: u64| {
+                if total == 0 {
+                    0
+                } else {
+                    (u128::from(c) * u128::from(zone.width) / u128::from(total)) as u16
+                }
+            };
+            let x0 = bord(cumul);
+            cumul += t;
+            let x1 = bord(cumul);
+            Rect::new(zone.x + x0, zone.y, x1 - x0, zone.height)
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn surface(r: &Rect) -> u32 {
+        u32::from(r.width) * u32::from(r.height)
+    }
+
+    /// Vérifie qu'aucune case n'est couverte deux fois, et que toutes le sont.
+    fn verifier_pavage(rects: &[Rect], zone: Rect) {
+        let mut couverte = vec![0u8; usize::from(zone.width) * usize::from(zone.height)];
+        for r in rects {
+            assert!(
+                r.x >= zone.x && r.right() <= zone.right(),
+                "{r:?} sort de {zone:?}"
+            );
+            assert!(
+                r.y >= zone.y && r.bottom() <= zone.bottom(),
+                "{r:?} sort de {zone:?}"
+            );
+            for y in r.y..r.bottom() {
+                for x in r.x..r.right() {
+                    let i =
+                        usize::from(y - zone.y) * usize::from(zone.width) + usize::from(x - zone.x);
+                    couverte[i] += 1;
+                }
+            }
+        }
+        assert!(couverte.iter().all(|&n| n == 1), "trou ou chevauchement");
+    }
+
+    #[test]
+    fn les_blocs_pavent_la_zone_sans_trou_ni_chevauchement() {
+        let zone = Rect::new(3, 2, 97, 31);
+        for tailles in [
+            vec![100],
+            vec![50, 50],
+            vec![300, 260, 210, 140, 130, 84, 55, 41, 12, 3],
+            vec![1_000_000, 7, 3, 1],
+        ] {
+            let rects = disposer(&tailles, zone);
+
+            assert_eq!(rects.len(), tailles.len());
+            verifier_pavage(&rects, zone);
+        }
+    }
+
+    #[test]
+    fn la_surface_est_proportionnelle_a_la_taille() {
+        let zone = Rect::new(0, 0, 100, 40);
+        let tailles = [400, 300, 200, 100];
+
+        let rects = disposer(&tailles, zone);
+
+        let total = f64::from(surface(&zone));
+        for (r, t) in rects.iter().zip(tailles) {
+            let attendu = total * t as f64 / 1000.0;
+            let ecart = (f64::from(surface(r)) - attendu).abs() / attendu;
+            assert!(ecart < 0.1, "{r:?} : {} au lieu de {attendu}", surface(r));
+        }
+    }
+
+    #[test]
+    fn des_tailles_egales_donnent_des_blocs_qui_paraissent_carres() {
+        // 4 tailles égales dans 80 × 20 cases (80 × 40 en unités visuelles) :
+        // quatre blocs de 20 × 20 cases chacun… ou 40 × 10 ; on veut le plus
+        // carré à l'œil, soit 20 cases de large pour 10 de haut.
+        let rects = disposer(&[1, 1, 1, 1], Rect::new(0, 0, 80, 20));
+
+        for r in &rects {
+            let rapport = f64::from(r.width) / (f64::from(r.height) * RAPPORT_CASE);
+            assert!((0.5..=2.0).contains(&rapport), "{r:?} trop allongé");
+        }
+    }
+
+    #[test]
+    fn un_element_minuscule_n_est_pas_affiche_et_les_tailles_nulles_non_plus() {
+        let rects = disposer(&[1_000_000_000, 1, 0], Rect::new(0, 0, 40, 10));
+
+        assert_eq!(surface(&rects[0]), 400);
+        assert_eq!(surface(&rects[1]), 0);
+        assert_eq!(surface(&rects[2]), 0);
+    }
+
+    #[test]
+    fn rien_a_disposer_ou_zone_vide() {
+        assert!(
+            disposer(&[0, 0], Rect::new(0, 0, 10, 10))
+                .iter()
+                .all(|r| surface(r) == 0)
+        );
+        assert!(
+            disposer(&[5], Rect::new(0, 0, 0, 10))
+                .iter()
+                .all(|r| surface(r) == 0)
+        );
+    }
+
+    #[test]
+    fn la_bande_couvre_toute_la_largeur_proportionnellement() {
+        let zone = Rect::new(2, 5, 100, 1);
+
+        let rects = bande(&[50, 30, 20], zone);
+
+        assert_eq!(
+            rects.iter().map(|r| r.width).collect::<Vec<_>>(),
+            [50, 30, 20]
+        );
+        verifier_pavage(&rects, zone);
+    }
+}

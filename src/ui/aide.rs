@@ -47,6 +47,17 @@ const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
+        "Treemap",
+        &[
+            ("clic", "entrer dans le dossier (clic droit : remonter)"),
+            (
+                "←→↑↓",
+                "bloc suivant ou précédent, du plus gros au plus petit",
+            ),
+            ("c", "couleur : par risque ou par ancienneté"),
+        ],
+    ),
+    (
         "Gros fichiers et Caches",
         &[
             (

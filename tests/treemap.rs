@@ -1,0 +1,275 @@
+//! Tests de l'onglet Treemap (E2-2, maquette 3).
+
+use std::fs::{self, File};
+use std::io::Write;
+use std::path::Path;
+use std::time::Duration;
+
+use j_disk_doctor::index::emplacement::Destination;
+use j_disk_doctor::index::{Scan, enregistrer};
+use j_disk_doctor::regles::{Environnement, Regles, analyser};
+use j_disk_doctor::scan::parcours::{Options, SEUIL_GROS_FICHIER, scanner};
+use j_disk_doctor::scan::progression::Progression;
+use j_disk_doctor::ui::explorateur::Tri;
+use j_disk_doctor::ui::treemap::Coloration;
+use j_disk_doctor::ui::{Action, App, Cible, Config, Onglet, dessiner};
+use ratatui::Terminal;
+use ratatui::backend::TestBackend;
+use ratatui::crossterm::event::{
+    KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
+use tempfile::TempDir;
+
+const MO: usize = 1024 * 1024;
+
+fn fichier(chemin: &Path, taille: usize) {
+    fs::create_dir_all(chemin.parent().unwrap()).unwrap();
+    File::create(chemin)
+        .unwrap()
+        .write_all(&vec![7; taille])
+        .unwrap();
+}
+
+struct Banc {
+    app: App,
+    _home: TempDir,
+    _donnees: TempDir,
+}
+
+/// Un dossier scanné : `Videos` (6 Mo), `Downloads` (3 Mo), `.cache`
+/// (2 Mo, régénérable) et 30 petits dossiers de 1 Mo, ouvert dans
+/// l'Explorateur puis montré dans l'onglet Treemap.
+fn banc() -> Banc {
+    let home = TempDir::new().unwrap();
+    let h = home.path();
+    fichier(&h.join("Videos/film.mkv"), 6 * MO);
+    fichier(&h.join("Downloads/ubuntu.iso"), 3 * MO);
+    fichier(&h.join(".cache/pip/roue.whl"), 2 * MO);
+    for n in 0..30 {
+        fichier(&h.join(format!("projets-{n:02}/a.bin")), MO);
+    }
+
+    let rapport = scanner(h, &Options::default(), &Progression::default()).unwrap();
+    let donnees = TempDir::new().unwrap();
+    let scan = Scan {
+        rapports: std::slice::from_ref(&rapport),
+        selection: None,
+        duree: Duration::from_millis(1),
+        privilegie: false,
+        seuil_gros_fichier: SEUIL_GROS_FICHIER,
+    };
+    enregistrer(&donnees.path().join("index.sqlite"), &scan, None).unwrap();
+
+    let mut app = App::avec_config(Config {
+        destination: Destination {
+            dossier: donnees.path().to_path_buf(),
+            proprietaire: None,
+        },
+        racine_scan: None,
+    });
+    let texte = r#"
+[[regle]]
+id = "cache-test"
+nom = "Caches des applications"
+famille = "Bureau"
+chemins = ["~/.cache"]
+risque = "regenerable"
+c_est_quoi = "Fichiers temporaires."
+"#;
+    let mut regles = Regles::default();
+    regles.ajouter(analyser(texte, "test.toml", &Environnement::depuis(h, |_| None)).unwrap());
+    app.regles = regles;
+    // Une seule racine scannée : l'Explorateur l'ouvre de lui-même.
+    touche(&mut app, KeyCode::Char('2'));
+    Banc {
+        app,
+        _home: home,
+        _donnees: donnees,
+    }
+}
+
+fn touche(app: &mut App, code: KeyCode) {
+    app.gerer_touche(KeyEvent::new(code, KeyModifiers::NONE));
+}
+
+fn rendu(app: &mut App) -> String {
+    let mut terminal = Terminal::new(TestBackend::new(110, 30)).unwrap();
+    terminal.draw(|frame| dessiner(frame, app)).unwrap();
+    let buffer = terminal.backend().buffer();
+    (0..buffer.area.height)
+        .map(|y| {
+            (0..buffer.area.width)
+                .map(|x| buffer[(x, y)].symbol())
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn souris(app: &mut App, cible: Cible, bouton: MouseButton) {
+    let rect = app.zones.rect_de(cible).expect("cible à l'écran");
+    app.gerer_souris(MouseEvent {
+        kind: MouseEventKind::Down(bouton),
+        column: rect.x + 1,
+        row: rect.y,
+        modifiers: KeyModifiers::NONE,
+    });
+}
+
+fn rang(app: &App, nom: &str) -> usize {
+    app.explorateur
+        .lignes
+        .iter()
+        .position(|l| l.nom() == nom)
+        .unwrap_or_else(|| panic!("{nom} absent"))
+}
+
+#[test]
+fn chaque_dossier_est_un_bloc_et_le_plus_gros_est_en_haut_a_gauche() {
+    let mut banc = banc();
+
+    let texte = rendu(&mut banc.app);
+
+    assert_eq!(banc.app.onglet_actif, Onglet::Treemap);
+    for nom in ["Videos/", "Downloads/", ".cache/"] {
+        assert!(texte.contains(nom), "{nom} absent :\n{texte}");
+    }
+    let videos = banc
+        .app
+        .zones
+        .rect_de(Cible::Bloc(rang(&banc.app, "Videos")))
+        .unwrap();
+    let downloads = banc
+        .app
+        .zones
+        .rect_de(Cible::Bloc(rang(&banc.app, "Downloads")))
+        .unwrap();
+    assert!(videos.x <= downloads.x && videos.y <= downloads.y);
+    assert!(
+        u32::from(videos.width) * u32::from(videos.height)
+            > u32::from(downloads.width) * u32::from(downloads.height)
+    );
+}
+
+#[test]
+fn les_blocs_trop_petits_sont_regroupes_en_autres() {
+    let mut banc = banc();
+
+    // Un terminal étroit : les petits dossiers n'ont plus la place d'être lus.
+    let mut terminal = Terminal::new(TestBackend::new(50, 14)).unwrap();
+    terminal
+        .draw(|frame| dessiner(frame, &mut banc.app))
+        .unwrap();
+    let buffer = terminal.backend().buffer();
+    let texte: String = buffer.content().iter().map(|c| c.symbol()).collect();
+
+    assert!(texte.contains("autres"), "{texte}");
+}
+
+#[test]
+fn un_clic_sur_un_bloc_entre_dans_le_dossier_comme_dans_l_explorateur() {
+    let mut banc = banc();
+    rendu(&mut banc.app);
+    let profondeur = banc.app.explorateur.profondeur();
+
+    let videos = Cible::Bloc(rang(&banc.app, "Videos"));
+
+    souris(&mut banc.app, videos, MouseButton::Left);
+
+    assert_eq!(banc.app.explorateur.profondeur(), profondeur + 1);
+    assert_eq!(banc.app.explorateur.fil().last().unwrap(), "Videos");
+    // Le même dossier est ouvert dans l'Explorateur.
+    touche(&mut banc.app, KeyCode::Char('1'));
+    assert!(rendu(&mut banc.app).contains("film.mkv"));
+}
+
+#[test]
+fn un_clic_droit_remonte() {
+    let mut banc = banc();
+    rendu(&mut banc.app);
+    let videos = Cible::Bloc(rang(&banc.app, "Videos"));
+    souris(&mut banc.app, videos, MouseButton::Left);
+    rendu(&mut banc.app);
+    let profondeur = banc.app.explorateur.profondeur();
+    let bloc = (0..banc.app.explorateur.lignes.len())
+        .map(Cible::Bloc)
+        .find(|c| banc.app.zones.rect_de(*c).is_some())
+        .unwrap();
+
+    souris(&mut banc.app, bloc, MouseButton::Right);
+
+    assert_eq!(banc.app.explorateur.profondeur(), profondeur - 1);
+}
+
+#[test]
+fn les_fleches_vont_du_plus_gros_au_plus_petit_quel_que_soit_le_tri() {
+    let mut banc = banc();
+    // Explorateur trié par nom : la treemap garde l'ordre des tailles.
+    banc.app.explorateur.trier_par(Tri::Nom);
+    banc.app.explorateur.selectionner(rang(&banc.app, "Videos"));
+
+    touche(&mut banc.app, KeyCode::Right);
+    assert_eq!(banc.app.explorateur.selection, rang(&banc.app, "Downloads"));
+    touche(&mut banc.app, KeyCode::Down);
+    assert_eq!(banc.app.explorateur.selection, rang(&banc.app, ".cache"));
+    touche(&mut banc.app, KeyCode::Up);
+    assert_eq!(banc.app.explorateur.selection, rang(&banc.app, "Downloads"));
+}
+
+#[test]
+fn la_ligne_du_bas_decrit_l_element_choisi_avec_son_risque() {
+    let mut banc = banc();
+    banc.app.explorateur.selectionner(rang(&banc.app, ".cache"));
+
+    let texte = rendu(&mut banc.app);
+
+    assert!(texte.contains(".cache · 2,0 Mo"), "{texte}");
+    assert!(
+        texte.contains("● régén. · Caches des applications"),
+        "{texte}"
+    );
+}
+
+#[test]
+fn c_et_le_bouton_changent_la_couleur() {
+    let mut banc = banc();
+    rendu(&mut banc.app);
+
+    touche(&mut banc.app, KeyCode::Char('c'));
+    let texte = rendu(&mut banc.app);
+    assert_eq!(banc.app.couleur_treemap, Coloration::Age);
+    assert!(texte.contains("Couleur : [par ancienneté]"), "{texte}");
+
+    souris(
+        &mut banc.app,
+        Cible::Action(Action::CouleurTreemap),
+        MouseButton::Left,
+    );
+    assert_eq!(banc.app.couleur_treemap, Coloration::Risque);
+}
+
+#[test]
+fn le_mode_detaille_ajoute_les_pourcentages() {
+    let mut banc = banc();
+    let epure = rendu(&mut banc.app);
+
+    touche(&mut banc.app, KeyCode::Char('d'));
+    let detaille = rendu(&mut banc.app);
+
+    // Videos (choisi) : 6 Mo sur 41 Mo, soit 15 %. En épuré, seule la ligne
+    // du bas le dit ; en détaillé, le bloc aussi.
+    assert_eq!(epure.matches("15 %").count(), 1, "{epure}");
+    assert_eq!(detaille.matches("15 %").count(), 2, "{detaille}");
+}
+
+#[test]
+fn espace_met_le_bloc_choisi_au_panier() {
+    let mut banc = banc();
+    banc.app
+        .explorateur
+        .selectionner(rang(&banc.app, "Downloads"));
+
+    touche(&mut banc.app, KeyCode::Char(' '));
+
+    assert!(banc.app.panier.elements()[0].chemin.ends_with("Downloads"));
+}

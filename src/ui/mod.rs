@@ -19,6 +19,7 @@ mod onglet;
 pub mod onglet_caches;
 mod tache_scan;
 mod theme;
+pub mod treemap;
 mod vue;
 mod vue_caches;
 mod vue_commande;
@@ -27,6 +28,7 @@ mod vue_explorateur;
 mod vue_gros_fichiers;
 mod vue_journal;
 mod vue_panier;
+mod vue_treemap;
 mod zones;
 
 pub use app::{App, Config, Fenetre, VueCorbeille};

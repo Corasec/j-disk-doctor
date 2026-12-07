@@ -18,6 +18,7 @@ use super::vue_explorateur;
 use super::vue_gros_fichiers;
 use super::vue_journal;
 use super::vue_panier;
+use super::vue_treemap;
 use super::zones::{Action, Cible, Zones};
 use crate::format;
 
@@ -304,6 +305,11 @@ fn dessiner_contenu(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zo
         vue_explorateur::dessiner(frame, zone, app, zones);
         return;
     }
+    if actif == Onglet::Treemap && app.explorateur.est_charge() {
+        app.defilement_max = 0;
+        vue_treemap::dessiner(frame, zone, app, zones);
+        return;
+    }
     if actif == Onglet::GrosFichiers && app.explorateur.est_charge() {
         app.defilement_max = 0;
         vue_gros_fichiers::dessiner(frame, zone, app, zones);
@@ -439,6 +445,20 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
             ("d", mode.to_string(), Action::Details),
         ]);
     }
+    if app.treemap_actif() {
+        let mode = if app.explorateur.detaille {
+            "épuré"
+        } else {
+            "détails"
+        };
+        actions.extend([
+            ("Entrée", "ouvrir".to_string(), Action::Ouvrir),
+            ("Retour", "remonter".to_string(), Action::Remonter),
+            ("Espace", "panier".to_string(), Action::BasculerPanier),
+            ("c", "couleur".to_string(), Action::CouleurTreemap),
+            ("d", mode.to_string(), Action::Details),
+        ]);
+    }
     if app.gros_actif() {
         actions.extend([
             ("Espace", "panier".to_string(), Action::BasculerPanier),
@@ -451,14 +471,14 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
     if app.caches_actif() {
         actions.push(("Espace", "panier".to_string(), Action::BasculerPanier));
     }
-    if (explorateur || app.caches_actif()) && app.a_une_commande() {
+    if (explorateur || app.caches_actif() || app.treemap_actif()) && app.a_une_commande() {
         actions.push((
             "x",
             "lancer la commande…".to_string(),
             Action::LancerCommande,
         ));
     }
-    let explorateur = explorateur || app.gros_actif() || app.caches_actif();
+    let explorateur = explorateur || app.gros_actif() || app.caches_actif() || app.treemap_actif();
     if app.scan.is_some() {
         actions.push(("Échap", "annuler le scan".to_string(), Action::AnnulerScan));
     } else if explorateur {
