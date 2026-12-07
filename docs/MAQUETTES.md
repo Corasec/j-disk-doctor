@@ -1,0 +1,456 @@
+# Maquettes de l'interface (vue d'ensemble)
+
+Statut : **validé le 2026-12-07** (tâche E0-5). Ces maquettes fixent l'esprit de l'interface ; les détails seront ajustés à l'écran pendant le développement. Les chiffres sont fictifs mais réalistes (repris de la photographie de `SCOPE.md`).
+
+Les maquettes sont dessinées pour un terminal de **100 colonnes**, soit une fenêtre de terminal ordinaire agrandie. En dessous de cette largeur, l'interface s'adapte : les onglets n'affichent plus que leur numéro, et la fiche passe sous la liste ou s'ouvre en fenêtre.
+
+## Conventions communes
+
+### Disposition de tous les écrans
+
+```
+┌ ① Titre · disque · panier ───────────────────────────────────────────────────────────────────────┐
+│ ② Onglets                                                                                        │
+├──────────────────────────────────────────────────────────┬───────────────────────────────────────┤
+│ ③ Contenu de l'onglet (liste, tableau, arbre…)           │ ④ Fiche de l'élément sélectionné      │
+├──────────────────────────────────────────────────────────┴───────────────────────────────────────┤
+│ ⑤ Actions possibles ici (cliquables) et raccourcis clavier                                       │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+- Le **panier** est toujours visible dans le titre (①), avec le total récupérable et le nombre d'éléments.
+- La **fiche** (④) répond aux trois questions du principe 3 : *qu'est-ce que c'est, que perd-on, comment le récupérer*. En mode épuré, elle tient en une phrase.
+- La **barre du bas** (⑤) liste uniquement les actions possibles à cet endroit. Chacune est cliquable, et son raccourci clavier est indiqué.
+- L'**onglet actif** est en surbrillance dans l'appli ; dans les maquettes il est entre crochets : `[1 Explorer]`.
+
+### Mode épuré et mode détaillé
+
+Chaque écran s'ouvre en **mode épuré** : seules les informations utiles à la décision sont affichées. La touche `d`, ou un clic sur `[Détails]`, passe en **mode détaillé**. Le choix est mémorisé pour chaque onglet.
+
+**Jamais masqué, même en mode épuré :** le niveau de risque, les alertes (`⚠`, par exemple un dépôt git non poussé), l'exemplaire gardé dans un groupe de doublons, et le total du panier.
+
+| Écran | Mode épuré (par défaut) | Le mode détaillé ajoute |
+|---|---|---|
+| Explorer | Nom, taille, barre de proportion, risque. Fiche en une phrase | Nombre de fichiers, date du fichier le plus récent, fiche complète (que perd-on, comment récupérer) |
+| Treemap | Blocs avec nom et taille | Un niveau de sous-dossiers en plus, pourcentages |
+| Gros fichiers | Nom, taille, âge | Type, dates de modification et d'accès, dossier |
+| Caches | Nom, taille, risque, regroupés par famille | Méthode de nettoyage, chemins, commandes de nettoyage et de régénération |
+| Dev | Version, taille, nombre de projets qui l'utilisent | Liste des projets, chemins, dates de dernier commit |
+| Docker | Image, taille, ★ gardée | Date de création, conteneurs et projets liés |
+| Doublons | Groupes, gain possible, exemplaire gardé | Chemins complets, dates, raison du choix de l'exemplaire |
+| Journal | Date, action, élément, taille | Destination dans la corbeille, détail des erreurs |
+
+Les maquettes ci-dessous montrent le **mode épuré**, sauf l'Explorateur, montré dans les deux modes.
+
+### Niveaux de risque
+
+Le risque est indiqué par **trois indices à la fois** : une forme, une couleur et un mot. Il reste lisible sans couleurs, pour un daltonien, ou une fois copié dans du texte. Les trois symboles font tous exactement une colonne de large, contrairement aux émojis, et ne décalent donc pas les tableaux.
+
+| Affichage | Couleur | Sens |
+|---|---|---|
+| `● régén.` | vert | Régénérable : se retélécharge ou se reconstruit |
+| `▲ vérif.` | orange | À vérifier : peut contenir des données |
+| `■ protégé` | rouge | Important : jamais proposé au nettoyage |
+
+Le triangle évoque un panneau d'avertissement et le carré un blocage. Le choix exact des symboles et des couleurs sera ajusté à l'écran pendant M1.
+
+### Souris et clavier
+
+| Action | Souris | Clavier |
+|---|---|---|
+| Changer d'onglet | clic sur l'onglet | `1` à `8`, `?` pour l'aide, ou `Tab` |
+| Sélectionner une ligne | clic | `↑` `↓` |
+| Ouvrir un dossier ou un détail | double-clic | `Entrée` |
+| Remonter d'un niveau | clic sur le fil d'Ariane, ou clic droit | `Retour arrière` |
+| Défiler | molette | `PgUp` `PgDn` |
+| Trier une colonne | clic sur l'en-tête | `s` |
+| Ajouter ou retirer du panier | clic sur la case `[ ]` | `Espace` |
+| Ouvrir le panier | clic sur « Panier » dans le titre | `p` |
+| Mode détaillé / épuré | clic sur `[Détails]` | `d` |
+| Filtrer ou rechercher | clic sur le champ de filtre | `/` |
+| Quitter | — | `q` |
+
+Une case cochée `[x]` signifie que l'élément est dans le panier. Les éléments `■ protégé` n'ont pas de case.
+
+### Plan de navigation
+
+```
+Accueil / scan
+      │
+      ▼
+Onglets :  1 Explorer · 2 Treemap · 3 Gros fichiers · 4 Caches · 5 Dev · 6 Docker · 7 Doublons
+           8 Journal · ? Aide
+      │
+      │  cases [ ] cochées depuis n'importe quel onglet
+      ▼
+Panier ─► Confirmation ─► Exécution ─► Journal
+```
+
+Tous les onglets alimentent **un seul panier global**.
+
+---
+
+## 1. Accueil et scan en cours
+
+Au lancement, l'appli affiche le dernier scan s'il en existe un, sinon elle propose d'en lancer un.
+
+```
+┌ J Disk Doctor ───────────────────────────────────────────────────────────────────────────────────┐
+│                                                                                                  │
+│   Disque /   ████████████████████████████████████████░░░░░░░░░░   410 / 500 Go · 82 %            │
+│                                                                                                  │
+│   Scan en cours…                                                                                 │
+│   ██████████████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░   1 204 311 fichiers · 186 Go · 0:42        │
+│   /home/anna/Android/Sdk/system-images/android-34/google_apis/x86_64/…                           │
+│                                                                                                  │
+│   Plus gros dossiers déjà trouvés                                                                │
+│     /home/anna/Archives        30,1 Go                                                           │
+│     /home/anna/Downloads       26,4 Go                                                           │
+│     /home/anna/Android         21,0 Go                                                           │
+│                                                                                                  │
+│   ⚠ 3 zones illisibles sans droits root, dont /var/lib/docker.                                   │
+│     [Voir la liste]  [Comment les scanner ?]                                                     │
+│                                                                                                  │
+├──────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ [Annuler le scan] Échap                                                              ? aide · q  │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+**[Comment les scanner ?]** ouvre une fenêtre qui explique la commande `sudo jdd scan --privileged` (lecture seule) et propose de la copier. L'interface ne demande jamais le mot de passe elle-même (D-11).
+
+---
+
+## 2. Explorateur
+
+### Mode épuré (par défaut)
+
+```
+┌ J Disk Doctor ────────────────────────────────── / · 410/500 Go · 82 % ─── Panier : 12,4 Go (8) ─┐
+│[1 Explorer] 2 Treemap  3 Gros fichiers  4 Caches  5 Dev  6 Docker  7 Doublons  8 Journal  ? Aide │
+├──────────────────────────────────────────────────────────┬───────────────────────────────────────┤
+│ / › home › anna                               [Détails]  │ ~/.gradle                             │
+│     Nom              Taille                   Risque     │ 14,2 Go · ● régén.                    │
+│ [ ] ▸ Archives      30,1 Go  ████████████████            │                                       │
+│ [ ] ▸ Downloads     26,4 Go  ██████████████              │ Caches de Gradle : rien de perdu,     │
+│ [ ] ▸ Android       21,0 Go  ███████████      ▲ vérif.   │ retéléchargés au prochain build.      │
+│ [x] ▸ .gradle       14,2 Go  ████████         ● régén.   │                                       │
+│ [ ] ▸ .config       13,0 Go  ███████          ▲ vérif.   │ [Retirer du panier]                   │
+│ [ ] ▸ .cache         8,4 Go  ████             ● régén.   │                                       │
+│     ▸ .ssh           12 Ko                    ■ protégé  │                                       │
+│ [ ] ▸ projets-dev    5,5 Go  ███                         │                                       │
+│       …                                                  │                                       │
+│ ──────────────────────────────────────────────────────── │                                       │
+│ ███████ Archives ██████ Downloads █████ Android ███ …    │                                       │
+├──────────────────────────────────────────────────────────┴───────────────────────────────────────┤
+│ Entrée ouvrir · Retour remonter · Espace panier · d détails · / filtrer · 2 treemap       ? · q  │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+### Mode détaillé (`d`)
+
+```
+┌ J Disk Doctor ────────────────────────────────── / · 410/500 Go · 82 % ─── Panier : 12,4 Go (8) ─┐
+│[1 Explorer] 2 Treemap  3 Gros fichiers  4 Caches  5 Dev  6 Docker  7 Doublons  8 Journal  ? Aide │
+├──────────────────────────────────────────────────────────┬───────────────────────────────────────┤
+│ / › home › anna            Filtre [        ]  [Épuré]    │ ~/.gradle                             │
+│     Nom              Taille   Fich.  Récent  Risque      │ ───────────────────────────────────── │
+│ [ ] ▸ Archives      30,1 Go    12 k  8 mois              │ Taille       14,2 Go                  │
+│ [ ] ▸ Downloads     26,4 Go     3 k  hier                │ Fichiers     92 341                   │
+│ [ ] ▸ Android       21,0 Go   184 k  3 j     ▲ vérif.    │ Plus récent  il y a 2 jours           │
+│ [x] ▸ .gradle       14,2 Go    92 k  2 j     ● régén.    │ Risque       ● régén.                 │
+│ [ ] ▸ .config       13,0 Go    41 k  auj.    ▲ vérif.    │                                       │
+│ [ ] ▸ .cache         8,4 Go    60 k  auj.    ● régén.    │ C'est quoi : caches et distributions  │
+│     ▸ .ssh           12 Ko       6   1 an    ■ protégé   │ de Gradle.                            │
+│ [ ] ▸ projets-dev    5,5 Go   420 k  auj.                │ On perd : rien, sauf du temps au      │
+│       …                                                  │ prochain build.                       │
+│                                                          │ Récupérer : relancer un build.        │
+│                                                          │                                       │
+│                                                          │ [Retirer du panier] [Dans Fichiers]   │
+├──────────────────────────────────────────────────────────┴───────────────────────────────────────┤
+│ Entrée ouvrir · Retour remonter · Espace panier · d épuré · s trier · / filtrer          ? · q   │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+- La **bande de treemap** en bas de la liste donne la répartition d'un coup d'œil. Un clic sur un bloc ouvre le dossier, et `2` ouvre l'onglet Treemap complet. `t` masque ou affiche la bande.
+- La colonne **Récent** (mode détaillé) donne la date du fichier le plus récent du dossier, pour voir s'il est encore vivant.
+- La colonne **Risque** reste vide quand aucune règle ne connaît le dossier.
+
+---
+
+## 3. Treemap (onglet)
+
+```
+┌ J Disk Doctor ────────────────────────────────── / · 410/500 Go · 82 % ─── Panier : 12,4 Go (8) ─┐
+│ 1 Explorer [2 Treemap] 3 Gros fichiers  4 Caches  5 Dev  6 Docker  7 Doublons  8 Journal  ? Aide │
+├──────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ / › home › anna                     Couleur : [par risque ▾]                          [Détails]  │
+│ ┌──────────────────────────────┬──────────────────────────┬──────────────────────┬─────────────┐ │
+│ │ Archives                     │ Downloads                │ Android      ▲       │ .gradle   ● │ │
+│ │ 30,1 Go                      │ 26,4 Go                  │ 21,0 Go              │ 14,2 Go     │ │
+│ │                              │                          │                      │             │ │
+│ │                              │                          ├──────────┬───────────┼──────┬──────┤ │
+│ │                              │                          │ .config▲ │ .cache  ● │ .npm │ git… │ │
+│ │                              │                          │ 13,0 Go  │ 8,4 Go    │ 4,1  │ 5,5  │ │
+│ └──────────────────────────────┴──────────────────────────┴──────────┴───────────┴──────┴──────┘ │
+│ Survol : .gradle · 14,2 Go · ● régén. · Caches de Gradle, retéléchargés au prochain build.       │
+├──────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ clic entrer · clic droit remonter · Espace panier · c changer la couleur                ? · q    │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+- La surface de chaque bloc est proportionnelle à la taille. Cliquer un bloc entre dans le dossier.
+- Le menu **Couleur** colore les blocs par risque, par type de contenu (vidéos, archives, caches…) ou par ancienneté.
+- Le survol affiche la fiche courte sur une ligne. La fiche complète s'ouvre avec `Entrée`.
+
+---
+
+## 4. Gros fichiers
+
+```
+┌ J Disk Doctor ────────────────────────────────── / · 410/500 Go · 82 % ─── Panier : 12,4 Go (8) ─┐
+│ 1 Explorer  2 Treemap [3 Gros fichiers] 4 Caches  5 Dev  6 Docker  7 Doublons  8 Journal  ? Aide │
+├──────────────────────────────────────────────────────────┬───────────────────────────────────────┤
+│ Type [Tous ▾]  Taille ≥ [500 Mo]  Âge ≥ [6 mois]         │ ubuntu-22.04-desktop.iso              │
+│ Dans [~ ▾]                                 42 fichiers   │ 4,7 Go · ISO · ~/Downloads            │
+│     Fichier                          Taille   Âge        │                                       │
+│ [ ] ubuntu-22.04-desktop.iso         4,7 Go   2 ans      │ Image d'installation d'Ubuntu,        │
+│ [ ] VID_20240612_181203.mp4          3,9 Go   1 an       │ retéléchargeable sur ubuntu.com.      │
+│ [ ] app-release-v1.2.aab             1,1 Go   9 mois     │                                       │
+│ [ ] backup-db-2024.sql.gz            1,0 Go   1 an       │ [Ajouter au panier]                   │
+│ [ ] pixel_7.avd/userdata.img         0,9 Go   7 mois     │                                       │
+│       …                                                  │                                       │
+├──────────────────────────────────────────────────────────┴───────────────────────────────────────┤
+│ Espace panier · clic sur un filtre pour le changer · s trier · d détails                  ? · q  │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+Chaque filtre est un bouton : un clic ouvre une petite liste de valeurs (types, seuils de taille, âges, emplacements).
+
+---
+
+## 5. Caches
+
+```
+┌ J Disk Doctor ────────────────────────────────── / · 410/500 Go · 82 % ─── Panier : 12,4 Go (8) ─┐
+│ 1 Explorer  2 Treemap  3 Gros fichiers [4 Caches] 5 Dev  6 Docker  7 Doublons  8 Journal  ? Aide │
+├──────────────────────────────────────────────────────────┬───────────────────────────────────────┤
+│ 23 caches détectés · 31,8 Go récupérables                │ npm                                   │
+│     Cache                    Taille   Risque             │ 4,1 Go · ● régén.                     │
+│ ▾ Développement              18,6 Go                     │                                       │
+│ [x]  Gradle                   9,8 Go  ● régén.           │ Paquets npm téléchargés : rien de     │
+│ [ ]  npm                      4,1 Go  ● régén.           │ perdu, retéléchargés au prochain      │
+│ [ ]  yarn                     2,3 Go  ● régén.           │ npm install.                          │
+│ [ ]  playwright (navigateurs) 1,6 Go  ● régén.           │                                       │
+│ ▾ Navigateurs                 5,2 Go                     │ Nettoyé avec la commande officielle   │
+│ [ ]  Chrome                   4,4 Go  ● régén.           │ npm cache clean --force               │
+│ ▾ Système (commande sudo à copier)  8,0 Go               │                                       │
+│      journald                 2,9 Go  ● régén. [Copier]  │ [Ajouter au panier]                   │
+│      apt                      1,2 Go  ● régén. [Copier]  │                                       │
+├──────────────────────────────────────────────────────────┴───────────────────────────────────────┤
+│ Espace panier · Entrée détail · clic sur un groupe pour le replier · d détails           ? · q   │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+- Un cache est nettoyé par sa **commande officielle** quand elle existe, sinon ses fichiers vont à la corbeille. Le mode détaillé affiche la méthode utilisée pour chaque cache.
+- Les caches système n'entrent pas dans le panier. On copie la commande et on la lance soi-même (D-13, option A recommandée).
+
+---
+
+## 6. Dev (module phare)
+
+Trois sous-onglets : **Outils installés**, **Projets**, **Inutilisés**.
+
+### 6a. Outils installés → qui les utilise
+
+```
+┌ J Disk Doctor ────────────────────────────────── / · 410/500 Go · 82 % ─── Panier : 12,4 Go (8) ─┐
+│ 1 Explorer  2 Treemap  3 Gros fichiers  4 Caches [5 Dev] 6 Docker  7 Doublons  8 Journal  ? Aide │
+├──────────────────────────────────────────────────────────┬───────────────────────────────────────┤
+│ [Outils installés]  Projets   Inutilisés (9 · 17,3 Go)   │ Node 16.20.2 (nvm)                    │
+│     Outil / version            Taille   Projets          │ 92 Mo · utilisé par 1 projet          │
+│ ▾ Node (nvm)                                             │                                       │
+│ [ ]  14.21.3                    85 Mo     aucun          │ • vieux-site, dernier commit il y     │
+│ [ ]  16.0.0                     88 Mo     aucun          │   a 1 an                              │
+│      16.20.2                    92 Mo       1            │                                       │
+│      18.20.5  (défaut)          97 Mo       4            │ Utilisé par un projet : pas de case   │
+│      22.23.4                   101 Mo       1            │ panier. Ouvrir le projet pour         │
+│ ▾ Android SDK                                            │ décider.                              │
+│ [ ]  system-images;34          6,4 Go     aucun          │                                       │
+│      platforms;android-34      0,1 Go       2            │ [Voir le projet]                      │
+│ ▸ Gradle (wrapper)  ▸ Python  ▸ Java  ▸ Docker           │                                       │
+├──────────────────────────────────────────────────────────┴───────────────────────────────────────┤
+│ Entrée détail · Espace panier · Tab sous-onglet suivant · d détails                       ? · q  │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+### 6b. Projets
+
+```
+├──────────────────────────────────────────────────────────┬───────────────────────────────────────┤
+│  Outils installés  [Projets]  Inutilisés                 │ vieux-site                            │
+│     Projet             Activité   Git            Régén.  │ Dernier commit il y a 1 an            │
+│     j-disk-doctor      auj.       propre          0 Mo   │ Git propre et poussé · Node 16.20.2   │
+│     appli-mobile       3 sem.     ⚠ non poussé  1,8 Go   │                                       │
+│     vieux-site         1 an       propre        1,2 Go   │ Dossiers régénérables :               │
+│     api-django         5 mois     propre        0,6 Go   │ [ ] node_modules   1,1 Go             │
+│                                                          │ [ ] dist           0,1 Go             │
+├──────────────────────────────────────────────────────────┴───────────────────────────────────────┤
+```
+
+Un projet avec du travail **non commité ou non poussé** est signalé par `⚠`. Ses dossiers ne sont pas proposés tant que ce travail n'est pas réglé (principe 5, E4-4).
+
+### 6c. Inutilisés
+
+C'est la liste à plat de tout ce qui est installé mais n'est utilisé par aucun projet, triée par taille. C'est la vue « gain rapide » du module : versions Node, system-images Android, distributions Gradle, venvs orphelins, images Docker.
+
+---
+
+## 7. Docker
+
+```
+┌ J Disk Doctor ────────────────────────────────── / · 410/500 Go · 82 % ─── Panier : 12,4 Go (8) ─┐
+│ 1 Explorer  2 Treemap  3 Gros fichiers  4 Caches  5 Dev [6 Docker] 7 Doublons  8 Journal  ? Aide │
+├──────────────────────────────────────────────────────────┬───────────────────────────────────────┤
+│ [Images 18 Go]  Conteneurs  Volumes  Build cache 45 Go   │ postgres:15.3                         │
+│     Image                          Taille                │ 412 Mo · aucun conteneur, aucun       │
+│ ▾ postgres                                               │ projet                                │
+│       postgres:16.4                432 Mo  ★ gardée      │                                       │
+│ [x]   postgres:15.3                412 Mo                │ Version plus ancienne du même         │
+│ ▾ api-django                                             │ dépôt. ★ = dernier tag gardé.         │
+│       api-django:latest            1,1 Go  ★ gardée      │                                       │
+│ [ ]   api-django:<none>            1,1 Go                │ [Retirer du panier]                   │
+├──────────────────────────────────────────────────────────┴───────────────────────────────────────┤
+│ Espace panier · Tab sous-onglet suivant · d détails                                      ? · q   │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+- Le **build cache** a une action dédiée : garder ce qui a moins de N jours (valeur réglable).
+- Les **volumes** sont toujours `▲ vérif.`, car ils peuvent contenir des données de bases de données.
+
+---
+
+## 8. Doublons
+
+```
+┌ J Disk Doctor ────────────────────────────────── / · 410/500 Go · 82 % ─── Panier : 12,4 Go (8) ─┐
+│ 1 Explorer  2 Treemap  3 Gros fichiers  4 Caches  5 Dev  6 Docker [7 Doublons] 8 Journal  ? Aide │
+├──────────────────────────────────────────────────────────┬───────────────────────────────────────┤
+│ 128 groupes · 9,6 Go récupérables          Dans [~ ▾]    │ IMG_2041.jpg · 3 copies               │
+│ ▾ IMG_2041.jpg ×3                     gain 8,0 Mo        │ Contenu identique vérifié.            │
+│     ★ ~/Archives/DCIM/IMG_2041.jpg         4,0 Mo        │                                       │
+│ [x]   ~/Downloads/IMG_2041.jpg             4,0 Mo        │ ★ = exemplaire gardé. Cliquer une     │
+│ [x]   ~/Downloads/photos (1)/IMG_2041.jpg  4,0 Mo        │ autre ligne pour changer.             │
+│ ▸ montage-final.mp4 ×2                gain 2,1 Go        │                                       │
+│ ▸ android-studio.tar.gz ×2            gain 1,2 Go        │                                       │
+├──────────────────────────────────────────────────────────┴───────────────────────────────────────┤
+│ Espace panier · Entrée déplier · clic sur une copie pour la garder · d détails           ? · q   │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+Le panier refuse de supprimer toutes les copies d'un groupe : au moins un exemplaire est toujours gardé.
+
+---
+
+## 9. Panier, confirmation, exécution
+
+Le panier s'ouvre en **fenêtre par-dessus l'écran** (décidé le 2026-12-07). Il se présente comme un moment de revue distinct avant la confirmation. La fenêtre occupe presque tout l'écran, et sa liste se trie et se filtre comme les autres. Le total reste visible en permanence dans le titre.
+
+### 9a. Panier (clic sur « Panier » dans le titre, ou `p`)
+
+```
+┌ Panier ──────────────────────────────────────────────────────────────────────────────────────────┐
+│ 8 éléments · 12,4 Go                                                                             │
+│     Élément                              Taille   Risque     Origine     Action                  │
+│ [x] ~/.gradle/caches                     9,8 Go   ● régén.   Caches      corbeille               │
+│ [x] postgres:15.3                        412 Mo   ● régén.   Docker      docker rmi              │
+│ [x] ~/Downloads/IMG_2041.jpg             4,0 Mo   ▲ vérif.   Doublons    corbeille               │
+│     …                                                                                            │
+│                                                                                                  │
+│ ⚠ La corbeille est sur le même disque : l'espace n'est libéré qu'une fois la corbeille vidée.    │
+├──────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ [Vider le panier]  [Simuler]  [Exécuter…]    s trier · / filtrer · Espace retirer · Échap fermer │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+### 9b. Confirmation (fenêtre)
+
+```
+                  ┌ Confirmer ─────────────────────────────────────────────────┐
+                  │ 8 éléments · 12,4 Go                                       │
+                  │   7 → corbeille (restaurables)                             │
+                  │   1 → commande Docker : docker rmi postgres:15.3           │
+                  │                                                            │
+                  │ Dont 1 élément ▲ vérif. : relisez-le avant de confirmer.   │
+                  │                                                            │
+                  │              [Annuler]              [Confirmer]            │
+                  └────────────────────────────────────────────────────────────┘
+```
+
+Le bouton **Confirmer** n'a pas le focus par défaut : appuyer sur `Entrée` par réflexe annule au lieu de confirmer.
+
+### 9c. Exécution
+
+```
+│ Exécution  ████████████████████████░░░░░░░░   5/8 · 10,1 Go                                      │
+│ ✔ ~/.gradle/caches → corbeille                                                                   │
+│ ✔ postgres:15.3 supprimée                                                                        │
+│ ✘ ~/Downloads/x.zip : fichier modifié depuis le scan, ignoré                                     │
+```
+
+Avant chaque action, l'élément est **revérifié** : s'il a changé depuis le scan, il est ignoré et signalé.
+
+---
+
+## 10. Journal (onglet, aussi accessible depuis le panier)
+
+```
+┌ J Disk Doctor ────────────────────────────────── / · 410/500 Go · 82 % ─── Panier : 12,4 Go (8) ─┐
+│ 1 Explorer  2 Treemap  3 Gros fichiers  4 Caches  5 Dev  6 Docker  7 Doublons [8 Journal] ? Aide │
+├──────────────────────────────────────────────────────────┬───────────────────────────────────────┤
+│ Date          Action       Élément              Taille   │ 07/12 15:42 · corbeille               │
+│ 07/12 15:42   corbeille    ~/.gradle/caches     9,8 Go   │ ~/.gradle/caches · 9,8 Go             │
+│ 07/12 15:42   docker rmi   postgres:15.3        412 Mo   │                                       │
+│ 07/12 15:40   ignoré       ~/Downloads/x.zip       —     │ [Restaurer depuis la corbeille]       │
+├──────────────────────────────────────────────────────────┴───────────────────────────────────────┤
+│ Corbeille : 10,2 Go   [Voir la corbeille]  [Vider la corbeille…]   d détails            ? · q    │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## 11. Aide (onglet `?`)
+
+Un onglet de référence qui rappelle les commandes et raccourcis, la légende et les règles de sécurité. Il s'ouvre depuis n'importe quel écran avec `?`.
+
+```
+┌ J Disk Doctor ────────────────────────────────── / · 410/500 Go · 82 % ─── Panier : 12,4 Go (8) ─┐
+│ 1 Explorer  2 Treemap  3 Gros fichiers  4 Caches  5 Dev  6 Docker  7 Doublons  8 Journal [? Aide]│
+├──────────────────────────────────────────────────────────┬───────────────────────────────────────┤
+│ Navigation                                               │ Légende des risques                   │
+│   1…8, Tab      changer d'onglet                         │   ● régén.   se régénère              │
+│   ↑ ↓, clic     sélectionner                             │   ▲ vérif.   peut contenir données    │
+│   Entrée        ouvrir, double-clic                      │   ■ protégé  jamais proposé           │
+│   Retour        remonter, clic droit                     │                                       │
+│   molette       défiler                                  │ Sécurité                              │
+│ Panier                                                   │   Rien n'est supprimé sans passer     │
+│   Espace        ajouter ou retirer                       │   par le panier et une confirmation.  │
+│   p             ouvrir le panier                         │   Corbeille par défaut : tout est     │
+│ Affichage                                                │   restaurable depuis le Journal.      │
+│   d             détaillé / épuré                         │   Chaque élément est revérifié juste  │
+│   /             filtrer, s trier                         │   avant d'être traité.                │
+│   t             bande treemap                            │                                       │
+│ Commandes du terminal                                    │                                       │
+│   sudo jdd scan --privileged   scan root, lecture seule  │                                       │
+├──────────────────────────────────────────────────────────┴───────────────────────────────────────┤
+│ Échap revenir à l'écran précédent                                                         q      │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## Décisions prises sur les maquettes
+
+1. ~~Onglet Journal~~ → **onglet + accès depuis le panier** (décidé le 2026-12-07), et ajout d'un onglet **Aide**.
+2. ~~Treemap~~ → **bande en bas de l'Explorateur + onglet dédié** (décidé le 2026-12-07).
+3. ~~Panier~~ → **fenêtre par-dessus l'écran** (décidé le 2026-12-07). Écartés : un onglet (barre déjà pleine, revue moins marquée) et un panneau latéral (prend de la largeur, contraire à l'épuré).
+4. ~~Densité~~ → **mode épuré par défaut, mode détaillé avec `d`** (décidé le 2026-12-07).
