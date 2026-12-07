@@ -119,7 +119,8 @@ Compatible avec la corbeille du bureau (fichiers `.trashinfo`), donc restaurable
 - Juste avant de mettre une copie à la corbeille : **comparaison octet par octet** avec l'exemplaire gardé (S-14). Elle écarte tout risque de collision, accidentelle ou fabriquée (xxh3 n'est pas cryptographique).
 - Taille minimale : **1 Mo** (fichiers de l'index, D-21) ; en option, pour un dossier choisi, relecture des petits fichiers.
 - Exemplaire gardé proposé : copie protégée d'abord, puis dossier de référence (Photos, Documents, Musique) avant Téléchargements / temporaires / caches, puis chemin le plus court ou copie la plus ancienne. L'utilisateur peut en choisir un autre.
-- Exclus : fichiers vides, liens symboliques, snap/flatpak, `node_modules`, caches. Après mesure sur la machine de développement (2026-12-07), principe élargi : **seules les données de l'utilisateur sont examinées**. Un fichier décrit par une règle (SDK, configuration…) ou situé dans un dépôt git appartient à un outil ou à un projet, dont les copies internes sont voulues (ex. les `libc.a` du NDK : 6 Go de « doublons » à ne pas toucher). Les fichiers protégés restent examinés, comme exemplaires à garder seulement. Sont aussi exclus les fichiers du système (`/usr`, `/opt`, `/etc`, `/var/lib`, `/var/cache`…, `/nix`, `/gnu`) et les données snap par révision (`<dossier personnel>/snap/<appli>/<révision>`). Mesure finale : 58 groupes, 778 Mo, tous dans les données personnelles.
+- Exclus : fichiers vides, liens symboliques, snap/flatpak, `node_modules`, caches. Après mesure sur la machine de développement (2026-12-07), principe élargi : **seules les données de l'utilisateur sont examinées**. Un fichier décrit par une règle (SDK, configuration…) ou situé dans un dépôt git appartient à un outil ou à un projet, dont les copies internes sont voulues (ex. les `libc.a` du NDK : 6 Go de « doublons » à ne pas toucher). Les fichiers protégés restent examinés, comme exemplaires à garder seulement. Sont aussi exclus les fichiers du système (`/usr`, `/opt`, `/etc`, `/var/lib`, `/var/cache`…, `/nix`, `/gnu`) et les données snap par révision (`<dossier personnel>/snap/<appli>/<révision>`). Mesure : 58 groupes, 778 Mo, tous dans les données personnelles.
+- Exclusions étendues à toutes les distributions (D-23), à la demande de l'utilisateur : `/var/db` (Gentoo, Void), Homebrew (`/home/linuxbrew`), Timeshift, et un principe général : **un fichier situé dans un dossier caché appartient à une application ou à un outil** (`~/.config`, `~/.local/share`, `~/.var/app`, `~/.wine`, `~/.steam`, `.git`, `.venv`, corbeilles `~/.local/share/Trash` et `.Trash-1000`, `/.snapshots`…). Plus une liste de dossiers d'outils au nom visible (`node_modules`, `site-packages`, conda, `steamapps`, `drive_c`, `go/pkg/mod`). Ce principe ne fait que réduire ce qui est examiné : il ne peut rien faire supprimer.
 - Écartées : BLAKE3 partout (bon choix aussi, mais la comparaison octet par octet rend déjà la recherche sûre), sha256 (plus lent sans gain).
 
 ## 🟡 Ouvertes
@@ -138,6 +139,14 @@ Options à étudier : archive chiffrée locale (age/gpg) sur disque externe, dé
 
 ### D-17 · Lancement automatique de la restauration (module 8)
 Exécution manuelle étape par étape, automatique, ou les deux ? Que faire en cas d'échec d'une étape ?
+
+### D-30 · Version macOS (à évaluer)
+Demande de l'utilisateur (2026-12-07) : faire tourner l'outil aussi sur Mac (pour un ami), si cela n'alourdit pas trop l'application. Premier tour d'horizon :
+- **Fonctionne tel quel** : Rust, Ratatui/crossterm (Terminal, iTerm2), le scan, l'index SQLite, les doublons, le panier.
+- **À écrire pour macOS** : la corbeille (`~/.Trash` sans fichiers `.trashinfo` ; pour que « Remettre » marche dans le Finder, passer par l'API système `NSFileManager.trashItem`) ; la liste des volumes (`/proc` n'existe pas : `getmntinfo`) ; les règles (`~/Library/Caches`, Xcode `DerivedData` et simulateurs, Homebrew `/opt/homebrew`) ; les exclusions système (`/System`, `/Library`, `/Applications`) ; les commandes officielles (`brew` au lieu d'`apt`) ; la détection des applis à fermer.
+- **Pièges propres à macOS** : les clones APFS (`cp` crée des copies qui partagent leurs blocs : supprimer un « doublon » cloné ne libère rien, il faudrait le détecter) ; l'autorisation « Accès complet au disque » à donner au terminal ; le volume système en lecture seule.
+- Piste : un module `plateforme` avec une version Linux et une version macOS (`#[cfg(target_os = …)]`), le reste du code inchangé. En attendant, éviter de lier du code nouveau à `/proc` quand une alternative portable existe.
+- À décider plus tard (après M3), avec un Mac sous la main pour tester.
 
 ### D-18 · Mode d'utilisation
 - **A.** Commande à lancer à la demande qui ouvre le navigateur *(recommandée en V1)*

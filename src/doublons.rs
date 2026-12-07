@@ -206,27 +206,34 @@ fn lire_user_dirs(texte: &str, home: &Path) -> Vec<(String, PathBuf)> {
 }
 
 /// Les fichiers jamais examinés. On ne cherche les doublons que dans les
-/// **données de l'utilisateur** :
+/// **données de l'utilisateur** ; tout le reste appartient à un outil, à une
+/// application ou au système, dont les copies internes sont voulues : les
+/// supprimer les casserait. Sont donc écartés (liste pensée pour toutes les
+/// distributions, D-23) :
 ///
-/// - un fichier qu'une règle décrit (SDK, caches, configuration…) fait partie
-///   d'un outil ou d'une appli, dont les copies internes sont voulues : les
-///   supprimer casserait l'outil (les `libc.a` du NDK Android, par exemple).
-///   Seules les règles « protégé » font exception : leurs fichiers restent
-///   examinés, mais comme exemplaires à garder, jamais proposés ;
-/// - les fichiers du système (`/usr`, `/opt`, `/var/lib`…, et `/nix`,
-///   `/gnu` sur NixOS et Guix) appartiennent aux paquets ;
-/// - les paquets et leurs données (snap, `~/snap/<appli>/<révision>`,
-///   flatpak), les `node_modules` et les arborescences d'outils installés
-///   sans règle sont écartés de la même façon ;
+/// - le système et les paquets : hiérarchie standard (`/usr`, `/opt`,
+///   `/var/lib`…), mais aussi `/var/db` (Gentoo, Void), `/nix` (NixOS),
+///   `/gnu` (Guix), Homebrew (`/home/linuxbrew`), instantanés Timeshift ;
+/// - tout ce qui est dans un **dossier caché** (nom commençant par `.`) :
+///   configuration et données d'applications (`~/.config`, `~/.local/share`,
+///   `~/.var/app` de flatpak), outils (`~/.wine`, `~/.steam`, `~/.m2`,
+///   `~/.cargo`…), dépôts (`.git`), environnements (`.venv`), corbeilles
+///   (`~/.local/share/Trash`, `.Trash-1000`), instantanés (`/.snapshots`) ;
+/// - les dossiers d'outils au nom visible : `node_modules`, `site-packages`,
+///   distributions conda, bibliothèques Steam, préfixes Wine (`drive_c`)… ;
+/// - les données snap par révision (`~/snap/<appli>/<révision>`) ;
+/// - un fichier qu'une règle décrit (SDK, caches…). Seules les règles
+///   « protégé » font exception : leurs fichiers restent examinés, mais comme
+///   exemplaires à garder, jamais proposés ;
 /// - les fichiers d'un dépôt git (voir [`candidats`]) : ils appartiennent au
 ///   projet, que le module Dev traite.
 fn exclu(chemin: &Path, regles: &Regles, home: Option<&Path>) -> bool {
-    // Le système et les paquets (hiérarchie standard des distributions).
-    const DOSSIERS_GERES: [&str; 22] = [
+    const DOSSIERS_SYSTEME: [&str; 29] = [
         "/usr",
         "/opt",
         "/etc",
         "/boot",
+        "/efi",
         "/bin",
         "/sbin",
         "/lib",
@@ -234,45 +241,60 @@ fn exclu(chemin: &Path, regles: &Regles, home: Option<&Path>) -> bool {
         "/lib64",
         "/libx32",
         "/var/lib",
+        "/var/db",
         "/var/cache",
         "/var/log",
         "/var/spool",
         "/var/opt",
+        "/var/backups",
+        "/var/crash",
+        "/var/games",
         "/snap",
         "/nix",
         "/gnu",
+        "/home/linuxbrew",
+        "/timeshift",
         "/proc",
         "/sys",
         "/run",
         "/dev",
     ];
-    // Noms de dossiers d'outils : n'importe où dans le chemin.
-    const COMPOSANTS_OUTILS: [&str; 10] = [
-        ".git",
+    // Dossiers d'outils au nom visible, n'importe où dans le chemin.
+    const DOSSIERS_OUTILS: [&str; 14] = [
         "node_modules",
-        ".rustup",
-        ".nvm",
-        ".pyenv",
-        ".sdkman",
+        "bower_components",
         "site-packages",
-        ".venv",
-        "venv",
+        "dist-packages",
         "__pycache__",
+        "venv",
+        "anaconda3",
+        "miniconda3",
+        "miniforge3",
+        "mambaforge",
+        "steamapps",
+        "drive_c",
+        "lost+found",
+        "timeshift-btrfs",
     ];
-    if DOSSIERS_GERES.iter().any(|d| chemin.starts_with(d)) {
+    if DOSSIERS_SYSTEME.iter().any(|d| chemin.starts_with(d)) {
         return true;
     }
-    if chemin
-        .components()
-        .any(|c| COMPOSANTS_OUTILS.iter().any(|o| c.as_os_str() == *o))
-    {
+    // Les dossiers du chemin (le nom du fichier lui-même n'est pas regardé :
+    // un fichier caché d'un dossier ordinaire reste examiné).
+    let dossiers = chemin.parent().into_iter().flat_map(Path::components);
+    for composant in dossiers {
+        let nom = composant.as_os_str();
+        if nom.as_encoded_bytes().first() == Some(&b'.') && nom != "." && nom != ".." {
+            return true;
+        }
+        if DOSSIERS_OUTILS.iter().any(|o| nom == *o) {
+            return true;
+        }
+    }
+    if chemin.to_string_lossy().contains("/go/pkg/mod/") {
         return true;
     }
     if dans_donnees_snap(chemin, home) {
-        return true;
-    }
-    let texte = chemin.to_string_lossy();
-    if texte.contains("/.local/share/flatpak/") || texte.contains("/.vscode/extensions/") {
         return true;
     }
     regles
@@ -811,22 +833,43 @@ mod tests {
         // Un dossier personnel hors de /home (D-23 : tout est possible).
         let home = Some(Path::new("/data/ana"));
         let exclus = [
+            // Système, toutes familles de distributions.
             "/usr/local/lib/libMagickCore.a",
             "/opt/google/chrome/icudtl.dat",
             "/var/cache/debconf/templates.dat",
+            "/var/db/xbps/pkgdb.plist",
+            "/var/db/repos/gentoo/metadata/md5-cache.tar",
             "/nix/store/abc-glibc/lib/libc.so",
+            "/gnu/store/abc-guile/lib/libguile.so",
+            "/home/linuxbrew/.linuxbrew/Cellar/llvm/lib/libLLVM.so",
+            "/timeshift/snapshots/2026-12-01/localhost/home/ana/film.mkv",
+            // Dossiers cachés : applications, outils, corbeilles, instantanés.
+            "/data/ana/.config/discord/0.0.1/modules/core.node",
+            "/data/ana/.var/app/com.spotify.Client/cache/a.bin",
+            "/data/ana/.local/share/Trash/files/film.mkv",
+            "/media/ana/Disque/.Trash-1000/files/film.mkv",
+            "/.snapshots/42/snapshot/home/ana/film.mkv",
+            "/data/ana/.wine/drive_c/windows/system32/a.dll",
+            "/data/ana/.steam/steam/ubuntu12_32/steam-runtime.tar.xz",
+            "/data/ana/projet/.git/objects/pack/pack-1.pack",
+            "/data/ana/projet/.venv/lib/libpython.so",
+            // Outils au nom visible.
+            "/data/ana/projet/node_modules/x/a.bin",
+            "/data/ana/anaconda3/pkgs/mkl/lib/libmkl.so",
+            "/data/ana/go/pkg/mod/golang.org/x/tools@v1/a.zip",
+            "/media/ana/Jeux/SteamLibrary/steamapps/common/Jeu/data.pak",
+            "/data/ana/Games/jeu-windows/drive_c/Program Files/Jeu/a.dll",
+            // Données snap par révision.
             "/home/ana/snap/postman/362/.config/Postman/blob",
+            "/data/ana/snap/firefox/4200/profil/places.sqlite",
             "/home/ana/snap/discord/common/cache",
-            "/data/ana/snap/firefox/4200/profil/places.sqlite",
-            "/data/ana/snap/firefox/4200/profil/places.sqlite",
-            "/home/ana/projet/node_modules/x/a.bin",
-            "/home/ana/.rustup/toolchains/stable/lib/librustc.so",
         ];
         let examines = [
             "/home/ana/Téléchargements/film.mkv",
             "/home/ana/Documents/snap/photos/1/a.jpg",
             "/media/ana/Disque/sauvegarde/film.mkv",
             "/tmp/archive.zip",
+            "/data/ana/Images/.photo-cachee.jpg",
         ];
         for chemin in exclus {
             assert!(

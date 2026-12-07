@@ -127,7 +127,7 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 
 | ID | Tâche | Prio | Statut |
 |---|---|---|---|
-| E7-1 | Recherche : taille → hash partiel → hash complet | P1 | ✅ `doublons.rs` : xxh3-128, fichiers de l'index (≥ 1 Mo), fichiers modifiés depuis le scan écartés ; seules les données de l'utilisateur sont examinées (pas le système, les données snap par révision, les zones décrites par une règle, les dépôts git, les outils installés) |
+| E7-1 | Recherche : taille → hash partiel → hash complet | P1 | ✅ `doublons.rs` : xxh3-128, fichiers de l'index (≥ 1 Mo), fichiers modifiés depuis le scan écartés ; seules les données de l'utilisateur sont examinées (pas le système, toutes distributions ; pas les dossiers cachés : applications, outils, corbeilles, instantanés ; pas les données snap par révision, les zones décrites par une règle, les dépôts git, les outils installés) |
 | E7-2 | Prise en compte des liens physiques | P1 | ✅ un seul nom par identité (périphérique, inode) |
 | E7-3 | Suggestion de l'exemplaire à garder | P1 | ✅ protégé, dossier de référence (XDG `user-dirs.dirs` compris), hors dossiers de passage, chemin court, plus ancien ; la raison est donnée |
 | E7-4 | Dossiers entièrement dupliqués | P2 | ⬜ |
@@ -172,3 +172,5 @@ Reconnaître les logiciels et jeux installés, et la bonne méthode pour les enl
 | E9-4 | Défilement horizontal quand le contenu dépasse la largeur (noms et chemins tronqués, fiche, tableaux) : Maj+molette, Maj+←/→, indicateur « ◂ ▸ » ; option à activer ou non, pour s'adapter aux petits écrans | P1 | ⬜ demandé après test sur petit écran |
 | E9-5 | Personnalisation de l'affichage : densité (compacte / aérée), largeur de la fiche, colonnes affichées, couleurs, symboles Unicode ou ASCII. La police et sa taille appartiennent au terminal (l'outil ne peut pas les changer) : l'aide indiquera comment zoomer (Ctrl + / Ctrl −) | P3 | ⬜ en fin de projet |
 | E9-6 | Profils de personnalisation enregistrés (ex. « portable », « grand écran ») et bascule rapide (touche ou `jdd --profil grand-ecran`) ; choix automatique possible selon la taille du terminal | P3 | ⬜ en fin de projet, avec E9-5 |
+| E9-7 | Langue de l'interface : **français et anglais** uniquement. Textes regroupés dans un catalogue, choix par réglage ou selon `LANG` ; les fiches des règles TOML ont aussi leur version anglaise | P2 | ⬜ demandé |
+| E9-8 | Version macOS : voir D-30 (couche `plateforme`, corbeille macOS, clones APFS, règles `~/Library`) | P3 | 💡 à évaluer |
