@@ -3,6 +3,8 @@
 Priorités : **P0** indispensable au MVP · **P1** V1 · **P2** plus tard.
 Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (voir [DECISIONS.md](DECISIONS.md)).
 
+**Règle transverse : tests clairs.** Une tâche de code n'est terminée qu'avec ses tests. Chaque test porte un nom qui décrit le comportement attendu, en français (ex. `un_chemin_protege_n_est_jamais_propose`), et suit la structure *préparer / agir / vérifier*. Les comportements de sécurité (panier, corbeille, chemins protégés, revérification avant action) sont testés en priorité. Détail dans [CONTRIBUTING.md](../CONTRIBUTING.md).
+
 ## Jalons
 
 | Jalon | Contenu | But |
@@ -120,6 +122,8 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 | E7-5 | Images similaires (non identiques) | P2 | ⬜ |
 
 ## E8 · Snapshot & Migration
+
+Objectif : transporter son environnement de travail d'un PC à l'autre avec une copie de fichier ou un script. Les données lourdes (multimédia) sont hors sujet. Voir le besoin détaillé dans [SCOPE.md](SCOPE.md), module 8, à discuter avant de commencer.
 
 | ID | Tâche | Prio | Statut |
 |---|---|---|---|

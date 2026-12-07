@@ -70,6 +70,19 @@ cargo clippy -- -D warnings     # analyse ; aucun avertissement toléré
 cargo test                      # tests
 ```
 
+## Tests
+
+Les tests doivent être **clairs** : on doit comprendre ce qui est vérifié rien qu'en lisant leur nom.
+
+- **Nom = comportement attendu**, en français, en `snake_case` : `un_fichier_modifie_depuis_le_scan_est_ignore`, et non `test_check_2`.
+- **Structure préparer / agir / vérifier**, avec ces trois blocs visibles (séparés par une ligne vide ou un commentaire).
+- **Un comportement par test**. Des messages d'échec explicites (`assert!(cond, "pourquoi")`).
+- **Où** : tests unitaires dans le module (`#[cfg(test)] mod tests`), tests d'intégration dans `tests/`.
+- **Données** : uniquement des arborescences créées pour le test dans un dossier temporaire (crate `tempfile`). Jamais de dépendance à la machine du développeur.
+- **Priorité** : les comportements de sécurité (panier, corbeille, chemins protégés, dépôts git non poussés, revérification avant action) sont couverts avant tout le reste.
+
+Une tâche de code n'est terminée qu'avec ses tests.
+
 ## Règle de sécurité pour le développement
 
 L'outil supprime des fichiers. Pendant le développement :
