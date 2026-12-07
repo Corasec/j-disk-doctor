@@ -10,6 +10,7 @@ pub mod caches;
 pub mod cli;
 pub mod commande;
 pub mod corbeille;
+pub mod doublons;
 pub mod format;
 pub mod index;
 pub mod journal;

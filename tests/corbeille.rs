@@ -12,7 +12,7 @@ use std::process::{Command, Stdio};
 
 use j_disk_doctor::corbeille::{self, Blocage, Contexte};
 use j_disk_doctor::panier::admissibilite::Refus;
-use j_disk_doctor::panier::{Element, Identite};
+use j_disk_doctor::panier::{Element, ExemplaireGarde, Identite};
 use j_disk_doctor::scan::montages::Montage;
 use tempfile::TempDir;
 
@@ -63,6 +63,7 @@ fn element(chemin: &Path) -> Element {
         regle: None,
         fermer_avant: Vec::new(),
         depots: Vec::new(),
+        doublon: None,
     }
 }
 
@@ -461,4 +462,73 @@ fn un_element_sans_trashinfo_est_liste_sans_origine_et_non_restaurable() {
 
     assert_eq!(entree.origine, None);
     assert!(contenu::restaurer(&entree).is_err());
+}
+
+// --- Doublons (S-14) -------------------------------------------------------------------
+
+/// La copie `copie` d'un doublon, dont l'exemplaire gardé est `garde`.
+fn copie_de(copie: &Path, garde: &Path) -> Element {
+    let g = element(garde);
+    Element {
+        doublon: Some(ExemplaireGarde {
+            chemin: g.chemin,
+            identite: g.identite,
+        }),
+        ..element(copie)
+    }
+}
+
+#[test]
+fn la_copie_d_un_doublon_part_si_l_exemplaire_garde_est_identique() {
+    let banc = Banc::nouveau();
+    ecrire(&banc.chemin("Images/photo.jpg"), "pixels");
+    ecrire(&banc.chemin("Téléchargements/photo.jpg"), "pixels");
+    let copie = copie_de(
+        &banc.chemin("Téléchargements/photo.jpg"),
+        &banc.chemin("Images/photo.jpg"),
+    );
+
+    corbeille::mettre(&copie, &banc.ctx).unwrap();
+
+    assert!(!banc.chemin("Téléchargements/photo.jpg").exists());
+    assert!(banc.chemin("Images/photo.jpg").exists());
+}
+
+#[test]
+fn la_copie_reste_si_l_exemplaire_garde_a_ete_modifie_depuis() {
+    let banc = Banc::nouveau();
+    ecrire(&banc.chemin("Images/photo.jpg"), "pixels");
+    ecrire(&banc.chemin("Téléchargements/photo.jpg"), "pixels");
+    let copie = copie_de(
+        &banc.chemin("Téléchargements/photo.jpg"),
+        &banc.chemin("Images/photo.jpg"),
+    );
+    // Retouchée entre la recherche et l'exécution (même taille).
+    fs::write(banc.chemin("Images/photo.jpg"), "PIXELS").unwrap();
+
+    let blocage = corbeille::mettre(&copie, &banc.ctx).unwrap_err();
+
+    assert!(matches!(blocage, Blocage::Doublon(_)), "{blocage:?}");
+    assert!(blocage.explication().contains("n'est plus identique"));
+    assert!(banc.chemin("Téléchargements/photo.jpg").exists());
+}
+
+#[test]
+fn la_copie_reste_si_l_exemplaire_garde_est_deja_parti() {
+    let banc = Banc::nouveau();
+    ecrire(&banc.chemin("Images/photo.jpg"), "pixels");
+    ecrire(&banc.chemin("Téléchargements/photo.jpg"), "pixels");
+    let copie = copie_de(
+        &banc.chemin("Téléchargements/photo.jpg"),
+        &banc.chemin("Images/photo.jpg"),
+    );
+    corbeille::mettre(&element(&banc.chemin("Images/photo.jpg")), &banc.ctx).unwrap();
+
+    let blocage = corbeille::mettre(&copie, &banc.ctx).unwrap_err();
+
+    assert!(
+        blocage.explication().contains("n'existe plus"),
+        "{blocage:?}"
+    );
+    assert!(banc.chemin("Téléchargements/photo.jpg").exists());
 }

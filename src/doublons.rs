@@ -1,0 +1,812 @@
+//! Doublons : fichiers au contenu identique (E7, D-14).
+//!
+//! La recherche est un entonnoir, du moins cher au plus cher :
+//!
+//! 1. **taille exacte** : deux fichiers de tailles différentes ne peuvent pas
+//!    être identiques (gratuit : c'est dans l'index) ;
+//! 2. **identité** : deux noms du même fichier (liens physiques, même
+//!    périphérique et même inode) ne sont pas des doublons, et en supprimer un
+//!    ne libère rien (E7-2) : on n'en garde qu'un ;
+//! 3. **empreinte partielle** : 16 Kio au début, au milieu et à la fin ;
+//! 4. **empreinte complète** du contenu, seulement pour les derniers candidats.
+//!
+//! L'empreinte est un xxh3 de 128 bits : très rapide, collisions accidentelles
+//! négligeables, mais pas cryptographique. Juste avant de mettre une copie à
+//! la corbeille, [`verifier_avant_corbeille`] compare donc **octet par octet**
+//! avec l'exemplaire gardé (S-14) : aucune collision, même fabriquée, ne peut
+//! faire perdre un fichier.
+//!
+//! Seuls les fichiers de l'index (au moins 1 Mo, D-21) sont examinés.
+
+use std::collections::HashMap;
+use std::fs::File;
+use std::io::{self, Read};
+use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+use xxhash_rust::xxh3::{Xxh3, xxh3_128};
+
+use crate::index::Index;
+use crate::panier::{ExemplaireGarde, Identite};
+use crate::regles::{Environnement, Regles};
+use crate::risque::Risque;
+
+/// Taille de chacun des trois morceaux lus pour l'empreinte partielle.
+const MORCEAU: u64 = 16 * 1024;
+/// Taille des lectures pour l'empreinte complète et la comparaison.
+const TAMPON: usize = 1024 * 1024;
+
+/// Un exemplaire d'un fichier.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Copie {
+    pub chemin: PathBuf,
+    pub identite: Identite,
+    /// Taille du contenu (ce que dit `ls -l`), la même pour tout le groupe.
+    pub taille: u64,
+    /// Place réellement occupée : ce que la suppression libère.
+    pub taille_disque: u64,
+    pub modifie: i64,
+    /// Dans un emplacement protégé : toujours gardée, jamais proposée.
+    pub protegee: bool,
+}
+
+/// Pourquoi tel exemplaire est gardé plutôt qu'un autre (E7-3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Raison {
+    /// Il est dans un emplacement protégé.
+    Protegee,
+    /// Il est dans un dossier de référence (Images, Documents…).
+    Reference,
+    /// Les autres sont dans des dossiers de passage (Téléchargements, /tmp…).
+    AutresDePassage,
+    /// Son chemin est le plus court.
+    CheminCourt,
+    /// C'est le plus ancien, souvent l'original.
+    PlusAncien,
+    /// Rien ne les distingue : le premier trouvé.
+    Premier,
+    /// Choisi par l'utilisateur.
+    Choisi,
+}
+
+impl Raison {
+    pub fn explication(self) -> &'static str {
+        match self {
+            Raison::Protegee => "il est dans un emplacement protégé",
+            Raison::Reference => "il est rangé dans un dossier de référence",
+            Raison::AutresDePassage => {
+                "les autres sont dans des dossiers de passage (Téléchargements, temporaires)"
+            }
+            Raison::CheminCourt => "son chemin est le plus court",
+            Raison::PlusAncien => "c'est le plus ancien, sans doute l'original",
+            Raison::Premier => "rien ne distingue les copies",
+            Raison::Choisi => "vous l'avez choisi",
+        }
+    }
+}
+
+/// Des fichiers au contenu identique.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Groupe {
+    pub copies: Vec<Copie>,
+    /// L'exemplaire gardé (★), rang dans `copies`.
+    pub garde: usize,
+    pub raison: Raison,
+}
+
+impl Groupe {
+    pub fn taille(&self) -> u64 {
+        self.copies.first().map_or(0, |c| c.taille)
+    }
+
+    /// L'exemplaire gardé.
+    pub fn exemplaire_garde(&self) -> &Copie {
+        &self.copies[self.garde]
+    }
+
+    /// Les copies qui peuvent partir : toutes sauf l'exemplaire gardé et les protégées.
+    pub fn copies_supprimables(&self) -> impl Iterator<Item = &Copie> {
+        self.copies
+            .iter()
+            .enumerate()
+            .filter(move |(i, c)| *i != self.garde && !c.protegee)
+            .map(|(_, c)| c)
+    }
+
+    /// Ce que libère la suppression de toutes les copies supprimables.
+    pub fn gain(&self) -> u64 {
+        self.copies_supprimables().map(|c| c.taille_disque).sum()
+    }
+
+    /// Change l'exemplaire gardé (une copie protégée reste toujours gardée
+    /// de toute façon : elle n'est jamais proposée).
+    pub fn garder(&mut self, rang: usize) {
+        if rang < self.copies.len() {
+            self.garde = rang;
+            self.raison = Raison::Choisi;
+        }
+    }
+
+    /// Le renseignement que le panier garde pour une copie de ce groupe.
+    pub fn pour_le_panier(&self) -> ExemplaireGarde {
+        let garde = self.exemplaire_garde();
+        ExemplaireGarde {
+            chemin: garde.chemin.clone(),
+            identite: garde.identite,
+        }
+    }
+}
+
+/// Où l'utilisateur range ses fichiers, et où ils ne font que passer : sert
+/// au choix de l'exemplaire gardé.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Preferences {
+    pub reference: Vec<PathBuf>,
+    pub passage: Vec<PathBuf>,
+}
+
+impl Preferences {
+    /// Les dossiers usuels, plus ceux déclarés dans `user-dirs.dirs`
+    /// (spécification XDG : noms traduits, emplacements déplacés…).
+    pub fn pour(env: &Environnement) -> Self {
+        let h = &env.home;
+        let mut reference: Vec<PathBuf> = [
+            "Images",
+            "Pictures",
+            "Photos",
+            "Documents",
+            "Musique",
+            "Music",
+            "Vidéos",
+            "Videos",
+        ]
+        .iter()
+        .map(|n| h.join(n))
+        .collect();
+        let mut passage: Vec<PathBuf> = vec![
+            h.join("Téléchargements"),
+            h.join("Downloads"),
+            env.cache.clone(),
+            PathBuf::from("/tmp"),
+            PathBuf::from("/var/tmp"),
+        ];
+        let fichier = env.config.join("user-dirs.dirs");
+        if let Ok(texte) = std::fs::read_to_string(fichier) {
+            for (cle, chemin) in lire_user_dirs(&texte, h) {
+                match cle.as_str() {
+                    "XDG_PICTURES_DIR" | "XDG_DOCUMENTS_DIR" | "XDG_MUSIC_DIR"
+                    | "XDG_VIDEOS_DIR" => reference.push(chemin),
+                    "XDG_DOWNLOAD_DIR" => passage.push(chemin),
+                    _ => {}
+                }
+            }
+        }
+        Self { reference, passage }
+    }
+}
+
+/// Lit les lignes `XDG_PICTURES_DIR="$HOME/Images"` de `user-dirs.dirs`.
+/// Un dossier égal au dossier personnel (« désactivé » selon XDG) est ignoré.
+fn lire_user_dirs(texte: &str, home: &Path) -> Vec<(String, PathBuf)> {
+    texte
+        .lines()
+        .filter(|l| !l.trim_start().starts_with('#'))
+        .filter_map(|l| {
+            let (cle, valeur) = l.split_once('=')?;
+            let valeur = valeur.trim().trim_matches('"');
+            let chemin = match valeur.strip_prefix("$HOME") {
+                Some(reste) => home.join(reste.trim_start_matches('/')),
+                None if valeur.starts_with('/') => PathBuf::from(valeur),
+                None => return None,
+            };
+            (chemin != home).then(|| (cle.trim().to_string(), chemin))
+        })
+        .collect()
+}
+
+/// Les fichiers jamais examinés. On ne cherche les doublons que dans les
+/// **données de l'utilisateur** :
+///
+/// - un fichier qu'une règle décrit (SDK, caches, configuration…) fait partie
+///   d'un outil ou d'une appli, dont les copies internes sont voulues : les
+///   supprimer casserait l'outil (les `libc.a` du NDK Android, par exemple).
+///   Seules les règles « protégé » font exception : leurs fichiers restent
+///   examinés, mais comme exemplaires à garder, jamais proposés ;
+/// - les paquets (snap, flatpak), les `node_modules` et les arborescences
+///   d'outils installés sans règle sont écartés de la même façon ;
+/// - les fichiers d'un dépôt git (voir [`candidats`]) : ils appartiennent au
+///   projet, que le module Dev traite.
+fn exclu(chemin: &Path, regles: &Regles) -> bool {
+    const DOSSIERS_GERES: [&str; 6] = [
+        "/snap",
+        "/var/lib/snapd",
+        "/var/lib/flatpak",
+        "/proc",
+        "/sys",
+        "/var/lib/docker",
+    ];
+    // Noms de dossiers d'outils : n'importe où dans le chemin.
+    const COMPOSANTS_OUTILS: [&str; 10] = [
+        ".git",
+        "node_modules",
+        ".rustup",
+        ".nvm",
+        ".pyenv",
+        ".sdkman",
+        "site-packages",
+        ".venv",
+        "venv",
+        "__pycache__",
+    ];
+    if DOSSIERS_GERES.iter().any(|d| chemin.starts_with(d)) {
+        return true;
+    }
+    if chemin
+        .components()
+        .any(|c| COMPOSANTS_OUTILS.iter().any(|o| c.as_os_str() == *o))
+    {
+        return true;
+    }
+    let texte = chemin.to_string_lossy();
+    if texte.contains("/.local/share/flatpak/") || texte.contains("/.vscode/extensions/") {
+        return true;
+    }
+    regles
+        .pour(chemin)
+        .is_some_and(|c| c.regle.risque != Risque::Protege)
+}
+
+/// Étapes 1 et 2 : les groupes de fichiers de même taille, liens physiques
+/// fusionnés, exclusions faites. Seuls restent les groupes d'au moins deux
+/// fichiers dont un au moins pourrait partir.
+pub fn candidats(index: &Index, regles: &Regles) -> anyhow::Result<Vec<Vec<Copie>>> {
+    let mut chemins_dossiers: HashMap<i64, PathBuf> = HashMap::new();
+    let mut par_taille: Vec<Vec<Copie>> = Vec::new();
+    let depots = index.tous_les_depots_git()?;
+    for (dossier, f) in index.fichiers_de_meme_taille()? {
+        let parent = match chemins_dossiers.get(&dossier) {
+            Some(p) => p.clone(),
+            None => {
+                let p = index.chemin(dossier)?;
+                chemins_dossiers.insert(dossier, p.clone());
+                p
+            }
+        };
+        let chemin = parent.join(&f.nom);
+        if exclu(&chemin, regles) || depots.iter().any(|d| chemin.starts_with(d)) {
+            continue;
+        }
+        let copie = Copie {
+            protegee: regles
+                .pour(&chemin)
+                .is_some_and(|c| c.regle.risque == Risque::Protege),
+            chemin,
+            identite: Identite {
+                peripherique: f.peripherique,
+                inode: f.inode,
+            },
+            taille: f.taille_apparente,
+            taille_disque: f.taille_disque,
+            modifie: f.modifie,
+        };
+        // Les fichiers arrivent triés par taille : un nouveau groupe commence
+        // quand la taille change.
+        match par_taille.last_mut() {
+            Some(groupe) if groupe[0].taille == copie.taille => groupe.push(copie),
+            _ => par_taille.push(vec![copie]),
+        }
+    }
+    for groupe in &mut par_taille {
+        // E7-2 : un seul nom par fichier réel (même identité = même fichier).
+        let mut vus = std::collections::HashSet::new();
+        groupe.retain(|c| vus.insert(c.identite));
+    }
+    par_taille.retain(|g| g.len() >= 2 && g.iter().any(|c| !c.protegee));
+    Ok(par_taille)
+}
+
+/// L'avancement de la recherche, lu par l'interface pendant qu'elle tourne.
+/// Les compteurs « atomiques » se lisent et s'écrivent sans verrou depuis
+/// plusieurs fils à la fois.
+#[derive(Debug, Default)]
+pub struct Avancement {
+    pub fichiers_total: AtomicU64,
+    pub fichiers_faits: AtomicU64,
+    pub octets_lus: AtomicU64,
+    pub groupes: AtomicU64,
+    annule: AtomicBool,
+}
+
+impl Avancement {
+    pub fn annuler(&self) {
+        self.annule.store(true, Ordering::Relaxed);
+    }
+
+    pub fn est_annule(&self) -> bool {
+        self.annule.load(Ordering::Relaxed)
+    }
+}
+
+/// Étapes 3 et 4 : les groupes au contenu identique, du plus gros gain au
+/// plus petit. Un fichier modifié ou disparu depuis le scan est écarté.
+pub fn rechercher(
+    candidats: Vec<Vec<Copie>>,
+    preferences: &Preferences,
+    avancement: &Avancement,
+) -> Vec<Groupe> {
+    let total: usize = candidats.iter().map(Vec::len).sum();
+    avancement
+        .fichiers_total
+        .store(total as u64, Ordering::Relaxed);
+    let mut groupes = Vec::new();
+    for meme_taille in candidats {
+        if avancement.est_annule() {
+            break;
+        }
+        let nombre = meme_taille.len() as u64;
+        let taille = meme_taille[0].taille;
+        for partiel in regrouper(meme_taille, |c| empreinte_partielle(c, avancement)) {
+            // Un petit fichier est lu en entier par l'empreinte partielle :
+            // elle vaut alors empreinte complète.
+            let identiques = if taille <= 3 * MORCEAU {
+                vec![partiel]
+            } else {
+                regrouper(partiel, |c| empreinte_complete(c, avancement))
+            };
+            for copies in identiques {
+                if copies.iter().any(|c| !c.protegee) {
+                    let (garde, raison) = choisir_garde(&copies, preferences);
+                    let groupe = Groupe {
+                        copies,
+                        garde,
+                        raison,
+                    };
+                    if groupe.gain() > 0 {
+                        groupes.push(groupe);
+                        avancement.groupes.fetch_add(1, Ordering::Relaxed);
+                    }
+                }
+            }
+        }
+        avancement
+            .fichiers_faits
+            .fetch_add(nombre, Ordering::Relaxed);
+    }
+    groupes.sort_by_key(|g| std::cmp::Reverse(g.gain()));
+    groupes
+}
+
+/// Répartit des copies selon une empreinte ; ne garde que les paquets d'au
+/// moins deux. Une copie illisible ou modifiée depuis le scan est écartée.
+fn regrouper(
+    copies: Vec<Copie>,
+    empreinte: impl Fn(&Copie) -> io::Result<u128>,
+) -> Vec<Vec<Copie>> {
+    let mut paquets: HashMap<u128, Vec<Copie>> = HashMap::new();
+    for copie in copies {
+        if let Ok(e) = empreinte(&copie) {
+            paquets.entry(e).or_default().push(copie);
+        }
+    }
+    paquets.into_values().filter(|p| p.len() >= 2).collect()
+}
+
+/// Ouvre un fichier sans suivre de lien et vérifie que c'est bien celui du
+/// scan (même identité, même taille).
+fn ouvrir_verifie(chemin: &Path, identite: Identite, taille: u64) -> io::Result<File> {
+    let fichier = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32)
+        .open(chemin)?;
+    let infos = fichier.metadata()?;
+    if (infos.dev(), infos.ino()) != (identite.peripherique, identite.inode) {
+        return Err(io::Error::other("ce n'est plus le même fichier qu'au scan"));
+    }
+    if !infos.is_file() || infos.len() != taille {
+        return Err(io::Error::other("le fichier a changé depuis le scan"));
+    }
+    Ok(fichier)
+}
+
+/// Empreinte de trois morceaux (début, milieu, fin), ou du fichier entier
+/// s'il est petit.
+fn empreinte_partielle(copie: &Copie, avancement: &Avancement) -> io::Result<u128> {
+    let fichier = ouvrir_verifie(&copie.chemin, copie.identite, copie.taille)?;
+    let taille = copie.taille;
+    let mut contenu = Vec::new();
+    if taille <= 3 * MORCEAU {
+        (&fichier).read_to_end(&mut contenu)?;
+    } else {
+        let mut morceau = vec![0u8; MORCEAU as usize];
+        for debut in [0, taille / 2 - MORCEAU / 2, taille - MORCEAU] {
+            // `read_exact_at` lit à une position donnée, sans déplacer de curseur.
+            fichier.read_exact_at(&mut morceau, debut)?;
+            contenu.extend_from_slice(&morceau);
+        }
+    }
+    avancement
+        .octets_lus
+        .fetch_add(contenu.len() as u64, Ordering::Relaxed);
+    Ok(xxh3_128(&contenu))
+}
+
+/// Empreinte de tout le contenu, lu par blocs. S'interrompt si la recherche
+/// est annulée (l'erreur écarte simplement le fichier).
+fn empreinte_complete(copie: &Copie, avancement: &Avancement) -> io::Result<u128> {
+    let mut fichier = ouvrir_verifie(&copie.chemin, copie.identite, copie.taille)?;
+    let mut calcul = Xxh3::new();
+    let mut tampon = vec![0u8; TAMPON];
+    loop {
+        if avancement.est_annule() {
+            return Err(io::Error::other("recherche annulée"));
+        }
+        let lus = fichier.read(&mut tampon)?;
+        if lus == 0 {
+            break;
+        }
+        calcul.update(&tampon[..lus]);
+        avancement
+            .octets_lus
+            .fetch_add(lus as u64, Ordering::Relaxed);
+    }
+    Ok(calcul.digest128())
+}
+
+/// Choisit l'exemplaire gardé (E7-3) : protégé d'abord, puis rangé dans un
+/// dossier de référence, puis hors des dossiers de passage, puis le chemin le
+/// plus court, puis le plus ancien. Renvoie aussi le critère qui a décidé.
+pub fn choisir_garde(copies: &[Copie], preferences: &Preferences) -> (usize, Raison) {
+    let dans = |c: &Copie, dossiers: &[PathBuf]| dossiers.iter().any(|d| c.chemin.starts_with(d));
+    // Une clé par copie : la plus petite gagne. Comparer deux tuples compare
+    // le premier élément, puis le deuxième en cas d'égalité, etc.
+    let cle = |c: &Copie| {
+        (
+            !c.protegee,
+            !dans(c, &preferences.reference),
+            dans(c, &preferences.passage),
+            c.chemin.components().count(),
+            c.chemin.as_os_str().len(),
+            c.modifie,
+        )
+    };
+    let mut rangs: Vec<usize> = (0..copies.len()).collect();
+    rangs.sort_by_key(|&i| cle(&copies[i]));
+    let garde = rangs[0];
+    let Some(&second) = rangs.get(1) else {
+        return (garde, Raison::Premier);
+    };
+    let (a, b) = (cle(&copies[garde]), cle(&copies[second]));
+    let raison = if a.0 != b.0 {
+        Raison::Protegee
+    } else if a.1 != b.1 {
+        Raison::Reference
+    } else if a.2 != b.2 {
+        Raison::AutresDePassage
+    } else if (a.3, a.4) != (b.3, b.4) {
+        Raison::CheminCourt
+    } else if a.5 != b.5 {
+        Raison::PlusAncien
+    } else {
+        Raison::Premier
+    };
+    (garde, raison)
+}
+
+/// S-14, juste avant de mettre une copie à la corbeille : l'exemplaire gardé
+/// existe toujours, c'est le même fichier, et son contenu est **octet par
+/// octet** identique à celui de la copie. Sinon, la copie reste en place.
+pub fn verifier_avant_corbeille(
+    copie: &Path,
+    identite_copie: Identite,
+    garde: &ExemplaireGarde,
+) -> Result<(), String> {
+    let infos_copie = std::fs::symlink_metadata(copie).map_err(|_| "la copie n'existe plus")?;
+    let taille = infos_copie.len();
+    let mut a = ouvrir_verifie(copie, identite_copie, taille)
+        .map_err(|e| format!("la copie ne peut pas être relue ({e})"))?;
+    let infos_garde = std::fs::symlink_metadata(&garde.chemin)
+        .map_err(|_| "l'exemplaire gardé n'existe plus".to_string())?;
+    if infos_garde.len() != taille {
+        return Err("l'exemplaire gardé n'a plus la même taille".into());
+    }
+    let mut b = ouvrir_verifie(&garde.chemin, garde.identite, taille)
+        .map_err(|e| format!("l'exemplaire gardé a changé ({e})"))?;
+    let mut tampon_a = vec![0u8; TAMPON];
+    let mut tampon_b = vec![0u8; TAMPON];
+    loop {
+        let lus = lire_plein(&mut a, &mut tampon_a).map_err(|e| e.to_string())?;
+        let lus_b = lire_plein(&mut b, &mut tampon_b).map_err(|e| e.to_string())?;
+        if lus != lus_b || tampon_a[..lus] != tampon_b[..lus] {
+            return Err("son contenu n'est plus identique à celui de l'exemplaire gardé".into());
+        }
+        if lus == 0 {
+            return Ok(());
+        }
+    }
+}
+
+/// Remplit le tampon autant que possible (`read` peut rendre moins que demandé).
+fn lire_plein(fichier: &mut File, tampon: &mut [u8]) -> io::Result<usize> {
+    let mut total = 0;
+    while total < tampon.len() {
+        match fichier.read(&mut tampon[total..])? {
+            0 => break,
+            n => total += n,
+        }
+    }
+    Ok(total)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::MetadataExt;
+    use tempfile::TempDir;
+
+    fn copie(chemin: &Path) -> Copie {
+        let m = std::fs::metadata(chemin).unwrap();
+        Copie {
+            chemin: chemin.to_path_buf(),
+            identite: Identite {
+                peripherique: m.dev(),
+                inode: m.ino(),
+            },
+            taille: m.len(),
+            taille_disque: m.blocks() * 512,
+            modifie: m.mtime(),
+            protegee: false,
+        }
+    }
+
+    fn ecrire(chemin: &Path, contenu: &[u8]) -> Copie {
+        std::fs::create_dir_all(chemin.parent().unwrap()).unwrap();
+        std::fs::write(chemin, contenu).unwrap();
+        copie(chemin)
+    }
+
+    /// Un contenu de `taille` octets, varié, dérivé de `graine`.
+    fn contenu(taille: usize, graine: u8) -> Vec<u8> {
+        (0..taille)
+            .map(|i| (i as u8).wrapping_mul(31).wrapping_add(graine))
+            .collect()
+    }
+
+    #[test]
+    fn seuls_les_contenus_identiques_forment_un_groupe() {
+        let tmp = TempDir::new().unwrap();
+        let t = tmp.path();
+        let grand = contenu(200_000, 1);
+        // Même taille, une seule différence au milieu : l'empreinte
+        // partielle (début, milieu, fin) la voit déjà.
+        let mut milieu = grand.clone();
+        milieu[100_000] ^= 1;
+        // Même taille, différence hors des trois morceaux : seule
+        // l'empreinte complète la voit.
+        let mut ailleurs = grand.clone();
+        ailleurs[40_000] ^= 1;
+        let groupe_taille = vec![
+            ecrire(&t.join("a/film.mkv"), &grand),
+            ecrire(&t.join("b/film.mkv"), &grand),
+            ecrire(&t.join("c/film.mkv"), &milieu),
+            ecrire(&t.join("d/film.mkv"), &ailleurs),
+        ];
+
+        let groupes = rechercher(
+            vec![groupe_taille],
+            &Preferences::default(),
+            &Avancement::default(),
+        );
+
+        assert_eq!(groupes.len(), 1);
+        let mut chemins: Vec<_> = groupes[0].copies.iter().map(|c| c.chemin.clone()).collect();
+        chemins.sort();
+        assert_eq!(chemins, [t.join("a/film.mkv"), t.join("b/film.mkv")]);
+    }
+
+    #[test]
+    fn un_fichier_modifie_depuis_le_scan_est_ecarte() {
+        let tmp = TempDir::new().unwrap();
+        let donnees = contenu(5_000, 2);
+        let a = ecrire(&tmp.path().join("a"), &donnees);
+        let b = ecrire(&tmp.path().join("b"), &donnees);
+        let c = ecrire(&tmp.path().join("c"), &donnees);
+        // `c` est remplacé par un autre fichier après le scan. L'ancien est
+        // déplacé plutôt que supprimé : sinon le système pourrait redonner
+        // son inode au nouveau (limite connue, E4-17).
+        std::fs::rename(&c.chemin, tmp.path().join("ancien-c")).unwrap();
+        std::fs::write(&c.chemin, &donnees).unwrap();
+
+        let groupes = rechercher(
+            vec![vec![a, b, c]],
+            &Preferences::default(),
+            &Avancement::default(),
+        );
+
+        assert_eq!(groupes[0].copies.len(), 2);
+    }
+
+    #[test]
+    fn un_groupe_sans_rien_a_supprimer_n_est_pas_propose() {
+        let tmp = TempDir::new().unwrap();
+        let donnees = contenu(5_000, 3);
+        let mut a = ecrire(&tmp.path().join("a"), &donnees);
+        let mut b = ecrire(&tmp.path().join("b"), &donnees);
+        a.protegee = true;
+        b.protegee = true;
+
+        let groupes = rechercher(
+            vec![vec![a, b]],
+            &Preferences::default(),
+            &Avancement::default(),
+        );
+
+        assert!(groupes.is_empty());
+    }
+
+    #[test]
+    fn une_recherche_annulee_s_arrete() {
+        let tmp = TempDir::new().unwrap();
+        let donnees = contenu(5_000, 4);
+        let a = ecrire(&tmp.path().join("a"), &donnees);
+        let b = ecrire(&tmp.path().join("b"), &donnees);
+        let avancement = Avancement::default();
+        avancement.annuler();
+
+        assert!(rechercher(vec![vec![a, b]], &Preferences::default(), &avancement).is_empty());
+    }
+
+    fn fausse(chemin: &str, modifie: i64) -> Copie {
+        Copie {
+            chemin: PathBuf::from(chemin),
+            identite: Identite::default(),
+            taille: 10,
+            taille_disque: 10,
+            modifie,
+            protegee: false,
+        }
+    }
+
+    #[test]
+    fn l_exemplaire_garde_suit_les_criteres_dans_l_ordre() {
+        let prefs = Preferences {
+            reference: vec![PathBuf::from("/h/Images")],
+            passage: vec![PathBuf::from("/h/Téléchargements")],
+        };
+        let cas: [(Vec<Copie>, usize, Raison); 5] = [
+            (
+                vec![
+                    fausse("/h/a", 1),
+                    Copie {
+                        protegee: true,
+                        ..fausse("/h/x/y/z/b", 9)
+                    },
+                ],
+                1,
+                Raison::Protegee,
+            ),
+            (
+                vec![fausse("/h/a.jpg", 1), fausse("/h/Images/vacances/a.jpg", 9)],
+                1,
+                Raison::Reference,
+            ),
+            (
+                vec![fausse("/h/Téléchargements/a", 1), fausse("/h/x/y/a", 9)],
+                1,
+                Raison::AutresDePassage,
+            ),
+            (
+                vec![fausse("/h/x/y/a", 1), fausse("/h/x/a", 9)],
+                1,
+                Raison::CheminCourt,
+            ),
+            (
+                vec![fausse("/h/b/a", 9), fausse("/h/c/a", 1)],
+                1,
+                Raison::PlusAncien,
+            ),
+        ];
+        for (copies, attendu, raison) in cas {
+            assert_eq!(
+                choisir_garde(&copies, &prefs),
+                (attendu, raison),
+                "{copies:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn le_gain_ne_compte_ni_l_exemplaire_garde_ni_les_copies_protegees() {
+        let mut groupe = Groupe {
+            copies: vec![
+                fausse("/a", 0),
+                fausse("/b", 0),
+                Copie {
+                    protegee: true,
+                    ..fausse("/c", 0)
+                },
+            ],
+            garde: 0,
+            raison: Raison::Premier,
+        };
+        assert_eq!(groupe.gain(), 10);
+
+        groupe.garder(1);
+
+        assert_eq!(groupe.exemplaire_garde().chemin, PathBuf::from("/b"));
+        assert_eq!(groupe.raison, Raison::Choisi);
+        assert_eq!(groupe.gain(), 10);
+    }
+
+    #[test]
+    fn user_dirs_donne_les_dossiers_traduits_ou_deplaces() {
+        let texte = "# commentaire\nXDG_PICTURES_DIR=\"$HOME/Images\"\nXDG_DOWNLOAD_DIR=\"/data/dl\"\nXDG_DESKTOP_DIR=\"$HOME/\"\n";
+
+        let lus = lire_user_dirs(texte, Path::new("/home/ana"));
+
+        assert_eq!(
+            lus,
+            [
+                (
+                    "XDG_PICTURES_DIR".to_string(),
+                    PathBuf::from("/home/ana/Images")
+                ),
+                ("XDG_DOWNLOAD_DIR".to_string(), PathBuf::from("/data/dl")),
+            ]
+        );
+    }
+
+    // --- S-14 ------------------------------------------------------------------------
+
+    fn garde(c: &Copie) -> ExemplaireGarde {
+        ExemplaireGarde {
+            chemin: c.chemin.clone(),
+            identite: c.identite,
+        }
+    }
+
+    #[test]
+    fn une_copie_identique_a_l_exemplaire_garde_peut_partir() {
+        let tmp = TempDir::new().unwrap();
+        let donnees = contenu(3 * TAMPON + 17, 5);
+        let a = ecrire(&tmp.path().join("garde"), &donnees);
+        let b = ecrire(&tmp.path().join("copie"), &donnees);
+
+        assert_eq!(
+            verifier_avant_corbeille(&b.chemin, b.identite, &garde(&a)),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn rien_ne_part_si_l_exemplaire_garde_a_disparu_ou_change() {
+        let tmp = TempDir::new().unwrap();
+        let donnees = contenu(50_000, 6);
+        let a = ecrire(&tmp.path().join("garde"), &donnees);
+        let b = ecrire(&tmp.path().join("copie"), &donnees);
+
+        // Modifié sur place (même inode, même taille, un octet différent).
+        let mut modifie = donnees.clone();
+        modifie[49_999] ^= 0xFF;
+        std::fs::write(&a.chemin, &modifie).unwrap();
+        let refus = verifier_avant_corbeille(&b.chemin, b.identite, &garde(&a)).unwrap_err();
+        assert!(refus.contains("n'est plus identique"), "{refus}");
+
+        std::fs::remove_file(&a.chemin).unwrap();
+        let refus = verifier_avant_corbeille(&b.chemin, b.identite, &garde(&a)).unwrap_err();
+        assert!(refus.contains("n'existe plus"), "{refus}");
+    }
+
+    #[test]
+    fn un_exemplaire_garde_remplace_par_un_lien_est_refuse() {
+        let tmp = TempDir::new().unwrap();
+        let donnees = contenu(5_000, 7);
+        let a = ecrire(&tmp.path().join("garde"), &donnees);
+        let b = ecrire(&tmp.path().join("copie"), &donnees);
+        // L'exemplaire gardé devient un lien vers… la copie elle-même.
+        std::fs::remove_file(&a.chemin).unwrap();
+        std::os::unix::fs::symlink(&b.chemin, &a.chemin).unwrap();
+
+        assert!(verifier_avant_corbeille(&b.chemin, b.identite, &garde(&a)).is_err());
+    }
+}

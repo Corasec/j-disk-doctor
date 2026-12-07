@@ -127,14 +127,14 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 
 | ID | Tâche | Prio | Statut |
 |---|---|---|---|
-| E7-1 | Recherche : taille → hash partiel → hash complet | P1 | ⬜ D-14 prise : xxh3 + comparaison octet par octet avant d'agir |
-| E7-2 | Prise en compte des liens physiques | P1 | ⬜ |
-| E7-3 | Suggestion de l'exemplaire à garder | P1 | ⬜ |
+| E7-1 | Recherche : taille → hash partiel → hash complet | P1 | ✅ `doublons.rs` : xxh3-128, fichiers de l'index (≥ 1 Mo), fichiers modifiés depuis le scan écartés ; seules les données de l'utilisateur sont examinées (pas les zones décrites par une règle, les dépôts git, les outils installés) |
+| E7-2 | Prise en compte des liens physiques | P1 | ✅ un seul nom par identité (périphérique, inode) |
+| E7-3 | Suggestion de l'exemplaire à garder | P1 | ✅ protégé, dossier de référence (XDG `user-dirs.dirs` compris), hors dossiers de passage, chemin court, plus ancien ; la raison est donnée |
 | E7-4 | Dossiers entièrement dupliqués | P2 | ⬜ |
 | E7-5 | Images similaires (non identiques) | P2 | ⬜ |
 | E7-6 | Onglet Doublons (maquette 8) : groupes et gain possible, copies ajoutées au panier ; le panier refuse de retirer tous les exemplaires d'un groupe | P1 | ⬜ |
 | E7-8 | Ouvrir une copie (application par défaut, `xdg-open` / `gio open`) ou son dossier pour la vérifier avant de la supprimer ; voir aussi E2-6 | P2 | 💡 pour plus tard |
-| E7-7 | Juste avant la mise à la corbeille d'une copie, l'exemplaire gardé existe toujours et son contenu est encore identique (nouveau hash complet), sinon la copie est laissée en place (S-14) | P1 | ⬜ |
+| E7-7 | Juste avant la mise à la corbeille d'une copie, l'exemplaire gardé existe toujours et son contenu est encore identique (comparaison octet par octet), sinon la copie est laissée en place (S-14) | P1 | ✅ dans `corbeille::mettre` ; le panier refuse aussi tout ajout qui emporterait l'exemplaire gardé |
 
 ## E8 · Snapshot & Migration
 

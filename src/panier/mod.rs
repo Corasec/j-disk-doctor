@@ -14,7 +14,8 @@ use crate::risque::Risque;
 
 /// L'identité d'un fichier ou dossier sur le disque : numéro du système de
 /// fichiers et inode. Un autre élément mis à la même place en aurait une autre.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+// `Hash` : permet de ranger une identité dans un `HashSet` (doublons).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct Identite {
     pub peripherique: u64,
     pub inode: u64,
@@ -37,6 +38,16 @@ pub struct Element {
     pub fermer_avant: Vec<String>,
     /// Dépôts git trouvés à l'intérieur à l'ajout, revérifiés à l'action.
     pub depots: Vec<PathBuf>,
+    /// Si l'élément est la copie d'un doublon : l'exemplaire gardé. Il doit
+    /// rester en place, et être encore identique au moment d'agir (S-14).
+    pub doublon: Option<ExemplaireGarde>,
+}
+
+/// L'exemplaire gardé d'un groupe de doublons.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExemplaireGarde {
+    pub chemin: PathBuf,
+    pub identite: Identite,
 }
 
 /// Où en est un chemin par rapport au panier.
@@ -60,6 +71,9 @@ pub enum Ajout {
     /// Déjà couvert par ce dossier du panier : rien à faire.
     DejaCouvert(PathBuf),
     DejaPresent,
+    /// Refusé : l'exemplaire gardé d'un groupe de doublons partirait aussi
+    /// (S-14 : jamais toutes les copies). Le chemin est cet exemplaire.
+    GardeMenace(PathBuf),
 }
 
 /// Le panier.
@@ -76,6 +90,24 @@ impl Panier {
             Etat::Coche => return Ajout::DejaPresent,
             Etat::Couvert(parent) => return Ajout::DejaCouvert(parent),
             Etat::Absent => {}
+        }
+        // S-14 : la copie d'un doublon n'entre pas si son exemplaire gardé
+        // est déjà dans le panier (ou dans un dossier du panier)…
+        if let Some(garde) = &element.doublon
+            && (self.etat(&garde.chemin) != Etat::Absent
+                || garde.chemin.starts_with(&element.chemin))
+        {
+            return Ajout::GardeMenace(garde.chemin.clone());
+        }
+        // … et rien n'entre qui contiendrait l'exemplaire gardé d'une copie
+        // déjà dans le panier.
+        if let Some(garde) = self
+            .elements
+            .iter()
+            .filter_map(|e| e.doublon.as_ref())
+            .find(|g| g.chemin.starts_with(&element.chemin))
+        {
+            return Ajout::GardeMenace(garde.chemin.clone());
         }
         let avant = self.elements.len();
         // `retain` garde les éléments pour lesquels la condition est vraie.
@@ -151,7 +183,60 @@ mod tests {
             regle: None,
             fermer_avant: Vec::new(),
             depots: Vec::new(),
+            doublon: None,
         }
+    }
+
+    fn copie(chemin: &str, garde: &str) -> Element {
+        Element {
+            est_dossier: false,
+            doublon: Some(ExemplaireGarde {
+                chemin: PathBuf::from(garde),
+                identite: Identite::default(),
+            }),
+            ..element(chemin, 4)
+        }
+    }
+
+    #[test]
+    fn la_copie_d_un_doublon_n_entre_pas_si_l_exemplaire_garde_est_au_panier() {
+        let mut p = Panier::default();
+        p.ajouter(element("/h/Photos", 100));
+
+        let ajout = p.ajouter(copie("/h/Downloads/img.jpg", "/h/Photos/img.jpg"));
+
+        assert_eq!(
+            ajout,
+            Ajout::GardeMenace(PathBuf::from("/h/Photos/img.jpg"))
+        );
+        assert_eq!(p.len(), 1);
+    }
+
+    #[test]
+    fn un_dossier_qui_contient_l_exemplaire_garde_d_une_copie_du_panier_est_refuse() {
+        let mut p = Panier::default();
+        p.ajouter(copie("/h/Downloads/img.jpg", "/h/Photos/img.jpg"));
+
+        assert_eq!(
+            p.ajouter(element("/h/Photos", 100)),
+            Ajout::GardeMenace(PathBuf::from("/h/Photos/img.jpg"))
+        );
+        assert_eq!(
+            p.ajouter(element("/h", 1000)),
+            Ajout::GardeMenace(PathBuf::from("/h/Photos/img.jpg")),
+            "même en remplaçant la copie, le dossier emporterait l'exemplaire gardé"
+        );
+        assert_eq!(p.len(), 1);
+    }
+
+    #[test]
+    fn plusieurs_copies_d_un_meme_groupe_peuvent_partir_ensemble() {
+        let mut p = Panier::default();
+        p.ajouter(copie("/h/Downloads/img.jpg", "/h/Photos/img.jpg"));
+
+        let ajout = p.ajouter(copie("/h/Downloads/img (1).jpg", "/h/Photos/img.jpg"));
+
+        assert_eq!(ajout, Ajout::Ajoute { remplaces: 0 });
     }
 
     #[test]
