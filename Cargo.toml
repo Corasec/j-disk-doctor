@@ -1,0 +1,25 @@
+[package]
+name = "j-disk-doctor"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "Comprendre, nettoyer et sauvegarder intelligemment une machine Linux de développeur"
+repository = "https://github.com/Corasec/j-disk-doctor"
+
+# Le binaire s'appelle `jdd` (plus court à taper que le nom du paquet).
+[[bin]]
+name = "jdd"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1.0.105"                                    # erreurs avec contexte lisible
+clap = { version = "4.6.10", features = ["derive"] }  # ligne de commande
+ratatui = "0.30.2"                                    # interface terminal (inclut crossterm)
+
+[dev-dependencies]
+tempfile = "3.27.0"                                   # dossiers jetables pour les tests
+
+[profile.release]
+lto = true          # optimisation sur tout le programme : binaire plus petit et plus rapide
+codegen-units = 1
+strip = true        # retire les symboles de débogage du binaire final
