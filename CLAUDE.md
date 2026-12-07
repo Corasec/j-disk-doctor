@@ -2,7 +2,9 @@
 
 - Langue : l'utilisateur échange en **français** ; docs et interface en français.
 - Phase actuelle : **cadrage terminé, code non commencé**. Lire `docs/SCOPE.md`, `docs/DECISIONS.md`, `docs/BACKLOG.md` avant toute chose.
-- Prochaine étape : trancher les décisions bloquantes **D-10 (stack)** et **D-11 (droits de scan)**, puis attaquer le jalon M1.
+- Stack : **Rust + Ratatui** (interface terminal pilotable à la souris), binaire `jdd`. L'utilisateur apprend Rust avec ce projet : expliquer les notions Rust nouvelles au fil du code.
+- Prochaine étape : maquettes texte des écrans (E0-5), puis jalon M1.
 - Méthode de travail souhaitée : discuter et expliquer avant de faire ; l'utilisateur valide les décisions.
 - Principes de sécurité non négociables : voir `docs/SCOPE.md` § « Principes ». Jamais de suppression directe pendant le développement sur la vraie machine : tester sur des dossiers jetables.
+- Workflow git : `main` est la branche principale. Une branche par feature ou bug (`feat/…`, `fix/…`, `docs/…`), créée depuis `main`. Une fois le travail fini, merge dans `main` **avant** de passer à la tâche suivante.
 - Tenir à jour les statuts dans `docs/BACKLOG.md` et `docs/DECISIONS.md` au fil du travail.
