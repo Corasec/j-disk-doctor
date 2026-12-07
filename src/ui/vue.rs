@@ -13,6 +13,7 @@ use ratatui::widgets::{Block, Gauge, Paragraph};
 use super::aide;
 use super::app::{App, Fenetre};
 use super::onglet::Onglet;
+use super::onglet_doublons::LigneDoublons;
 use super::vue_caches;
 use super::vue_doublons;
 use super::vue_explorateur;
@@ -471,6 +472,11 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
         } else {
             "détails"
         };
+        // Sur un groupe, `o` ouvre toutes ses copies.
+        let ouvrir = match app.doublons.selection() {
+            Some(LigneDoublons::Groupe(_)) => "tout ouvrir",
+            _ => "ouvrir",
+        };
         actions.extend([
             ("Espace", "panier".to_string(), Action::BasculerPanier),
             (
@@ -478,7 +484,7 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
                 "déplier / garder".to_string(),
                 Action::GarderCopie,
             ),
-            ("o", "ouvrir".to_string(), Action::OuvrirAppli),
+            ("o", ouvrir.to_string(), Action::OuvrirAppli),
             ("O", "dossier".to_string(), Action::OuvrirDossier),
             ("d", mode.to_string(), Action::Details),
         ]);

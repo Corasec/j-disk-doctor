@@ -317,7 +317,9 @@ fn faux_ouvreurs(banc: &mut Banc, dossier: &Path) -> PathBuf {
         fs::write(
             &chemin,
             format!(
-                "#!/bin/sh\nprintf '{programme}' >> '{t}'\nfor a in \"$@\"; do printf ' %s' \"$a\" >> '{t}'; done\necho >> '{t}'\n",
+                // Une seule écriture par lancement : plusieurs lancements
+                // simultanés ne mélangent pas leurs lignes.
+                "#!/bin/sh\nprintf '%s\\n' \"{programme} $*\" >> '{t}'\n",
                 t = trace.display()
             ),
         )
@@ -417,4 +419,43 @@ fn sans_session_graphique_rien_ne_s_ouvre_et_l_outil_le_dit() {
     );
     std::thread::sleep(Duration::from_millis(100));
     assert!(!trace.exists());
+}
+
+#[test]
+fn o_sur_un_groupe_ouvre_toutes_les_copies_pour_les_comparer() {
+    let mut banc = banc();
+    let bin = TempDir::new().unwrap();
+    let trace = faux_ouvreurs(&mut banc, bin.path());
+    chercher(&mut banc);
+
+    touche(&mut banc.app, KeyCode::Char('o')); // sur la ligne du groupe
+
+    // Les trois lancements sont en parallèle : attendre les trois lignes.
+    let debut = Instant::now();
+    let lignes = loop {
+        let texte = fs::read_to_string(&trace).unwrap_or_default();
+        if texte.matches('\n').count() == 3 {
+            break texte;
+        }
+        assert!(debut.elapsed() < Duration::from_secs(10), "{texte}");
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    for copie in [
+        "Images/photo.raw",
+        "Downloads/photo.raw",
+        "Downloads/vieux/photo (1).raw",
+    ] {
+        let attendu = format!("xdg-open {}\n", banc.chemin(copie).display());
+        assert!(lignes.contains(&attendu), "{copie} non ouverte : {lignes}");
+    }
+    assert!(
+        banc.app
+            .message
+            .as_deref()
+            .unwrap()
+            .starts_with("3 copies ouvertes"),
+        "{:?}",
+        banc.app.message
+    );
+    assert!(banc.app.panier.is_empty(), "ouvrir ne touche pas au panier");
 }
