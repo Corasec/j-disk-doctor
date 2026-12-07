@@ -39,6 +39,11 @@ impl Banc {
 /// Trois copies d'une photo de 2 Mo, plus un fichier de même taille au
 /// contenu différent.
 fn banc() -> Banc {
+    banc_avec(&[])
+}
+
+/// Le même banc, avec en plus les fichiers `autres` (chemin, contenu).
+fn banc_avec(autres: &[(&str, Vec<u8>)]) -> Banc {
     // Nom visible : `TempDir::new()` donnerait `/tmp/.tmpXXXX`, un dossier
     // caché, que la recherche écarte (données d'application).
     let home = tempfile::Builder::new()
@@ -51,6 +56,9 @@ fn banc() -> Banc {
     ecrire(&h.join("Downloads/photo.raw"), &photo);
     ecrire(&h.join("Downloads/vieux/photo (1).raw"), &photo);
     ecrire(&h.join("Documents/autre.raw"), &vec![7; 2 * MO]);
+    for (chemin, contenu) in autres {
+        ecrire(&h.join(chemin), contenu);
+    }
 
     let rapport = scanner(h, &Options::default(), &Progression::default()).unwrap();
     let donnees = TempDir::new().unwrap();
@@ -458,4 +466,68 @@ fn o_sur_un_groupe_ouvre_toutes_les_copies_pour_les_comparer() {
         banc.app.message
     );
     assert!(banc.app.panier.is_empty(), "ouvrir ne touche pas au panier");
+}
+
+// --- Tout au panier ----------------------------------------------------------------------
+
+#[test]
+fn tout_au_panier_prend_les_copies_de_tous_les_groupes_puis_libere_en_gardant_les_etoiles() {
+    let chanson: Vec<u8> = (0..3 * MO / 2).map(|i| (i % 241) as u8).collect();
+    let mut banc = banc_avec(&[
+        ("Music/chanson.mp3", chanson.clone()),
+        ("Downloads/chanson.mp3", chanson),
+    ]);
+    chercher(&mut banc);
+    assert_eq!(banc.app.doublons.groupes.len(), 2);
+    assert!(rendu(&mut banc.app).contains("[Tout au panier] (A)"));
+
+    touche(&mut banc.app, KeyCode::Char('A'));
+
+    // 2 copies de la photo + 1 de la chanson ; aucun exemplaire ★.
+    let mut au_panier: Vec<_> = banc
+        .app
+        .panier
+        .elements()
+        .iter()
+        .map(|e| e.chemin.clone())
+        .collect();
+    au_panier.sort();
+    let mut attendu = vec![
+        banc.chemin("Downloads/chanson.mp3"),
+        banc.chemin("Downloads/photo.raw"),
+        banc.chemin("Downloads/vieux/photo (1).raw"),
+    ];
+    attendu.sort();
+    assert_eq!(au_panier, attendu);
+    assert!(
+        banc.app
+            .message
+            .as_deref()
+            .unwrap()
+            .contains("3 copie(s) ajoutée(s)")
+    );
+    assert!(rendu(&mut banc.app).contains("[Tout retirer du panier]"));
+
+    // Libérer depuis le panier, comme d'habitude.
+    banc.app.ouvrir_panier();
+    touche(&mut banc.app, KeyCode::Enter);
+    banc.app.confirmer();
+
+    for parti in &attendu {
+        assert!(!parti.exists(), "{parti:?} devrait être à la corbeille");
+    }
+    assert!(banc.chemin("Images/photo.raw").exists());
+    assert!(banc.chemin("Music/chanson.mp3").exists());
+    assert!(banc.app.doublons.groupes.is_empty());
+}
+
+#[test]
+fn tout_au_panier_une_seconde_fois_retire_tout() {
+    let mut banc = banc();
+    chercher(&mut banc);
+
+    touche(&mut banc.app, KeyCode::Char('A'));
+    touche(&mut banc.app, KeyCode::Char('A'));
+
+    assert!(banc.app.panier.is_empty());
 }

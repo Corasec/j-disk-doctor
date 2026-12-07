@@ -48,9 +48,22 @@ fn les_doublons_sont_trouves_dans_l_index_et_les_faux_ecartes() {
     // Copies internes d'un outil décrit par une règle (comme le NDK Android).
     ecrire(&h.join("Android/Sdk/ndk/21/libc.a"), &contenu(3));
     ecrire(&h.join("Android/Sdk/ndk/23/libc.a"), &contenu(3));
-    // Fichiers suivis dans un dépôt git : ils appartiennent au projet.
+    // Fichiers suivis dans un dépôt git : ils appartiennent au projet, qui
+    // peut les regénérer ou disparaître : ni proposés ni gardés.
     fs::create_dir_all(h.join("code/app/.git")).unwrap();
     ecrire(&h.join("code/app/static/photo.raw"), &photo);
+    // Deux copies d'un site web (sans git) : leurs fichiers appartiennent
+    // chacun à son site.
+    ecrire(&h.join("Downloads/site/wp-settings.php"), b"<?php");
+    ecrire(
+        &h.join("Downloads/site/wp-includes/react-dom.js"),
+        &contenu(4),
+    );
+    ecrire(&h.join("Downloads/ancien-site/wp-settings.php"), b"<?php");
+    ecrire(
+        &h.join("Downloads/ancien-site/wp-includes/react-dom.js"),
+        &contenu(4),
+    );
     // Même taille, autre contenu.
     ecrire(&h.join("Documents/autre.raw"), &contenu(2));
 
@@ -90,6 +103,7 @@ c_est_quoi = "x"
     let candidats = doublons::candidats(&index, &regles).unwrap();
     let groupes = doublons::rechercher(candidats, &Preferences::pour(&env), &Avancement::default());
 
+    // Un seul groupe : les fichiers des sites et du dépôt sont écartés.
     assert_eq!(groupes.len(), 1, "{groupes:#?}");
     let groupe = &groupes[0];
     // Trois copies réelles : le lien physique compte pour un seul fichier
@@ -109,6 +123,7 @@ c_est_quoi = "x"
                 && !texte.contains(".cache")
                 && !texte.contains("Android")
                 && !texte.contains("code/app")
+                && !texte.contains("site/")
         );
     }
 }

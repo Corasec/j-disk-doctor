@@ -165,10 +165,28 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
     ligne_cliquable(
         frame,
         rect_bouton,
-        vec![
-            (Span::raw("  "), None),
-            bouton(app, "Relancer", Action::ChercherDoublons, false),
-        ],
+        {
+            let mut boutons = vec![
+                (Span::raw("  "), None),
+                bouton(app, "Relancer", Action::ChercherDoublons, false),
+            ];
+            if !onglet.groupes.is_empty() {
+                // Libellé selon l'état : tout est-il déjà au panier ?
+                let tout = onglet.groupes.iter().all(|g| {
+                    g.copies_supprimables()
+                        .all(|c| app.panier.etat(&c.chemin) != Etat::Absent)
+                });
+                let libelle = if tout {
+                    "Tout retirer du panier"
+                } else {
+                    "Tout au panier"
+                };
+                boutons.push((Span::raw("  "), None));
+                boutons.push(bouton(app, libelle, Action::ToutAuPanier, false));
+                boutons.push((Span::styled(" (A)", Style::new().dim()), None));
+            }
+            boutons
+        },
         zones,
     );
 
@@ -233,7 +251,7 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
                         Span::styled(" ★ ", Style::new().fg(app.palette.accent())),
                         Case::Aucune,
                     )
-                } else if copie.protegee {
+                } else if !copie.supprimable() {
                     (Span::raw(" ■ "), Case::Aucune)
                 } else if app.panier.etat(&copie.chemin) != Etat::Absent {
                     (span_case(Case::Cochee, app.palette), Case::Cochee)
@@ -336,14 +354,14 @@ pub(super) fn lignes_fiche(app: &App, g: usize) -> Vec<Line<'static>> {
         .enumerate()
         .filter(|(i, _)| *i != groupe.garde)
         .collect();
-    let a_supprimer = autres.iter().filter(|(_, c)| !c.protegee).count();
+    let a_supprimer = autres.iter().filter(|(_, c)| c.supprimable()).count();
     lignes.push(Line::default());
     lignes.push(Line::from(Span::styled(
         format!("À supprimer ({a_supprimer}) :"),
         Style::new().bold(),
     )));
     for (_, copie) in &autres {
-        let marque = if copie.protegee {
+        let marque = if !copie.supprimable() {
             Span::raw("■")
         } else if app.panier.etat(&copie.chemin) != Etat::Absent {
             span_case(Case::Cochee, app.palette)
