@@ -129,6 +129,8 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 | E7-3 | Suggestion de l'exemplaire à garder | P1 | ⬜ |
 | E7-4 | Dossiers entièrement dupliqués | P2 | ⬜ |
 | E7-5 | Images similaires (non identiques) | P2 | ⬜ |
+| E7-6 | Onglet Doublons (maquette 8) : groupes et gain possible, copies ajoutées au panier ; le panier refuse de retirer tous les exemplaires d'un groupe | P1 | ⬜ |
+| E7-7 | Juste avant la mise à la corbeille d'une copie, l'exemplaire gardé existe toujours et son contenu est encore identique (nouveau hash complet), sinon la copie est laissée en place (S-14) | P1 | ⬜ |
 
 ## E8 · Snapshot & Migration
 

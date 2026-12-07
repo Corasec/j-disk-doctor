@@ -51,6 +51,7 @@ Ce que les principes impliquent dans le code. Validées le 2026-12-07. Chaque r�
 | S-10 | **Commandes jamais passées au shell** : une commande est une liste d'arguments, affichée avant exécution, jamais lancée en root | 🔄 format imposé (liste d'arguments) ; exécution avec E4 |
 | S-11 | **Commandes à copier correctement échappées** : un nom comme `x; rm -rf ~` ne doit jamais devenir une commande | ⬜ E3 |
 | S-12 | **Règles de l'utilisateur fiables** : un fichier de règles qui n'appartient pas à l'utilisateur, ou que d'autres peuvent modifier, est ignoré. Les règles fournies sont intégrées au binaire. Un fichier modifiable par le seul groupe principal de l'utilisateur est accepté (umask 002) | ✅ |
+| S-14 | **Doublons : jamais le dernier exemplaire.** Au moins une copie de chaque groupe est toujours gardée ; juste avant d'agir, l'exemplaire gardé doit exister et avoir encore le même contenu (nouveau hash), sinon rien ne bouge | ⬜ E7 |
 | S-13 | **Fichiers gérés par un gestionnaire de paquets** (apt, dnf, pacman, snap, flatpak…) : jamais supprimés à la main, seulement désinstallés par la commande officielle | ⬜ E10 |
 
 ## Périmètre
@@ -73,7 +74,7 @@ Base de règles déclarative (TOML, D-24), chaque règle = chemin(s), descriptio
 Cibles initiales : navigateurs, npm, yarn, pnpm, pip, Gradle, Android (AVD, system-images), Expo, playwright, typescript, miniatures, corbeille, snap (anciennes révisions), flatpak (runtimes inutilisés), apt, journald, IDE (VS Code, JetBrains).
 
 #### 4. Doublons
-Groupement par taille → hash partiel → hash complet. Prise en compte des liens physiques. Suggestion de l'exemplaire à garder (plus récent, dossier de référence, chemin le plus court).
+Groupement par taille → hash partiel → hash complet. Prise en compte des liens physiques. Suggestion de l'exemplaire à garder (plus récent, dossier de référence, chemin le plus court). Les copies vont au panier, jamais le dernier exemplaire, et l'exemplaire gardé est revérifié juste avant d'agir (S-14).
 
 #### 5. Environnement de développement *(module phare)*
 Deux volets :
