@@ -75,7 +75,7 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 
 | ID | Tâche | Prio | Statut |
 |---|---|---|---|
-| E4-1 | Panier global avec total récupérable | P0 | ⬜ |
+| E4-1 | Panier global avec total récupérable, en mémoire pour la session (D-27) | P0 | ⬜ |
 | E4-2 | Mise à la corbeille (spec freedesktop) | P0 | ⬜ |
 | E4-3 | Chemins protégés (`~/.ssh`, `~/.gnupg`, chemins système critiques…) | P0 | ⬜ |
 | E4-4 | Protection des dépôts git avec travail non commité / non poussé | P0 | ⬜ |
@@ -88,7 +88,7 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 | E4-14 | Corbeille sur la même partition, `.Trash-<uid>` (S-8) | P0 | ⬜ |
 | E4-15 | Détection des fichiers ouverts par un processus (S-9) | P1 | ⬜ |
 | E4-16 | Commandes en liste d'arguments, commandes à copier échappées (S-10, S-11) | P0 | ⬜ |
-| E4-6 | Suppression définitive pour le 🟢 avec double confirmation | P1 | 🟡 D-12 |
+| E4-6 | Raccourci « libérer l'espace maintenant » : vider de la corbeille ce que l'exécution vient d'y mettre (D-12) | P1 | ⬜ |
 | E4-7 | Vue corbeille : taille, restauration, vidage | P1 | ⬜ |
 | E4-8 | Mode simulation (affiche ce qui serait fait) | P1 | ⬜ |
 
