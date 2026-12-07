@@ -637,6 +637,9 @@ mod tests {
             ..App::default()
         };
 
+        // L'aide défile : la légende est atteinte en allant tout en bas (Fin).
+        rendu_texte(&mut app, 100, 40);
+        app.defilement = app.defilement_max;
         let texte = rendu_texte(&mut app, 100, 40);
 
         assert!(texte.contains("● régén."), "écran obtenu :\n{texte}");
