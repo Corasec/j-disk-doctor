@@ -21,7 +21,7 @@ mod vue_explorateur;
 mod vue_panier;
 mod zones;
 
-pub use app::{App, Config};
+pub use app::{App, Config, Fenetre};
 pub use onglet::Onglet;
 pub use theme::Palette;
 pub use vue::dessiner;

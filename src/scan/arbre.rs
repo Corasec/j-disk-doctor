@@ -45,6 +45,8 @@ pub struct Fichier {
     /// Identifiant du propriétaire.
     pub proprietaire: u32,
     pub inode: u64,
+    /// Numéro du système de fichiers (avec l'inode : l'identité du fichier).
+    pub peripherique: u64,
     /// Nombre de noms (liens physiques) de ce fichier sur le disque.
     pub liens: u64,
 }
@@ -53,6 +55,10 @@ pub struct Fichier {
 #[derive(Debug, Clone, Default)]
 pub struct Dossier {
     pub nom: OsString,
+    /// Numéro du système de fichiers et inode : l'identité du dossier, revérifiée
+    /// juste avant toute action (règle S-4).
+    pub peripherique: u64,
+    pub inode: u64,
     /// Totaux de tout le contenu, sous-dossiers compris, plus le dossier lui-même.
     pub totaux: Totaux,
     /// Résumé des petits fichiers situés directement dans ce dossier.

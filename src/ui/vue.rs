@@ -11,7 +11,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Gauge, Paragraph};
 
 use super::aide;
-use super::app::App;
+use super::app::{App, Fenetre};
 use super::onglet::Onglet;
 use super::vue_explorateur;
 use super::vue_panier;
@@ -39,8 +39,8 @@ pub fn dessiner(frame: &mut Frame, app: &mut App) {
 
     // La fenêtre du panier, par-dessus tout le reste. Ses zones, ajoutées en
     // dernier, passent devant celles de l'écran.
-    if app.panier_ouvert {
-        vue_panier::dessiner(frame, frame.area(), app, &mut zones);
+    if app.fenetre.is_some() {
+        vue_panier::dessiner_fenetre(frame, frame.area(), app, &mut zones);
     }
 
     app.zones = zones;
@@ -350,6 +350,33 @@ fn dessiner_contenu(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zo
 fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
     let palette = app.palette;
     let mut morceaux: Vec<(Span<'static>, Option<Cible>)> = vec![(Span::raw(" "), None)];
+
+    // Une fenêtre ouverte capte le clavier : on n'affiche que ses touches.
+    if let Some(fenetre) = &app.fenetre {
+        let touches: &[(&str, &str)] = match fenetre {
+            Fenetre::Panier => &[
+                ("↑↓", "choisir"),
+                ("Espace", "retirer"),
+                ("Entrée", "exécuter"),
+                ("Échap", "fermer"),
+            ],
+            Fenetre::Confirmation { .. } => &[
+                ("Tab", "changer de bouton"),
+                ("Entrée", "valider"),
+                ("Échap", "revenir au panier"),
+            ],
+            Fenetre::CompteRendu(_) => &[("Entrée", "fermer")],
+        };
+        for (i, (touche, description)) in touches.iter().enumerate() {
+            if i > 0 {
+                morceaux.push((Span::styled(" · ", Style::new().dim()), None));
+            }
+            morceaux.push((Span::styled(touche.to_string(), palette.touche()), None));
+            morceaux.push((Span::raw(format!(" {description}")), None));
+        }
+        ligne_cliquable(frame, zone, morceaux, zones);
+        return;
+    }
 
     // Chaque action : (touche, description, action déclenchée par un clic).
     let explorateur = app.explorateur_actif();

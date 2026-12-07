@@ -400,3 +400,32 @@ fn les_depots_git_d_un_dossier_sont_retrouves_dans_l_index() {
         ]
     );
 }
+
+// --- Identité (schéma v2) ------------------------------------------------------
+
+#[test]
+fn l_identite_des_dossiers_et_fichiers_est_enregistree() {
+    use std::os::unix::fs::MetadataExt;
+    let (arbre, rapport) = arbre_scanne();
+    let donnees = TempDir::new().unwrap();
+    let index = Index::ouvrir(&enregistrer_rapport(&rapport, donnees.path())).unwrap();
+    let racine = &index.racines().unwrap()[0].dossier;
+    let videos = index
+        .sous_dossiers(racine.id)
+        .unwrap()
+        .into_iter()
+        .find(|d| d.nom == "Videos")
+        .unwrap();
+    let film = &index.gros_fichiers(videos.id).unwrap()[0];
+
+    let meta_videos = fs::symlink_metadata(arbre.path().join("Videos")).unwrap();
+    let meta_film = fs::symlink_metadata(arbre.path().join("Videos/film.mkv")).unwrap();
+    assert_eq!(
+        (videos.peripherique, videos.inode),
+        (meta_videos.dev(), meta_videos.ino())
+    );
+    assert_eq!(
+        (film.peripherique, film.inode),
+        (meta_film.dev(), meta_film.ino())
+    );
+}

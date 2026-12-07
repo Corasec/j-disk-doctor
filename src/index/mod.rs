@@ -17,7 +17,7 @@ pub use lecture::{Index, Resume};
 
 /// Version du schéma. À augmenter à chaque changement de structure : un index
 /// d'une autre version est refusé, il suffit alors de relancer un scan.
-pub const VERSION_SCHEMA: i64 = 1;
+pub const VERSION_SCHEMA: i64 = 2;
 
 /// Structure de la base. Les tailles sont en octets, les dates en secondes
 /// depuis le 1er janvier 1970.
@@ -41,7 +41,10 @@ CREATE TABLE dossiers (
     petits_taille_apparente INTEGER NOT NULL,
     petits_taille_disque    INTEGER NOT NULL,
     plus_recent             INTEGER NOT NULL,
-    illisible               INTEGER NOT NULL
+    illisible               INTEGER NOT NULL,
+    -- Identité du dossier (version 2) : revérifiée avant toute action (S-4).
+    peripherique            INTEGER NOT NULL,
+    inode                   INTEGER NOT NULL
 );
 
 -- Les fichiers dont la taille sur disque dépasse le seuil.
@@ -55,7 +58,8 @@ CREATE TABLE fichiers (
     accede           INTEGER NOT NULL,
     proprietaire     INTEGER NOT NULL,
     inode            INTEGER NOT NULL,
-    liens            INTEGER NOT NULL
+    liens            INTEGER NOT NULL,
+    peripherique     INTEGER NOT NULL
 );
 
 -- Les partitions (ou le dossier) scannées.

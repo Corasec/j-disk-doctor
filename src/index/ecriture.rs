@@ -238,13 +238,13 @@ fn inserer_arbre(tx: &Transaction, racine: &Dossier, prochain_id: &mut i64) -> a
     let mut stmt_dossier = tx.prepare(
         "INSERT INTO dossiers (id, parent_id, nom, fichiers, sous_dossiers, taille_apparente,
              taille_disque, petits_fichiers, petits_taille_apparente, petits_taille_disque,
-             plus_recent, illisible)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+             plus_recent, illisible, peripherique, inode)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
     )?;
     let mut stmt_fichier = tx.prepare(
         "INSERT INTO fichiers (dossier_id, nom, taille_apparente, taille_disque, modifie, accede,
-             proprietaire, inode, liens)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+             proprietaire, inode, liens, peripherique)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
     )?;
 
     // Pile de (dossier à insérer, identifiant de son parent).
@@ -268,6 +268,8 @@ fn inserer_arbre(tx: &Transaction, racine: &Dossier, prochain_id: &mut i64) -> a
             entier(p.taille_disque),
             dossier.plus_recent,
             dossier.illisible,
+            entier(dossier.peripherique),
+            entier(dossier.inode),
         ])?;
 
         for f in &dossier.gros_fichiers {
@@ -281,6 +283,7 @@ fn inserer_arbre(tx: &Transaction, racine: &Dossier, prochain_id: &mut i64) -> a
                 f.proprietaire,
                 entier(f.inode),
                 entier(f.liens),
+                entier(f.peripherique),
             ])?;
         }
 

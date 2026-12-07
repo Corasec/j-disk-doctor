@@ -55,8 +55,13 @@ pub enum Action {
     /// Retirer du panier l'élément sélectionné dans sa fenêtre.
     RetirerDuPanier,
     ViderPanier,
-    /// Passer à la confirmation (exécution : prochaine étape).
+    /// Passer à la confirmation.
     Executer,
+    /// Confirmer : mettre le panier à la corbeille.
+    Confirmer,
+    /// Renoncer : revenir au panier.
+    AnnulerConfirmation,
+    FermerCompteRendu,
 }
 
 /// La liste des zones cliquables d'un écran.
