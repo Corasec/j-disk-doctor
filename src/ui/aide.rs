@@ -55,6 +55,7 @@ const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
                 "bloc suivant ou précédent, du plus gros au plus petit",
             ),
             ("c", "couleur : par risque ou par ancienneté"),
+            ("t", "Explorateur : afficher ou masquer la bande de treemap"),
         ],
     ),
     (

@@ -70,6 +70,8 @@ pub struct App {
     pub caches: OngletCaches,
     /// Ce que dit la couleur des blocs de la treemap.
     pub couleur_treemap: Coloration,
+    /// La bande de treemap en bas de l'Explorateur est-elle affichée (`t`) ?
+    pub bande_treemap: bool,
     /// Ce que l'outil sait des dossiers connus (risque, explications).
     pub regles: Regles,
     /// Le panier, en mémoire pour la session (D-27).
@@ -174,6 +176,7 @@ impl Default for App {
             gros: GrosFichiers::default(),
             caches: OngletCaches::default(),
             couleur_treemap: Coloration::default(),
+            bande_treemap: true,
             fenetre: None,
             contexte_corbeille: None,
             selection_panier: 0,
@@ -422,6 +425,7 @@ impl App {
             KeyCode::Char('d') => ex.basculer_details(),
             KeyCode::Char(' ') => self.basculer_panier(),
             KeyCode::Char('x') => self.demander_commande(),
+            KeyCode::Char('t') => self.bande_treemap = !self.bande_treemap,
             _ => return false,
         }
         true
