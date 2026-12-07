@@ -8,12 +8,13 @@ use ratatui::Frame;
 use ratatui::layout::{Alignment, Constraint, Layout, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Paragraph};
+use ratatui::widgets::{Block, Gauge, Paragraph};
 
 use super::aide;
 use super::app::App;
 use super::onglet::Onglet;
 use super::zones::{Action, Cible, Zones};
+use crate::format;
 
 /// Dessine tout l'écran : titre, onglets, contenu, barre du bas.
 pub fn dessiner(frame: &mut Frame, app: &mut App) {
@@ -28,10 +29,10 @@ pub fn dessiner(frame: &mut Frame, app: &mut App) {
 
     let mut zones = Zones::default();
 
-    dessiner_titre(frame, titre);
+    dessiner_titre(frame, titre, app);
     dessiner_onglets(frame, onglets, app, &mut zones);
     zones.ajouter(contenu, Cible::Contenu);
-    dessiner_contenu(frame, contenu, app);
+    dessiner_contenu(frame, contenu, app, &mut zones);
     dessiner_bas(frame, bas, app, &mut zones);
 
     app.zones = zones;
@@ -67,12 +68,217 @@ fn ligne_cliquable(
     frame.render_widget(Line::from(spans), zone);
 }
 
-fn dessiner_titre(frame: &mut Frame, zone: Rect) {
+fn dessiner_titre(frame: &mut Frame, zone: Rect, app: &App) {
+    let etat = if let Some(scan) = &app.scan {
+        match scan.avancement() {
+            Some(a) => format!("· scan en cours ≈ {:.0} %", a * 100.0),
+            None => "· scan en cours".to_string(),
+        }
+    } else if let Some(resume) = &app.resume {
+        format!(
+            "· dernier scan {} · {} indexés",
+            format::depuis(format::secondes_depuis(resume.date_scan)),
+            format::taille(resume.total.taille_disque)
+        )
+    } else {
+        "· aucun scan pour l'instant".to_string()
+    };
     let titre = Line::from(vec![
         Span::styled(" J Disk Doctor ", Style::new().bold()),
-        Span::styled("· aucun scan pour l'instant", Style::new().dim()),
+        Span::styled(etat, Style::new().dim()),
     ]);
     frame.render_widget(titre, zone);
+}
+
+/// Une ligne d'un panneau (accueil, scan en cours).
+enum LignePanneau {
+    Texte(Line<'static>),
+    /// Des morceaux dont certains sont cliquables (boutons).
+    Boutons(Vec<(Span<'static>, Option<Cible>)>),
+    /// Une jauge d'avancement : proportion (0 à 1) et libellé.
+    Jauge(f64, String),
+}
+
+/// Dessine un panneau encadré, une ligne d'écran par élément.
+fn dessiner_panneau(
+    frame: &mut Frame,
+    zone: Rect,
+    titre: &str,
+    lignes: Vec<LignePanneau>,
+    accent: ratatui::style::Color,
+    zones: &mut Zones,
+) {
+    let cadre = Block::bordered().title(format!(" {titre} "));
+    let interieur = cadre.inner(zone);
+    frame.render_widget(cadre, zone);
+
+    // Une marge de 2 colonnes à gauche, pour aérer.
+    let x = interieur.x.saturating_add(2);
+    let largeur = interieur.width.saturating_sub(4);
+    for (i, ligne) in lignes.into_iter().enumerate() {
+        let y = interieur
+            .y
+            .saturating_add(u16::try_from(i).unwrap_or(u16::MAX));
+        if y >= interieur.bottom() {
+            break;
+        }
+        let rect = Rect::new(x, y, largeur, 1);
+        match ligne {
+            LignePanneau::Texte(texte) => frame.render_widget(texte, rect),
+            LignePanneau::Boutons(morceaux) => ligne_cliquable(frame, rect, morceaux, zones),
+            LignePanneau::Jauge(proportion, libelle) => {
+                let jauge = Gauge::default()
+                    .ratio(proportion.clamp(0.0, 1.0))
+                    .label(libelle)
+                    .gauge_style(Style::new().fg(accent));
+                frame.render_widget(jauge, rect);
+            }
+        }
+    }
+}
+
+/// Un bouton : `[Libellé]` suivi de son raccourci.
+fn bouton(
+    app: &App,
+    libelle: &str,
+    touche: &str,
+    action: Action,
+) -> Vec<(Span<'static>, Option<Cible>)> {
+    let cible = Cible::Action(action);
+    let style = if app.survol == Some(cible) {
+        app.palette.survol()
+    } else {
+        app.palette.touche()
+    };
+    vec![
+        (Span::styled(format!("[{libelle}]"), style), Some(cible)),
+        (
+            Span::styled(format!("  {touche}"), Style::new().dim()),
+            None,
+        ),
+    ]
+}
+
+/// Le scan en cours : jauge, compteurs, dossier courant, bouton d'annulation.
+fn panneau_scan(app: &App) -> Vec<LignePanneau> {
+    let Some(scan) = &app.scan else {
+        return Vec::new();
+    };
+    let etat = scan.progression.etat();
+    let racines: Vec<String> = scan
+        .racines
+        .iter()
+        .map(|r| r.display().to_string())
+        .collect();
+    let courant = scan
+        .progression
+        .dossier_courant
+        .lock()
+        .map(|c| c.display().to_string())
+        .unwrap_or_default();
+    let (proportion, libelle) = match scan.avancement() {
+        Some(a) => (a, format!("≈ {:.0} %", a * 100.0)),
+        None => (0.0, "…".to_string()),
+    };
+    let annule = scan.progression.est_annule();
+
+    vec![
+        LignePanneau::Texte(Line::from(if annule {
+            "Arrêt du scan en cours…".to_string()
+        } else {
+            format!("Scan en cours, en lecture seule : {}", racines.join(", "))
+        })),
+        LignePanneau::Texte(Line::default()),
+        LignePanneau::Jauge(proportion, libelle),
+        LignePanneau::Texte(Line::default()),
+        LignePanneau::Texte(Line::from(format!(
+            "{} fichiers · {} dossiers · {} · {}",
+            format::nombre(etat.fichiers),
+            format::nombre(etat.dossiers),
+            format::taille(etat.taille_disque),
+            format::duree(scan.debut.elapsed())
+        ))),
+        LignePanneau::Texte(Line::from(Span::styled(courant, Style::new().dim()))),
+        LignePanneau::Texte(Line::default()),
+        LignePanneau::Boutons(bouton(app, "Annuler le scan", "Échap", Action::AnnulerScan)),
+    ]
+}
+
+/// L'accueil de l'Explorateur : résumé du dernier scan, ou invitation à scanner.
+fn panneau_accueil(app: &App) -> Vec<LignePanneau> {
+    let mut lignes = Vec::new();
+    if let Some(message) = &app.message {
+        lignes.push(LignePanneau::Texte(Line::from(Span::styled(
+            message.clone(),
+            Style::new().bold(),
+        ))));
+        lignes.push(LignePanneau::Texte(Line::default()));
+    }
+
+    match &app.resume {
+        Some(r) => {
+            let partitions: Vec<String> = r
+                .racines
+                .iter()
+                .map(|(chemin, type_fs)| {
+                    if type_fs.is_empty() {
+                        chemin.display().to_string()
+                    } else {
+                        format!("{} ({type_fs})", chemin.display())
+                    }
+                })
+                .collect();
+            lignes.extend([
+                LignePanneau::Texte(Line::from(format!(
+                    "Dernier scan : {} (en {})",
+                    format::depuis(format::secondes_depuis(r.date_scan)),
+                    format::duree(std::time::Duration::from_millis(r.duree_ms))
+                ))),
+                LignePanneau::Texte(Line::from(format!(
+                    "{} fichiers · {} dossiers · {} sur disque",
+                    format::nombre(r.total.fichiers),
+                    format::nombre(r.total.dossiers),
+                    format::taille(r.total.taille_disque)
+                ))),
+                LignePanneau::Texte(Line::from(format!(
+                    "Partitions : {}",
+                    partitions.join(", ")
+                ))),
+            ]);
+            if r.illisibles > 0 && !r.privilegie {
+                lignes.push(LignePanneau::Texte(Line::from(Span::styled(
+                    format!(
+                        "{} zones illisibles. Pour les inclure : sudo jdd scan --privileged",
+                        format::nombre(r.illisibles)
+                    ),
+                    Style::new().dim(),
+                ))));
+            }
+            lignes.push(LignePanneau::Texte(Line::default()));
+            lignes.push(LignePanneau::Boutons(bouton(
+                app,
+                "Relancer un scan",
+                "r",
+                Action::LancerScan,
+            )));
+            lignes.push(LignePanneau::Texte(Line::default()));
+            lignes.push(LignePanneau::Texte(Line::from(Span::styled(
+                "L'explorateur détaillé arrive à la prochaine étape.",
+                Style::new().dim(),
+            ))));
+        }
+        None => {
+            lignes.extend([
+                LignePanneau::Texte(Line::from("Aucun scan pour l'instant.")),
+                LignePanneau::Texte(Line::from(
+                    "Le scan parcourt toutes les partitions locales, en lecture seule.",
+                )),
+                LignePanneau::Texte(Line::default()),
+                LignePanneau::Boutons(bouton(app, "Lancer un scan", "r", Action::LancerScan)),
+            ]);
+        }
+    }
+    lignes
 }
 
 fn dessiner_onglets(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
@@ -99,8 +305,30 @@ fn dessiner_onglets(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones)
     ligne_cliquable(frame, zone, morceaux, zones);
 }
 
-fn dessiner_contenu(frame: &mut Frame, zone: Rect, app: &mut App) {
+fn dessiner_contenu(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones) {
     let actif = app.onglet_actif;
+
+    // Pendant un scan, son panneau remplace le contenu (sauf dans l'aide).
+    if app.scan.is_some() && actif != Onglet::Aide {
+        app.defilement_max = 0;
+        let lignes = panneau_scan(app);
+        dessiner_panneau(frame, zone, "Scan", lignes, app.palette.accent(), zones);
+        return;
+    }
+    if actif == Onglet::Explorer {
+        app.defilement_max = 0;
+        let lignes = panneau_accueil(app);
+        dessiner_panneau(
+            frame,
+            zone,
+            actif.titre(),
+            lignes,
+            app.palette.accent(),
+            zones,
+        );
+        return;
+    }
+
     let cadre = Block::bordered().title(format!(" {} ", actif.titre()));
 
     let lignes = match actif {
@@ -138,7 +366,13 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
     let mut morceaux: Vec<(Span<'static>, Option<Cible>)> = vec![(Span::raw(" "), None)];
 
     // Chaque action : (touche, description, action déclenchée par un clic).
+    let scan_action = if app.scan.is_some() {
+        ("Échap", "annuler le scan", Action::AnnulerScan)
+    } else {
+        ("r", "scanner", Action::LancerScan)
+    };
     let actions = [
+        scan_action,
         ("Tab", "onglet suivant", Action::OngletSuivant),
         ("?", "aide", Action::Aide),
         ("q", "quitter", Action::Quitter),
@@ -160,6 +394,15 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
         ));
     }
     morceaux.push((Span::styled(" · 1…8 onglets", Style::new().dim()), None));
+    // Le dernier message (fin de scan…), hors de l'Explorateur qui l'affiche déjà.
+    if let Some(message) = &app.message
+        && app.onglet_actif != Onglet::Explorer
+    {
+        morceaux.push((
+            Span::styled(format!("   {message}"), Style::new().dim()),
+            None,
+        ));
+    }
 
     ligne_cliquable(frame, zone, morceaux, zones);
 }

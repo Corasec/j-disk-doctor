@@ -38,7 +38,7 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 | E1-1 | Parcours du disque entier sans traverser les autres FS (`/proc`, `/sys`, snaps montés, réseau) | P0 | ✅ `jdd scan [chemin]` |
 | E1-2 | Index SQLite : chemin, taille apparente et réelle, mtime, atime, inode, propriétaire, type | P0 | ✅ (D-21, D-22) |
 | E1-3 | Tailles agrégées par dossier + date du fichier le plus récent | P0 | ✅ (exact à l'octet par rapport à `du`) |
-| E1-4 | Progression en direct pendant le scan (scan dans un fil séparé, interface rafraîchie) | P0 | ⬜ |
+| E1-4 | Progression en direct pendant le scan (scan dans un fil séparé, interface rafraîchie) | P0 | ✅ touche `r`, jauge, annulation avec Échap |
 | E1-5 | Gestion des zones illisibles (liste + `sudo jdd scan --privileged` en lecture seule, index rendu à l'utilisateur) | P0 | 🔄 codé et testé (hors root) ; essai réel avec `sudo` à faire par l'utilisateur |
 | E1-6 | Liens physiques comptés une seule fois ; liens symboliques non suivis | P0 | ✅ |
 | E1-7 | Rescan incrémental (seulement ce qui a changé) | P1 | ⬜ |
@@ -80,7 +80,7 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 | E4-3 | Chemins protégés (`~/.ssh`, `~/.gnupg`, chemins système critiques…) | P0 | ⬜ |
 | E4-4 | Protection des dépôts git avec travail non commité / non poussé | P0 | ⬜ |
 | E4-5 | Journal des actions | P0 | ⬜ |
-| E4-9 | Refuser de lancer l'interface en root (D-11) ; seul `jdd scan --privileged` y est autorisé | P0 | ⬜ |
+| E4-9 | Refuser de lancer l'interface en root (D-11) ; seul `jdd scan --privileged` y est autorisé | P0 | ✅ |
 | E4-6 | Suppression définitive pour le 🟢 avec double confirmation | P1 | 🟡 D-12 |
 | E4-7 | Vue corbeille : taille, restauration, vidage | P1 | ⬜ |
 | E4-8 | Mode simulation (affiche ce qui serait fait) | P1 | ⬜ |

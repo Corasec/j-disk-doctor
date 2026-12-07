@@ -76,10 +76,13 @@ src/
     ├── app.rs     état de l'interface, réaction au clavier et à la souris (testable sans terminal)
     ├── vue.rs     dessin de l'écran à partir de l'état ; enregistre les zones cliquables
     ├── zones.rs   zones cliquables : quelle cible sous la souris ?
+    ├── tache_scan.rs  scan en arrière-plan (fil séparé, progression partagée)
     ├── theme.rs   couleurs (24 bits ou 256 couleurs selon COLORTERM) et styles
     └── aide.rs    contenu de l'onglet Aide
 tests/             tests d'intégration
 ```
+
+**Tests de l'interface et vrai disque.** `App::default()` n'a pas de configuration : le scan y est désactivé. Les tests qui scannent utilisent `App::avec_config` avec un dossier temporaire à scanner et un autre pour l'index. Aucun test ne doit scanner le vrai disque ni écrire dans le vrai index.
 
 Principe : l'**état** (`app.rs`) est séparé du **dessin** (`vue.rs`). Le comportement se teste sans terminal, et le dessin se teste dans un faux terminal (`ratatui::backend::TestBackend`).
 
@@ -89,7 +92,7 @@ Principe : l'**état** (`app.rs`) est séparé du **dessin** (`vue.rs`). Le comp
 
 | Commande | Rôle |
 |---|---|
-| `jdd` | Ouvre l'interface terminal (toujours en utilisateur normal) |
+| `jdd` | Ouvre l'interface terminal (refusée en root). `r` lance un scan, `Échap` l'annule |
 | `jdd scan` | Scanne toutes les partitions locales sans interface, affiche un résumé et enregistre l'index |
 | `jdd scan <chemin>` | Scanne un seul dossier, sans franchir de point de montage (résumé seulement, l'index n'est pas modifié) |
 | `sudo jdd scan --privileged` | Scanne aussi les zones réservées à root (`/var/lib/docker`, `/var/log`…), **en lecture seule**. L'index produit est rendu à l'utilisateur. |

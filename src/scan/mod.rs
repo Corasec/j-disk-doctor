@@ -21,31 +21,62 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, bail};
 
 use crate::format;
-use crate::index::{self, emplacement};
+use crate::index::{self, emplacement, emplacement::Destination};
+use montages::Selection;
 use parcours::{Options, Rapport};
 use progression::Progression;
 
-/// Lance un scan sans interface et affiche un résumé.
-///
-/// - `chemin` donné : scanne ce dossier seulement, sans franchir de montage ;
-/// - sinon : scanne toutes les partitions locales (D-20).
-pub fn lancer(chemin: Option<PathBuf>, privilegie: bool) -> anyhow::Result<()> {
-    verifier_droits(privilegie, rustix::process::geteuid().is_root())?;
+/// Ce qu'un scan va parcourir.
+#[derive(Debug)]
+pub struct Plan {
+    /// Les dossiers racines à parcourir, dans l'ordre.
+    pub racines: Vec<PathBuf>,
+    /// La sélection des montages (scan complet du disque uniquement).
+    pub selection: Option<Selection>,
+    /// Tous les points de montage, où le parcours s'arrête.
+    pub points_de_montage: HashSet<PathBuf>,
+}
 
-    let tous_les_montages = montages::lire().unwrap_or_else(|erreur| {
-        eprintln!("Attention : table des montages illisible ({erreur}).");
-        Vec::new()
-    });
+impl Plan {
+    /// Un scan complet du disque (par opposition au scan d'un seul dossier).
+    pub fn est_complet(&self) -> bool {
+        self.selection.is_some()
+    }
+
+    /// Estimation de l'espace occupé sur les partitions à scanner, pour
+    /// afficher un pourcentage d'avancement. Approximatif : les zones
+    /// illisibles ne seront pas parcourues.
+    pub fn espace_occupe(&self) -> u64 {
+        self.racines
+            .iter()
+            .filter_map(|r| rustix::fs::statvfs(r.as_path()).ok())
+            .map(|s| {
+                s.f_blocks
+                    .saturating_sub(s.f_bfree)
+                    .saturating_mul(s.f_frsize)
+            })
+            .sum()
+    }
+}
+
+/// Prépare un scan.
+///
+/// - `chemin` donné : ce dossier seulement, sans franchir de montage ;
+/// - sinon : toutes les partitions locales (D-20).
+pub fn planifier(chemin: Option<&Path>) -> anyhow::Result<Plan> {
+    let tous_les_montages = montages::lire().unwrap_or_default();
     let points_de_montage: HashSet<PathBuf> =
         tous_les_montages.iter().map(|m| m.point.clone()).collect();
 
-    // Le plan : les racines à parcourir, et la sélection des montages (scan complet).
-    let scan_complet = chemin.is_none();
-    let (racines, selection) = match chemin {
+    let plan = match chemin {
         Some(chemin) => {
-            let racine = std::fs::canonicalize(&chemin)
+            let racine = std::fs::canonicalize(chemin)
                 .with_context(|| format!("impossible d'accéder à {}", chemin.display()))?;
-            (vec![racine], None)
+            Plan {
+                racines: vec![racine],
+                selection: None,
+                points_de_montage,
+            }
         }
         None => {
             let selection = montages::selectionner(&tous_les_montages);
@@ -58,9 +89,81 @@ pub fn lancer(chemin: Option<PathBuf>, privilegie: bool) -> anyhow::Result<()> {
                 // Table des montages indisponible (conteneur minimal…) : on scanne `/`.
                 racines.push(PathBuf::from("/"));
             }
-            (racines, Some(selection))
+            Plan {
+                racines,
+                selection: Some(selection),
+                points_de_montage,
+            }
         }
     };
+    Ok(plan)
+}
+
+/// Parcourt toutes les racines du plan, l'une après l'autre (chacune en parallèle).
+pub fn executer(plan: &Plan, progression: &Progression) -> anyhow::Result<Vec<Rapport>> {
+    let mut rapports = Vec::with_capacity(plan.racines.len());
+    for racine in &plan.racines {
+        let options = Options {
+            // On s'arrête à tous les points de montage, sauf la racine elle-même.
+            points_de_montage: plan
+                .points_de_montage
+                .iter()
+                .filter(|p| p.as_path() != racine.as_path())
+                .cloned()
+                .collect(),
+            ..Options::default()
+        };
+        let rapport = parcours::scanner(racine, &options, progression)
+            .with_context(|| format!("scan de {} impossible", racine.display()))?;
+        rapports.push(rapport);
+        if progression.est_annule() {
+            break;
+        }
+    }
+    Ok(rapports)
+}
+
+/// Un index qui vient d'être écrit.
+#[derive(Debug, Clone)]
+pub struct IndexEnregistre {
+    pub chemin: PathBuf,
+    pub taille: u64,
+    pub duree_ecriture: Duration,
+}
+
+/// Enregistre un scan dans l'index de `destination` (D-22).
+pub fn enregistrer_index(
+    destination: &Destination,
+    rapports: &[Rapport],
+    selection: Option<&Selection>,
+    duree: Duration,
+    privilegie: bool,
+) -> anyhow::Result<IndexEnregistre> {
+    emplacement::creer_dossier(&destination.dossier, destination.proprietaire)?;
+
+    let chemin = destination.fichier_index();
+    let debut = Instant::now();
+    let scan = index::Scan {
+        rapports,
+        selection,
+        duree,
+        privilegie,
+        seuil_gros_fichier: parcours::SEUIL_GROS_FICHIER,
+    };
+    let taille = index::enregistrer(&chemin, &scan, destination.proprietaire)
+        .context("enregistrement de l'index impossible")?;
+
+    Ok(IndexEnregistre {
+        chemin,
+        taille,
+        duree_ecriture: debut.elapsed(),
+    })
+}
+
+/// `jdd scan` : scan sans interface, résumé, puis index (scan complet seulement).
+pub fn lancer(chemin: Option<PathBuf>, privilegie: bool) -> anyhow::Result<()> {
+    verifier_droits(privilegie, rustix::process::geteuid().is_root())?;
+    let plan = planifier(chemin.as_deref())?;
 
     let progression = Progression::default();
     let debut = Instant::now();
@@ -70,56 +173,38 @@ pub fn lancer(chemin: Option<PathBuf>, privilegie: bool) -> anyhow::Result<()> {
     // `fini`, car Rust garantit qu'ils sont terminés à la fin du bloc.
     let rapports = std::thread::scope(|portee| {
         portee.spawn(|| afficher_progression(&progression, &fini));
-        let resultat = scanner_racines(&racines, &points_de_montage, &progression);
+        let resultat = executer(&plan, &progression);
         fini.store(true, Ordering::Relaxed);
         resultat
     })?;
 
     let duree = debut.elapsed();
-    resume::afficher(&rapports, selection.as_ref(), duree, privilegie);
+    resume::afficher(&rapports, plan.selection.as_ref(), duree, privilegie);
 
-    if !scan_complet {
+    if !plan.est_complet() {
         println!("\nScan d'un seul dossier : l'index du disque n'est pas modifié.");
     } else if rapports.iter().any(|r| r.interrompu) {
         println!("\nScan interrompu : l'index précédent est conservé.");
     } else {
-        enregistrer_index(&rapports, selection.as_ref(), duree, privilegie)?;
+        let destination = if privilegie {
+            emplacement::destination_privilegiee()?
+        } else {
+            emplacement::destination_utilisateur()?
+        };
+        let ecrit = enregistrer_index(
+            &destination,
+            &rapports,
+            plan.selection.as_ref(),
+            duree,
+            privilegie,
+        )?;
+        println!(
+            "\nIndex enregistré : {} ({}, écrit en {})",
+            ecrit.chemin.display(),
+            format::taille(ecrit.taille),
+            format::duree(ecrit.duree_ecriture)
+        );
     }
-    Ok(())
-}
-
-/// Enregistre le scan complet dans l'index, chez le bon utilisateur (D-22).
-fn enregistrer_index(
-    rapports: &[Rapport],
-    selection: Option<&montages::Selection>,
-    duree: Duration,
-    privilegie: bool,
-) -> anyhow::Result<()> {
-    let destination = if privilegie {
-        emplacement::destination_privilegiee()?
-    } else {
-        emplacement::destination_utilisateur()?
-    };
-    emplacement::creer_dossier(&destination.dossier, destination.proprietaire)?;
-
-    let fichier = destination.fichier_index();
-    let debut = Instant::now();
-    let scan = index::Scan {
-        rapports,
-        selection,
-        duree,
-        privilegie,
-        seuil_gros_fichier: parcours::SEUIL_GROS_FICHIER,
-    };
-    let taille = index::enregistrer(&fichier, &scan, destination.proprietaire)
-        .context("enregistrement de l'index impossible")?;
-
-    println!(
-        "\nIndex enregistré : {} ({}, écrit en {})",
-        fichier.display(),
-        format::taille(taille),
-        format::duree(debut.elapsed())
-    );
     Ok(())
 }
 
@@ -136,29 +221,6 @@ fn verifier_droits(privilegie: bool, est_root: bool) -> anyhow::Result<()> {
         ),
         _ => Ok(()),
     }
-}
-
-fn scanner_racines(
-    racines: &[PathBuf],
-    points_de_montage: &HashSet<PathBuf>,
-    progression: &Progression,
-) -> anyhow::Result<Vec<Rapport>> {
-    let mut rapports = Vec::with_capacity(racines.len());
-    for racine in racines {
-        let options = Options {
-            // On s'arrête à tous les points de montage, sauf la racine elle-même.
-            points_de_montage: points_de_montage
-                .iter()
-                .filter(|p| p.as_path() != racine.as_path())
-                .cloned()
-                .collect(),
-            ..Options::default()
-        };
-        let rapport = parcours::scanner(racine, &options, progression)
-            .with_context(|| format!("scan de {} impossible", racine.display()))?;
-        rapports.push(rapport);
-    }
-    Ok(rapports)
 }
 
 /// Affiche la progression sur une seule ligne, tant que le scan n'est pas fini.
