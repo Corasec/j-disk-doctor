@@ -14,6 +14,7 @@ use super::aide;
 use super::app::{App, Fenetre};
 use super::onglet::Onglet;
 use super::vue_caches;
+use super::vue_doublons;
 use super::vue_explorateur;
 use super::vue_gros_fichiers;
 use super::vue_journal;
@@ -305,6 +306,11 @@ fn dessiner_contenu(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zo
         vue_explorateur::dessiner(frame, zone, app, zones);
         return;
     }
+    if actif == Onglet::Doublons && app.explorateur.est_charge() {
+        app.defilement_max = 0;
+        vue_doublons::dessiner(frame, zone, app, zones);
+        return;
+    }
     if actif == Onglet::Treemap && app.explorateur.est_charge() {
         app.defilement_max = 0;
         vue_treemap::dessiner(frame, zone, app, zones);
@@ -459,6 +465,22 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
             ("d", mode.to_string(), Action::Details),
         ]);
     }
+    if app.doublons_actif() && app.doublons.faite && app.doublons.recherche.is_none() {
+        let mode = if app.explorateur.detaille {
+            "épuré"
+        } else {
+            "détails"
+        };
+        actions.extend([
+            ("Espace", "panier".to_string(), Action::BasculerPanier),
+            (
+                "Entrée",
+                "déplier / garder cette copie".to_string(),
+                Action::GarderCopie,
+            ),
+            ("d", mode.to_string(), Action::Details),
+        ]);
+    }
     if app.gros_actif() {
         actions.extend([
             ("Espace", "panier".to_string(), Action::BasculerPanier),
@@ -478,7 +500,11 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
             Action::LancerCommande,
         ));
     }
-    let explorateur = explorateur || app.gros_actif() || app.caches_actif() || app.treemap_actif();
+    let explorateur = explorateur
+        || app.gros_actif()
+        || app.caches_actif()
+        || app.treemap_actif()
+        || app.doublons_actif();
     if app.scan.is_some() {
         actions.push(("Échap", "annuler le scan".to_string(), Action::AnnulerScan));
     } else if explorateur {

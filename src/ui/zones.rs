@@ -66,6 +66,11 @@ pub enum Action {
     LancerCommande,
     /// Changer ce que dit la couleur des blocs de la treemap.
     CouleurTreemap,
+    /// Lancer (ou relancer) la recherche de doublons.
+    ChercherDoublons,
+    AnnulerDoublons,
+    /// Garder la copie choisie à la place de l'exemplaire actuel.
+    GarderCopie,
     ConfirmerCommande,
     AnnulerCommande,
     OuvrirPanier,

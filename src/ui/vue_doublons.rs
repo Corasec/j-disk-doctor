@@ -1,0 +1,342 @@
+//! Dessin de l'onglet Doublons (maquette 8) : la recherche, puis les groupes
+//! et leurs copies, avec une fiche.
+
+use std::sync::atomic::Ordering;
+
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::Style;
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Padding, Paragraph, Wrap};
+
+use super::app::App;
+use super::onglet_doublons::LigneDoublons;
+use super::vue::ligne_cliquable;
+use super::vue_explorateur::{Case, ajuster, date, largeur_fiche, span_case};
+use super::vue_panier::{abreger, bouton};
+use super::zones::{Action, Cible, Zones};
+use crate::doublons::Groupe;
+use crate::format;
+use crate::panier::Etat;
+use crate::regles::Environnement;
+
+const LARGEUR_TAILLE: usize = 10;
+
+pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones) {
+    let [liste, fiche] = Layout::horizontal([
+        Constraint::Min(0),
+        Constraint::Length(largeur_fiche(zone.width)),
+    ])
+    .areas(zone);
+    let cadre = Block::bordered().title(" Doublons ");
+    let interieur = cadre.inner(liste);
+    frame.render_widget(cadre, liste);
+
+    if app.doublons.recherche.is_some() {
+        dessiner_recherche(frame, interieur, app, zones);
+    } else if !app.doublons.faite {
+        dessiner_accueil(frame, interieur, app, zones);
+    } else {
+        dessiner_liste(frame, interieur, app, zones);
+    }
+    if fiche.width > 0 {
+        dessiner_fiche(frame, fiche, app);
+    }
+}
+
+/// Avant toute recherche : ce qu'elle fait, et le bouton pour la lancer.
+fn dessiner_accueil(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
+    let mut lignes = vec![
+        Line::default(),
+        Line::from(
+            " Chercher les fichiers au contenu identique, parmi ceux de l'index (1 Mo et plus).",
+        ),
+        Line::from(Span::styled(
+            " Les fichiers sont seulement lus : rien n'est modifié. Les outils installés, les",
+            Style::new().dim(),
+        )),
+        Line::from(Span::styled(
+            " dépôts git et les caches ne sont pas examinés : leurs copies sont voulues.",
+            Style::new().dim(),
+        )),
+        Line::default(),
+    ];
+    if let Some(erreur) = &app.doublons.erreur {
+        lignes.push(Line::from(format!(" {erreur}")));
+        lignes.push(Line::default());
+    }
+    let [texte, rect_bouton] = Layout::vertical([
+        Constraint::Length(lignes.len() as u16),
+        Constraint::Length(1),
+    ])
+    .areas(zone);
+    frame.render_widget(Paragraph::new(lignes), texte);
+    ligne_cliquable(
+        frame,
+        rect_bouton,
+        vec![
+            (Span::raw(" "), None),
+            bouton(app, "Chercher les doublons", Action::ChercherDoublons, true),
+            (Span::styled("  (Entrée)", Style::new().dim()), None),
+        ],
+        zones,
+    );
+}
+
+/// Pendant la recherche : où elle en est.
+fn dessiner_recherche(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
+    let Some(recherche) = &app.doublons.recherche else {
+        return;
+    };
+    let a = &recherche.avancement;
+    let total = a.fichiers_total.load(Ordering::Relaxed);
+    let faits = a.fichiers_faits.load(Ordering::Relaxed);
+    let lignes = vec![
+        Line::default(),
+        Line::from(Span::styled(
+            " Recherche des doublons…",
+            Style::new().bold(),
+        )),
+        Line::default(),
+        Line::from(format!(
+            " {} fichiers examinés sur {} · {} lus · {} groupe(s) trouvé(s) · {}",
+            format::nombre(faits),
+            format::nombre(total),
+            format::taille(a.octets_lus.load(Ordering::Relaxed)),
+            format::nombre(a.groupes.load(Ordering::Relaxed)),
+            format::duree(recherche.debut.elapsed())
+        )),
+        Line::default(),
+    ];
+    let [texte, rect_bouton] = Layout::vertical([
+        Constraint::Length(lignes.len() as u16),
+        Constraint::Length(1),
+    ])
+    .areas(zone);
+    frame.render_widget(Paragraph::new(lignes), texte);
+    ligne_cliquable(
+        frame,
+        rect_bouton,
+        vec![
+            (Span::raw(" "), None),
+            bouton(app, "Annuler", Action::AnnulerDoublons, false),
+            (Span::styled("  (Échap)", Style::new().dim()), None),
+        ],
+        zones,
+    );
+}
+
+/// La case d'un groupe : cochée si toutes ses copies supprimables sont au panier.
+fn case_groupe(groupe: &Groupe, app: &App) -> Case {
+    let mut copies = groupe.copies_supprimables().peekable();
+    if copies.peek().is_none() {
+        return Case::Aucune;
+    }
+    if copies.all(|c| app.panier.etat(&c.chemin) != Etat::Absent) {
+        Case::Cochee
+    } else {
+        Case::Vide
+    }
+}
+
+fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones) {
+    let [resume, corps] = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(zone);
+    let onglet = &app.doublons;
+    let nombre = onglet.groupes.len();
+    let partiel = if onglet.interrompue {
+        " (recherche annulée : résultats partiels)"
+    } else {
+        ""
+    };
+    let titre = format!(
+        " {} groupe{} · {} récupérables{partiel}",
+        format::nombre(nombre as u64),
+        if nombre > 1 { "s" } else { "" },
+        format::taille(onglet.total())
+    );
+    let largeur_titre = u16::try_from(titre.chars().count()).unwrap_or(0);
+    let [rect_titre, rect_bouton] =
+        Layout::horizontal([Constraint::Length(largeur_titre), Constraint::Min(0)]).areas(resume);
+    frame.render_widget(
+        Line::from(Span::styled(titre, Style::new().bold())),
+        rect_titre,
+    );
+    ligne_cliquable(
+        frame,
+        rect_bouton,
+        vec![
+            (Span::raw("  "), None),
+            bouton(app, "Relancer", Action::ChercherDoublons, false),
+        ],
+        zones,
+    );
+
+    if onglet.groupes.is_empty() {
+        frame.render_widget(
+            Paragraph::new(" Aucun doublon trouvé dans vos fichiers.").style(Style::new().dim()),
+            corps,
+        );
+        return;
+    }
+
+    let lignes = onglet.lignes();
+    app.doublons.curseur.hauteur = usize::from(corps.height);
+    app.doublons.curseur.assurer_visible(lignes.len());
+    let home = Environnement::actuel().map(|e| e.home);
+    let onglet = &app.doublons;
+    let largeur = usize::from(corps.width);
+    for (rang, (i, ligne)) in lignes
+        .iter()
+        .enumerate()
+        .skip(onglet.curseur.defilement)
+        .take(usize::from(corps.height))
+        .enumerate()
+    {
+        let y = corps.y + u16::try_from(rang).unwrap_or(u16::MAX);
+        let rect = Rect::new(corps.x, y, corps.width, 1);
+        let (spans, case, decalage) = match *ligne {
+            LigneDoublons::Groupe(g) => {
+                let groupe = &onglet.groupes[g];
+                let case = case_groupe(groupe, app);
+                let fleche = if onglet.deplies.contains(&g) {
+                    "▾"
+                } else {
+                    "▸"
+                };
+                let nom = groupe
+                    .exemplaire_garde()
+                    .chemin
+                    .file_name()
+                    .map(|n| format::nom_affichable(&n.to_string_lossy()))
+                    .unwrap_or_default();
+                let gain = format!("gain {}", format::taille(groupe.gain()));
+                let place = largeur.saturating_sub(5 + 2 + gain.chars().count() + 7);
+                (
+                    vec![
+                        Span::raw(" "),
+                        span_case(case, app.palette),
+                        Span::raw(format!(" {fleche} ")),
+                        Span::styled(ajuster(&nom, place), Style::new().bold()),
+                        Span::styled(format!(" ×{:<4}", groupe.copies.len()), Style::new().dim()),
+                        Span::raw(gain),
+                    ],
+                    case,
+                    1,
+                )
+            }
+            LigneDoublons::Copie(g, c) => {
+                let groupe = &onglet.groupes[g];
+                let copie = &groupe.copies[c];
+                let (marque, case) = if c == groupe.garde {
+                    (
+                        Span::styled(" ★ ", Style::new().fg(app.palette.accent())),
+                        Case::Aucune,
+                    )
+                } else if copie.protegee {
+                    (Span::raw(" ■ "), Case::Aucune)
+                } else if app.panier.etat(&copie.chemin) != Etat::Absent {
+                    (span_case(Case::Cochee, app.palette), Case::Cochee)
+                } else {
+                    (span_case(Case::Vide, app.palette), Case::Vide)
+                };
+                let chemin = format::nom_affichable(&abreger(&copie.chemin, home.as_deref()));
+                // 8 colonnes avant le chemin, une marge après la taille.
+                let place = largeur.saturating_sub(8 + LARGEUR_TAILLE + 1);
+                (
+                    vec![
+                        Span::raw("    "),
+                        marque,
+                        Span::raw(" "),
+                        Span::raw(ajuster(&chemin, place)),
+                        Span::raw(format!(
+                            "{:>LARGEUR_TAILLE$} ",
+                            format::taille(copie.taille_disque)
+                        )),
+                    ],
+                    case,
+                    4,
+                )
+            }
+        };
+        let cible = Cible::Ligne(i);
+        let style = if i == onglet.curseur.selection {
+            app.palette.selection()
+        } else if app.survol == Some(cible) {
+            Style::new().fg(app.palette.accent())
+        } else {
+            Style::new()
+        };
+        frame.render_widget(Line::from(spans).style(style), rect);
+        zones.ajouter(rect, cible);
+        if case != Case::Aucune {
+            zones.ajouter(Rect::new(rect.x + decalage, y, 3, 1), Cible::Case(i));
+        }
+    }
+}
+
+fn dessiner_fiche(frame: &mut Frame, zone: Rect, app: &App) {
+    let cadre = Block::bordered()
+        .title(" Fiche ")
+        .padding(Padding::horizontal(1));
+    let largeur = usize::from(cadre.inner(zone).width);
+    let lignes = match app.doublons.groupe_choisi() {
+        Some(g) if app.doublons.recherche.is_none() => lignes_fiche(app, g, largeur),
+        _ => Vec::new(),
+    };
+    frame.render_widget(
+        Paragraph::new(lignes)
+            .block(cadre)
+            .wrap(Wrap { trim: false }),
+        zone,
+    );
+}
+
+fn lignes_fiche(app: &App, g: usize, largeur: usize) -> Vec<Line<'static>> {
+    let groupe = &app.doublons.groupes[g];
+    let garde = groupe.exemplaire_garde();
+    let home = Environnement::actuel().map(|e| e.home);
+    let nom = garde
+        .chemin
+        .file_name()
+        .map(|n| format::nom_affichable(&n.to_string_lossy()))
+        .unwrap_or_default();
+    let mut lignes = vec![
+        Line::from(Span::styled(nom, Style::new().bold())),
+        Line::from(format!(
+            "{} copies de {} · gain {}",
+            groupe.copies.len(),
+            format::taille(groupe.taille()),
+            format::taille(groupe.gain())
+        )),
+        Line::default(),
+        Line::from(
+            "Contenu identique vérifié. Avant la corbeille, chaque copie est encore comparée octet par octet à l'exemplaire gardé.",
+        ),
+        Line::default(),
+        Line::from(vec![
+            Span::styled("★ gardé : ", Style::new().fg(app.palette.accent())),
+            Span::raw(groupe.raison.explication().to_string()),
+        ]),
+        Line::from(Span::styled(
+            format::nom_affichable(&abreger(&garde.chemin, home.as_deref())),
+            Style::new().dim(),
+        )),
+    ];
+    if app.explorateur.detaille {
+        lignes.push(Line::default());
+        for copie in &groupe.copies {
+            let chemin = format::nom_affichable(&abreger(&copie.chemin, home.as_deref()));
+            lignes.push(Line::from(ajuster(&chemin, largeur)));
+            lignes.push(Line::from(Span::styled(
+                format!("  modifié {}", date(copie.modifie)),
+                Style::new().dim(),
+            )));
+        }
+    }
+    lignes.push(Line::default());
+    lignes.push(Line::from(Span::styled(
+        "Entrée sur une copie : la garder à la place. Espace : panier.",
+        Style::new().dim(),
+    )));
+    lignes
+}

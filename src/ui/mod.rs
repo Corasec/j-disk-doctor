@@ -17,6 +17,7 @@ pub mod explorateur;
 pub mod gros_fichiers;
 mod onglet;
 pub mod onglet_caches;
+pub mod onglet_doublons;
 mod tache_scan;
 mod theme;
 pub mod treemap;
@@ -24,6 +25,7 @@ mod vue;
 mod vue_caches;
 mod vue_commande;
 mod vue_corbeille;
+mod vue_doublons;
 mod vue_explorateur;
 mod vue_gros_fichiers;
 mod vue_journal;
@@ -108,11 +110,12 @@ fn boucle(terminal: &mut DefaultTerminal, app: &mut App) -> anyhow::Result<()> {
             continue;
         }
         app.verifier_scan();
+        app.verifier_doublons();
         terminal.draw(|frame| dessiner(frame, app))?;
 
         // On attend un événement, mais pas indéfiniment : pendant un scan, on
         // redessine 10 fois par seconde pour animer la progression.
-        let attente = if app.scan.is_some() {
+        let attente = if app.scan.is_some() || app.doublons.recherche.is_some() {
             Duration::from_millis(100)
         } else {
             Duration::from_millis(500)

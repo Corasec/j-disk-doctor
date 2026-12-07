@@ -59,6 +59,18 @@ const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
+        "Doublons",
+        &[
+            ("Entrée", "lancer la recherche ; sur un groupe : déplier"),
+            (
+                "Entrée",
+                "sur une copie (ou double-clic) : la garder (★) à la place",
+            ),
+            ("Espace", "une copie, ou toutes celles du groupe, au panier"),
+            ("Échap", "annuler la recherche en cours"),
+        ],
+    ),
+    (
         "Gros fichiers et Caches",
         &[
             (
