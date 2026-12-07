@@ -13,7 +13,7 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 | **M1 · Socle** | Squelette Cargo, scanner + index, interface TUI de base (navigation, souris) | Scanner le disque entier et voir les chiffres |
 | **M2 · MVP nettoyage** | Explorateur, gros fichiers, caches, panier + corbeille, journal | Premier vrai gain d'espace en sécurité |
 | **M3 · Dev, Docker & Applications** | Inventaire environnement dev, cartographie projets, Docker, logiciels et jeux installés (E10) | Supprimer les toolchains, caches et applis inutilisés |
-| **M4 · Doublons** | Recherche et résolution des doublons | Nettoyer Downloads & données perso · 🔄 tâches P1 faites (E7-1 à E7-3, E7-6, E7-7) ; E7-8 fait ; restent E7-4, E7-5 (P2) |
+| **M4 · Doublons** | Recherche et résolution des doublons | Nettoyer Downloads & données perso · 🔄 tâches P1 faites (E7-1 à E7-3, E7-6, E7-7) ; E7-4 et E7-8 faits ; restent E7-9, E7-5 (P2) |
 | **M5 · Snapshot & Migration** | Sauvegarde de l'essentiel, script de réinstallation | Changer de machine sans douleur |
 
 ---
@@ -130,7 +130,8 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 | E7-1 | Recherche : taille → hash partiel → hash complet | P1 | ✅ `doublons.rs` : xxh3-128, fichiers de l'index (≥ 1 Mo), fichiers modifiés depuis le scan écartés ; seules les données de l'utilisateur sont examinées (pas le système, toutes distributions ; pas les dossiers cachés : applications, outils, corbeilles, instantanés ; pas les données snap par révision, les zones décrites par une règle, les dépôts git, les outils installés) |
 | E7-2 | Prise en compte des liens physiques | P1 | ✅ un seul nom par identité (périphérique, inode) |
 | E7-3 | Suggestion de l'exemplaire à garder | P1 | ✅ protégé, dossier de référence (XDG `user-dirs.dirs` compris), hors dossiers de passage, chemin court, plus ancien ; la raison est donnée |
-| E7-4 | Dossiers entièrement dupliqués | P2 | ⬜ |
+| E7-4 | Dossiers entièrement dupliqués | P2 | ✅ `doublons/dossiers.rs` : signature de l'index (fichiers, sous-dossiers, taille cumulés, ≥ 10 Mo), puis arborescence et contenu vérifiés (petits fichiers compris) ; mêmes exclusions, jamais un dossier *dans* un projet ; gain recalculé sans les liens physiques ; dossier entier au panier, recomparé octet par octet avant la corbeille ; ses fichiers ne sont pas proposés à part |
+| E7-9 | Dossiers presque identiques (ex. ancien et nouveau site) : part du contenu commune, liste des fichiers propres à chacun ; décision manuelle, sans garantie automatique | P2 | ⬜ suite de E7-4 (choix « A puis B ») |
 | E7-5 | Images similaires (non identiques) | P2 | ⬜ |
 | E7-6 | Onglet Doublons (maquette 8) : groupes et gain possible, copies ajoutées au panier ; le panier refuse de retirer tous les exemplaires d'un groupe | P1 | ✅ recherche en arrière-plan lancée par bouton (annulable, Échap), groupes dépliables triés par gain, ★ exemplaire gardé (Entrée ou double-clic sur une copie pour le changer, le panier suit), Espace sur un groupe = toutes ses copies ; **[Tout au panier] (`A`)** : les copies de tous les groupes (★ gardés), puis « Libérer » dans le panier ; fiche avec la raison du choix et **la liste complète des copies à supprimer** (chemins entiers, état au panier ; dates avec `d`) ; dans la liste, chemins coupés au milieu |
 | E7-8 | Ouvrir une copie (application par défaut, `xdg-open` / `gio open`) ou son dossier pour la vérifier avant de la supprimer ; voir aussi E2-6 | P2 | ✅ `o` sur un groupe : **toutes ses copies s'ouvrent** (★ en premier, 8 au plus) pour les comparer ; `o` sur une copie : celle-là ; `O` : son dossier ; jamais d'exécution (S-16) |

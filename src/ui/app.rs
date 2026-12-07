@@ -361,8 +361,9 @@ impl App {
             chemin: copie.chemin.clone(),
             identite: Some(copie.identite),
             taille: copie.taille_disque,
-            est_dossier: false,
-            id_dossier: None,
+            // Un dossier identique entre au panier en entier.
+            est_dossier: copie.dossier.is_some(),
+            id_dossier: copie.dossier.map(|d| d.id),
             est_partition: false,
             est_petits_fichiers: false,
         };

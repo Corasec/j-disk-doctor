@@ -100,9 +100,14 @@ fn dessiner_recherche(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zone
         )),
         Line::default(),
         Line::from(format!(
-            " {} fichiers examinés sur {} · {} lus · {} groupe(s) trouvé(s) · {}",
+            " Fichiers : {} examinés sur {} · dossiers : {} sur {}",
             format::nombre(faits),
             format::nombre(total),
+            format::nombre(a.dossiers_faits.load(Ordering::Relaxed)),
+            format::nombre(a.dossiers_total.load(Ordering::Relaxed)),
+        )),
+        Line::from(format!(
+            " {} lus · {} groupe(s) trouvé(s) · {}",
             format::taille(a.octets_lus.load(Ordering::Relaxed)),
             format::nombre(a.groupes.load(Ordering::Relaxed)),
             format::duree(recherche.debut.elapsed())
@@ -222,12 +227,16 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
                 } else {
                     "▸"
                 };
-                let nom = groupe
+                let mut nom = groupe
                     .exemplaire_garde()
                     .chemin
                     .file_name()
                     .map(|n| format::nom_affichable(&n.to_string_lossy()))
                     .unwrap_or_default();
+                // Un dossier se reconnaît à la barre finale, comme dans `ls -F`.
+                if groupe.est_dossier() {
+                    nom.push('/');
+                }
                 let gain = format!("gain {}", format::taille(groupe.gain()));
                 let place = largeur.saturating_sub(5 + 2 + gain.chars().count() + 7);
                 (
@@ -331,14 +340,28 @@ pub(super) fn lignes_fiche(app: &App, g: usize) -> Vec<Line<'static>> {
         .file_name()
         .map(|n| format::nom_affichable(&n.to_string_lossy()))
         .unwrap_or_default();
-    let mut lignes = vec![
-        Line::from(Span::styled(nom, Style::new().bold())),
-        Line::from(format!(
-            "{} copies de {} · gain {}",
+    let quoi = match garde.dossier {
+        Some(d) => format!(
+            "{} dossiers identiques de {} ({} fichiers, {} sous-dossiers)",
             groupe.copies.len(),
             format::taille(groupe.taille()),
-            format::taille(groupe.gain())
-        )),
+            format::nombre(d.fichiers),
+            format::nombre(d.sous_dossiers)
+        ),
+        None => format!(
+            "{} copies de {}",
+            groupe.copies.len(),
+            format::taille(groupe.taille())
+        ),
+    };
+    let nom = if groupe.est_dossier() {
+        format!("{nom}/")
+    } else {
+        nom
+    };
+    let mut lignes = vec![
+        Line::from(Span::styled(nom, Style::new().bold())),
+        Line::from(format!("{quoi} · gain {}", format::taille(groupe.gain()))),
         Line::default(),
         Line::from(vec![
             Span::styled("★ gardé : ", Style::new().fg(app.palette.accent())),
@@ -387,7 +410,11 @@ pub(super) fn lignes_fiche(app: &App, g: usize) -> Vec<Line<'static>> {
     }
     lignes.push(Line::default());
     lignes.push(Line::from(Span::styled(
-        "Avant la corbeille, chaque copie est encore comparée octet par octet à l'exemplaire ★.",
+        if groupe.est_dossier() {
+            "Arborescence et contenu identiques, petits fichiers compris. Avant la corbeille, chaque fichier est encore comparé octet par octet à l'exemplaire ★."
+        } else {
+            "Avant la corbeille, chaque copie est encore comparée octet par octet à l'exemplaire ★."
+        },
         Style::new().dim(),
     )));
     lignes.push(Line::from(Span::styled(

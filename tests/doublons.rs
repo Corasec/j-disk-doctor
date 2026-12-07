@@ -127,3 +127,97 @@ c_est_quoi = "x"
         );
     }
 }
+
+// --- Dossiers identiques (E7-4) ---------------------------------------------------------
+
+/// Scanne `h` dans un index jetable.
+fn indexer(h: &Path) -> (TempDir, Index) {
+    let rapport = scanner(h, &Options::default(), &Progression::default()).unwrap();
+    let donnees = TempDir::new().unwrap();
+    let fichier_index = donnees.path().join("index.sqlite");
+    let scan = Scan {
+        rapports: std::slice::from_ref(&rapport),
+        selection: None,
+        duree: Duration::from_millis(1),
+        privilegie: false,
+        seuil_gros_fichier: SEUIL_GROS_FICHIER,
+    };
+    enregistrer(&fichier_index, &scan, None).unwrap();
+    let index = Index::ouvrir(&fichier_index).unwrap();
+    (donnees, index)
+}
+
+/// Un dossier de plus de 10 Mo : cinq gros fichiers (contenus dérivés de
+/// `graine`), des petits fichiers et un sous-dossier.
+fn remplir(dossier: &Path, graine: u8) {
+    for i in 0..5 {
+        ecrire(
+            &dossier.join(format!("gros-{i}.bin")),
+            &contenu(graine.wrapping_add(i)),
+        );
+    }
+    ecrire(&dossier.join("notes.txt"), b"petit fichier");
+    ecrire(&dossier.join("2024/legende.txt"), b"un autre petit");
+}
+
+#[test]
+fn les_dossiers_identiques_sont_proposes_entiers_et_seulement_eux() {
+    let home = tempfile::Builder::new()
+        .prefix("jdd-test")
+        .tempdir()
+        .unwrap();
+    let h = home.path();
+    // Un album et sa copie dans Téléchargements.
+    remplir(&h.join("Photos/album"), 10);
+    remplir(&h.join("Downloads/album"), 10);
+    // Deux projets différents qui partagent un dossier identique : le
+    // retirer de l'un casserait ce projet.
+    for projet in ["code/site-a", "code/site-b"] {
+        ecrire(&h.join(projet).join("package.json"), projet.as_bytes());
+        remplir(&h.join(projet).join("static/plugins"), 40);
+    }
+    // Un projet copié en entier : là, la copie complète peut partir.
+    for projet in ["Documents/appli", "Downloads/appli-copie"] {
+        ecrire(&h.join(projet).join("package.json"), b"{}");
+        remplir(&h.join(projet).join("src"), 70);
+    }
+    let (_donnees, index) = indexer(h);
+    let env = Environnement::depuis(h, |_| None);
+
+    let groupes = doublons::tout_rechercher(
+        &index,
+        &Regles::default(),
+        &Preferences::pour(&env),
+        &Avancement::default(),
+    )
+    .unwrap();
+
+    let resume: Vec<(bool, Vec<std::path::PathBuf>)> = groupes
+        .iter()
+        .map(|g| {
+            let mut chemins: Vec<_> = g.copies.iter().map(|c| c.chemin.clone()).collect();
+            chemins.sort();
+            (g.est_dossier(), chemins)
+        })
+        .collect();
+    assert_eq!(
+        resume.len(),
+        2,
+        "les fichiers des dossiers copiés ne sont pas proposés à part : {resume:#?}"
+    );
+    assert!(resume.contains(&(
+        true,
+        vec![h.join("Downloads/album"), h.join("Photos/album")]
+    )));
+    assert!(resume.contains(&(
+        true,
+        vec![h.join("Documents/appli"), h.join("Downloads/appli-copie")]
+    )));
+    let album = groupes
+        .iter()
+        .find(|g| g.exemplaire_garde().chemin.ends_with("album"))
+        .unwrap();
+    assert_eq!(album.exemplaire_garde().chemin, h.join("Photos/album"));
+    assert_eq!(album.raison, Raison::Reference);
+    assert!(album.gain() >= 5 * 2 * MO as u64);
+}

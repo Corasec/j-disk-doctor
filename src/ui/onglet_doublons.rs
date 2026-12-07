@@ -28,8 +28,7 @@ impl Recherche {
         let pour_le_fil = Arc::clone(&avancement);
         let fil = std::thread::spawn(move || {
             let index = Index::ouvrir(&fichier_index)?;
-            let candidats = doublons::candidats(&index, &regles)?;
-            Ok(doublons::rechercher(candidats, &preferences, &pour_le_fil))
+            doublons::tout_rechercher(&index, &regles, &preferences, &pour_le_fil)
         });
         Self {
             avancement,
@@ -187,6 +186,7 @@ mod tests {
             taille_disque: 10,
             modifie: 0,
             protegee: false,
+            dossier: None,
         }
     }
 

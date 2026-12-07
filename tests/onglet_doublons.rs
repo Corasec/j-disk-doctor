@@ -531,3 +531,64 @@ fn tout_au_panier_une_seconde_fois_retire_tout() {
 
     assert!(banc.app.panier.is_empty());
 }
+
+// --- Dossiers identiques (E7-4) ---------------------------------------------------------
+
+#[test]
+fn un_dossier_copie_s_affiche_et_part_en_entier_par_le_panier() {
+    // Deux albums identiques de plus de 10 Mo (gros et petits fichiers).
+    let mut fichiers = Vec::new();
+    for dossier in ["Pictures/album", "Downloads/album"] {
+        for i in 0..6u8 {
+            let contenu: Vec<u8> = (0..2 * MO).map(|j| (j % 239) as u8 ^ i).collect();
+            fichiers.push((format!("{dossier}/photo-{i}.raw"), contenu));
+        }
+        fichiers.push((
+            format!("{dossier}/légendes.txt"),
+            b"plage, montagne".to_vec(),
+        ));
+    }
+    let autres: Vec<(&str, Vec<u8>)> = fichiers
+        .iter()
+        .map(|(c, v)| (c.as_str(), v.clone()))
+        .collect();
+    let mut banc = banc_avec(&autres);
+    chercher(&mut banc);
+
+    let texte = rendu(&mut banc.app);
+    assert!(texte.contains("album/"), "{texte}");
+    let g = banc
+        .app
+        .doublons
+        .groupes
+        .iter()
+        .position(|g| g.est_dossier())
+        .expect("un groupe de dossiers");
+    // Les photos de l'album copié ne forment pas des groupes à part.
+    assert!(
+        banc.app.doublons.groupes.iter().all(|g| g.est_dossier()
+            || g.copies
+                .iter()
+                .all(|c| !c.chemin.to_string_lossy().contains("album"))),
+        "{:#?}",
+        banc.app.doublons.groupes
+    );
+    banc.app.doublons.aller(g);
+
+    touche(&mut banc.app, KeyCode::Char(' '));
+
+    let element = &banc.app.panier.elements()[0];
+    assert!(element.est_dossier);
+    assert_eq!(element.chemin, banc.chemin("Downloads/album"));
+    assert_eq!(
+        element.doublon.as_ref().unwrap().chemin,
+        banc.chemin("Pictures/album")
+    );
+
+    banc.app.ouvrir_panier();
+    touche(&mut banc.app, KeyCode::Enter);
+    banc.app.confirmer();
+
+    assert!(!banc.chemin("Downloads/album").exists());
+    assert!(banc.chemin("Pictures/album/légendes.txt").exists());
+}
