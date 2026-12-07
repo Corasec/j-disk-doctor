@@ -17,6 +17,7 @@ use super::onglet::Onglet;
 use super::onglet_caches::{self, OngletCaches};
 use super::tache_scan::TacheScan;
 use super::theme::Palette;
+use super::treemap::{self, Coloration};
 use super::zones::{Action, Cible, Zones};
 use crate::commande::{self, Demande};
 use crate::corbeille::Contexte;
@@ -67,6 +68,8 @@ pub struct App {
     pub gros: GrosFichiers,
     /// Onglet Caches.
     pub caches: OngletCaches,
+    /// Ce que dit la couleur des blocs de la treemap.
+    pub couleur_treemap: Coloration,
     /// Ce que l'outil sait des dossiers connus (risque, explications).
     pub regles: Regles,
     /// Le panier, en mémoire pour la session (D-27).
@@ -170,6 +173,7 @@ impl Default for App {
             panier: Panier::default(),
             gros: GrosFichiers::default(),
             caches: OngletCaches::default(),
+            couleur_treemap: Coloration::default(),
             fenetre: None,
             contexte_corbeille: None,
             selection_panier: 0,
@@ -264,6 +268,29 @@ impl App {
             && self.explorateur.est_charge()
     }
 
+    /// La Treemap est-elle à l'écran et utilisable ?
+    pub fn treemap_actif(&self) -> bool {
+        self.onglet_actif == Onglet::Treemap
+            && self.scan.is_none()
+            && self.fenetre.is_none()
+            && self.explorateur.est_charge()
+    }
+
+    /// Dans la treemap, choisit le bloc suivant (`delta` = 1) ou précédent
+    /// (-1), du plus gros au plus petit.
+    fn deplacer_dans_treemap(&mut self, delta: isize) {
+        let ordre = treemap::ordre(&self.explorateur.lignes);
+        if ordre.is_empty() {
+            return;
+        }
+        let position = ordre
+            .iter()
+            .position(|&i| i == self.explorateur.selection)
+            .unwrap_or(0);
+        let cible = position.saturating_add_signed(delta).min(ordre.len() - 1);
+        self.explorateur.selectionner(ordre[cible]);
+    }
+
     /// L'Explorateur est-il à l'écran et utilisable ?
     pub fn explorateur_actif(&self) -> bool {
         self.onglet_actif == Onglet::Explorer
@@ -342,6 +369,9 @@ impl App {
         if self.explorateur_actif() && !ctrl && self.gerer_touche_explorateur(touche.code) {
             return;
         }
+        if self.treemap_actif() && !ctrl && self.gerer_touche_treemap(touche.code) {
+            return;
+        }
         if self.gros_actif() && !ctrl && self.gerer_touche_gros(touche.code) {
             return;
         }
@@ -390,6 +420,24 @@ impl App {
             KeyCode::Backspace | KeyCode::Left => ex.remonter(),
             KeyCode::Char('s') => ex.trier_par(ex.tri.suivant()),
             KeyCode::Char('d') => ex.basculer_details(),
+            KeyCode::Char(' ') => self.basculer_panier(),
+            KeyCode::Char('x') => self.demander_commande(),
+            _ => return false,
+        }
+        true
+    }
+
+    /// Les touches de la Treemap. Renvoie `true` si la touche a servi.
+    fn gerer_touche_treemap(&mut self, code: KeyCode) -> bool {
+        match code {
+            KeyCode::Down | KeyCode::Right => self.deplacer_dans_treemap(1),
+            KeyCode::Up | KeyCode::Left => self.deplacer_dans_treemap(-1),
+            KeyCode::Home => self.deplacer_dans_treemap(isize::MIN),
+            KeyCode::End => self.deplacer_dans_treemap(isize::MAX),
+            KeyCode::Enter => self.explorateur.ouvrir_selection(),
+            KeyCode::Backspace => self.explorateur.remonter(),
+            KeyCode::Char('c') => self.couleur_treemap = self.couleur_treemap.suivante(),
+            KeyCode::Char('d') => self.explorateur.basculer_details(),
             KeyCode::Char(' ') => self.basculer_panier(),
             KeyCode::Char('x') => self.demander_commande(),
             _ => return false,
@@ -983,7 +1031,7 @@ impl App {
                 let premier = cache.emplacements.first()?;
                 Some((&cache.regle, premier.chemin.clone(), cache.taille()))
             }
-            Onglet::Explorer => {
+            Onglet::Explorer | Onglet::Treemap => {
                 let ligne = self.explorateur.ligne_selectionnee()?;
                 let candidat = self.explorateur.candidat(ligne)?;
                 let correspondance = self.regles.pour(&candidat.chemin)?;
@@ -1103,7 +1151,10 @@ impl App {
     /// Met à jour l'état selon l'action de la souris.
     pub fn gerer_souris(&mut self, souris: MouseEvent) {
         let cible = self.zones.cible_en(souris.column, souris.row);
-        let sur_contenu = matches!(cible, Some(Cible::Contenu | Cible::Ligne(_)));
+        let sur_contenu = matches!(
+            cible,
+            Some(Cible::Contenu | Cible::Ligne(_) | Cible::Bloc(_))
+        );
 
         match souris.kind {
             MouseEventKind::Down(MouseButton::Left) => {
@@ -1112,7 +1163,9 @@ impl App {
                 }
             }
             // Clic droit dans l'Explorateur : remonter d'un niveau.
-            MouseEventKind::Down(MouseButton::Right) if sur_contenu && self.explorateur_actif() => {
+            MouseEventKind::Down(MouseButton::Right)
+                if sur_contenu && (self.explorateur_actif() || self.treemap_actif()) =>
+            {
                 self.explorateur.remonter();
             }
             // Dans l'Explorateur, la molette déplace la sélection.
@@ -1244,6 +1297,15 @@ impl App {
                 _ => self.explorateur.selectionner(ligne),
             },
             Cible::Fil(profondeur) => self.explorateur.aller_a(profondeur),
+            // Un clic sur un bloc entre dans le dossier (maquette 3) ; un
+            // fichier est seulement choisi.
+            Cible::Bloc(ligne) => {
+                self.explorateur.selectionner(ligne);
+                self.explorateur.ouvrir_selection();
+            }
+            Cible::Action(Action::CouleurTreemap) => {
+                self.couleur_treemap = self.couleur_treemap.suivante();
+            }
             Cible::Colonne(tri) => self.explorateur.trier_par(tri),
             Cible::Case(ligne) => match self.onglet_actif {
                 Onglet::GrosFichiers => {

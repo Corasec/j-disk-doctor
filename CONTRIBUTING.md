@@ -101,6 +101,7 @@ src/
     ├── vue_corbeille.rs vue corbeille et sa confirmation
     ├── vue_commande.rs  confirmation et bilan d'une commande officielle
     ├── curseur.rs     sélection et défilement communs aux listes
+    ├── treemap.rs, vue_treemap.rs  disposition des blocs (calcul pur), onglet Treemap
     ├── gros_fichiers.rs, vue_gros_fichiers.rs  onglet Gros fichiers (état, dessin)
     ├── onglet_caches.rs, vue_caches.rs          onglet Caches (état, dessin)
     ├── vue_journal.rs onglet Journal

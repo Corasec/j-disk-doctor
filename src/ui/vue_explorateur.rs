@@ -329,7 +329,7 @@ fn cellules(
 }
 
 /// Le fil d'Ariane (`Partitions › / › home › anna`) et le bouton du mode.
-fn dessiner_fil(
+pub(super) fn dessiner_fil(
     frame: &mut Frame,
     zone: Rect,
     ex: &Explorateur,

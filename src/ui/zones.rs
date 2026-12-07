@@ -27,6 +27,8 @@ pub enum Cible {
     Colonne(Tri),
     /// La case `[ ]` d'une ligne du tableau : ajouter ou retirer du panier.
     Case(usize),
+    /// Un bloc de la treemap : la ligne de l'Explorateur qu'il représente.
+    Bloc(usize),
     /// Une ligne de la fenêtre du panier.
     LignePanier(usize),
     /// Une ligne de la vue corbeille.
@@ -62,6 +64,8 @@ pub enum Action {
     BasculerPanier,
     /// Proposer de lancer la commande officielle de l'élément choisi.
     LancerCommande,
+    /// Changer ce que dit la couleur des blocs de la treemap.
+    CouleurTreemap,
     ConfirmerCommande,
     AnnulerCommande,
     OuvrirPanier,

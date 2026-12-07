@@ -108,6 +108,20 @@ pub fn nom_affichable(nom: &str) -> String {
         .collect()
 }
 
+/// La part de `partie` dans `total`, en pourcentage arrondi (sans le signe
+/// `%`). Une part non nulle mais qui s'arrondirait à 0 s'écrit `< 1`.
+pub fn pourcentage(partie: u64, total: u64) -> String {
+    if total == 0 {
+        return "—".into();
+    }
+    let valeur = (partie as f64 * 100.0 / total as f64).round() as u64;
+    if valeur == 0 && partie > 0 {
+        "< 1".into()
+    } else {
+        nombre(valeur)
+    }
+}
+
 /// L'heure actuelle en secondes depuis le 1er janvier 1970.
 pub fn maintenant() -> i64 {
     std::time::SystemTime::now()
@@ -128,6 +142,14 @@ fn decimal(valeur: f64, chiffres_apres_virgule: usize) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn un_pourcentage_minuscule_ne_s_affiche_pas_zero() {
+        assert_eq!(pourcentage(1, 3), "33");
+        assert_eq!(pourcentage(1, 1_000), "< 1");
+        assert_eq!(pourcentage(0, 10), "0");
+        assert_eq!(pourcentage(5, 0), "—");
+    }
+
     use super::*;
 
     #[test]
