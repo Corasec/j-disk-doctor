@@ -19,7 +19,7 @@ Application terminal (Rust + Ratatui, pilotable à la souris) pour **comprendre,
 
 ## État
 
-🟡 **Jalon M1 en cours.** Le squelette est en place : `jdd` ouvre une interface vide avec ses onglets. Stack : **Rust + Ratatui**.
+🟡 **Jalon M1 en cours.** `jdd` ouvre l'interface (onglets, souris, aide) ; `jdd scan` parcourt le disque et affiche un résumé. Stack : **Rust + Ratatui**.
 
 ## Installation rapide
 

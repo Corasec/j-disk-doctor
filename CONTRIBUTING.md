@@ -2,7 +2,7 @@
 
 Ce guide explique comment installer l'environnement de développement, compiler, tester et proposer des changements.
 
-> **État actuel :** squelette en place. `jdd` ouvre une interface vide avec les onglets, et `jdd scan` n'est pas encore implémenté. Voir le [backlog](docs/BACKLOG.md).
+> **État actuel :** `jdd` ouvre l'interface (onglets, souris, aide). `jdd scan [chemin]` parcourt le disque et affiche un résumé ; l'index n'est pas encore enregistré. Voir le [backlog](docs/BACKLOG.md).
 
 ## Comprendre le projet d'abord
 
@@ -60,7 +60,13 @@ src/
 ├── lib.rs         déclare les modules (utilisables aussi par les tests de tests/)
 ├── cli.rs         ligne de commande (clap) : `jdd`, `jdd scan [--privileged]`
 ├── risque.rs      niveaux de risque (● régén., ▲ vérif., ■ protégé), sans dépendance à l'interface
+├── format.rs      tailles, nombres et durées à la française
 ├── scan/          scanner du disque
+│   ├── montages.rs    table des montages : quelles partitions scanner (D-20)
+│   ├── parcours.rs    parcours parallèle, lecture seule (D-19)
+│   ├── arbre.rs       résultat en mémoire : dossiers, totaux, gros fichiers
+│   ├── progression.rs compteurs partagés pendant le scan
+│   └── resume.rs      résumé affiché par `jdd scan`
 └── ui/            interface terminal (Ratatui)
     ├── onglet.rs  liste des onglets, touches associées
     ├── app.rs     état de l'interface, réaction au clavier et à la souris (testable sans terminal)
@@ -80,7 +86,8 @@ Principe : l'**état** (`app.rs`) est séparé du **dessin** (`vue.rs`). Le comp
 | Commande | Rôle |
 |---|---|
 | `jdd` | Ouvre l'interface terminal (toujours en utilisateur normal) |
-| `jdd scan` | Scanne le disque sans interface |
+| `jdd scan` | Scanne toutes les partitions locales sans interface et affiche un résumé |
+| `jdd scan <chemin>` | Scanne un seul dossier, sans franchir de point de montage |
 | `sudo jdd scan --privileged` | Scanne aussi les zones réservées à root (`/var/lib/docker`, `/var/log`…), **en lecture seule**. L'index produit est rendu à l'utilisateur. |
 
 L'interface ne doit **jamais** être lancée en root (décision D-11).
@@ -105,6 +112,15 @@ Les tests doivent être **clairs** : on doit comprendre ce qui est vérifié rie
 - **Priorité** : les comportements de sécurité (panier, corbeille, chemins protégés, dépôts git non poussés, revérification avant action) sont couverts avant tout le reste.
 
 Une tâche de code n'est terminée qu'avec ses tests.
+
+### Vérifier l'exactitude du scanner
+
+Les totaux de `jdd scan` doivent être identiques à ceux de GNU `du` (version 9 ou plus) sur une partition :
+
+```bash
+du -sxB1 /usr     # taille sur disque, en octets
+du -sxb /usr      # taille apparente (les dossiers comptent pour 0)
+```
 
 ## Règle de sécurité pour le développement
 

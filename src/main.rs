@@ -13,6 +13,6 @@ fn main() -> anyhow::Result<()> {
     // à l'`enum Commande` sans la gérer ici, le programme ne compile plus.
     match cli.commande {
         None => ui::lancer(),
-        Some(Commande::Scan { privilegie }) => scan::lancer(privilegie),
+        Some(Commande::Scan { chemin, privilegie }) => scan::lancer(chemin, privilegie),
     }
 }
