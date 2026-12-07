@@ -34,6 +34,14 @@ const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
                 "changer le tri : taille, nom, fichiers, récent (ou clic sur l'en-tête)",
             ),
             ("d", "mode détaillé / épuré (ou clic sur [Détails])"),
+            (
+                "o",
+                "ouvrir avec l'application par défaut (aussi : Gros fichiers, Doublons)",
+            ),
+            (
+                "O",
+                "montrer dans son dossier, dans le gestionnaire de fichiers",
+            ),
         ],
     ),
     (
@@ -67,6 +75,10 @@ const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
                 "sur une copie (ou double-clic) : la garder (★) à la place",
             ),
             ("Espace", "une copie, ou toutes celles du groupe, au panier"),
+            (
+                "o, O",
+                "ouvrir la copie pour la vérifier, ou montrer son dossier",
+            ),
             ("Échap", "annuler la recherche en cours"),
         ],
     ),

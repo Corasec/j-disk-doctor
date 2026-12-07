@@ -71,6 +71,10 @@ pub enum Action {
     AnnulerDoublons,
     /// Garder la copie choisie à la place de l'exemplaire actuel.
     GarderCopie,
+    /// Ouvrir l'élément choisi avec l'application par défaut.
+    OuvrirAppli,
+    /// Montrer l'élément choisi dans son dossier.
+    OuvrirDossier,
     ConfirmerCommande,
     AnnulerCommande,
     OuvrirPanier,

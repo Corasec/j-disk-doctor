@@ -309,7 +309,7 @@ fn date_locale() -> String {
 /// Encode les octets d'un chemin « à la manière d'une URL » : lettres,
 /// chiffres, `-_.~` et `/` tels quels, tout le reste en `%XX`. Les noms non
 /// UTF-8, les espaces et les retours à la ligne passent ainsi sans ambiguïté.
-fn encoder(octets: &[u8]) -> String {
+pub(crate) fn encoder(octets: &[u8]) -> String {
     let mut sortie = String::with_capacity(octets.len());
     for &o in octets {
         if o.is_ascii_alphanumeric() || b"-_.~/".contains(&o) {

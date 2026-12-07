@@ -296,3 +296,33 @@ fn un_clic_sur_la_case_d_un_cache_le_retire_s_il_y_est() {
 
     assert!(banc.app.panier.is_empty());
 }
+
+#[test]
+fn o_ouvre_le_gros_fichier_choisi() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut banc = banc();
+    let bin = TempDir::new().unwrap();
+    let trace = bin.path().join("trace");
+    let faux = bin.path().join("xdg-open");
+    fs::write(
+        &faux,
+        format!("#!/bin/sh\nprintf '%s\\n' \"$1\" > '{}'\n", trace.display()),
+    )
+    .unwrap();
+    fs::set_permissions(&faux, fs::Permissions::from_mode(0o755)).unwrap();
+    banc.app.chemins_programmes = Some(bin.path().as_os_str().to_os_string());
+    banc.app.session_graphique = true;
+    touche(&mut banc.app, KeyCode::Char('3'));
+
+    touche(&mut banc.app, KeyCode::Char('o'));
+
+    let debut = std::time::Instant::now();
+    while !fs::read_to_string(&trace).is_ok_and(|t| t.ends_with('\n')) {
+        assert!(debut.elapsed().as_secs() < 10, "xdg-open n'a pas été lancé");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(
+        fs::read_to_string(&trace).unwrap().trim_end(),
+        banc.chemin("Videos/film.mkv").to_string_lossy()
+    );
+}

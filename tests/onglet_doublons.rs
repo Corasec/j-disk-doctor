@@ -304,3 +304,117 @@ fn un_nouveau_scan_efface_les_resultats_perimes() {
     assert!(!banc.app.doublons.faite);
     assert!(banc.app.doublons.groupes.is_empty());
 }
+
+// --- Ouvrir une copie pour la vérifier (E7-8) ------------------------------------------
+
+/// De faux `xdg-open` et `dbus-send` qui notent leurs arguments dans
+/// `trace` : aucune vraie application ne s'ouvre.
+fn faux_ouvreurs(banc: &mut Banc, dossier: &Path) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let trace = dossier.join("trace");
+    for programme in ["xdg-open", "dbus-send"] {
+        let chemin = dossier.join(programme);
+        fs::write(
+            &chemin,
+            format!(
+                "#!/bin/sh\nprintf '{programme}' >> '{t}'\nfor a in \"$@\"; do printf ' %s' \"$a\" >> '{t}'; done\necho >> '{t}'\n",
+                t = trace.display()
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&chemin, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    banc.app.chemins_programmes = Some(dossier.as_os_str().to_os_string());
+    banc.app.session_graphique = true;
+    trace
+}
+
+/// Attend que le faux programme ait écrit sa ligne.
+fn lire_trace(trace: &Path) -> String {
+    let debut = Instant::now();
+    loop {
+        if let Ok(texte) = fs::read_to_string(trace)
+            && texte.ends_with('\n')
+        {
+            return texte;
+        }
+        assert!(
+            debut.elapsed() < Duration::from_secs(10),
+            "rien n'a été lancé"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn o_ouvre_la_copie_choisie_avec_l_application_par_defaut() {
+    let mut banc = banc();
+    let bin = TempDir::new().unwrap();
+    let trace = faux_ouvreurs(&mut banc, bin.path());
+    chercher(&mut banc);
+    touche(&mut banc.app, KeyCode::Right);
+    touche(&mut banc.app, KeyCode::Down);
+    touche(&mut banc.app, KeyCode::Down); // une copie à supprimer
+    let copie = match banc.app.doublons.selection().unwrap() {
+        j_disk_doctor::ui::onglet_doublons::LigneDoublons::Copie(g, c) => {
+            banc.app.doublons.groupes[g].copies[c].chemin.clone()
+        }
+        autre => panic!("{autre:?}"),
+    };
+
+    touche(&mut banc.app, KeyCode::Char('o'));
+
+    assert_eq!(
+        lire_trace(&trace),
+        format!("xdg-open {}\n", copie.display())
+    );
+    assert!(
+        banc.app
+            .message
+            .as_deref()
+            .unwrap()
+            .starts_with("Ouverture")
+    );
+    assert!(copie.exists(), "ouvrir ne modifie rien");
+    assert!(banc.app.panier.is_empty());
+}
+
+#[test]
+fn maj_o_montre_l_exemplaire_garde_dans_son_dossier() {
+    let mut banc = banc();
+    let bin = TempDir::new().unwrap();
+    let trace = faux_ouvreurs(&mut banc, bin.path());
+    chercher(&mut banc);
+
+    // Sur la ligne du groupe : c'est l'exemplaire gardé qui est montré.
+    touche(&mut banc.app, KeyCode::Char('O'));
+
+    let ligne = lire_trace(&trace);
+    assert!(ligne.starts_with("dbus-send "), "{ligne}");
+    assert!(
+        ligne.contains("org.freedesktop.FileManager1.ShowItems"),
+        "{ligne}"
+    );
+    assert!(ligne.contains("/Images/photo.raw"), "{ligne}");
+}
+
+#[test]
+fn sans_session_graphique_rien_ne_s_ouvre_et_l_outil_le_dit() {
+    let mut banc = banc();
+    let bin = TempDir::new().unwrap();
+    let trace = faux_ouvreurs(&mut banc, bin.path());
+    banc.app.session_graphique = false;
+    chercher(&mut banc);
+
+    touche(&mut banc.app, KeyCode::Char('o'));
+
+    assert!(
+        banc.app
+            .message
+            .as_deref()
+            .unwrap()
+            .contains("pas de session graphique")
+    );
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(!trace.exists());
+}

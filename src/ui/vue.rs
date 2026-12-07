@@ -475,9 +475,11 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
             ("Espace", "panier".to_string(), Action::BasculerPanier),
             (
                 "Entrée",
-                "déplier / garder cette copie".to_string(),
+                "déplier / garder".to_string(),
                 Action::GarderCopie,
             ),
+            ("o", "ouvrir".to_string(), Action::OuvrirAppli),
+            ("O", "dossier".to_string(), Action::OuvrirDossier),
             ("d", mode.to_string(), Action::Details),
         ]);
     }
@@ -488,6 +490,8 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
             ("f", "taille".to_string(), Action::FiltreTaille),
             ("a", "âge".to_string(), Action::FiltreAge),
             ("s", "tri".to_string(), Action::TriGros),
+            ("o", "ouvrir".to_string(), Action::OuvrirAppli),
+            ("O", "dossier".to_string(), Action::OuvrirDossier),
         ]);
     }
     if app.caches_actif() {

@@ -14,6 +14,7 @@ pub mod doublons;
 pub mod format;
 pub mod index;
 pub mod journal;
+pub mod ouvrir;
 pub mod panier;
 pub mod regles;
 pub mod risque;
