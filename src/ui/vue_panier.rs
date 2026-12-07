@@ -11,6 +11,7 @@ use ratatui::widgets::{Block, Clear, Paragraph, Wrap};
 
 use super::app::{App, Fenetre};
 use super::vue::ligne_cliquable;
+use super::vue_commande;
 use super::vue_corbeille;
 use super::vue_explorateur::ajuster;
 use super::zones::{Action, Cible, Zones};
@@ -84,6 +85,28 @@ pub fn dessiner_fenetre(frame: &mut Frame, ecran: Rect, app: &App, zones: &mut Z
         Some(Fenetre::Liberation(liberation)) => {
             if let Some(interieur) = cadre(frame, centrer(ecran, 96, 80), " Espace libéré ") {
                 dessiner_liberation(frame, interieur, app, liberation, zones);
+            }
+        }
+        Some(Fenetre::ConfirmerCommande {
+            demande,
+            confirmer_choisi,
+        }) => {
+            if let Some(interieur) =
+                cadre(frame, centrer_fixe(ecran, 80, 15), " Commande officielle ")
+            {
+                vue_commande::dessiner_confirmation(
+                    frame,
+                    interieur,
+                    app,
+                    demande,
+                    *confirmer_choisi,
+                    zones,
+                );
+            }
+        }
+        Some(Fenetre::BilanCommande(bilan)) => {
+            if let Some(interieur) = cadre(frame, centrer_fixe(ecran, 80, 13), " Compte rendu ") {
+                vue_commande::dessiner_bilan(frame, interieur, app, bilan, zones);
             }
         }
         None => {}

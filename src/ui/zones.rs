@@ -60,6 +60,10 @@ pub enum Action {
     TriGros,
     /// Ajouter au panier la ligne sélectionnée, ou l'en retirer.
     BasculerPanier,
+    /// Proposer de lancer la commande officielle de l'élément choisi.
+    LancerCommande,
+    ConfirmerCommande,
+    AnnulerCommande,
     OuvrirPanier,
     FermerPanier,
     /// Retirer du panier l'élément sélectionné dans sa fenêtre.

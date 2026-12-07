@@ -112,6 +112,10 @@ pub struct Regle {
     pub commande: Vec<String>,
     /// Programmes à fermer avant d'agir.
     pub fermer_avant: Vec<String>,
+    /// Règle fournie avec l'outil (intégrée au binaire) ? Seules celles-ci
+    /// peuvent lancer leur commande depuis l'outil ; celle d'une règle de
+    /// l'utilisateur est seulement affichée, à copier (D-13).
+    pub integree: bool,
 }
 
 /// Une règle qui couvre un chemin.
@@ -143,8 +147,11 @@ impl Regles {
         for (nom, texte) in INTEGREES {
             // Une règle fournie invalide est un bogue, détecté par les tests
             // (`les_regles_integrees_sont_toutes_valides`).
-            let lues = analyser(texte, nom, env)
+            let mut lues = analyser(texte, nom, env)
                 .unwrap_or_else(|erreur| panic!("règle intégrée invalide : {erreur}"));
+            for regle in &mut lues {
+                regle.integree = true;
+            }
             regles.ajouter(lues);
         }
         regles
@@ -284,6 +291,9 @@ pub fn analyser(texte: &str, source: &str, env: &Environnement) -> Result<Vec<Re
             methode: ecrite.methode,
             commande: ecrite.commande,
             fermer_avant: ecrite.fermer_avant,
+            // Une règle lue depuis un texte est d'abord « de l'utilisateur » ;
+            // `Regles::integrees` marque les siennes.
+            integree: false,
         });
     }
     Ok(regles)
@@ -718,6 +728,28 @@ c_est_quoi = "x"
             assert_eq!(regle.methode, Methode::Commande, "{chemin}");
             assert!(regle.commande.iter().any(|a| a == programme), "{chemin}");
         }
+    }
+
+    #[test]
+    fn une_regle_personnelle_n_est_jamais_integree_meme_si_elle_remplace_une_fournie() {
+        let mut r = Regles::integrees(&env());
+        assert!(r.iter().all(|regle| regle.integree));
+        let imitation = r#"
+[[regle]]
+id = "apt-paquets"
+nom = "Paquets téléchargés par apt"
+famille = "Système"
+chemins = ["/var/cache/apt/archives"]
+risque = "regenerable"
+c_est_quoi = "x"
+methode = "commande"
+commande = ["sudo", "autre-chose"]
+"#;
+
+        r.ajouter(analyser(imitation, "perso.toml", &env()).unwrap());
+
+        let apt = r.iter().find(|regle| regle.id == "apt-paquets").unwrap();
+        assert!(!apt.integree);
     }
 
     #[test]

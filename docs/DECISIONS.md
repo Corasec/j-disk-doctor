@@ -12,7 +12,8 @@ Format : chaque décision a un statut **🟡 ouverte** ou **✅ prise**, les opt
 | D-04 | Suppression : **panier + corbeille par défaut** ; jamais de suppression directe | 2026-12-04 |
 | D-05 | Le module Snapshot & Migration est **reporté** après les modules de nettoyage | 2026-12-04 |
 | D-10 | Stack : **Rust + Ratatui**, interface terminal (TUI) pilotable à la souris (voir détail) | 2026-12-07 |
-| D-11 | Droits : appli en **utilisateur** ; seule la sous-commande de scan peut tourner en `sudo`, en lecture seule (voir détail) | 2026-12-07 |
+| D-11 | Droits : appli en **utilisateur** ; seule la sous-commande de scan peut tourner en `sudo`, en lecture seule ; une commande officielle lancée par l'utilisateur peut contenir `sudo`, qui demande lui-même le mot de passe (voir détail) | 2026-12-07 |
+| D-13 | Actions sudo (apt, journald, snap…) : commande **affichée**, et pour les règles fournies **lançable depuis l'outil** dans le terminal, interface en pause (voir détail) | 2026-12-07 |
 | D-19 | Parcours du disque **maison, en parallèle avec `rayon`** (voir détail) | 2026-12-07 |
 | D-20 | Partitions scannées : **toutes les partitions locales de vrais disques**, rien d'autre (voir détail) | 2026-12-07 |
 | D-21 | Index « **ce qui compte** » : tous les dossiers, fichiers ≥ 1 Mo un par un, petits fichiers résumés par dossier (voir détail) | 2026-12-07 |
@@ -42,8 +43,16 @@ Conséquences : pas de serveur web ni de port à protéger. Il faut prévoir tô
 ### D-11 · Droits pour scanner tout le disque — détail
 Certaines zones (`/var/lib/docker`, `/root`, `/var/log`…) ne sont lisibles qu'en root.
 - **A. ✅** L'appli (interface, panier, suppressions) tourne en utilisateur. Les zones illisibles sont signalées. Seule une sous-commande de scan (ex. `jdd scan --privileged`) peut être lancée via `sudo`, en lecture seule. Elle écrit l'index, puis rend le fichier à l'utilisateur (`chown`). L'interface n'est jamais lancée en root.
+  Précision (2026-12-07, D-13) : une commande officielle confirmée par l'utilisateur peut commencer par `sudo`. Seul ce processus enfant devient root, le temps de la commande ; `sudo` demande lui-même le mot de passe, l'interface ne le voit pas et ne change jamais de droits.
 - B. Toute l'appli en root : simple mais dangereux.
 - C. Helper privilégié via polkit/pkexec pour des opérations précises.
+
+### D-13 · Actions nécessitant sudo — détail
+**Choix** (2026-12-07) : A **et** lancement depuis l'outil.
+- La fiche affiche la commande officielle (A).
+- Pour une règle **fournie**, `x` propose de la lancer : confirmation (« Annuler » par défaut, « définitif »), puis l'interface se met en pause et rend le terminal ; `sudo` y demande le mot de passe. Au retour : espace gagné mesuré sur la partition, ligne « commande » au journal, proposition de rescanner.
+- La commande d'une règle de l'utilisateur reste seulement à copier (S-15).
+- Écarté : `pkexec` (fenêtre graphique, absente en SSH ou sans agent polkit, contraire à D-23).
 
 ### D-19 · Parcours du disque — détail
 Parcours écrit pour le projet et réparti sur tous les cœurs avec `rayon`. Il ne suit jamais les liens symboliques et ne franchit jamais un point de montage : c'est l'orchestrateur qui choisit les racines à scanner (D-20). Un fichier à plusieurs noms (lien physique) n'est compté qu'une fois, grâce à la paire (périphérique, inode). Un dossier illisible est noté, puis le parcours continue ; un fichier disparu pendant le scan est ignoré.
@@ -104,15 +113,6 @@ Compatible avec la corbeille du bureau (fichiers `.trashinfo`), donc restaurable
 - Champs : `id`, `nom`, `famille`, `chemins` (`~`, variables XDG, motifs `*`), `risque`, `c_est_quoi`, `on_perd`, `recuperer`, `methode` (`corbeille` | `commande` | `desinstaller`), `commande` (liste d'arguments, S-10), `fermer_avant`.
 - Plusieurs règles sur un même chemin : la plus précise gagne ; `protege` l'emporte toujours (S-6).
 
-## 🟡 Ouvertes
-
-### D-26 · Où afficher les Applications
-La barre des 9 onglets occupe déjà 98 colonnes sur 100. Onglet dédié (en raccourcissant les libellés), sous-vue de l'onglet Dev, ou colonne « Appli » dans l'Explorateur ? À trancher en attaquant E10.
-
-### D-13 · Actions nécessitant sudo (apt, journald, snap, Docker système)
-- **A.** Afficher les commandes à copier *(recommandée en V1)*
-- B. Exécution via `pkexec` avec demande de mot de passe
-
 ### D-14 · Doublons — détail
 **Choix** (2026-12-07) :
 - Recherche en entonnoir : taille exacte → identité (liens physiques fusionnés, E7-2) → hash partiel (début, milieu, fin) → hash complet **xxh3 128 bits**.
@@ -121,6 +121,11 @@ La barre des 9 onglets occupe déjà 98 colonnes sur 100. Onglet dédié (en rac
 - Exemplaire gardé proposé : copie protégée d'abord, puis dossier de référence (Photos, Documents, Musique) avant Téléchargements / temporaires / caches, puis chemin le plus court ou copie la plus ancienne. L'utilisateur peut en choisir un autre.
 - Exclus : fichiers vides, liens symboliques, dossiers système, snap/flatpak, objets `.git`, caches et `node_modules` (traités par l'onglet Caches).
 - Écartées : BLAKE3 partout (bon choix aussi, mais la comparaison octet par octet rend déjà la recherche sûre), sha256 (plus lent sans gain).
+
+## 🟡 Ouvertes
+
+### D-26 · Où afficher les Applications
+La barre des 9 onglets occupe déjà 98 colonnes sur 100. Onglet dédié (en raccourcissant les libellés), sous-vue de l'onglet Dev, ou colonne « Appli » dans l'Explorateur ? À trancher en attaquant E10.
 
 ### D-15 · Dossiers de projets à cartographier
 `~/projets-dev` par défaut. Faut-il aussi détecter automatiquement tous les dépôts git du disque (`~/Dev`, `~/Downloads`…) ?

@@ -21,6 +21,7 @@ mod tache_scan;
 mod theme;
 mod vue;
 mod vue_caches;
+mod vue_commande;
 mod vue_corbeille;
 mod vue_explorateur;
 mod vue_gros_fichiers;
@@ -34,7 +35,7 @@ pub use theme::Palette;
 pub use vue::dessiner;
 pub use zones::{Action, Cible, Zones};
 
-use std::io::stdout;
+use std::io::{BufRead, Write, stdout};
 use std::time::Duration;
 
 use ratatui::DefaultTerminal;
@@ -42,6 +43,11 @@ use ratatui::crossterm::event::{
     self, DisableMouseCapture, EnableMouseCapture, Event, KeyEventKind,
 };
 use ratatui::crossterm::execute;
+use ratatui::crossterm::terminal::{
+    EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
+};
+
+use crate::commande::{self, Demande};
 
 /// Ouvre l'interface et la fait tourner jusqu'à ce que l'utilisateur quitte.
 pub fn lancer() -> anyhow::Result<()> {
@@ -93,6 +99,12 @@ fn proteger_souris_en_cas_de_plantage() {
 /// Boucle principale : dessiner, attendre un événement (ou un délai), mettre à jour.
 fn boucle(terminal: &mut DefaultTerminal, app: &mut App) -> anyhow::Result<()> {
     while !app.doit_quitter {
+        // Une commande confirmée : l'interface s'efface le temps qu'elle tourne.
+        if let Some(demande) = app.commande_a_lancer.take() {
+            let bilan = lancer_hors_interface(terminal, &demande)?;
+            app.commande_terminee(bilan);
+            continue;
+        }
         app.verifier_scan();
         terminal.draw(|frame| dessiner(frame, app))?;
 
@@ -118,6 +130,40 @@ fn boucle(terminal: &mut DefaultTerminal, app: &mut App) -> anyhow::Result<()> {
         }
     }
     Ok(())
+}
+
+/// Rend le terminal à la commande (écran normal, clavier normal, sans
+/// souris), la lance, attend Entrée, puis remet l'interface.
+///
+/// `sudo` peut ainsi demander le mot de passe lui-même, et l'utilisateur voit
+/// tout ce que la commande affiche.
+fn lancer_hors_interface(
+    terminal: &mut DefaultTerminal,
+    demande: &Demande,
+) -> anyhow::Result<commande::Bilan> {
+    execute!(stdout(), DisableMouseCapture, LeaveAlternateScreen)?;
+    disable_raw_mode()?;
+
+    println!("\nJ Disk Doctor · commande officielle : {}", demande.nom);
+    println!("$ {}\n", demande.texte());
+    if demande.avec_sudo() {
+        println!("(sudo demande votre mot de passe ; J Disk Doctor ne le voit pas.)\n");
+    }
+    let bilan = commande::executer(demande);
+    match bilan.raison_echec() {
+        None => println!("\nTerminé."),
+        Some(raison) => println!("\n{raison}."),
+    }
+    print!("Entrée pour revenir à J Disk Doctor… ");
+    let _ = stdout().flush();
+    // Une erreur de lecture (entrée fermée) ne doit pas empêcher de revenir.
+    let _ = std::io::stdin().lock().read_line(&mut String::new());
+
+    // Retour à l'interface : plein écran, clavier brut, souris, écran redessiné.
+    enable_raw_mode()?;
+    execute!(stdout(), EnterAlternateScreen, EnableMouseCapture)?;
+    terminal.clear()?;
+    Ok(bilan)
 }
 
 #[cfg(test)]

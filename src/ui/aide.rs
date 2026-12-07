@@ -55,6 +55,7 @@ const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
             ),
             ("s", "gros fichiers : ordre (taille, âge, nom)"),
             ("Espace", "caches : tous les dossiers du cache au panier"),
+            ("x", "lancer la commande officielle (après confirmation)"),
         ],
     ),
     (

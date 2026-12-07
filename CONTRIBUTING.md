@@ -61,6 +61,7 @@ src/
 ├── cli.rs         ligne de commande (clap) : `jdd`, `jdd scan [--privileged]`
 ├── risque.rs      niveaux de risque (● régén., ▲ vérif., ■ protégé), sans dépendance à l'interface
 ├── format.rs      tailles, nombres et durées à la française
+├── commande.rs    commande officielle d'une règle : vérification, lancement sans shell, espace gagné
 ├── types.rs       nature d'un fichier d'après son extension (vidéo, archive, image disque…)
 ├── caches.rs      caches présents : règles régénérables retrouvées dans l'index
 ├── journal.rs     journal des actions (journal.sqlite, privé), une ligne par élément traité
@@ -98,6 +99,7 @@ src/
     ├── vue_explorateur.rs  dessin de l'Explorateur : fil d'Ariane, tableau, fiche
     ├── vue_panier.rs  fenêtres du panier, de confirmation, du compte rendu et de « libérer »
     ├── vue_corbeille.rs vue corbeille et sa confirmation
+    ├── vue_commande.rs  confirmation et bilan d'une commande officielle
     ├── curseur.rs     sélection et défilement communs aux listes
     ├── gros_fichiers.rs, vue_gros_fichiers.rs  onglet Gros fichiers (état, dessin)
     ├── onglet_caches.rs, vue_caches.rs          onglet Caches (état, dessin)
