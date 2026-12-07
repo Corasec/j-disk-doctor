@@ -404,6 +404,12 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
                 ("Entrée", "valider"),
                 ("Échap", "revenir à la corbeille"),
             ],
+            Fenetre::ConfirmerCommande { .. } => &[
+                ("Tab", "changer de bouton"),
+                ("Entrée", "valider"),
+                ("Échap", "annuler"),
+            ],
+            Fenetre::BilanCommande(_) => &[("r", "rescanner"), ("Entrée", "fermer")],
         };
         for (i, (touche, description)) in touches.iter().enumerate() {
             if i > 0 {
@@ -444,6 +450,13 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
     }
     if app.caches_actif() {
         actions.push(("Espace", "panier".to_string(), Action::BasculerPanier));
+    }
+    if (explorateur || app.caches_actif()) && app.a_une_commande() {
+        actions.push((
+            "x",
+            "lancer la commande…".to_string(),
+            Action::LancerCommande,
+        ));
     }
     let explorateur = explorateur || app.gros_actif() || app.caches_actif();
     if app.scan.is_some() {

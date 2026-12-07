@@ -7,6 +7,7 @@ use ratatui::crossterm::event::{
     KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
 
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -17,6 +18,7 @@ use super::onglet_caches::{self, OngletCaches};
 use super::tache_scan::TacheScan;
 use super::theme::Palette;
 use super::zones::{Action, Cible, Zones};
+use crate::commande::{self, Demande};
 use crate::corbeille::Contexte;
 use crate::corbeille::contenu::{self, EntreeCorbeille};
 use crate::corbeille::execution::{self, CompteRendu, Liberation};
@@ -76,6 +78,12 @@ pub struct App {
     pub contexte_corbeille: Option<Contexte>,
     /// Ligne sélectionnée dans la fenêtre du panier.
     pub selection_panier: usize,
+    /// Commande confirmée, à lancer par la boucle principale : elle seule
+    /// peut mettre l'interface en pause pour rendre le terminal à la commande.
+    pub commande_a_lancer: Option<Demande>,
+    /// Où chercher les programmes des commandes ; `None` : la variable `PATH`.
+    /// Les tests y mettent un dossier jetable.
+    pub chemins_programmes: Option<OsString>,
     /// Les dernières lignes du journal, lues à l'ouverture de l'onglet Journal.
     pub journal: Vec<journal::Entree>,
     /// Le dernier clic (sa cible et son heure), pour reconnaître un double-clic.
@@ -111,6 +119,13 @@ pub enum Fenetre {
         tout: bool,
         confirmer_choisi: bool,
     },
+    /// « Lancer la commande officielle ? » (E3-7).
+    ConfirmerCommande {
+        demande: Demande,
+        confirmer_choisi: bool,
+    },
+    /// Ce qu'a donné la commande : réussite, espace mesuré.
+    BilanCommande(commande::Bilan),
 }
 
 /// La vue corbeille : son contenu, lu à l'ouverture, et la ligne choisie.
@@ -158,6 +173,8 @@ impl Default for App {
             fenetre: None,
             contexte_corbeille: None,
             selection_panier: 0,
+            commande_a_lancer: None,
+            chemins_programmes: None,
             journal: Vec::new(),
             dernier_clic: None,
         }
@@ -374,6 +391,7 @@ impl App {
             KeyCode::Char('s') => ex.trier_par(ex.tri.suivant()),
             KeyCode::Char('d') => ex.basculer_details(),
             KeyCode::Char(' ') => self.basculer_panier(),
+            KeyCode::Char('x') => self.demander_commande(),
             _ => return false,
         }
         true
@@ -412,6 +430,7 @@ impl App {
             KeyCode::Home => c.aller(0),
             KeyCode::End => c.aller(usize::MAX),
             KeyCode::Char(' ') => self.basculer_cache(),
+            KeyCode::Char('x') => self.demander_commande(),
             _ => return false,
         }
         true
@@ -473,6 +492,25 @@ impl App {
                 }
                 KeyCode::Enter if *confirmer_choisi => self.supprimer_de_la_corbeille(),
                 KeyCode::Enter | KeyCode::Esc => self.annuler_suppression(),
+                _ => {}
+            },
+            Some(Fenetre::ConfirmerCommande {
+                confirmer_choisi, ..
+            }) => match code {
+                // Comme partout : « Annuler » est choisi au départ.
+                KeyCode::Tab | KeyCode::BackTab | KeyCode::Left | KeyCode::Right => {
+                    *confirmer_choisi = !*confirmer_choisi;
+                }
+                KeyCode::Enter if *confirmer_choisi => self.confirmer_commande(),
+                KeyCode::Enter | KeyCode::Esc => self.fenetre = None,
+                _ => {}
+            },
+            Some(Fenetre::BilanCommande(_)) => match code {
+                KeyCode::Char('r') => {
+                    self.fenetre = None;
+                    self.lancer_scan();
+                }
+                KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q') => self.fenetre = None,
                 _ => {}
             },
             None => {}
@@ -935,6 +973,89 @@ impl App {
         self.relire_journal();
     }
 
+    /// La règle de l'élément choisi, avec le dossier concerné et sa taille au
+    /// dernier scan : le cache choisi (onglet Caches) ou la ligne choisie
+    /// (Explorateur).
+    pub fn regle_choisie(&self) -> Option<(&regles::Regle, PathBuf, u64)> {
+        match self.onglet_actif {
+            Onglet::Caches => {
+                let cache = self.caches.selection()?;
+                let premier = cache.emplacements.first()?;
+                Some((&cache.regle, premier.chemin.clone(), cache.taille()))
+            }
+            Onglet::Explorer => {
+                let ligne = self.explorateur.ligne_selectionnee()?;
+                let candidat = self.explorateur.candidat(ligne)?;
+                let correspondance = self.regles.pour(&candidat.chemin)?;
+                // La taille n'a de sens que si la ligne est le dossier de la règle.
+                let taille = if correspondance.exacte {
+                    candidat.taille
+                } else {
+                    0
+                };
+                Some((correspondance.regle, candidat.chemin, taille))
+            }
+            _ => None,
+        }
+    }
+
+    /// L'élément choisi a-t-il une commande officielle (lançable ou non) ?
+    pub fn a_une_commande(&self) -> bool {
+        self.regle_choisie()
+            .is_some_and(|(regle, _, _)| regle.methode == regles::Methode::Commande)
+    }
+
+    /// `x` : propose de lancer la commande officielle de l'élément choisi.
+    pub fn demander_commande(&mut self) {
+        let Some((regle, chemin, taille)) = self.regle_choisie() else {
+            return;
+        };
+        let path = self
+            .chemins_programmes
+            .clone()
+            .or_else(|| std::env::var_os("PATH"));
+        match commande::preparer(regle, &chemin, taille, path.as_deref()) {
+            Ok(demande) => {
+                self.fenetre = Some(Fenetre::ConfirmerCommande {
+                    demande,
+                    confirmer_choisi: false,
+                });
+            }
+            Err(raison) => self.message = Some(raison),
+        }
+    }
+
+    /// Confirmée : la boucle principale lancera la commande au prochain tour.
+    pub fn confirmer_commande(&mut self) {
+        if let Some(Fenetre::ConfirmerCommande { demande, .. }) = self.fenetre.take() {
+            self.commande_a_lancer = Some(demande);
+        }
+    }
+
+    /// La commande est finie : on la note au journal et on montre le bilan.
+    pub fn commande_terminee(&mut self, bilan: commande::Bilan) {
+        match self.ouvrir_journal() {
+            Ok(journal) => {
+                let resultat = match bilan.raison_echec() {
+                    None => Ok(None),
+                    Some(raison) => Err(raison),
+                };
+                self.noter(
+                    &journal,
+                    "commande",
+                    bilan.demande.chemin.clone(),
+                    bilan.gagne().unwrap_or(0),
+                    resultat,
+                );
+                self.relire_journal();
+            }
+            Err(erreur) => {
+                self.message = Some(format!("Journal inaccessible : {erreur:#}"));
+            }
+        }
+        self.fenetre = Some(Fenetre::BilanCommande(bilan));
+    }
+
     /// Ajoute une ligne au journal ; une erreur d'écriture est signalée.
     fn noter(
         &mut self,
@@ -1069,6 +1190,14 @@ impl App {
                 cible,
                 Cible::Action(Action::ConfirmerCorbeille | Action::AnnulerCorbeille)
             ),
+            Some(Fenetre::ConfirmerCommande { .. }) => matches!(
+                cible,
+                Cible::Action(Action::ConfirmerCommande | Action::AnnulerCommande)
+            ),
+            Some(Fenetre::BilanCommande(_)) => matches!(
+                cible,
+                Cible::Action(Action::FermerCompteRendu | Action::LancerScan)
+            ),
         };
         if !autorisee {
             return;
@@ -1093,7 +1222,14 @@ impl App {
             Cible::Action(Action::OngletSuivant) => self.ouvrir(self.onglet_actif.suivant()),
             Cible::Action(Action::Aide) => self.ouvrir(Onglet::Aide),
             Cible::Action(Action::Quitter) => self.doit_quitter = true,
-            Cible::Action(Action::LancerScan) => self.lancer_scan(),
+            Cible::Action(Action::LancerScan) => {
+                // Depuis le bilan d'une commande : on le ferme d'abord.
+                self.fenetre = None;
+                self.lancer_scan();
+            }
+            Cible::Action(Action::LancerCommande) => self.demander_commande(),
+            Cible::Action(Action::ConfirmerCommande) => self.confirmer_commande(),
+            Cible::Action(Action::AnnulerCommande) => self.fenetre = None,
             Cible::Action(Action::AnnulerScan) => self.annuler_scan(),
             Cible::Action(Action::Ouvrir) => self.explorateur.ouvrir_selection(),
             Cible::Action(Action::Remonter) => self.explorateur.remonter(),

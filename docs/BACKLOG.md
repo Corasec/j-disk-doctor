@@ -68,8 +68,10 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 | E3-4 | Règles système : apt, journald, snap (anciennes révisions), flatpak | P1 | ✅ `systeme.toml` : apt, dnf, pacman, zypper, journald, snap, flatpak (commandes officielles) ; rapports de plantage ; fichier d'échange protégé |
 | E3-5 | Règles IDE : VS Code, JetBrains | P1 | ✅ VS Code / VSCodium, JetBrains et Android Studio |
 | E3-6 | Analyse de `~/.config` (13 Go) : séparer configs et caches d'applis | P1 | 🔄 caches Electron / Chromium reconnus (`*/Cache`, `*/GPUCache`…) |
-| E3-7 | Utiliser la commande officielle de nettoyage quand elle existe | P1 | 🔄 commandes affichées (pnpm, go, apt, dnf, pacman, zypper, journald, snap, flatpak) ; les lancer depuis l'outil reste à faire |
-| E3-8 | Commandes sudo affichées à copier | P1 | ✅ affichées dans la fiche (D-13 option A) ; bouton « copier » à faire |
+| E3-7 | Utiliser la commande officielle de nettoyage quand elle existe | P1 | ✅ `x` dans l'Explorateur et les Caches : confirmation, interface en pause, `sudo` dans le terminal, espace mesuré, journal (D-13, S-10, S-15) |
+| E3-8 | Commandes sudo affichées à copier | P1 | ✅ affichées dans la fiche (D-13) |
+| E3-10 | Bouton « copier la commande » vers le presse-papiers : Wayland (`wl-copy`), X11 (`xclip` / `xsel`), séquence OSC 52 pour les terminaux distants (SSH) ; nécessaire pour les règles de l'utilisateur (S-15) et S-11 | P1 | ⬜ planifié |
+| E3-11 | Noter le texte de la commande dans le journal (aujourd'hui : dossier, résultat, espace gagné ; la commande seulement en cas d'échec) | P2 | ⬜ |
 | E3-9 | Onglet Caches : caches régénérables groupés par famille, total sans double compte, ajout au panier en un geste | P0 | ✅ onglet 4 ; les caches à commande officielle montrent leur commande |
 
 ## E4 · Panier, actions, sécurité

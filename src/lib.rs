@@ -8,6 +8,7 @@
 // ou `src/x/mod.rs`. `pub` le rend visible hors de la bibliothèque.
 pub mod caches;
 pub mod cli;
+pub mod commande;
 pub mod corbeille;
 pub mod format;
 pub mod index;
