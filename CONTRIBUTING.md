@@ -1,0 +1,102 @@
+# Contribuer à J Disk Doctor
+
+Ce guide explique comment installer l'environnement de développement, compiler, tester et proposer des changements.
+
+> **État actuel :** le cadrage est terminé et le code n'est pas encore commencé. Les commandes `cargo` ci-dessous s'appliquent dès que le squelette du projet existe (tâche E0-6 du [backlog](docs/BACKLOG.md)).
+
+## Comprendre le projet d'abord
+
+Lire dans cet ordre :
+
+1. [docs/SCOPE.md](docs/SCOPE.md) : périmètre, modules et **principes non négociables** (sécurité des données).
+2. [docs/DECISIONS.md](docs/DECISIONS.md) : décisions prises (stack, droits…) et décisions encore ouvertes.
+3. [docs/BACKLOG.md](docs/BACKLOG.md) : jalons et tâches, avec leur statut.
+
+## Prérequis
+
+| Outil | Pourquoi | Installation |
+|---|---|---|
+| Linux (testé sur Ubuntu 24.04) | Seule plateforme visée | — |
+| Rust stable (≥ 1.100) avec `clippy` et `rustfmt` | Langage du projet | voir ci-dessous |
+| Compilateur C (`cc`) et `pkg-config` | Certaines dépendances compilent du code C (ex. SQLite intégré) | `sudo apt install build-essential pkg-config` |
+| git | Gestion des versions | `sudo apt install git` |
+| Un terminal moderne | Couleurs 24 bits et souris (clic, molette) | GNOME Terminal, Kitty, Alacritty, WezTerm… |
+| Docker *(facultatif)* | Seulement pour le module Docker | — |
+
+### Installer Rust
+
+```bash
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+source ~/.cargo/env          # ou ouvrir un nouveau terminal
+rustc --version && cargo clippy --version && rustfmt --version
+```
+
+Compter environ 1,5 Go pour la toolchain (`~/.rustup`), plus 1 à 3 Go pour le dossier de compilation `target/` du projet.
+
+### Vérifier le terminal
+
+```bash
+echo $COLORTERM    # doit afficher truecolor ou 24bit
+```
+
+Sans couleurs 24 bits, l'interface reste utilisable mais les couleurs seront approximatives.
+
+## Récupérer et compiler
+
+```bash
+git clone git@github.com:Corasec/j-disk-doctor.git
+cd j-disk-doctor
+cargo build                 # compilation de développement
+cargo run                   # lance l'interface (binaire jdd)
+cargo build --release       # binaire optimisé : target/release/jdd
+cargo install --path .      # installe jdd dans ~/.cargo/bin
+```
+
+## Utilisation prévue
+
+| Commande | Rôle |
+|---|---|
+| `jdd` | Ouvre l'interface terminal (toujours en utilisateur normal) |
+| `jdd scan` | Scanne le disque sans interface |
+| `sudo jdd scan --privileged` | Scanne aussi les zones réservées à root (`/var/lib/docker`, `/var/log`…), **en lecture seule**. L'index produit est rendu à l'utilisateur. |
+
+L'interface ne doit **jamais** être lancée en root (décision D-11).
+
+## Vérifications avant chaque commit
+
+```bash
+cargo fmt                       # formate le code
+cargo clippy -- -D warnings     # analyse ; aucun avertissement toléré
+cargo test                      # tests
+```
+
+## Règle de sécurité pour le développement
+
+L'outil supprime des fichiers. Pendant le développement :
+
+- **Ne jamais tester une suppression sur de vraies données.** Les tests créent leurs fichiers dans des dossiers temporaires jetables (crate `tempfile`).
+- Pour essayer l'interface à la main, scanner un dossier de test plutôt que `/`.
+- Toute suppression passe par le panier puis la corbeille (voir les principes dans [docs/SCOPE.md](docs/SCOPE.md)). Ne jamais ajouter de chemin de code qui supprime directement.
+
+## Workflow git
+
+Le but est une **traçabilité complète sur GitHub** : chaque branche et chaque merge y sont visibles.
+
+1. Partir de `main` à jour : `git switch main && git pull`.
+2. Créer une branche par sujet :
+   - `feat/<sujet>` pour une fonctionnalité ;
+   - `fix/<sujet>` pour une correction de bug ;
+   - `docs/<sujet>` pour de la documentation ;
+   - `chore/<sujet>` pour l'outillage ou la CI.
+3. Committer, puis **pousser la branche** : `git push -u origin <branche>`.
+4. Une fois le travail terminé et vérifié, merger dans `main` **avec un commit de merge**, puis pousser `main` :
+   ```bash
+   git switch main
+   git merge --no-ff <branche>
+   git push origin main
+   ```
+5. Passer à la tâche suivante seulement après ce merge.
+
+Messages de commit : en français, préfixés comme les branches (`feat:`, `fix:`, `docs:`, `chore:`), avec une première ligne courte qui dit ce qui change.
+
+Mettre à jour les statuts dans [docs/BACKLOG.md](docs/BACKLOG.md) et [docs/DECISIONS.md](docs/DECISIONS.md) dans la même branche que le travail correspondant.

@@ -19,8 +19,22 @@ Application terminal (Rust + Ratatui, pilotable à la souris) pour **comprendre,
 
 ## État
 
-🟡 **Phase de cadrage** : aucune ligne de code pour l'instant.
+🟡 **Cadrage terminé, code non commencé.** Stack choisie : **Rust + Ratatui**.
 
+## Installation rapide (dès que le code existe)
+
+```bash
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y   # Rust
+git clone git@github.com:Corasec/j-disk-doctor.git && cd j-disk-doctor
+cargo install --path .
+jdd
+```
+
+Prérequis détaillés, compilation, tests et workflow git : voir **[CONTRIBUTING.md](CONTRIBUTING.md)**.
+
+## Documentation
+
+- [Contribuer : installation, développement, workflow](CONTRIBUTING.md)
 - [Périmètre et principes](docs/SCOPE.md)
 - [Backlog](docs/BACKLOG.md)
-- [Décisions à prendre](docs/DECISIONS.md)
+- [Décisions](docs/DECISIONS.md)
