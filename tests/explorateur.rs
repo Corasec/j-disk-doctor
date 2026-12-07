@@ -129,7 +129,25 @@ fn clic(app: &mut App, cible: Cible) {
 }
 
 fn rendu(app: &mut App) -> String {
-    let mut terminal = Terminal::new(TestBackend::new(100, 24)).unwrap();
+    rendu_en(app, 24)
+}
+
+/// La partie tableau d'une ligne d'écran (sans la fiche, à droite).
+fn tableau(ligne: &str) -> String {
+    ligne.chars().take(60).collect()
+}
+
+/// La ligne du tableau qui contient ce texte.
+fn ligne_du_tableau(texte: &str, contenu: &str) -> String {
+    texte
+        .lines()
+        .map(tableau)
+        .find(|l| l.contains(contenu))
+        .unwrap_or_else(|| panic!("{contenu} absent du tableau :\n{texte}"))
+}
+
+fn rendu_en(app: &mut App, hauteur: u16) -> String {
+    let mut terminal = Terminal::new(TestBackend::new(100, hauteur)).unwrap();
     terminal.draw(|frame| dessiner(frame, app)).unwrap();
     let buffer = terminal.backend().buffer();
     (0..buffer.area.height)
@@ -455,4 +473,109 @@ fn une_longue_liste_defile_pour_garder_la_selection_visible() {
 
     assert!(app.explorateur.defilement > 0);
     assert!(texte.contains("/ 60"), "indicateur de position : {texte}");
+}
+
+// --- Règles : colonne Risque et fiche --------------------------------------------
+
+use j_disk_doctor::regles::{Environnement, Regles, analyser};
+
+/// Des règles qui visent l'arborescence de test : Videos régénérable,
+/// Documents/projets protégé.
+fn avec_regles(banc: &mut Banc) {
+    let racine = banc._arbres[0].path().display().to_string();
+    let texte = format!(
+        r#"
+[[regle]]
+id = "videos-test"
+nom = "Vidéos de test"
+famille = "Test"
+chemins = ["{racine}/Videos"]
+risque = "regenerable"
+c_est_quoi = "Des vidéos jetables."
+on_perd = "Rien, elles se régénèrent."
+recuperer = "Relancer le test."
+
+[[regle]]
+id = "projets-test"
+nom = "Projets de test"
+famille = "Test"
+chemins = ["{racine}/Documents/projets"]
+risque = "protege"
+c_est_quoi = "Du code précieux."
+"#
+    );
+    let env = Environnement::depuis(Path::new("/home/test"), |_| None);
+    let mut regles = Regles::default();
+    regles.ajouter(analyser(&texte, "test.toml", &env).unwrap());
+    banc.app.regles = regles;
+}
+
+#[test]
+fn la_colonne_risque_affiche_la_regle_du_dossier() {
+    let mut banc = banc();
+    avec_regles(&mut banc);
+
+    let texte = rendu(&mut banc.app);
+
+    let ligne_videos = ligne_du_tableau(&texte, "▸ Videos");
+    assert!(ligne_videos.contains("● régén."), "{ligne_videos}");
+    let ligne_musique = ligne_du_tableau(&texte, "▸ Musique");
+    assert!(!ligne_musique.contains("régén."), "{ligne_musique}");
+}
+
+#[test]
+fn le_contenu_d_un_dossier_herite_de_sa_regle() {
+    let mut banc = banc();
+    avec_regles(&mut banc);
+    selectionner(&mut banc.app, "Videos");
+    banc.app.explorateur.ouvrir_selection();
+
+    let texte = rendu(&mut banc.app);
+
+    let ligne = ligne_du_tableau(&texte, "  film.mkv");
+    assert!(ligne.contains("● régén."), "{ligne}");
+    assert!(texte.contains("fait partie de"), "fiche : {texte}");
+}
+
+#[test]
+fn la_fiche_epuree_donne_la_regle_en_une_phrase() {
+    let mut banc = banc();
+    avec_regles(&mut banc);
+    selectionner(&mut banc.app, "Videos");
+
+    let texte = rendu(&mut banc.app);
+
+    assert!(texte.contains("Vidéos de test"), "{texte}");
+    assert!(texte.contains("Rien, elles se"));
+    assert!(
+        !texte.contains("C'est quoi"),
+        "le détail est réservé au mode détaillé"
+    );
+}
+
+#[test]
+fn la_fiche_detaillee_explique_quoi_ce_qu_on_perd_et_comment_recuperer() {
+    let mut banc = banc();
+    avec_regles(&mut banc);
+    selectionner(&mut banc.app, "Videos");
+    banc.app.explorateur.basculer_details();
+
+    let texte = rendu_en(&mut banc.app, 50);
+
+    assert!(texte.contains("C'est quoi"), "{texte}");
+    assert!(texte.contains("On perd"));
+    assert!(texte.contains("Récupérer"));
+    assert!(texte.contains("Méthode"));
+}
+
+#[test]
+fn un_dossier_qui_contient_un_protege_est_signale_dans_la_fiche() {
+    let mut banc = banc();
+    avec_regles(&mut banc);
+    selectionner(&mut banc.app, "Documents");
+
+    let texte = rendu(&mut banc.app);
+
+    assert!(texte.contains("Contient un élément"), "{texte}");
+    assert!(texte.contains("Projets de test"));
 }

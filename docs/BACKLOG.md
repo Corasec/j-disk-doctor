@@ -52,7 +52,7 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 |---|---|---|---|
 | E2-1 | Tableau triable des dossiers avec navigation (fil d'Ariane) | P0 | ✅ clavier, double-clic, clic droit, tri par en-tête, mode `d` |
 | E2-2 | Treemap interactive | P0 | ⬜ |
-| E2-3 | Fiche d'un élément : taille, dates, nb fichiers, catégorie, risque, explication | P0 | 🔄 taille, part, dates, fichiers faits ; catégorie, risque et explication avec les règles (E3) |
+| E2-3 | Fiche d'un élément : taille, dates, nb fichiers, catégorie, risque, explication | P0 | ✅ risque, famille, c'est quoi, on perd, récupérer, méthode ; alerte si le dossier contient un protégé |
 | E2-4 | Top des plus gros fichiers avec filtres (type, âge, taille, emplacement) | P0 | ⬜ |
 | E2-5 | Classification par type (vidéo, archive, ISO, APK, image disque, BDD…) | P0 | ⬜ |
 | E2-6 | Ouvrir dans le gestionnaire de fichiers | P1 | ⬜ |
@@ -62,12 +62,12 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 
 | ID | Tâche | Prio | Statut |
 |---|---|---|---|
-| E3-1 | Format de règles TOML (D-24) : chemins et motifs, risque, textes, méthode, processus à fermer ; règles intégrées + règles utilisateur (S-12) | P0 | ⬜ |
-| E3-2 | Règles initiales : Chrome/Firefox, npm, yarn, pip, typescript, playwright, miniatures, corbeille | P0 | ⬜ |
-| E3-3 | Règles dev : Gradle, Android (AVD, system-images), Expo, node-gyp | P0 | ⬜ |
+| E3-1 | Format de règles TOML (D-24) : chemins et motifs, risque, textes, méthode, processus à fermer ; règles intégrées + règles utilisateur (S-12) | P0 | ✅ guide : `docs/REGLES.md` |
+| E3-2 | Règles initiales : Chrome/Firefox, npm, yarn, pip, typescript, playwright, miniatures, corbeille | P0 | ✅ plus pnpm, Composer, Cargo, Go, Electron ; éléments protégés (clés, profils, système) ; la corbeille est protégée (vidée par E4-7) |
+| E3-3 | Règles dev : Gradle, Android (AVD, system-images), Expo, node-gyp | P0 | 🔄 Gradle, Maven, node-gyp faits ; Android et Expo à faire |
 | E3-4 | Règles système : apt, journald, snap (anciennes révisions), flatpak | P1 | ⬜ |
 | E3-5 | Règles IDE : VS Code, JetBrains | P1 | ⬜ |
-| E3-6 | Analyse de `~/.config` (13 Go) : séparer configs et caches d'applis | P1 | ⬜ |
+| E3-6 | Analyse de `~/.config` (13 Go) : séparer configs et caches d'applis | P1 | 🔄 caches Electron / Chromium reconnus (`*/Cache`, `*/GPUCache`…) |
 | E3-7 | Utiliser la commande officielle de nettoyage quand elle existe | P1 | ⬜ |
 | E3-8 | Commandes sudo affichées à copier | P1 | 🟡 D-13 |
 

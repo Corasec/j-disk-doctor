@@ -1,0 +1,50 @@
+# Caches des navigateurs. Les profils (favoris, mots de passe) ne sont pas ici.
+# Le cache se reconstruit en naviguant ; fermer le navigateur avant d'agir.
+
+[[regle]]
+id = "firefox-cache"
+nom = "Cache de Firefox"
+famille = "Navigateurs"
+chemins = [
+    "$XDG_CACHE_HOME/mozilla",
+    "~/.var/app/org.mozilla.firefox/cache",
+    "~/snap/firefox/common/.cache",
+]
+risque = "regenerable"
+c_est_quoi = "Pages et images gardées par Firefox pour charger les sites plus vite."
+on_perd = "Rien, les sites se rechargent un peu plus lentement au début."
+recuperer = "Naviguer, le cache se reconstruit tout seul."
+fermer_avant = ["firefox"]
+
+[[regle]]
+id = "chromium-cache"
+nom = "Cache de Chrome / Chromium"
+famille = "Navigateurs"
+chemins = [
+    "$XDG_CACHE_HOME/google-chrome",
+    "$XDG_CACHE_HOME/chromium",
+    "$XDG_CACHE_HOME/BraveSoftware",
+    "$XDG_CACHE_HOME/vivaldi",
+    "$XDG_CACHE_HOME/microsoft-edge",
+    "$XDG_CACHE_HOME/opera",
+]
+risque = "regenerable"
+c_est_quoi = "Pages et images gardées par un navigateur basé sur Chromium (Chrome, Brave, Vivaldi, Edge, Opera)."
+on_perd = "Rien, les sites se rechargent un peu plus lentement au début."
+recuperer = "Naviguer, le cache se reconstruit tout seul."
+fermer_avant = ["chrome", "chromium", "brave", "vivaldi", "msedge", "opera"]
+
+[[regle]]
+id = "chromium-profils"
+nom = "Profil de navigateur Chromium"
+famille = "Navigateurs"
+chemins = [
+    "$XDG_CONFIG_HOME/google-chrome",
+    "$XDG_CONFIG_HOME/chromium",
+    "$XDG_CONFIG_HOME/BraveSoftware",
+    "$XDG_CONFIG_HOME/vivaldi",
+    "$XDG_CONFIG_HOME/microsoft-edge",
+]
+risque = "a-verifier"
+c_est_quoi = "Favoris, mots de passe, historique et extensions. Contient aussi des caches, signalés à part."
+on_perd = "Votre profil de navigation, sauf s'il est synchronisé avec un compte."

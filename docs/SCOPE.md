@@ -44,13 +44,13 @@ Ce que les principes impliquent dans le code. Validées le 2026-12-07. Chaque r�
 | S-3 | **Écriture sans suivre de lien** : en scan privilégié, root écrit par rapport au descripteur d'un dossier vérifié (`openat`, `O_NOFOLLOW`, `O_EXCL`, `fchown`) | ✅ |
 | S-4 | **Identité vérifiée avant d'agir** : avant toute action, le numéro de disque et d'inode doit être celui du scan, et le chemin ne doit pas être devenu un lien. Demande d'enregistrer ces numéros pour les dossiers aussi (schéma v2) | ⬜ E4 |
 | S-5 | **Jamais de traversée de point de montage** pendant une suppression (équivalent de `rm --one-file-system`) | ⬜ E4 |
-| S-6 | **Un dossier qui contient un élément protégé** ne peut pas aller au panier en entier | ⬜ E3/E4 |
+| S-6 | **Un dossier qui contient un élément protégé** ne peut pas aller au panier en entier | 🔄 signalé dans la fiche ; refus au panier avec E4 |
 | S-7 | **Espace libéré annoncé honnêtement** : rien pour un fichier qui a d'autres noms (liens physiques) ou qui est dans un instantané btrfs/ZFS ; rien tant que la corbeille n'est pas vidée | ⬜ E4 |
 | S-8 | **Corbeille sur la même partition** (`$racine/.Trash-<uid>` selon freedesktop) : jamais de copie vers une autre partition | ⬜ E4 |
 | S-9 | **Fichiers en cours d'utilisation** : vérifier dans `/proc` qu'aucun processus ne les tient ouverts ; une règle peut demander de fermer une appli avant | ⬜ E4 |
-| S-10 | **Commandes jamais passées au shell** : une commande est une liste d'arguments, affichée avant exécution, jamais lancée en root | ⬜ E3 |
+| S-10 | **Commandes jamais passées au shell** : une commande est une liste d'arguments, affichée avant exécution, jamais lancée en root | 🔄 format imposé (liste d'arguments) ; exécution avec E4 |
 | S-11 | **Commandes à copier correctement échappées** : un nom comme `x; rm -rf ~` ne doit jamais devenir une commande | ⬜ E3 |
-| S-12 | **Règles de l'utilisateur fiables** : un fichier de règles qui n'appartient pas à l'utilisateur, ou que d'autres peuvent modifier, est ignoré. Les règles fournies sont intégrées au binaire | ⬜ E3 |
+| S-12 | **Règles de l'utilisateur fiables** : un fichier de règles qui n'appartient pas à l'utilisateur, ou que d'autres peuvent modifier, est ignoré. Les règles fournies sont intégrées au binaire. Un fichier modifiable par le seul groupe principal de l'utilisateur est accepté (umask 002) | ✅ |
 | S-13 | **Fichiers gérés par un gestionnaire de paquets** (apt, dnf, pacman, snap, flatpak…) : jamais supprimés à la main, seulement désinstallés par la commande officielle | ⬜ E10 |
 
 ## Périmètre

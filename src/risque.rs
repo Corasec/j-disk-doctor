@@ -4,7 +4,12 @@
 //! etc. l'utiliseront aussi. Les couleurs, elles, sont dans `ui::theme`.
 
 /// Le niveau de risque d'un élément.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+///
+/// `Deserialize` (de la bibliothèque `serde`) permet de lire ce type depuis un
+/// fichier de règles. `rename_all = "kebab-case"` fixe l'écriture dans le
+/// fichier : `regenerable`, `a-verifier`, `protege`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Risque {
     /// Se retélécharge ou se reconstruit : rien de perdu.
     Regenerable,

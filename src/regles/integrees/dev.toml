@@ -1,0 +1,147 @@
+# Caches des outils de développement. Tout se retélécharge, au prix d'un
+# premier build ou d'une première installation plus lents.
+
+# --- JavaScript ---------------------------------------------------------------------
+
+[[regle]]
+id = "npm-cache"
+nom = "Cache de npm"
+famille = "Dev"
+chemins = ["~/.npm/_cacache", "~/.npm/_npx"]
+risque = "regenerable"
+c_est_quoi = "Paquets npm téléchargés, gardés pour les prochaines installations."
+on_perd = "Rien, les paquets sont retéléchargés au prochain npm install."
+recuperer = "npm install dans le projet."
+
+[[regle]]
+id = "yarn-cache"
+nom = "Cache de Yarn"
+famille = "Dev"
+chemins = ["$XDG_CACHE_HOME/yarn", "~/.yarn/berry/cache"]
+risque = "regenerable"
+c_est_quoi = "Paquets téléchargés par Yarn."
+on_perd = "Rien, retéléchargés au prochain yarn install."
+recuperer = "yarn install dans le projet."
+
+[[regle]]
+id = "pnpm-store"
+nom = "Magasin de pnpm"
+famille = "Dev"
+chemins = ["$XDG_DATA_HOME/pnpm/store"]
+risque = "regenerable"
+c_est_quoi = "Paquets partagés par tous les projets pnpm (liés dans chaque node_modules)."
+on_perd = "Rien, la commande ne retire que les paquets qu'aucun projet n'utilise."
+recuperer = "pnpm install dans le projet."
+methode = "commande"
+commande = ["pnpm", "store", "prune"]
+
+[[regle]]
+id = "typescript-cache"
+nom = "Cache de TypeScript"
+famille = "Dev"
+chemins = ["$XDG_CACHE_HOME/typescript"]
+risque = "regenerable"
+c_est_quoi = "Définitions de types téléchargées automatiquement par l'éditeur."
+on_perd = "Rien, retéléchargées à la prochaine ouverture d'un projet."
+
+[[regle]]
+id = "playwright-navigateurs"
+nom = "Navigateurs de Playwright"
+famille = "Dev"
+chemins = ["$XDG_CACHE_HOME/ms-playwright"]
+risque = "regenerable"
+c_est_quoi = "Navigateurs téléchargés par Playwright pour les tests."
+on_perd = "Les tests Playwright ne se lancent plus avant réinstallation."
+recuperer = "npx playwright install"
+
+[[regle]]
+id = "node-gyp-cache"
+nom = "En-têtes de node-gyp"
+famille = "Dev"
+chemins = ["$XDG_CACHE_HOME/node-gyp"]
+risque = "regenerable"
+c_est_quoi = "En-têtes de Node.js pour compiler les modules natifs."
+on_perd = "Rien, retéléchargés à la prochaine compilation."
+
+[[regle]]
+id = "electron-telechargements"
+nom = "Téléchargements d'Electron"
+famille = "Dev"
+chemins = ["$XDG_CACHE_HOME/electron", "$XDG_CACHE_HOME/electron-builder"]
+risque = "regenerable"
+c_est_quoi = "Binaires Electron téléchargés pour construire des applis."
+on_perd = "Rien, retéléchargés au prochain build."
+
+# --- Python, PHP --------------------------------------------------------------------
+
+[[regle]]
+id = "pip-cache"
+nom = "Cache de pip"
+famille = "Dev"
+chemins = ["$XDG_CACHE_HOME/pip"]
+risque = "regenerable"
+c_est_quoi = "Paquets Python téléchargés par pip."
+on_perd = "Rien, retéléchargés à la prochaine installation."
+
+[[regle]]
+id = "composer-cache"
+nom = "Cache de Composer"
+famille = "Dev"
+chemins = ["$XDG_CACHE_HOME/composer"]
+risque = "regenerable"
+c_est_quoi = "Paquets PHP téléchargés par Composer."
+on_perd = "Rien, retéléchargés au prochain composer install."
+
+# --- Java, Android ------------------------------------------------------------------
+
+[[regle]]
+id = "gradle-caches"
+nom = "Caches de Gradle"
+famille = "Dev"
+chemins = ["~/.gradle/caches", "~/.gradle/wrapper/dists"]
+risque = "regenerable"
+c_est_quoi = "Bibliothèques et versions de Gradle téléchargées."
+on_perd = "Rien, sauf du temps. Tout est retéléchargé au prochain build."
+recuperer = "Relancer un build."
+fermer_avant = ["java"]
+
+[[regle]]
+id = "maven-depot"
+nom = "Dépôt local de Maven"
+famille = "Dev"
+chemins = ["~/.m2/repository"]
+risque = "a-verifier"
+c_est_quoi = "Bibliothèques téléchargées par Maven, et celles que vous avez installées vous-même (mvn install)."
+on_perd = "Les bibliothèques téléchargées reviennent ; celles installées à la main sont à reconstruire."
+recuperer = "Relancer le build ; mvn install pour vos propres bibliothèques."
+
+# --- Rust, Go -----------------------------------------------------------------------
+
+[[regle]]
+id = "cargo-registre"
+nom = "Registre de Cargo"
+famille = "Dev"
+chemins = ["~/.cargo/registry/cache", "~/.cargo/registry/src", "~/.cargo/git/db", "~/.cargo/git/checkouts"]
+risque = "regenerable"
+c_est_quoi = "Sources des bibliothèques Rust téléchargées."
+on_perd = "Rien, retéléchargées au prochain cargo build."
+
+[[regle]]
+id = "go-build"
+nom = "Cache de compilation Go"
+famille = "Dev"
+chemins = ["$XDG_CACHE_HOME/go-build"]
+risque = "regenerable"
+c_est_quoi = "Résultats de compilation Go."
+on_perd = "Rien, la prochaine compilation sera plus lente."
+
+[[regle]]
+id = "go-modules"
+nom = "Modules Go"
+famille = "Dev"
+chemins = ["~/go/pkg/mod"]
+risque = "regenerable"
+c_est_quoi = "Modules Go téléchargés. Ils sont en lecture seule, seule la commande officielle les retire proprement."
+on_perd = "Rien, retéléchargés au prochain build."
+methode = "commande"
+commande = ["go", "clean", "-modcache"]

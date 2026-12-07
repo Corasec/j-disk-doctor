@@ -6,7 +6,7 @@
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::Style;
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Padding, Paragraph, Wrap};
 // Ces deux « traits » ajoutent la méthode `.width()` aux textes et aux
@@ -20,6 +20,7 @@ use super::theme::Palette;
 use super::vue::ligne_cliquable;
 use super::zones::{Action, Cible, Zones};
 use crate::format;
+use crate::regles::{Correspondance, Methode, Regles};
 use crate::risque::Risque;
 
 const LARGEUR_TAILLE: usize = 10;
@@ -43,7 +44,7 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
 
     dessiner_liste(frame, liste, app, zones);
     if largeur_fiche > 0 {
-        dessiner_fiche(frame, fiche, &app.explorateur);
+        dessiner_fiche(frame, fiche, &app.explorateur, &app.regles, app.palette);
     }
 }
 
@@ -56,6 +57,7 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
     // lecture (`message`), l'autre en écriture (`explorateur`). Rust l'accepte
     // car il voit qu'ils ne se chevauchent pas.
     let message = &app.message;
+    let regles = &app.regles;
     let ex = &mut app.explorateur;
 
     let mut cadre = Block::bordered().title(" Explorer ");
@@ -121,7 +123,16 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
         let rect = Rect::new(corps.x, y, corps.width, 1);
         let cible = Cible::Ligne(i);
 
-        let spans = cellules(ligne, largeur, ex.detaille, plus_gros, maintenant, palette);
+        let risque = risque_de(ex, regles, ligne);
+        let spans = cellules(
+            ligne,
+            risque,
+            largeur,
+            ex.detaille,
+            plus_gros,
+            maintenant,
+            palette,
+        );
         let style = if i == ex.selection {
             palette.selection()
         } else if survol == Some(cible) {
@@ -132,6 +143,21 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
         frame.render_widget(Line::from(spans).style(style), rect);
         zones.ajouter(rect, cible);
     }
+}
+
+/// La règle qui s'applique à une ligne. Le résumé des petits fichiers hérite
+/// de la règle de son dossier.
+fn risque_de<'a>(
+    ex: &Explorateur,
+    regles: &'a Regles,
+    ligne: &Ligne,
+) -> Option<Correspondance<'a>> {
+    let chemin = ex.chemin_de(ligne)?;
+    let mut correspondance = regles.pour(&chemin)?;
+    if matches!(ligne, Ligne::PetitsFichiers(_)) {
+        correspondance.exacte = false;
+    }
+    Some(correspondance)
 }
 
 /// Largeur de la colonne Nom, selon la place restante.
@@ -147,6 +173,7 @@ fn largeur_nom(largeur: usize, detaille: bool) -> usize {
 /// Les cellules d'une ligne du tableau.
 fn cellules(
     ligne: &Ligne,
+    risque: Option<Correspondance>,
     largeur: usize,
     detaille: bool,
     plus_gros: u64,
@@ -161,7 +188,15 @@ fn cellules(
     } else {
         Style::new()
     };
-    let marque = if ligne.est_ouvrable() { " ▸ " } else { "   " };
+    // Un dossier illisible qui a aussi une règle : l'alerte passe devant le nom,
+    // la colonne Risque montrant la règle. Une alerte n'est jamais masquée.
+    let alerte = ligne.est_illisible() && risque.is_some();
+    let marque = match (alerte, ligne.est_ouvrable()) {
+        (true, true) => "⚠▸ ",
+        (true, false) => "⚠  ",
+        (false, true) => " ▸ ",
+        (false, false) => "   ",
+    };
 
     let mut spans = vec![
         Span::raw(marque),
@@ -199,13 +234,21 @@ fn cellules(
         spans.push(Span::raw("  "));
     }
 
-    // Colonne Risque : vide tant qu'aucune règle ne connaît l'élément (E3).
-    // Une alerte n'est jamais masquée, même en mode épuré.
-    if ligne.est_illisible() {
-        spans.push(Span::styled(
+    // Colonne Risque : vide quand aucune règle ne connaît l'élément. Un risque
+    // hérité du dossier parent est atténué.
+    match risque {
+        Some(c) => {
+            let mut span = palette.span_risque(c.regle.risque);
+            if !c.exacte {
+                span.style = span.style.add_modifier(Modifier::DIM);
+            }
+            spans.push(span);
+        }
+        None if ligne.est_illisible() => spans.push(Span::styled(
             "⚠ illisible",
             Style::new().fg(palette.couleur_risque(Risque::AVerifier)),
-        ));
+        )),
+        None => {}
     }
     spans
 }
@@ -347,13 +390,19 @@ fn dessiner_entete(
 
 // --- Fiche ---------------------------------------------------------------------
 
-fn dessiner_fiche(frame: &mut Frame, zone: Rect, ex: &Explorateur) {
+fn dessiner_fiche(
+    frame: &mut Frame,
+    zone: Rect,
+    ex: &Explorateur,
+    regles: &Regles,
+    palette: Palette,
+) {
     let cadre = Block::bordered()
         .title(" Fiche ")
         .padding(Padding::horizontal(1));
     let largeur = usize::from(cadre.inner(zone).width);
     let lignes = match ex.ligne_selectionnee() {
-        Some(ligne) => lignes_fiche(ex, ligne, largeur),
+        Some(ligne) => lignes_fiche(ex, ligne, largeur, regles, palette),
         None => Vec::new(),
     };
     let texte = Paragraph::new(lignes)
@@ -363,7 +412,14 @@ fn dessiner_fiche(frame: &mut Frame, zone: Rect, ex: &Explorateur) {
 }
 
 /// Le contenu de la fiche de l'élément sélectionné.
-pub fn lignes_fiche(ex: &Explorateur, ligne: &Ligne, largeur: usize) -> Vec<Line<'static>> {
+pub fn lignes_fiche(
+    ex: &Explorateur,
+    ligne: &Ligne,
+    largeur: usize,
+    regles: &Regles,
+    palette: Palette,
+) -> Vec<Line<'static>> {
+    let risque = risque_de(ex, regles, ligne);
     let maintenant = format::maintenant();
     let total = ex.taille_totale();
     let part = if total > 0 {
@@ -446,7 +502,24 @@ pub fn lignes_fiche(ex: &Explorateur, ligne: &Ligne, largeur: usize) -> Vec<Line
     }
 
     lignes.push(Line::default());
-    lignes.push(Line::from(phrase(ligne, maintenant)));
+    match risque {
+        Some(c) => lignes.extend(lignes_regle(c, ex.detaille, palette)),
+        None => lignes.push(Line::from(phrase(ligne, maintenant))),
+    }
+
+    // Règle S-6 : un dossier qui contient un élément protégé.
+    let protege_lui_meme = risque.is_some_and(|c| c.regle.risque == Risque::Protege);
+    if ligne.est_ouvrable()
+        && !protege_lui_meme
+        && let Some(chemin) = ex.chemin_de(ligne)
+        && let Some(protege) = regles.protege_a_l_interieur(&chemin)
+    {
+        lignes.push(Line::default());
+        lignes.push(Line::from(format!(
+            "■ Contient un élément protégé ({}) : ne pourra pas aller au panier en entier.",
+            protege.nom
+        )));
+    }
 
     if ligne.est_illisible() {
         lignes.push(Line::default());
@@ -454,6 +527,56 @@ pub fn lignes_fiche(ex: &Explorateur, ligne: &Ligne, largeur: usize) -> Vec<Line
             "⚠ Une partie du contenu n'a pas pu être lue (droits). Pour l'inclure : \
              sudo jdd scan --privileged",
         ));
+    }
+    lignes
+}
+
+/// Ce que dit la règle : une phrase en mode épuré, le détail sinon.
+fn lignes_regle(c: Correspondance, detaille: bool, palette: Palette) -> Vec<Line<'static>> {
+    let r = c.regle;
+    let mut risque = palette.span_risque(r.risque);
+    risque.style = risque.style.add_modifier(Modifier::BOLD);
+    let titre = if c.exacte {
+        r.nom.clone()
+    } else {
+        format!("fait partie de « {} »", r.nom)
+    };
+    let mut lignes = vec![Line::from(vec![risque, Span::raw(format!(" · {titre}"))])];
+
+    if !detaille {
+        let phrase = if r.on_perd.is_empty() {
+            &r.c_est_quoi
+        } else {
+            &r.on_perd
+        };
+        lignes.push(Line::from(phrase.clone()));
+        return lignes;
+    }
+
+    let paragraphe = |cle: &str, texte: &str| {
+        Line::from(vec![
+            Span::styled(format!("{cle} : "), Style::new().dim()),
+            Span::raw(texte.to_string()),
+        ])
+    };
+    lignes.push(Line::default());
+    lignes.push(paragraphe("Famille", &r.famille));
+    lignes.push(paragraphe("C'est quoi", &r.c_est_quoi));
+    if !r.on_perd.is_empty() {
+        lignes.push(paragraphe("On perd", &r.on_perd));
+    }
+    if !r.recuperer.is_empty() {
+        lignes.push(paragraphe("Récupérer", &r.recuperer));
+    }
+    if r.risque != Risque::Protege {
+        let methode = match r.methode {
+            Methode::Commande => format!("{} : {}", r.methode.libelle(), r.commande.join(" ")),
+            autre => autre.libelle().to_string(),
+        };
+        lignes.push(paragraphe("Méthode", &methode));
+    }
+    if !r.fermer_avant.is_empty() {
+        lignes.push(paragraphe("Fermer avant", &r.fermer_avant.join(", ")));
     }
     lignes
 }
