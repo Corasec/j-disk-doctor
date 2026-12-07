@@ -25,13 +25,33 @@ Ces chiffres servent de cas de test réel pour valider l'outil.
 1. **Rien de perdu par erreur** : aucune suppression directe. Tout passe par un **panier** revu puis confirmé.
 2. **Corbeille par défaut** (spécification freedesktop, restaurable). La suppression définitive est une option explicite.
 3. **Expliquer avant d'agir** : chaque élément proposé indique ce que c'est, ce qu'on perd, comment le régénérer.
-4. **Niveaux de risque** visibles partout : 🟢 régénérable · 🟠 à vérifier · 🔴 important / protégé.
+4. **Niveaux de risque** visibles partout : `● régén.` (vert) · `▲ vérif.` (orange) · `■ protégé` (rouge). Forme, couleur et mot à la fois (voir `MAQUETTES.md`).
 5. **Chemins protégés** jamais proposés (`~/.ssh`, `~/.gnupg`, dépôts git avec travail non poussé, etc.).
 6. **Journal** de toutes les actions (quoi, quand, taille, destination).
 7. **Lecture seule par défaut** : scanner ne modifie rien. Les actions système (sudo) sont d'abord proposées sous forme de commandes.
 8. **100 % local** : aucune donnée ne sort de la machine ; interface terminal, sans serveur réseau.
 9. **Autonome** : l'outil fait le travail comme si aucun script externe n'existait (ex. il gère Docker lui-même, indépendamment de `~/nettoyage-docker.sh`).
 10. **Portable** : fonctionne sur toute distribution Linux, quels que soient le matériel, les systèmes de fichiers et l'environnement (D-23). La machine de développement n'est qu'un cas de test parmi d'autres.
+
+## Règles de sécurité techniques
+
+Ce que les principes impliquent dans le code. Validées le 2026-12-07. Chaque règle est couverte par un test au moment où la partie concernée est codée.
+
+| # | Règle | Statut |
+|---|---|---|
+| S-1 | **Noms de fichiers neutralisés à l'affichage** : caractères de contrôle et séquences d'échappement remplacés (`format::nom_affichable`) | ✅ |
+| S-2 | **Index privé** : dossier `0700`, fichier `0600`. Il liste tout le disque, y compris `/root` après un scan privilégié | ✅ |
+| S-3 | **Écriture sans suivre de lien** : en scan privilégié, root écrit par rapport au descripteur d'un dossier vérifié (`openat`, `O_NOFOLLOW`, `O_EXCL`, `fchown`) | ✅ |
+| S-4 | **Identité vérifiée avant d'agir** : avant toute action, le numéro de disque et d'inode doit être celui du scan, et le chemin ne doit pas être devenu un lien. Demande d'enregistrer ces numéros pour les dossiers aussi (schéma v2) | ⬜ E4 |
+| S-5 | **Jamais de traversée de point de montage** pendant une suppression (équivalent de `rm --one-file-system`) | ⬜ E4 |
+| S-6 | **Un dossier qui contient un élément protégé** ne peut pas aller au panier en entier | ⬜ E3/E4 |
+| S-7 | **Espace libéré annoncé honnêtement** : rien pour un fichier qui a d'autres noms (liens physiques) ou qui est dans un instantané btrfs/ZFS ; rien tant que la corbeille n'est pas vidée | ⬜ E4 |
+| S-8 | **Corbeille sur la même partition** (`$racine/.Trash-<uid>` selon freedesktop) : jamais de copie vers une autre partition | ⬜ E4 |
+| S-9 | **Fichiers en cours d'utilisation** : vérifier dans `/proc` qu'aucun processus ne les tient ouverts ; une règle peut demander de fermer une appli avant | ⬜ E4 |
+| S-10 | **Commandes jamais passées au shell** : une commande est une liste d'arguments, affichée avant exécution, jamais lancée en root | ⬜ E3 |
+| S-11 | **Commandes à copier correctement échappées** : un nom comme `x; rm -rf ~` ne doit jamais devenir une commande | ⬜ E3 |
+| S-12 | **Règles de l'utilisateur fiables** : un fichier de règles qui n'appartient pas à l'utilisateur, ou que d'autres peuvent modifier, est ignoré. Les règles fournies sont intégrées au binaire | ⬜ E3 |
+| S-13 | **Fichiers gérés par un gestionnaire de paquets** (apt, dnf, pacman, snap, flatpak…) : jamais supprimés à la main, seulement désinstallés par la commande officielle | ⬜ E10 |
 
 ## Périmètre
 
@@ -49,7 +69,7 @@ Treemap + tableau triable, navigation par dossier. Pour chaque dossier : taille,
 Filtres : type (vidéo, archive, ISO, APK/AAB, image disque, base de données…), âge, taille minimale, emplacement.
 
 #### 3. Caches d'applications
-Base de règles déclarative (YAML), chaque règle = chemin(s), description, risque, commande de régénération, commande de nettoyage officielle si elle existe (`npm cache clean`, `pip cache purge`…).
+Base de règles déclarative (TOML, D-24), chaque règle = chemin(s), description, risque, commande de régénération, commande de nettoyage officielle si elle existe (`npm cache clean`, `pip cache purge`…).
 Cibles initiales : navigateurs, npm, yarn, pnpm, pip, Gradle, Android (AVD, system-images), Expo, playwright, typescript, miniatures, corbeille, snap (anciennes révisions), flatpak (runtimes inutilisés), apt, journald, IDE (VS Code, JetBrains).
 
 #### 4. Doublons
@@ -93,6 +113,17 @@ Sauvegarder **uniquement l'essentiel** et rendre une nouvelle machine opération
 - **Sauvegardé** : configurations (dotfiles, `~/.config` utile, clés SSH/GPG chiffrées), unités systemd/crontab personnelles, fichiers `/etc` personnalisés.
 - **Seulement listé** (re-téléchargeable) : dépôts git (URL + branche → commandes `git clone`), paquets apt installés manuellement, snaps, flatpaks, versions nvm et paquets npm globaux, outils pipx, extensions VS Code, SDK Android, images Docker.
 - **Restauration** : détection du nouveau système (distribution, version, architecture), génération d'un script de réinstallation adapté, exécution manuelle étape par étape ou automatique.
+
+#### 9. Applications
+Reconnaître ce qui est installé et proposer **la bonne méthode** pour l'enlever (D-25). Demande de l'utilisateur (2026-12-07).
+
+| Origine | Reconnue par | Méthode |
+|---|---|---|
+| Gestionnaires de paquets : apt/dpkg, dnf/rpm, pacman, apk, snap, flatpak, Nix | Leurs bases de fichiers installés | Désinstaller par la commande officielle (à copier si sudo). Jamais de suppression manuelle (S-13) |
+| Lanceurs de jeux : Steam, Lutris, Heroic (Epic/GOG), Bottles, préfixes Wine, itch, Minecraft | Leurs fichiers (ex. `appmanifest_*.acf` de Steam : nom, taille, identifiant) | Désinstaller par le lanceur |
+| Installé à la main : archive dans `/opt` ou `~/Applications`, AppImage, programme rendu exécutable (`+x`) | Exécutable Linux (signature ELF) avec ses bibliothèques et ressources ; lanceur `.desktop` qui pointe dessus ; signature AppImage | Corbeille pour le dossier, avec les traces proposées à côté : lanceur, `~/.config/<appli>` (▲ vérif.), `~/.cache/<appli>` (● régén.) |
+
+L'identification est une déduction : l'outil affiche toujours ce qu'il a compris et pourquoi (« un lanceur du menu pointe vers ce dossier »).
 
 ## Hors périmètre (pour l'instant)
 - Windows / macOS.

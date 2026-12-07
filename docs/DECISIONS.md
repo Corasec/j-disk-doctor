@@ -18,13 +18,15 @@ Format : chaque décision a un statut **🟡 ouverte** ou **✅ prise**, les opt
 | D-21 | Index « **ce qui compte** » : tous les dossiers, fichiers ≥ 1 Mo un par un, petits fichiers résumés par dossier (voir détail) | 2026-12-07 |
 | D-22 | Index dans `$XDG_DATA_HOME/j-disk-doctor/index.sqlite`, **remplacé d'un bloc** en fin de scan (voir détail) | 2026-12-07 |
 | D-23 | **Portabilité** : l'outil vise toute distribution Linux, pas une machine particulière (voir détail) | 2026-12-07 |
+| D-24 | Règles de nettoyage au format **TOML** (au lieu de YAML) (voir détail) | 2026-12-07 |
+| D-25 | Nouveau module **Applications** : logiciels et jeux installés, avec la bonne méthode de suppression (SCOPE module 9, E10) | 2026-12-07 |
 
 ### D-10 · Stack technique — détail
 **Choix : Rust + Ratatui (TUI).** Objectifs de l'utilisateur : qualité, légèreté, interface terminal lisible et utilisable comme une vraie interface graphique (défilement, clics), et apprendre un nouveau langage.
 
 | Option | Pour | Contre |
 |---|---|---|
-| **Rust + Ratatui** ✅ | Binaire unique (~5–10 Mo), démarrage instantané ; scan parallèle le plus rapide (`jwalk`) ; le compilateur oblige à traiter les erreurs (idéal pour un outil qui supprime) ; écosystème complet (`trash`, `rusqlite`, `xxhash`/`blake3`, `bollard`, `serde_yaml`) | Apprentissage exigeant ; compilation lente ; clics souris à gérer soi-même (repérer la zone cliquée) ; outillage lourd en dev (rustup ~1–1,5 Go, `target/` 1–3 Go) |
+| **Rust + Ratatui** ✅ | Binaire unique (~5–10 Mo), démarrage instantané ; scan parallèle le plus rapide (`jwalk`) ; le compilateur oblige à traiter les erreurs (idéal pour un outil qui supprime) ; écosystème complet (`trash`, `rusqlite`, `xxhash`/`blake3`, `bollard`, `serde_yaml` → remplacé par `toml`, voir D-24) | Apprentissage exigeant ; compilation lente ; clics souris à gérer soi-même (repérer la zone cliquée) ; outillage lourd en dev (rustup ~1–1,5 Go, `target/` 1–3 Go) |
 | Go + Bubble Tea | Presque aussi léger et rapide, langage simple | Moins de garanties à la compilation |
 | Python + Textual | Widgets et souris les plus complets d'emblée | Lourd (interpréteur), scan 3–10× plus lent, rien de nouveau à apprendre |
 | Web local (FastAPI + React), Electron, Tauri | Treemap et graphiques riches | Plus lourds ; l'utilisateur préfère le terminal |
@@ -77,7 +79,16 @@ Exigence de l'utilisateur : un outil général, utilisable sur n'importe quel PC
 - **Distribution du binaire** (plus tard) : binaire statique (musl) pour x86_64 et aarch64, indépendant de la version de glibc.
 - **Tests** : sur des arborescences créées pour le test et des exemples variés, jamais sur les chemins d'une machine réelle.
 
+### D-24 · Format des règles — détail
+**Choix : TOML.** La bibliothèque YAML de référence en Rust (`serde_yaml`) n'est plus maintenue depuis 2024. TOML est le format natif de l'écosystème Rust (`Cargo.toml`), bien maintenu (crate `toml`), et évite les pièges de YAML (`no` lu comme « faux », indentation significative).
+- Règles fournies intégrées au binaire ; règles de l'utilisateur dans `$XDG_CONFIG_HOME/j-disk-doctor/regles/*.toml`, ignorées si elles ne lui appartiennent pas ou si d'autres peuvent les modifier (S-12).
+- Champs : `id`, `nom`, `famille`, `chemins` (`~`, variables XDG, motifs `*`), `risque`, `c_est_quoi`, `on_perd`, `recuperer`, `methode` (`corbeille` | `commande` | `desinstaller`), `commande` (liste d'arguments, S-10), `fermer_avant`.
+- Plusieurs règles sur un même chemin : la plus précise gagne ; `protege` l'emporte toujours (S-6).
+
 ## 🟡 Ouvertes
+
+### D-26 · Où afficher les Applications
+La barre des 9 onglets occupe déjà 98 colonnes sur 100. Onglet dédié (en raccourcissant les libellés), sous-vue de l'onglet Dev, ou colonne « Appli » dans l'Explorateur ? À trancher en attaquant E10.
 
 ### D-12 · Suppression définitive
 Faut-il autoriser la suppression définitive (sans corbeille) pour les éléments 🟢 ?

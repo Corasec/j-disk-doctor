@@ -12,7 +12,7 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 | **M0 · Cadrage** | Scope, décisions, backlog, dépôt git | ✅ fait |
 | **M1 · Socle** | Squelette Cargo, scanner + index, interface TUI de base (navigation, souris) | Scanner le disque entier et voir les chiffres |
 | **M2 · MVP nettoyage** | Explorateur, gros fichiers, caches, panier + corbeille, journal | Premier vrai gain d'espace en sécurité |
-| **M3 · Dev & Docker** | Inventaire environnement dev, cartographie projets, Docker | Supprimer les toolchains et caches inutilisés |
+| **M3 · Dev, Docker & Applications** | Inventaire environnement dev, cartographie projets, Docker, logiciels et jeux installés (E10) | Supprimer les toolchains, caches et applis inutilisés |
 | **M4 · Doublons** | Recherche et résolution des doublons | Nettoyer Downloads & données perso |
 | **M5 · Snapshot & Migration** | Sauvegarde de l'essentiel, script de réinstallation | Changer de machine sans douleur |
 
@@ -62,7 +62,7 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 
 | ID | Tâche | Prio | Statut |
 |---|---|---|---|
-| E3-1 | Format de règles YAML (chemins, description, risque, régénération, commande officielle) | P0 | ⬜ |
+| E3-1 | Format de règles TOML (D-24) : chemins et motifs, risque, textes, méthode, processus à fermer ; règles intégrées + règles utilisateur (S-12) | P0 | ⬜ |
 | E3-2 | Règles initiales : Chrome/Firefox, npm, yarn, pip, typescript, playwright, miniatures, corbeille | P0 | ⬜ |
 | E3-3 | Règles dev : Gradle, Android (AVD, system-images), Expo, node-gyp | P0 | ⬜ |
 | E3-4 | Règles système : apt, journald, snap (anciennes révisions), flatpak | P1 | ⬜ |
@@ -81,6 +81,13 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 | E4-4 | Protection des dépôts git avec travail non commité / non poussé | P0 | ⬜ |
 | E4-5 | Journal des actions | P0 | ⬜ |
 | E4-9 | Refuser de lancer l'interface en root (D-11) ; seul `jdd scan --privileged` y est autorisé | P0 | ✅ |
+| E4-10 | Index privé et écriture sans suivre de lien (S-2, S-3) | P0 | ✅ |
+| E4-11 | Vérifier l'identité (disque, inode, pas de lien) juste avant d'agir ; schéma d'index v2 (S-4) | P0 | ⬜ |
+| E4-12 | Suppression sans traverser de point de montage (S-5) ; dossier contenant un protégé refusé (S-6) | P0 | ⬜ |
+| E4-13 | Espace libéré honnête : liens physiques, instantanés, corbeille non vidée (S-7) | P0 | ⬜ |
+| E4-14 | Corbeille sur la même partition, `.Trash-<uid>` (S-8) | P0 | ⬜ |
+| E4-15 | Détection des fichiers ouverts par un processus (S-9) | P1 | ⬜ |
+| E4-16 | Commandes en liste d'arguments, commandes à copier échappées (S-10, S-11) | P0 | ⬜ |
 | E4-6 | Suppression définitive pour le 🟢 avec double confirmation | P1 | 🟡 D-12 |
 | E4-7 | Vue corbeille : taille, restauration, vidage | P1 | ⬜ |
 | E4-8 | Mode simulation (affiche ce qui serait fait) | P1 | ⬜ |
@@ -135,6 +142,18 @@ Objectif : transporter son environnement de travail d'un PC à l'autre avec une 
 | E8-5 | Détection du nouveau système (distribution, version, architecture) | P2 | ⬜ |
 | E8-6 | Génération du script de restauration adapté | P2 | ⬜ |
 | E8-7 | Exécution manuelle étape par étape ou automatique | P2 | 🟡 D-17 |
+
+## E10 · Applications
+
+Reconnaître les logiciels et jeux installés, et la bonne méthode pour les enlever (D-25, SCOPE module 9). Après les règles (E3), avec le même mécanisme.
+
+| ID | Tâche | Prio | Statut |
+|---|---|---|---|
+| E10-1 | Gestionnaires de paquets : quel paquet possède ce fichier (dpkg, rpm, pacman, apk), snaps, flatpaks, Nix ; selon ce qui est présent sur la machine | P1 | ⬜ |
+| E10-2 | Jeux : Steam (manifestes), Lutris, Heroic, Bottles, préfixes Wine, itch, Minecraft | P1 | ⬜ |
+| E10-3 | Applications installées à la main : exécutable ELF `+x` + ressources, lanceurs `.desktop`, AppImage | P1 | ⬜ |
+| E10-4 | Traces liées à une appli : lanceur, `~/.config/<appli>`, `~/.cache/<appli>`, proposées avec elle | P1 | ⬜ |
+| E10-5 | Méthode de suppression affichée : désinstaller (commande officielle ou lanceur) ou corbeille ; raison de l'identification | P1 | ⬜ |
 
 ## E9 · Confort
 
