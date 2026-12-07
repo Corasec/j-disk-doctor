@@ -1,18 +1,31 @@
 //! Enregistrement d'un scan dans l'index, avec remplacement d'un bloc.
 //!
-//! On écrit dans un fichier temporaire **à côté** de l'index, puis on le
-//! renomme. Sous Linux, un renommage dans un même dossier est atomique :
-//! à tout instant, l'index est soit l'ancien complet, soit le nouveau complet.
-//! Un scan interrompu ou une erreur laisse donc l'ancien index intact.
+//! Deux étapes :
+//!
+//! 1. SQLite construit la base dans un **brouillon**, un dossier temporaire
+//!    privé créé pour l'occasion.
+//! 2. On la copie dans un fichier temporaire **à côté** de l'index, puis on le
+//!    renomme. Sous Linux, un renommage dans un même dossier est atomique : à
+//!    tout instant, l'index est soit l'ancien complet, soit le nouveau complet.
+//!    Un scan interrompu ou une erreur laisse donc l'ancien index intact.
+//!
+//! La copie se fait par rapport au descripteur du dossier vérifié (voir
+//! `emplacement::ouvrir_dossier_prive`), sans jamais suivre de lien : en scan
+//! privilégié, root n'écrit ainsi que là où il doit, même si l'utilisateur
+//! modifie ses dossiers pendant ce temps.
 
+use std::ffi::{OsStr, OsString};
+use std::fs::File;
+use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::Context;
 use rusqlite::{Connection, Transaction, params};
+use rustix::fs::{AtFlags, Gid, Mode, OFlags, Uid};
 
-use super::emplacement::{Proprietaire, rendre};
+use super::emplacement::{self, MODE_FICHIER, Proprietaire};
 use super::{INDEX_SQL, SCHEMA, VERSION_SCHEMA};
 use crate::scan::arbre::Dossier;
 use crate::scan::montages::Selection;
@@ -28,71 +41,123 @@ pub struct Scan<'a> {
     pub seuil_gros_fichier: u64,
 }
 
-/// Le fichier temporaire utilisé pendant l'écriture. Il porte le numéro du
-/// processus, pour que deux scans simultanés ne se mélangent pas.
-pub fn chemin_temporaire(index: &Path) -> PathBuf {
-    let mut nom = index.as_os_str().to_owned();
-    nom.push(format!(".tmp-{}", std::process::id()));
-    PathBuf::from(nom)
-}
-
-/// Enregistre le scan dans `index` (remplacement d'un bloc). Renvoie la taille
-/// du fichier écrit.
+/// Enregistre le scan dans `index` (remplacement d'un bloc). Le dossier de
+/// l'index doit exister. Renvoie la taille du fichier écrit.
 pub fn enregistrer(
     index: &Path,
     scan: &Scan,
     proprietaire: Option<Proprietaire>,
 ) -> anyhow::Result<u64> {
-    let temporaire = chemin_temporaire(index);
-    // `match` sur le résultat : en cas d'erreur, on supprime le temporaire
-    // avant de la renvoyer, pour ne pas laisser de déchet.
-    match ecrire_puis_remplacer(index, &temporaire, scan, proprietaire) {
+    let dossier = index.parent().context("index sans dossier parent")?;
+    let nom = index.file_name().context("index sans nom de fichier")?;
+    let dossier_fd = emplacement::ouvrir_dossier_prive(dossier, proprietaire)?;
+
+    // 1. Construire la base dans un brouillon privé. Le brouillon (et tout
+    //    son contenu) est supprimé automatiquement quand `brouillon` sort de
+    //    la portée, même en cas d'erreur.
+    let brouillon = tempfile::Builder::new()
+        .prefix("jdd-")
+        .tempdir_in(dossier_brouillon(proprietaire.is_some()))
+        .context("création du brouillon de l'index impossible")?;
+    let base = brouillon.path().join("index.sqlite");
+    construire(&base, scan)?;
+
+    // 2. Copier à côté de l'index, puis remplacer.
+    let temporaire = nom_temporaire(nom);
+    match copier_puis_remplacer(&dossier_fd, &base, &temporaire, nom, proprietaire) {
         Ok(taille) => Ok(taille),
         Err(erreur) => {
-            let _ = std::fs::remove_file(&temporaire);
+            // On ne laisse pas de déchet. `unlinkat` ne suit pas les liens.
+            let _ = rustix::fs::unlinkat(&dossier_fd, &temporaire, AtFlags::empty());
             Err(erreur)
         }
     }
 }
 
-fn ecrire_puis_remplacer(
-    index: &Path,
-    temporaire: &Path,
-    scan: &Scan,
+/// Où construire le brouillon. En scan privilégié, toujours `/tmp`
+/// (protégé par le « sticky bit » : personne ne peut y renommer ou supprimer
+/// les fichiers des autres) et jamais un `TMPDIR` qui pourrait venir de
+/// l'utilisateur.
+fn dossier_brouillon(privilegie: bool) -> PathBuf {
+    if privilegie {
+        PathBuf::from("/tmp")
+    } else {
+        std::env::temp_dir()
+    }
+}
+
+/// `index.sqlite` → `index.sqlite.tmp-<pid>`.
+fn nom_temporaire(nom: &OsStr) -> OsString {
+    let mut temporaire = nom.to_owned();
+    temporaire.push(format!(".tmp-{}", std::process::id()));
+    temporaire
+}
+
+/// Le fichier temporaire utilisé à côté de l'index pendant le remplacement.
+/// Il porte le numéro du processus, pour que deux scans simultanés ne se mélangent pas.
+pub fn chemin_temporaire(index: &Path) -> PathBuf {
+    let nom = index.file_name().unwrap_or_default();
+    index.with_file_name(nom_temporaire(nom))
+}
+
+/// Construit la base SQLite complète dans `base`.
+fn construire(base: &Path, scan: &Scan) -> anyhow::Result<()> {
+    let mut connexion = Connection::open(base)
+        .with_context(|| format!("création de {} impossible", base.display()))?;
+    // Fichier neuf et temporaire : pas besoin de journal ni d'attendre le
+    // disque à chaque écriture. En cas de panne, on jette simplement le
+    // brouillon. C'est beaucoup plus rapide.
+    connexion.execute_batch("PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF;")?;
+    connexion.execute_batch(SCHEMA)?;
+
+    let transaction = connexion.transaction()?;
+    remplir(&transaction, scan)?;
+    transaction.execute_batch(INDEX_SQL)?;
+    transaction.commit()?;
+    connexion.execute_batch("PRAGMA optimize;")?;
+    Ok(())
+}
+
+fn copier_puis_remplacer(
+    dossier: &OwnedFd,
+    base: &Path,
+    temporaire: &OsStr,
+    nom: &OsStr,
     proprietaire: Option<Proprietaire>,
 ) -> anyhow::Result<u64> {
-    if temporaire.exists() {
-        std::fs::remove_file(temporaire)
-            .with_context(|| format!("suppression de {} impossible", temporaire.display()))?;
-    }
+    // Un reste d'une exécution précédente plantée est retiré (s'il s'agit
+    // d'un lien, c'est le lien qui est retiré, jamais sa cible).
+    let _ = rustix::fs::unlinkat(dossier, temporaire, AtFlags::empty());
 
-    {
-        // Ce bloc limite la durée de vie de la connexion : elle est fermée
-        // (et le fichier complètement écrit) à la sortie du bloc.
-        let mut connexion = Connection::open(temporaire)
-            .with_context(|| format!("création de {} impossible", temporaire.display()))?;
-        // Fichier neuf et temporaire : pas besoin de journal ni d'attendre le
-        // disque à chaque écriture. En cas de panne, on jette simplement le
-        // temporaire. C'est beaucoup plus rapide.
-        connexion.execute_batch("PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF;")?;
-        connexion.execute_batch(SCHEMA)?;
-
-        let transaction = connexion.transaction()?;
-        remplir(&transaction, scan)?;
-        transaction.execute_batch(INDEX_SQL)?;
-        transaction.commit()?;
-        connexion.execute_batch("PRAGMA optimize;")?;
-    }
-
+    // `EXCL` : le fichier doit être neuf (échoue s'il existe, même sous forme
+    // de lien). `NOFOLLOW` : ne jamais suivre de lien. Droits `0600` d'emblée.
+    let fd = rustix::fs::openat(
+        dossier,
+        temporaire,
+        OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::from_raw_mode(MODE_FICHIER),
+    )
+    .context("création du fichier temporaire de l'index impossible")?;
+    let mut destination = File::from(fd);
+    std::io::copy(&mut File::open(base)?, &mut destination)?;
     // On s'assure que le contenu est bien sur le disque avant de remplacer.
-    std::fs::File::open(temporaire)?.sync_all()?;
+    destination.sync_all()?;
     if let Some(p) = proprietaire {
-        rendre(temporaire, p)?;
+        // `fchown` agit sur le fichier ouvert, pas sur un chemin.
+        rustix::fs::fchown(
+            &destination,
+            Some(Uid::from_raw(p.uid)),
+            Some(Gid::from_raw(p.gid)),
+        )
+        .context("impossible de rendre l'index à son propriétaire")?;
     }
-    std::fs::rename(temporaire, index)
-        .with_context(|| format!("remplacement de {} impossible", index.display()))?;
+    let taille = destination.metadata()?.len();
 
-    Ok(std::fs::metadata(index)?.len())
+    rustix::fs::renameat(dossier, temporaire, dossier, nom)
+        .context("remplacement de l'index impossible")?;
+    // Le renommage lui-même est mis sur le disque.
+    let _ = rustix::fs::fsync(dossier);
+    Ok(taille)
 }
 
 fn remplir(tx: &Transaction, scan: &Scan) -> anyhow::Result<()> {

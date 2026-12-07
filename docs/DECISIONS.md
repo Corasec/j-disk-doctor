@@ -60,6 +60,12 @@ Les noms de fichiers sont conservés en octets bruts : sous Linux, un nom n'est 
 - En scan privilégié (`sudo`, `doas` ou `pkexec`), l'index est écrit chez l'utilisateur d'origine (`SUDO_UID`, `DOAS_USER`, `PKEXEC_UID`), puis lui est rendu (`chown`).
 - Écriture **en une seule transaction à la fin du scan**, depuis l'arbre en mémoire. Dépendance : `rusqlite`, avec SQLite intégré au binaire.
   *Ajusté le 2026-12-07 pendant l'implémentation* : le fil d'écriture dédié prévu au départ n'apporte rien. Mesure sur la machine de développement : 325 000 dossiers et 11 000 fichiers écrits en 0,4 s, pour un index de 19 Mo, avec un pic mémoire d'environ 120 Mo. À reconsidérer si la mémoire pose problème sur de très gros disques.
+- **Confidentialité et écriture sûre** (*ajouté le 2026-12-07*, branche `fix/droits-index`). L'index liste tous les fichiers du disque, y compris ceux de `/root` après un scan privilégié :
+  - dossier en `0700` (refermé s'il était ouvert aux autres), fichier en `0600` ;
+  - SQLite construit la base dans un brouillon privé, puis on la copie à côté de l'index et on renomme ;
+  - toutes les écritures se font par rapport au descripteur du dossier vérifié (`openat`, `renameat`, `fchown`), avec `O_NOFOLLOW` et `O_EXCL`. Le dossier ne peut pas être un lien et doit appartenir à l'utilisateur concerné ;
+  - en scan privilégié, le brouillon est dans `/tmp`, jamais dans un `TMPDIR` venu de l'utilisateur.
+  Ainsi, root ne peut jamais être amené à écrire ailleurs que dans le dossier prévu.
 - Seul un scan **complet** remplace l'index. `jdd scan <chemin>` affiche un résumé sans toucher à l'index, pour ne pas remplacer l'index du disque par celui d'un seul dossier.
 
 ### D-23 · Portabilité — détail
