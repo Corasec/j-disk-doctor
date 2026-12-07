@@ -7,5 +7,6 @@
 // `pub mod x;` déclare un module : Rust cherche son code dans `src/x.rs`
 // ou `src/x/mod.rs`. `pub` le rend visible hors de la bibliothèque.
 pub mod cli;
+pub mod risque;
 pub mod scan;
 pub mod ui;
