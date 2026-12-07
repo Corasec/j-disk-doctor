@@ -31,6 +31,7 @@ Ces chiffres servent de cas de test réel pour valider l'outil.
 7. **Lecture seule par défaut** : scanner ne modifie rien. Les actions système (sudo) sont d'abord proposées sous forme de commandes.
 8. **100 % local** : aucune donnée ne sort de la machine ; interface terminal, sans serveur réseau.
 9. **Autonome** : l'outil fait le travail comme si aucun script externe n'existait (ex. il gère Docker lui-même, indépendamment de `~/nettoyage-docker.sh`).
+10. **Portable** : fonctionne sur toute distribution Linux, quels que soient le matériel, les systèmes de fichiers et l'environnement (D-23). La machine de développement n'est qu'un cas de test parmi d'autres.
 
 ## Périmètre
 

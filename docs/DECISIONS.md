@@ -13,6 +13,11 @@ Format : chaque décision a un statut **🟡 ouverte** ou **✅ prise**, les opt
 | D-05 | Le module Snapshot & Migration est **reporté** après les modules de nettoyage | 2026-12-04 |
 | D-10 | Stack : **Rust + Ratatui**, interface terminal (TUI) pilotable à la souris (voir détail) | 2026-12-07 |
 | D-11 | Droits : appli en **utilisateur** ; seule la sous-commande de scan peut tourner en `sudo`, en lecture seule (voir détail) | 2026-12-07 |
+| D-19 | Parcours du disque **maison, en parallèle avec `rayon`** (voir détail) | 2026-12-07 |
+| D-20 | Partitions scannées : **toutes les partitions locales de vrais disques**, rien d'autre (voir détail) | 2026-12-07 |
+| D-21 | Index « **ce qui compte** » : tous les dossiers, fichiers ≥ 1 Mo un par un, petits fichiers résumés par dossier (voir détail) | 2026-12-07 |
+| D-22 | Index dans `$XDG_DATA_HOME/j-disk-doctor/index.sqlite`, **remplacé d'un bloc** en fin de scan (voir détail) | 2026-12-07 |
+| D-23 | **Portabilité** : l'outil vise toute distribution Linux, pas une machine particulière (voir détail) | 2026-12-07 |
 
 ### D-10 · Stack technique — détail
 **Choix : Rust + Ratatui (TUI).** Objectifs de l'utilisateur : qualité, légèreté, interface terminal lisible et utilisable comme une vraie interface graphique (défilement, clics), et apprendre un nouveau langage.
@@ -32,6 +37,37 @@ Certaines zones (`/var/lib/docker`, `/root`, `/var/log`…) ne sont lisibles qu'
 - **A. ✅** L'appli (interface, panier, suppressions) tourne en utilisateur. Les zones illisibles sont signalées. Seule une sous-commande de scan (ex. `jdd scan --privileged`) peut être lancée via `sudo`, en lecture seule. Elle écrit l'index, puis rend le fichier à l'utilisateur (`chown`). L'interface n'est jamais lancée en root.
 - B. Toute l'appli en root : simple mais dangereux.
 - C. Helper privilégié via polkit/pkexec pour des opérations précises.
+
+### D-19 · Parcours du disque — détail
+Parcours écrit pour le projet et réparti sur tous les cœurs avec `rayon`. Il ne suit jamais les liens symboliques et ne franchit jamais un point de montage : c'est l'orchestrateur qui choisit les racines à scanner (D-20). Un fichier à plusieurs noms (lien physique) n'est compté qu'une fois, grâce à la paire (périphérique, inode). Un dossier illisible est noté, puis le parcours continue ; un fichier disparu pendant le scan est ignoré.
+Écarté : `jwalk`, moins de contrôle sur les erreurs et les frontières de montage.
+Mesure de référence sur la machine de développement : `find` parcourt `/` en 22 s sur un seul cœur. Objectif : moins de 10 s.
+
+### D-20 · Partitions scannées — détail
+On lit la table des montages du noyau (`/proc/self/mountinfo`) et on classe chaque montage :
+- **Scanné** : partition locale d'un vrai disque, quel que soit le système de fichiers (ext2/3/4, btrfs, xfs, zfs, f2fs, bcachefs, jfs, reiserfs, nilfs2, vfat, exfat, ntfs, ntfs3, fuseblk, hfsplus…), y compris sur LVM, LUKS ou RAID.
+- **Ignoré mais listé dans le résumé** : systèmes virtuels (`proc`, `sysfs`, `tmpfs`…), images (`squashfs` des snaps, `iso9660`), couches de conteneurs (`overlay`), montages réseau (`nfs`, `cifs`, `sshfs`…), supports amovibles probables (sous `/media` ou `/run/media`), instantanés (`/.snapshots`, timeshift).
+- **Pas de double comptage** : un montage « bind » d'une partie d'un système déjà scanné est ignoré. Des sous-volumes btrfs montés séparément (`/` et `/home` sur Fedora, par exemple) sont scannés chacun une fois.
+
+### D-21 · Contenu de l'index — détail
+Tous les dossiers avec leurs totaux. Les fichiers dont la **taille sur disque** est ≥ 1 Mo (seuil réglable) sont enregistrés un par un. Pour chaque dossier, ses petits fichiers sont résumés (nombre, tailles). La liste des petits fichiers d'un dossier est lue sur le disque à la demande, quand on l'ouvre dans l'Explorateur.
+Mesure sur la machine de développement, en utilisateur : 324 000 dossiers, 11 000 fichiers ≥ 1 Mo, 2 millions de petits fichiers. L'index fait environ 30 Mo, contre environ 250 Mo s'il contenait tout.
+Les noms de fichiers sont conservés en octets bruts : sous Linux, un nom n'est pas forcément de l'UTF-8 valide.
+
+### D-22 · Emplacement et écriture de l'index — détail
+- Emplacement : `$XDG_DATA_HOME/j-disk-doctor/index.sqlite`, soit par défaut `~/.local/share/j-disk-doctor/index.sqlite`.
+- Le scan écrit dans un fichier temporaire, qui remplace l'ancien index d'un seul coup (renommage) une fois le scan terminé. Un scan interrompu ne casse jamais l'index précédent.
+- En scan privilégié (`sudo`, `doas` ou `pkexec`), l'index est écrit chez l'utilisateur d'origine (`SUDO_UID`, `DOAS_USER`, `PKEXEC_UID`), puis lui est rendu (`chown`).
+- Un seul fil écrit dans SQLite, par lots ; le parcours lui envoie ses résultats. Dépendance : `rusqlite`, avec SQLite intégré au binaire.
+
+### D-23 · Portabilité — détail
+Exigence de l'utilisateur : un outil général, utilisable sur n'importe quel PC Linux. Il ne doit pas être dimensionné pour la machine de développement.
+- **Aucune supposition** sur la distribution, l'environnement de bureau, le gestionnaire de paquets ou le système d'init. Les modules propres à un outil (apt, journald, snap, flatpak…) ne s'activent que si cet outil est détecté.
+- **Disques** : voir D-20. Il faut aussi supporter `/home` ou `/var` sur des partitions séparées.
+- **Fichiers** : noms non UTF-8, chemins très profonds, liens physiques en masse (pnpm, ostree, flatpak), fichiers creux.
+- **Terminal** : fonctionne avec 256 couleurs, et entièrement au clavier si la souris n'est pas disponible.
+- **Distribution du binaire** (plus tard) : binaire statique (musl) pour x86_64 et aarch64, indépendant de la version de glibc.
+- **Tests** : sur des arborescences créées pour le test et des exemples variés, jamais sur les chemins d'une machine réelle.
 
 ## 🟡 Ouvertes
 
