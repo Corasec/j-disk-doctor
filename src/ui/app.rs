@@ -40,6 +40,8 @@ const LIGNES_PAR_CRAN: i32 = 3;
 const LIGNES_PAR_PAGE: i32 = 10;
 /// Délai maximal entre deux clics pour faire un double-clic.
 const DELAI_DOUBLE_CLIC: Duration = Duration::from_millis(400);
+/// Copies d'un groupe de doublons ouvertes d'un coup (pas cinquante fenêtres).
+const OUVERTES_MAX: usize = 8;
 
 /// L'état de l'application à un instant donné.
 #[derive(Debug)]
@@ -1348,6 +1350,13 @@ impl App {
     /// `o` / `O` : ouvre l'élément choisi avec l'application par défaut, ou
     /// le montre dans son dossier (E7-8, E2-6). Rien n'est modifié.
     pub fn ouvrir_element(&mut self, mode: crate::ouvrir::Mode) {
+        if mode == crate::ouvrir::Mode::Ouvrir
+            && self.onglet_actif == Onglet::Doublons
+            && let Some(LigneDoublons::Groupe(g)) = self.doublons.selection()
+        {
+            self.ouvrir_copies(g);
+            return;
+        }
         let Some(chemin) = self.chemin_a_ouvrir() else {
             return;
         };
@@ -1376,6 +1385,55 @@ impl App {
                 Err(raison) => format!("« {nom} » : {raison}."),
             },
         );
+    }
+
+    /// `o` sur un groupe de doublons : ouvre **toutes** ses copies, l'exemplaire
+    /// gardé en premier, pour les comparer côte à côte avant de supprimer.
+    /// Au plus [`OUVERTES_MAX`] fenêtres d'un coup.
+    fn ouvrir_copies(&mut self, g: usize) {
+        let groupe = &self.doublons.groupes[g];
+        // L'exemplaire gardé d'abord, puis les autres dans l'ordre affiché.
+        let chemins: Vec<PathBuf> = std::iter::once(groupe.garde)
+            .chain((0..groupe.copies.len()).filter(|&c| c != groupe.garde))
+            .map(|c| groupe.copies[c].chemin.clone())
+            .collect();
+        let path = self
+            .chemins_programmes
+            .clone()
+            .or_else(|| std::env::var_os("PATH"))
+            .unwrap_or_default();
+        let mut ouvertes = 0;
+        let mut refus = None;
+        for chemin in chemins.iter().take(OUVERTES_MAX) {
+            match crate::ouvrir::preparer(
+                chemin,
+                crate::ouvrir::Mode::Ouvrir,
+                &path,
+                self.session_graphique,
+            ) {
+                Ok(ouverture) => {
+                    crate::ouvrir::lancer(ouverture);
+                    ouvertes += 1;
+                }
+                Err(raison) => refus = Some(raison),
+            }
+        }
+        let reste = chemins.len().saturating_sub(OUVERTES_MAX);
+        self.message = Some(match (ouvertes, refus) {
+            (0, Some(raison)) => format!("Copies non ouvertes : {raison}."),
+            (n, refus) => {
+                let mut texte = format!("{n} copies ouvertes pour les comparer (★ en premier).");
+                if reste > 0 {
+                    texte.push_str(&format!(
+                        " {reste} autres : dépliez le groupe (→) et ouvrez-les une à une."
+                    ));
+                }
+                if let Some(raison) = refus {
+                    texte.push_str(&format!(" Certaines non : {raison}."));
+                }
+                texte
+            }
+        });
     }
 
     /// `x` : propose de lancer la commande officielle de l'élément choisi.
