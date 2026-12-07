@@ -77,6 +77,8 @@ src/
     ├── vue.rs     dessin de l'écran à partir de l'état ; enregistre les zones cliquables
     ├── zones.rs   zones cliquables : quelle cible sous la souris ?
     ├── tache_scan.rs  scan en arrière-plan (fil séparé, progression partagée)
+    ├── explorateur.rs navigation dans l'index (niveaux, sélection, tri), sans dessin
+    ├── vue_explorateur.rs  dessin de l'Explorateur : fil d'Ariane, tableau, fiche
     ├── theme.rs   couleurs (24 bits ou 256 couleurs selon COLORTERM) et styles
     └── aide.rs    contenu de l'onglet Aide
 tests/             tests d'intégration
@@ -136,6 +138,7 @@ L'outil supprime des fichiers. Pendant le développement :
 - **Ne jamais tester une suppression sur de vraies données.** Les tests créent leurs fichiers dans des dossiers temporaires jetables (crate `tempfile`).
 - Pour essayer l'interface à la main, scanner un dossier de test plutôt que `/`.
 - Toute suppression passe par le panier puis la corbeille (voir les principes dans [docs/SCOPE.md](docs/SCOPE.md)). Ne jamais ajouter de chemin de code qui supprime directement.
+- **Afficher un nom de fichier** toujours via `format::nom_affichable` (ou `ajuster`, qui l'utilise) : un nom Linux peut contenir des caractères de contrôle ou des séquences d'échappement du terminal.
 
 ## Workflow git
 

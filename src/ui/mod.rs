@@ -6,14 +6,18 @@
 //! - `vue` : le dessin de l'écran à partir de l'état ;
 //! - `zones` : les zones cliquables (quelle cible sous la souris ?) ;
 //! - `theme` : couleurs et styles ;
-//! - `aide` : le contenu de l'onglet Aide.
+//! - `aide` : le contenu de l'onglet Aide ;
+//! - `explorateur` / `vue_explorateur` : navigation dans l'index, et son dessin ;
+//! - `tache_scan` : le scan en arrière-plan.
 
 mod aide;
 mod app;
+pub mod explorateur;
 mod onglet;
 mod tache_scan;
 mod theme;
 mod vue;
+mod vue_explorateur;
 mod zones;
 
 pub use app::{App, Config};

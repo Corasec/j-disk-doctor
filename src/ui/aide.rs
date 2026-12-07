@@ -21,6 +21,22 @@ const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
+        "Explorateur",
+        &[
+            ("↑ ↓, molette", "choisir une ligne (ou clic)"),
+            ("Entrée, →", "ouvrir le dossier (ou double-clic)"),
+            (
+                "Retour, ←",
+                "remonter (ou clic droit, ou clic sur le fil d'Ariane)",
+            ),
+            (
+                "s",
+                "changer le tri : taille, nom, fichiers, récent (ou clic sur l'en-tête)",
+            ),
+            ("d", "mode détaillé / épuré (ou clic sur [Détails])"),
+        ],
+    ),
+    (
         "Scan",
         &[
             ("r", "lancer un scan du disque (lecture seule)"),
@@ -37,14 +53,7 @@ const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
             ("p", "ouvrir le panier pour revoir et confirmer"),
         ],
     ),
-    (
-        "Affichage (à venir)",
-        &[
-            ("d", "passer du mode épuré au mode détaillé"),
-            ("/", "filtrer"),
-            ("s", "trier"),
-        ],
-    ),
+    ("Affichage (à venir)", &[("/", "filtrer")]),
 ];
 
 /// Les règles de sécurité rappelées dans l'aide.

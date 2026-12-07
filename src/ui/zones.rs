@@ -7,6 +7,7 @@
 
 use ratatui::layout::Rect;
 
+use super::explorateur::Tri;
 use super::onglet::Onglet;
 
 /// Ce qu'il y a sous la souris.
@@ -18,6 +19,12 @@ pub enum Cible {
     Action(Action),
     /// La zone de contenu de l'onglet (pour la molette).
     Contenu,
+    /// Une ligne d'un tableau, par sa position dans la liste complète.
+    Ligne(usize),
+    /// Un élément du fil d'Ariane : le nombre de dossiers ouverts à garder.
+    Fil(usize),
+    /// Un en-tête de colonne : trier selon cette colonne.
+    Colonne(Tri),
 }
 
 /// Les actions déclenchables depuis la barre du bas.
@@ -28,6 +35,13 @@ pub enum Action {
     Quitter,
     LancerScan,
     AnnulerScan,
+    /// Entrer dans le dossier sélectionné.
+    Ouvrir,
+    /// Remonter au dossier parent.
+    Remonter,
+    TriSuivant,
+    /// Basculer entre mode épuré et mode détaillé.
+    Details,
 }
 
 /// La liste des zones cliquables d'un écran.

@@ -70,13 +70,55 @@ pub fn depuis(secondes: i64) -> String {
     }
 }
 
-/// Secondes écoulées depuis une date (secondes depuis 1970) jusqu'à maintenant.
-pub fn secondes_depuis(date: i64) -> i64 {
-    let maintenant = std::time::SystemTime::now()
+/// Ancienneté en quelques caractères, pour une colonne de tableau :
+/// `auj.`, `hier`, `3 j`, `8 mois`, `2 ans`. Une date inconnue (0) donne `—`.
+pub fn age_court(date: i64, maintenant: i64) -> String {
+    const JOUR: i64 = 24 * 60 * 60;
+    if date <= 0 {
+        return "—".to_string();
+    }
+    match maintenant.saturating_sub(date).max(0) / JOUR {
+        0 => "auj.".to_string(),
+        1 => "hier".to_string(),
+        j if j < 30 => format!("{j} j"),
+        j if j < 365 => format!("{} mois", j / 30),
+        j => format!("{} an{}", j / 365, if j >= 730 { "s" } else { "" }),
+    }
+}
+
+/// Un nombre en 5 caractères au plus, pour une colonne : `950`, `9 999`,
+/// `12 k`, `184 k`, `2,1 M`.
+pub fn nombre_court(n: u64) -> String {
+    match n {
+        n if n < 10_000 => nombre(n),
+        n if n < 1_000_000 => format!("{} k", n / 1_000),
+        n => format!("{} M", decimal(n as f64 / 1_000_000.0, 1)),
+    }
+}
+
+/// Un nom de fichier prêt à afficher : les caractères de contrôle (retour à
+/// la ligne, échappements du terminal…) sont remplacés par `�`.
+///
+/// Un nom de fichier Linux peut contenir presque n'importe quel octet. Écrit
+/// tel quel, un nom piégé pourrait brouiller l'écran ou envoyer des commandes
+/// au terminal.
+pub fn nom_affichable(nom: &str) -> String {
+    nom.chars()
+        .map(|c| if c.is_control() { '\u{FFFD}' } else { c })
+        .collect()
+}
+
+/// L'heure actuelle en secondes depuis le 1er janvier 1970.
+pub fn maintenant() -> i64 {
+    std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
-        .unwrap_or(0);
-    maintenant.saturating_sub(date).max(0)
+        .unwrap_or(0)
+}
+
+/// Secondes écoulées depuis une date (secondes depuis 1970) jusqu'à maintenant.
+pub fn secondes_depuis(date: i64) -> i64 {
+    maintenant().saturating_sub(date).max(0)
 }
 
 /// Un nombre à virgule avec une virgule (et non un point) comme séparateur.
@@ -87,6 +129,49 @@ fn decimal(valeur: f64, chiffres_apres_virgule: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nombre_court_tient_dans_une_colonne() {
+        assert_eq!(nombre_court(6), "6");
+        assert_eq!(nombre_court(9_999), "9 999");
+        assert_eq!(nombre_court(12_345), "12 k");
+        assert_eq!(nombre_court(184_000), "184 k");
+        assert_eq!(nombre_court(2_100_000), "2,1 M");
+    }
+
+    #[test]
+    fn un_nom_avec_des_caracteres_de_controle_est_neutralise() {
+        assert_eq!(nom_affichable("photo.jpg"), "photo.jpg");
+        assert_eq!(nom_affichable("a\nb"), "a\u{FFFD}b");
+        assert_eq!(nom_affichable("\x1b[31mrouge"), "\u{FFFD}[31mrouge");
+        assert_eq!(
+            nom_affichable("été 日本"),
+            "été 日本",
+            "les accents restent"
+        );
+    }
+
+    #[test]
+    fn age_court_tient_en_quelques_caracteres() {
+        const J: i64 = 24 * 60 * 60;
+        let maintenant = 1_000 * J;
+        assert_eq!(age_court(maintenant - 60, maintenant), "auj.");
+        assert_eq!(age_court(maintenant - J, maintenant), "hier");
+        assert_eq!(age_court(maintenant - 3 * J, maintenant), "3 j");
+        assert_eq!(age_court(maintenant - 250 * J, maintenant), "8 mois");
+        assert_eq!(age_court(maintenant - 400 * J, maintenant), "1 an");
+        assert_eq!(age_court(maintenant - 800 * J, maintenant), "2 ans");
+    }
+
+    #[test]
+    fn age_court_d_une_date_inconnue_ou_future() {
+        assert_eq!(age_court(0, 1_000_000), "—");
+        assert_eq!(
+            age_court(2_000_000, 1_000_000),
+            "auj.",
+            "date dans le futur"
+        );
+    }
 
     #[test]
     fn les_petites_tailles_restent_en_octets() {

@@ -70,6 +70,11 @@ impl Palette {
             .add_modifier(Modifier::UNDERLINED)
     }
 
+    /// Style de la ligne sélectionnée dans un tableau.
+    pub fn selection(self) -> Style {
+        Style::new().add_modifier(Modifier::REVERSED)
+    }
+
     /// Style d'une touche de raccourci dans la barre du bas.
     pub fn touche(self) -> Style {
         Style::new().fg(self.accent()).add_modifier(Modifier::BOLD)

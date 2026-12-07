@@ -112,7 +112,7 @@ fn la_touche_r_lance_un_scan_qui_enregistre_l_index() {
 }
 
 #[test]
-fn apres_le_scan_l_accueil_affiche_le_resume() {
+fn apres_le_scan_l_explorateur_affiche_le_dossier_scanne() {
     let bac = bac();
     let mut app = app_sur(&bac);
     app.lancer_scan();
@@ -120,9 +120,11 @@ fn apres_le_scan_l_accueil_affiche_le_resume() {
 
     let texte = rendu_texte(&mut app);
 
-    assert!(texte.contains("Dernier scan"), "{texte}");
-    assert!(texte.contains("20 fichiers"));
-    assert!(texte.contains("[Relancer un scan]"));
+    assert!(app.explorateur.est_charge());
+    for dossier in ["d0", "d1", "d2", "d3"] {
+        assert!(texte.contains(dossier), "{dossier} absent de :\n{texte}");
+    }
+    assert!(texte.contains("Scan terminé"), "message de fin absent");
 }
 
 #[test]

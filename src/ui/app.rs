@@ -8,7 +8,9 @@ use ratatui::crossterm::event::{
 };
 
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
+use super::explorateur::Explorateur;
 use super::onglet::Onglet;
 use super::tache_scan::TacheScan;
 use super::theme::Palette;
@@ -21,6 +23,8 @@ use crate::index::{Index, Resume};
 const LIGNES_PAR_CRAN: i32 = 3;
 /// Nombre de lignes défilées par `PgUp` / `PgDn`.
 const LIGNES_PAR_PAGE: i32 = 10;
+/// Délai maximal entre deux clics pour faire un double-clic.
+const DELAI_DOUBLE_CLIC: Duration = Duration::from_millis(400);
 
 /// L'état de l'application à un instant donné.
 #[derive(Debug)]
@@ -45,6 +49,11 @@ pub struct App {
     pub resume: Option<Resume>,
     /// Dernier message à afficher (fin de scan, erreur…).
     pub message: Option<String>,
+    /// Navigation dans l'index du dernier scan.
+    pub explorateur: Explorateur,
+    /// Le dernier clic (sa cible et son heure), pour reconnaître un double-clic.
+    /// `pub(super)` : visible dans le module `ui` (la vue et ses tests), pas au-delà.
+    pub(super) dernier_clic: Option<(Cible, Instant)>,
 }
 
 /// Réglages de l'application.
@@ -71,6 +80,8 @@ impl Default for App {
             scan: None,
             resume: None,
             message: None,
+            explorateur: Explorateur::default(),
+            dernier_clic: None,
         }
     }
 }
@@ -93,17 +104,36 @@ impl App {
             config: Some(config),
             ..Self::default() // « le reste comme dans `default()` »
         };
-        app.charger_resume();
+        app.charger_index();
         app
     }
 
-    /// Relit la vue d'ensemble du dernier scan dans l'index (s'il existe).
-    pub fn charger_resume(&mut self) {
-        self.resume = self.config.as_ref().and_then(|c| {
-            Index::ouvrir(&c.destination.fichier_index())
-                .and_then(|index| index.resume())
-                .ok()
-        });
+    /// Ouvre l'index du dernier scan (s'il existe) : sa vue d'ensemble pour
+    /// l'en-tête, et l'Explorateur.
+    pub fn charger_index(&mut self) {
+        let Some(config) = &self.config else { return };
+        let fichier = config.destination.fichier_index();
+        if !fichier.exists() {
+            return;
+        }
+        match Index::ouvrir(&fichier) {
+            Ok(index) => {
+                self.resume = index.resume().ok();
+                self.explorateur.charger(index);
+            }
+            Err(erreur) => {
+                self.resume = None;
+                self.explorateur = Explorateur::default();
+                self.message = Some(format!("Index illisible : {erreur:#}"));
+            }
+        }
+    }
+
+    /// L'Explorateur est-il à l'écran et utilisable ?
+    pub fn explorateur_actif(&self) -> bool {
+        self.onglet_actif == Onglet::Explorer
+            && self.scan.is_none()
+            && self.explorateur.est_charge()
     }
 
     /// Lance un scan en arrière-plan, s'il n'y en a pas déjà un.
@@ -151,7 +181,7 @@ impl App {
             ),
             Err(erreur) => format!("Échec du scan : {erreur:#}"),
         });
-        self.charger_resume();
+        self.charger_index();
     }
 
     /// À la fermeture : arrête proprement un scan en cours.
@@ -168,6 +198,10 @@ impl App {
     /// qu'à ce moment personne d'autre ne la lit ou ne la modifie.
     pub fn gerer_touche(&mut self, touche: KeyEvent) {
         let ctrl = touche.modifiers.contains(KeyModifiers::CONTROL);
+
+        if self.explorateur_actif() && !ctrl && self.gerer_touche_explorateur(touche.code) {
+            return;
+        }
 
         match touche.code {
             KeyCode::Char('q') => self.doit_quitter = true,
@@ -193,15 +227,47 @@ impl App {
         }
     }
 
+    /// Les touches propres à l'Explorateur. Renvoie `true` si la touche a servi.
+    fn gerer_touche_explorateur(&mut self, code: KeyCode) -> bool {
+        let ex = &mut self.explorateur;
+        let page = isize::try_from(ex.hauteur.max(1)).unwrap_or(10);
+        match code {
+            KeyCode::Down => ex.deplacer(1),
+            KeyCode::Up => ex.deplacer(-1),
+            KeyCode::PageDown => ex.deplacer(page),
+            KeyCode::PageUp => ex.deplacer(-page),
+            KeyCode::Home => ex.aller_au_debut(),
+            KeyCode::End => ex.aller_a_la_fin(),
+            KeyCode::Enter | KeyCode::Right => ex.ouvrir_selection(),
+            KeyCode::Backspace | KeyCode::Left => ex.remonter(),
+            KeyCode::Char('s') => ex.trier_par(ex.tri.suivant()),
+            KeyCode::Char('d') => ex.basculer_details(),
+            _ => return false,
+        }
+        true
+    }
+
     /// Met à jour l'état selon l'action de la souris.
     pub fn gerer_souris(&mut self, souris: MouseEvent) {
         let cible = self.zones.cible_en(souris.column, souris.row);
+        let sur_contenu = matches!(cible, Some(Cible::Contenu | Cible::Ligne(_)));
 
         match souris.kind {
             MouseEventKind::Down(MouseButton::Left) => {
                 if let Some(cible) = cible {
-                    self.activer(cible);
+                    self.cliquer(cible);
                 }
+            }
+            // Clic droit dans l'Explorateur : remonter d'un niveau.
+            MouseEventKind::Down(MouseButton::Right) if sur_contenu && self.explorateur_actif() => {
+                self.explorateur.remonter();
+            }
+            // Dans l'Explorateur, la molette déplace la sélection.
+            MouseEventKind::ScrollDown if sur_contenu && self.explorateur_actif() => {
+                self.explorateur.deplacer(LIGNES_PAR_CRAN as isize);
+            }
+            MouseEventKind::ScrollUp if sur_contenu && self.explorateur_actif() => {
+                self.explorateur.deplacer(-(LIGNES_PAR_CRAN as isize));
             }
             MouseEventKind::Moved => self.survol = cible,
             // La molette ne fait défiler que si la souris est sur le contenu.
@@ -215,6 +281,21 @@ impl App {
         }
     }
 
+    /// Un clic gauche : un second clic rapide sur la même ligne l'ouvre (double-clic).
+    fn cliquer(&mut self, cible: Cible) {
+        let double = matches!(
+            self.dernier_clic,
+            Some((precedente, quand)) if precedente == cible && quand.elapsed() < DELAI_DOUBLE_CLIC
+        );
+        if double && matches!(cible, Cible::Ligne(_)) {
+            self.dernier_clic = None;
+            self.explorateur.ouvrir_selection();
+        } else {
+            self.dernier_clic = Some((cible, Instant::now()));
+            self.activer(cible);
+        }
+    }
+
     /// Déclenche ce que fait un clic sur une cible.
     fn activer(&mut self, cible: Cible) {
         match cible {
@@ -224,6 +305,15 @@ impl App {
             Cible::Action(Action::Quitter) => self.doit_quitter = true,
             Cible::Action(Action::LancerScan) => self.lancer_scan(),
             Cible::Action(Action::AnnulerScan) => self.annuler_scan(),
+            Cible::Action(Action::Ouvrir) => self.explorateur.ouvrir_selection(),
+            Cible::Action(Action::Remonter) => self.explorateur.remonter(),
+            Cible::Action(Action::TriSuivant) => {
+                self.explorateur.trier_par(self.explorateur.tri.suivant());
+            }
+            Cible::Action(Action::Details) => self.explorateur.basculer_details(),
+            Cible::Ligne(ligne) => self.explorateur.selectionner(ligne),
+            Cible::Fil(profondeur) => self.explorateur.aller_a(profondeur),
+            Cible::Colonne(tri) => self.explorateur.trier_par(tri),
             Cible::Contenu => {}
         }
     }

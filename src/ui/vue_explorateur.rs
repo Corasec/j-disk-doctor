@@ -1,0 +1,589 @@
+//! Dessin de l'Explorateur : fil d'Ariane, tableau des dossiers et fiche.
+//!
+//! Le tableau est dessiné ligne par ligne (et non avec le widget `Table` de
+//! Ratatui) pour connaître le rectangle exact de chaque ligne et de chaque
+//! en-tête, et les rendre cliquables.
+
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::Style;
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Padding, Paragraph, Wrap};
+// Ces deux « traits » ajoutent la méthode `.width()` aux textes et aux
+// caractères : la largeur affichée, qui n'est pas le nombre d'octets (« é »
+// fait 2 octets mais 1 colonne, « 日 » fait 3 octets et 2 colonnes).
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+
+use super::app::App;
+use super::explorateur::{Explorateur, Ligne, Tri};
+use super::theme::Palette;
+use super::vue::ligne_cliquable;
+use super::zones::{Action, Cible, Zones};
+use crate::format;
+use crate::risque::Risque;
+
+const LARGEUR_TAILLE: usize = 10;
+const LARGEUR_BARRE: usize = 16;
+const LARGEUR_FICHIERS: usize = 6;
+const LARGEUR_RECENT: usize = 7;
+const LARGEUR_RISQUE: usize = 11;
+/// Marge gauche et symbole `▸ ` devant le nom.
+const LARGEUR_MARQUE: usize = 3;
+
+/// Dessine l'Explorateur dans `zone` : le tableau à gauche, la fiche à droite
+/// (si l'écran est assez large).
+pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones) {
+    let largeur_fiche = match zone.width {
+        w if w >= 90 => 36,
+        w if w >= 72 => 30,
+        _ => 0,
+    };
+    let [liste, fiche] =
+        Layout::horizontal([Constraint::Min(0), Constraint::Length(largeur_fiche)]).areas(zone);
+
+    dessiner_liste(frame, liste, app, zones);
+    if largeur_fiche > 0 {
+        dessiner_fiche(frame, fiche, &app.explorateur);
+    }
+}
+
+// --- Tableau -------------------------------------------------------------------
+
+fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones) {
+    let palette = app.palette;
+    let survol = app.survol;
+    // On emprunte deux champs différents de `app` en même temps : l'un en
+    // lecture (`message`), l'autre en écriture (`explorateur`). Rust l'accepte
+    // car il voit qu'ils ne se chevauchent pas.
+    let message = &app.message;
+    let ex = &mut app.explorateur;
+
+    let mut cadre = Block::bordered().title(" Explorer ");
+    let interieur = cadre.inner(zone);
+
+    // Hauteur du corps : l'intérieur moins le fil d'Ariane et l'en-tête.
+    ex.hauteur = usize::from(interieur.height.saturating_sub(2)).max(1);
+    ex.assurer_visible();
+
+    if let Some(message) = message {
+        cadre = cadre.title_bottom(Line::from(format!(" {message} ")).left_aligned());
+    }
+    if ex.lignes.len() > ex.hauteur {
+        let fin = (ex.defilement + ex.hauteur).min(ex.lignes.len());
+        cadre = cadre.title_bottom(
+            Line::from(format!(
+                " {}–{} / {} ",
+                ex.defilement + 1,
+                fin,
+                ex.lignes.len()
+            ))
+            .right_aligned(),
+        );
+    }
+    frame.render_widget(cadre, zone);
+    if interieur.height < 3 {
+        return;
+    }
+
+    let [rect_fil, rect_entete, corps] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Min(0),
+    ])
+    .areas(interieur);
+
+    dessiner_fil(frame, rect_fil, ex, palette, survol, zones);
+    dessiner_entete(frame, rect_entete, ex, palette, survol, zones);
+
+    if let Some(erreur) = &ex.erreur {
+        let texte = Paragraph::new(erreur.as_str()).wrap(Wrap { trim: true });
+        frame.render_widget(texte, corps);
+        return;
+    }
+    if ex.lignes.is_empty() {
+        frame.render_widget(Span::styled("   Dossier vide.", Style::new().dim()), corps);
+        return;
+    }
+
+    let plus_gros = ex.lignes.iter().map(Ligne::taille).max().unwrap_or(0);
+    let maintenant = format::maintenant();
+    let largeur = usize::from(corps.width);
+
+    // `skip` saute les lignes défilées, `take` s'arrête au bas de l'écran.
+    for (i, ligne) in ex
+        .lignes
+        .iter()
+        .enumerate()
+        .skip(ex.defilement)
+        .take(usize::from(corps.height))
+    {
+        let y = corps.y + u16::try_from(i - ex.defilement).unwrap_or(u16::MAX);
+        let rect = Rect::new(corps.x, y, corps.width, 1);
+        let cible = Cible::Ligne(i);
+
+        let spans = cellules(ligne, largeur, ex.detaille, plus_gros, maintenant, palette);
+        let style = if i == ex.selection {
+            palette.selection()
+        } else if survol == Some(cible) {
+            Style::new().fg(palette.accent())
+        } else {
+            Style::new()
+        };
+        frame.render_widget(Line::from(spans).style(style), rect);
+        zones.ajouter(rect, cible);
+    }
+}
+
+/// Largeur de la colonne Nom, selon la place restante.
+fn largeur_nom(largeur: usize, detaille: bool) -> usize {
+    let fixe = if detaille {
+        LARGEUR_TAILLE + 1 + LARGEUR_FICHIERS + 1 + LARGEUR_RECENT + 2 + LARGEUR_RISQUE
+    } else {
+        LARGEUR_TAILLE + 2 + LARGEUR_BARRE + 2 + LARGEUR_RISQUE
+    };
+    largeur.saturating_sub(LARGEUR_MARQUE + 1 + fixe).max(6)
+}
+
+/// Les cellules d'une ligne du tableau.
+fn cellules(
+    ligne: &Ligne,
+    largeur: usize,
+    detaille: bool,
+    plus_gros: u64,
+    maintenant: i64,
+    palette: Palette,
+) -> Vec<Span<'static>> {
+    let attenue = matches!(ligne, Ligne::PetitsFichiers(_));
+    let style_nom = if attenue {
+        Style::new().dim()
+    } else if ligne.est_ouvrable() {
+        Style::new().bold()
+    } else {
+        Style::new()
+    };
+    let marque = if ligne.est_ouvrable() { " ▸ " } else { "   " };
+
+    let mut spans = vec![
+        Span::raw(marque),
+        Span::styled(
+            ajuster(&ligne.nom(), largeur_nom(largeur, detaille)),
+            style_nom,
+        ),
+        Span::raw(" "),
+        Span::raw(a_droite(&format::taille(ligne.taille()), LARGEUR_TAILLE)),
+    ];
+
+    if detaille {
+        let age = format::age_court(ligne.recent(), maintenant);
+        let (fichiers, recent) = match ligne {
+            Ligne::PetitsFichiers(t) => (format::nombre_court(t.fichiers), String::new()),
+            Ligne::Fichier(_) => (String::new(), age),
+            _ => (format::nombre_court(ligne.fichiers()), age),
+        };
+        spans.push(Span::raw(format!(
+            " {} {}  ",
+            a_droite(&fichiers, LARGEUR_FICHIERS),
+            a_droite(&recent, LARGEUR_RECENT)
+        )));
+    } else {
+        let proportion = if plus_gros > 0 {
+            ligne.taille() as f64 / plus_gros as f64
+        } else {
+            0.0
+        };
+        spans.push(Span::raw("  "));
+        spans.push(Span::styled(
+            barre(proportion, LARGEUR_BARRE),
+            Style::new().fg(palette.accent()),
+        ));
+        spans.push(Span::raw("  "));
+    }
+
+    // Colonne Risque : vide tant qu'aucune règle ne connaît l'élément (E3).
+    // Une alerte n'est jamais masquée, même en mode épuré.
+    if ligne.est_illisible() {
+        spans.push(Span::styled(
+            "⚠ illisible",
+            Style::new().fg(palette.couleur_risque(Risque::AVerifier)),
+        ));
+    }
+    spans
+}
+
+/// Le fil d'Ariane (`Partitions › / › home › anna`) et le bouton du mode.
+fn dessiner_fil(
+    frame: &mut Frame,
+    zone: Rect,
+    ex: &Explorateur,
+    palette: Palette,
+    survol: Option<Cible>,
+    zones: &mut Zones,
+) {
+    // Le bouton à droite.
+    let libelle_bouton = if ex.detaille {
+        "[Épuré]"
+    } else {
+        "[Détails]"
+    };
+    let largeur_bouton = u16::try_from(libelle_bouton.width()).unwrap_or(0);
+    let cible_bouton = Cible::Action(Action::Details);
+    let style_bouton = if survol == Some(cible_bouton) {
+        palette.survol()
+    } else {
+        palette.touche()
+    };
+    let [rect_fil, rect_bouton] =
+        Layout::horizontal([Constraint::Min(0), Constraint::Length(largeur_bouton + 1)])
+            .areas(zone);
+    ligne_cliquable(
+        frame,
+        rect_bouton,
+        vec![(
+            Span::styled(libelle_bouton, style_bouton),
+            Some(cible_bouton),
+        )],
+        zones,
+    );
+
+    // Le fil : si trop long, on remplace les premiers dossiers par « … ».
+    let fil: Vec<String> = ex.fil().iter().map(|s| format::nom_affichable(s)).collect();
+    let place = usize::from(rect_fil.width).saturating_sub(2);
+    let mut premier = 1;
+    let largeur_depuis = |debut: usize| -> usize {
+        fil[0].width()
+            + fil[debut..].iter().map(|s| s.width() + 3).sum::<usize>()
+            + if debut > 1 { 4 } else { 0 }
+    };
+    while premier + 1 < fil.len() && largeur_depuis(premier) > place {
+        premier += 1;
+    }
+
+    let separateur = || (Span::styled(" › ", Style::new().dim()), None);
+    let mut morceaux = vec![(Span::raw(" "), None)];
+    let dernier = fil.len() - 1;
+    // `chain` met deux itérateurs bout à bout : la racine, puis la fin du fil.
+    for (n, libelle) in std::iter::once((0, &fil[0])).chain(fil.iter().enumerate().skip(premier)) {
+        if n > 0 {
+            morceaux.push(separateur());
+        }
+        if n == premier && premier > 1 {
+            morceaux.push((Span::styled("… › ", Style::new().dim()), None));
+        }
+        if n == dernier {
+            morceaux.push((Span::styled(libelle.clone(), Style::new().bold()), None));
+        } else {
+            let cible = Cible::Fil(n);
+            let style = if survol == Some(cible) {
+                palette.survol()
+            } else {
+                Style::new().fg(palette.accent())
+            };
+            morceaux.push((Span::styled(libelle.clone(), style), Some(cible)));
+        }
+    }
+    ligne_cliquable(frame, rect_fil, morceaux, zones);
+}
+
+/// Les en-têtes de colonnes, cliquables pour trier. Le tri actif porte une flèche.
+fn dessiner_entete(
+    frame: &mut Frame,
+    zone: Rect,
+    ex: &Explorateur,
+    palette: Palette,
+    survol: Option<Cible>,
+    zones: &mut Zones,
+) {
+    let titre = |tri: Tri, texte: &str| -> String {
+        match (ex.tri == tri, tri) {
+            (true, Tri::Nom) => format!("{texte} ▴"),
+            (true, _) => format!("{texte} ▾"),
+            (false, _) => texte.to_string(),
+        }
+    };
+    let colonne = |tri: Tri, texte: String| -> (Span<'static>, Option<Cible>) {
+        let cible = Cible::Colonne(tri);
+        let style = if survol == Some(cible) {
+            palette.survol()
+        } else if ex.tri == tri {
+            Style::new().bold()
+        } else {
+            Style::new().dim()
+        };
+        (Span::styled(texte, style), Some(cible))
+    };
+
+    let largeur = usize::from(zone.width);
+    let mut morceaux = vec![
+        (Span::raw(" ".repeat(LARGEUR_MARQUE)), None),
+        colonne(
+            Tri::Nom,
+            ajuster(&titre(Tri::Nom, "Nom"), largeur_nom(largeur, ex.detaille)),
+        ),
+        (Span::raw(" "), None),
+        colonne(
+            Tri::Taille,
+            a_droite(&titre(Tri::Taille, "Taille"), LARGEUR_TAILLE),
+        ),
+    ];
+    if ex.detaille {
+        morceaux.push((Span::raw(" "), None));
+        morceaux.push(colonne(
+            Tri::Fichiers,
+            a_droite(&titre(Tri::Fichiers, "Fich."), LARGEUR_FICHIERS),
+        ));
+        morceaux.push((Span::raw(" "), None));
+        morceaux.push(colonne(
+            Tri::Recent,
+            a_droite(&titre(Tri::Recent, "Récent"), LARGEUR_RECENT),
+        ));
+        morceaux.push((Span::raw("  "), None));
+    } else {
+        morceaux.push((Span::raw(" ".repeat(2 + LARGEUR_BARRE + 2)), None));
+    }
+    morceaux.push((Span::styled("Risque", Style::new().dim()), None));
+
+    ligne_cliquable(frame, zone, morceaux, zones);
+}
+
+// --- Fiche ---------------------------------------------------------------------
+
+fn dessiner_fiche(frame: &mut Frame, zone: Rect, ex: &Explorateur) {
+    let cadre = Block::bordered()
+        .title(" Fiche ")
+        .padding(Padding::horizontal(1));
+    let largeur = usize::from(cadre.inner(zone).width);
+    let lignes = match ex.ligne_selectionnee() {
+        Some(ligne) => lignes_fiche(ex, ligne, largeur),
+        None => Vec::new(),
+    };
+    let texte = Paragraph::new(lignes)
+        .block(cadre)
+        .wrap(Wrap { trim: false });
+    frame.render_widget(texte, zone);
+}
+
+/// Le contenu de la fiche de l'élément sélectionné.
+pub fn lignes_fiche(ex: &Explorateur, ligne: &Ligne, largeur: usize) -> Vec<Line<'static>> {
+    let maintenant = format::maintenant();
+    let total = ex.taille_totale();
+    let part = if total > 0 {
+        format!(
+            "{} %",
+            format::nombre((ligne.taille() as f64 * 100.0 / total as f64).round() as u64)
+        )
+    } else {
+        "—".to_string()
+    };
+    let de_quoi = match ex.dossier_courant() {
+        Some((chemin, _)) => format!(
+            "de « {} »",
+            format::nom_affichable(&chemin.file_name().map_or_else(
+                || chemin.display().to_string(),
+                |n| n.to_string_lossy().into_owned()
+            ))
+        ),
+        None => "des partitions scannées".to_string(),
+    };
+
+    let mut lignes = vec![Line::from(Span::styled(
+        format::nom_affichable(&ligne.nom()),
+        Style::new().bold(),
+    ))];
+
+    if ex.detaille {
+        lignes.push(Line::from(Span::styled(
+            "─".repeat(largeur),
+            Style::new().dim(),
+        )));
+        let mut champ = |cle: &str, valeur: String| {
+            lignes.push(Line::from(vec![
+                Span::styled(format!("{cle:<13}"), Style::new().dim()),
+                Span::raw(valeur),
+            ]));
+        };
+        if let Some(chemin) = ex.chemin_selection() {
+            champ(
+                "Chemin",
+                format::nom_affichable(&chemin.display().to_string()),
+            );
+        }
+        champ("Taille", format::taille(ligne.taille()));
+        champ("Part", format!("{part} {de_quoi}"));
+        match ligne {
+            Ligne::Partition {
+                type_fs, dossier, ..
+            } => {
+                champ("Système", type_fs.clone());
+                champ("Apparente", format::taille(dossier.totaux.taille_apparente));
+                champ("Fichiers", format::nombre(dossier.totaux.fichiers));
+                champ("Dossiers", format::nombre(dossier.totaux.dossiers));
+            }
+            Ligne::Dossier(dossier) => {
+                champ("Apparente", format::taille(dossier.totaux.taille_apparente));
+                champ("Fichiers", format::nombre(dossier.totaux.fichiers));
+                champ("Dossiers", format::nombre(dossier.totaux.dossiers));
+                champ("Plus récent", date(dossier.plus_recent));
+            }
+            Ligne::Fichier(f) => {
+                champ("Apparente", format::taille(f.taille_apparente));
+                champ("Modifié", date(f.modifie));
+                // L'heure d'accès est souvent figée (option `noatime`) : on le dit.
+                champ("Accédé", format!("{} (peu fiable)", date(f.accede)));
+                if f.liens > 1 {
+                    champ("Liens", format!("{} noms pour ce fichier", f.liens));
+                }
+            }
+            Ligne::PetitsFichiers(t) => {
+                champ("Fichiers", format::nombre(t.fichiers));
+                champ("Apparente", format::taille(t.taille_apparente));
+            }
+        }
+    } else {
+        lignes.push(Line::from(format!(
+            "{} · {part} {de_quoi}",
+            format::taille(ligne.taille())
+        )));
+    }
+
+    lignes.push(Line::default());
+    lignes.push(Line::from(phrase(ligne, maintenant)));
+
+    if ligne.est_illisible() {
+        lignes.push(Line::default());
+        lignes.push(Line::from(
+            "⚠ Une partie du contenu n'a pas pu être lue (droits). Pour l'inclure : \
+             sudo jdd scan --privileged",
+        ));
+    }
+    lignes
+}
+
+/// La phrase qui résume l'élément, en mode épuré comme détaillé.
+fn phrase(ligne: &Ligne, maintenant: i64) -> String {
+    let modifie = |date: i64| {
+        if date > 0 {
+            format::depuis(maintenant.saturating_sub(date))
+        } else {
+            "à une date inconnue".to_string()
+        }
+    };
+    match ligne {
+        Ligne::Partition {
+            type_fs, dossier, ..
+        } => format!(
+            "Partition {type_fs} : {} fichiers. Entrée pour l'ouvrir.",
+            format::nombre(dossier.totaux.fichiers)
+        ),
+        Ligne::Dossier(d) => format!(
+            "Dossier de {} fichier{}, modifié {}.",
+            format::nombre(d.totaux.fichiers),
+            if d.totaux.fichiers > 1 { "s" } else { "" },
+            modifie(d.plus_recent)
+        ),
+        Ligne::Fichier(f) => format!("Fichier modifié {}.", modifie(f.modifie)),
+        Ligne::PetitsFichiers(_) => {
+            "Les fichiers de moins de 1 Mio, comptés ensemble : l'index ne les garde pas un par un."
+                .to_string()
+        }
+    }
+}
+
+/// Une date relative (`il y a 3 j`), ou `—` si inconnue.
+fn date(secondes: i64) -> String {
+    if secondes > 0 {
+        format::depuis(format::secondes_depuis(secondes))
+    } else {
+        "—".to_string()
+    }
+}
+
+// --- Petits outils de mise en forme ------------------------------------------------
+
+/// Met un texte à la largeur exacte demandée : coupé avec `…` s'il est trop
+/// long, complété par des espaces sinon. Les caractères de contrôle sont neutralisés.
+pub fn ajuster(texte: &str, largeur: usize) -> String {
+    let texte = format::nom_affichable(texte);
+    let mut resultat = String::new();
+    let mut occupe = 0;
+    if texte.width() <= largeur {
+        resultat.push_str(&texte);
+        occupe = texte.width();
+    } else if largeur > 0 {
+        for c in texte.chars() {
+            let w = c.width().unwrap_or(0);
+            if occupe + w + 1 > largeur {
+                break;
+            }
+            resultat.push(c);
+            occupe += w;
+        }
+        resultat.push('…');
+        occupe += 1;
+    }
+    resultat.push_str(&" ".repeat(largeur.saturating_sub(occupe)));
+    resultat
+}
+
+/// Aligne un texte court à droite sur `largeur` colonnes.
+fn a_droite(texte: &str, largeur: usize) -> String {
+    format!(
+        "{}{texte}",
+        " ".repeat(largeur.saturating_sub(texte.width()))
+    )
+}
+
+/// Une barre de proportion précise au huitième de caractère : `█████▍`.
+pub fn barre(proportion: f64, largeur: usize) -> String {
+    const HUITIEMES: [char; 8] = [' ', '▏', '▎', '▍', '▌', '▋', '▊', '▉'];
+    let total = (proportion.clamp(0.0, 1.0) * (largeur * 8) as f64).round() as usize;
+    let pleins = total / 8;
+    let mut s = "█".repeat(pleins);
+    if pleins < largeur {
+        s.push(HUITIEMES[total % 8]);
+        s.push_str(&" ".repeat(largeur - pleins - 1));
+    }
+    s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ajuster_complete_un_texte_court() {
+        assert_eq!(ajuster("abc", 6), "abc   ");
+    }
+
+    #[test]
+    fn ajuster_coupe_un_texte_long_avec_des_points_de_suspension() {
+        assert_eq!(ajuster("Downloads", 6), "Downl…");
+        assert_eq!(ajuster("Downloads", 6).width(), 6);
+    }
+
+    #[test]
+    fn ajuster_compte_la_largeur_affichee_et_non_les_octets() {
+        // « é » : 2 octets, 1 colonne. « 日 » : 3 octets, 2 colonnes.
+        assert_eq!(ajuster("été", 5), "été  ");
+        assert_eq!(ajuster("日本語の名前", 7).width(), 7);
+    }
+
+    #[test]
+    fn ajuster_neutralise_les_caracteres_de_controle() {
+        assert!(!ajuster("a\x1b[2Jb", 10).contains('\x1b'));
+    }
+
+    #[test]
+    fn la_barre_a_toujours_la_largeur_demandee() {
+        for p in [0.0, 0.01, 0.33, 0.5, 0.99, 1.0, 7.0, -1.0] {
+            assert_eq!(barre(p, 16).chars().count(), 16, "proportion {p}");
+        }
+    }
+
+    #[test]
+    fn la_barre_est_proportionnelle() {
+        assert_eq!(barre(1.0, 4), "████");
+        assert_eq!(barre(0.5, 4), "██  ");
+        assert_eq!(barre(0.0, 4), "    ");
+        assert_eq!(barre(1.0 / 32.0, 4), "▏   ", "un huitième de case");
+    }
+}

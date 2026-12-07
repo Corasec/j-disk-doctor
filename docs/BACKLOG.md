@@ -28,7 +28,7 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 | E0-4 | Installer la toolchain Rust (rustup, stable, clippy, rustfmt) | P0 | ✅ rustc 1.100.1 |
 | E0-5 | Maquettes texte des écrans principaux, validées avant le code ([MAQUETTES.md](MAQUETTES.md)) | P0 | ✅ |
 | E0-6 | Squelette Cargo : binaire `jdd`, sous-commandes (`jdd` = interface, `jdd scan`), clippy, rustfmt, tests | P0 | ✅ |
-| E0-7 | Base de l'interface : boucle d'événements, thème, couche « zones cliquables » (clic, molette, survol) | P0 | ✅ (double-clic : avec les premières listes, E2-1) |
+| E0-7 | Base de l'interface : boucle d'événements, thème, couche « zones cliquables » (clic, molette, survol) | P0 | ✅ (double-clic ajouté avec E2-1) |
 | E0-8 | CI GitHub Actions (fmt + clippy + tests) | P1 | ⬜ |
 
 ## E1 · Scanner et index
@@ -50,9 +50,9 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 
 | ID | Tâche | Prio | Statut |
 |---|---|---|---|
-| E2-1 | Tableau triable des dossiers avec navigation (fil d'Ariane) | P0 | ⬜ |
+| E2-1 | Tableau triable des dossiers avec navigation (fil d'Ariane) | P0 | ✅ clavier, double-clic, clic droit, tri par en-tête, mode `d` |
 | E2-2 | Treemap interactive | P0 | ⬜ |
-| E2-3 | Fiche d'un élément : taille, dates, nb fichiers, catégorie, risque, explication | P0 | ⬜ |
+| E2-3 | Fiche d'un élément : taille, dates, nb fichiers, catégorie, risque, explication | P0 | 🔄 taille, part, dates, fichiers faits ; catégorie, risque et explication avec les règles (E3) |
 | E2-4 | Top des plus gros fichiers avec filtres (type, âge, taille, emplacement) | P0 | ⬜ |
 | E2-5 | Classification par type (vidéo, archive, ISO, APK, image disque, BDD…) | P0 | ⬜ |
 | E2-6 | Ouvrir dans le gestionnaire de fichiers | P1 | ⬜ |
