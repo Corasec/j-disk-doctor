@@ -19,6 +19,10 @@ Format : chaque décision a un statut **🟡 ouverte** ou **✅ prise**, les opt
 | D-22 | Index dans `$XDG_DATA_HOME/j-disk-doctor/index.sqlite`, **remplacé d'un bloc** en fin de scan (voir détail) | 2026-12-07 |
 | D-23 | **Portabilité** : l'outil vise toute distribution Linux, pas une machine particulière (voir détail) | 2026-12-07 |
 | D-24 | Règles de nettoyage au format **TOML** (au lieu de YAML) (voir détail) | 2026-12-07 |
+| D-12 | Suppression définitive : **tout passe d'abord par la corbeille** ; raccourci « libérer l'espace maintenant » après exécution (voir détail) | 2026-12-07 |
+| D-27 | **Panier en mémoire pour la session**, vidé en quittant | 2026-12-07 |
+| D-28 | **Corbeille freedesktop écrite pour le projet** plutôt que la crate `trash` (voir détail) | 2026-12-07 |
+| D-29 | Panier, corbeille et libération en **trois branches** : `feat/panier`, `feat/corbeille`, `feat/liberer` ; protection des dépôts git (E4-4) dès le panier | 2026-12-07 |
 | D-25 | Nouveau module **Applications** : logiciels et jeux installés, avec la bonne méthode de suppression (SCOPE module 9, E10) | 2026-12-07 |
 
 ### D-10 · Stack technique — détail
@@ -79,6 +83,20 @@ Exigence de l'utilisateur : un outil général, utilisable sur n'importe quel PC
 - **Distribution du binaire** (plus tard) : binaire statique (musl) pour x86_64 et aarch64, indépendant de la version de glibc.
 - **Tests** : sur des arborescences créées pour le test et des exemples variés, jamais sur les chemins d'une machine réelle.
 
+### D-12 · Suppression définitive — détail
+**Choix C** (2026-12-07). Mettre à la corbeille sur le même disque ne libère aucun espace tant qu'elle n'est pas vidée.
+- Tout élément passe d'abord par la corbeille : il n'existe pas de suppression définitive directe par élément.
+- À la fin d'une exécution, un raccourci propose : « Libérer l'espace maintenant : vider de la corbeille les N éléments qu'on vient d'y mettre ». Il ne touche **que** ces éléments, jamais le reste de la corbeille. Il demande une confirmation séparée et l'action est inscrite au journal.
+- La vue Corbeille (E4-7) permet aussi de vider plus tard.
+- Écartées : A (option « supprimer définitivement » par élément) et B (corbeille seule, sans raccourci).
+
+### D-28 · Corbeille — détail
+Implémentation propre de la spécification freedesktop (environ 200 lignes) plutôt que la crate `trash`, pour garder le contrôle :
+- vérification de l'identité de l'élément au tout dernier moment (S-4) ;
+- jamais de copie entre partitions : corbeille de la partition concernée, `$racine/.Trash-<uid>` (S-8) ;
+- tests sur une fausse corbeille dans un dossier jetable.
+Compatible avec la corbeille du bureau (fichiers `.trashinfo`), donc restaurable depuis le gestionnaire de fichiers.
+
 ### D-24 · Format des règles — détail
 **Choix : TOML.** La bibliothèque YAML de référence en Rust (`serde_yaml`) n'est plus maintenue depuis 2024. TOML est le format natif de l'écosystème Rust (`Cargo.toml`), bien maintenu (crate `toml`), et évite les pièges de YAML (`no` lu comme « faux », indentation significative).
 - Règles fournies intégrées au binaire ; règles de l'utilisateur dans `$XDG_CONFIG_HOME/j-disk-doctor/regles/*.toml`, ignorées si elles ne lui appartiennent pas ou si d'autres peuvent les modifier (S-12).
@@ -89,12 +107,6 @@ Exigence de l'utilisateur : un outil général, utilisable sur n'importe quel PC
 
 ### D-26 · Où afficher les Applications
 La barre des 9 onglets occupe déjà 98 colonnes sur 100. Onglet dédié (en raccourcissant les libellés), sous-vue de l'onglet Dev, ou colonne « Appli » dans l'Explorateur ? À trancher en attaquant E10.
-
-### D-12 · Suppression définitive
-Faut-il autoriser la suppression définitive (sans corbeille) pour les éléments 🟢 ?
-Note : la corbeille est sur le même disque, donc mettre à la corbeille **ne libère pas d'espace** tant qu'elle n'est pas vidée.
-- **A.** Corbeille par défaut + option « supprimer définitivement » pour le 🟢 avec double confirmation *(recommandée)*
-- B. Corbeille uniquement, l'utilisateur vide la corbeille lui-même
 
 ### D-13 · Actions nécessitant sudo (apt, journald, snap, Docker système)
 - **A.** Afficher les commandes à copier *(recommandée en V1)*
