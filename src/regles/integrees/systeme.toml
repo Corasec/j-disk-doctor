@@ -1,0 +1,98 @@
+# Système (E3-4). Ces dossiers appartiennent à root : l'outil n'y touche
+# jamais lui-même (D-11). Il affiche la commande officielle, à lancer soi-même
+# (D-13, option A). Chaque distribution a sa règle ; seules celles dont le
+# dossier existe apparaissent.
+
+[[regle]]
+id = "apt-paquets"
+nom = "Paquets téléchargés par apt"
+famille = "Système"
+chemins = ["/var/cache/apt/archives"]
+risque = "regenerable"
+c_est_quoi = "Les paquets .deb déjà installés, gardés après leur installation (Debian, Ubuntu, Mint…)."
+on_perd = "Rien. Ils sont retéléchargés si une réinstallation en a besoin."
+recuperer = "Rien à faire."
+methode = "commande"
+commande = ["sudo", "apt-get", "clean"]
+
+[[regle]]
+id = "dnf-paquets"
+nom = "Cache de dnf"
+famille = "Système"
+chemins = ["/var/cache/dnf", "/var/cache/libdnf5"]
+risque = "regenerable"
+c_est_quoi = "Paquets et métadonnées téléchargés par dnf (Fedora, RHEL, Rocky…)."
+on_perd = "Rien. Retéléchargés à la prochaine mise à jour."
+recuperer = "Rien à faire."
+methode = "commande"
+commande = ["sudo", "dnf", "clean", "all"]
+
+[[regle]]
+id = "pacman-paquets"
+nom = "Paquets téléchargés par pacman"
+famille = "Système"
+chemins = ["/var/cache/pacman/pkg"]
+risque = "regenerable"
+c_est_quoi = "Les anciennes versions des paquets installés (Arch, Manjaro, EndeavourOS…). Elles permettent de revenir en arrière après une mise à jour ratée."
+on_perd = "La possibilité de revenir à une version plus ancienne d'un paquet. La commande garde les trois dernières."
+recuperer = "Retélécharger une ancienne version depuis les archives d'Arch."
+methode = "commande"
+commande = ["sudo", "paccache", "-r"]
+
+[[regle]]
+id = "zypper-paquets"
+nom = "Cache de zypper"
+famille = "Système"
+chemins = ["/var/cache/zypp/packages"]
+risque = "regenerable"
+c_est_quoi = "Paquets téléchargés par zypper (openSUSE)."
+on_perd = "Rien."
+recuperer = "Rien à faire."
+methode = "commande"
+commande = ["sudo", "zypper", "clean", "--all"]
+
+[[regle]]
+id = "journald"
+nom = "Journaux du système (journald)"
+famille = "Système"
+chemins = ["/var/log/journal"]
+risque = "regenerable"
+c_est_quoi = "L'historique des messages du système et des services."
+on_perd = "Les messages les plus anciens. La commande garde les 200 Mo les plus récents, assez pour diagnostiquer un problème actuel."
+recuperer = "Impossible : les messages supprimés sont perdus."
+methode = "commande"
+commande = ["sudo", "journalctl", "--vacuum-size=200M"]
+
+[[regle]]
+id = "snap-revisions"
+nom = "Paquets snap et anciennes révisions"
+famille = "Système"
+chemins = ["/var/lib/snapd/snaps"]
+risque = "a-verifier"
+c_est_quoi = "Les applications snap installées et, pour chacune, une ou deux anciennes révisions gardées après les mises à jour (marquées « disabled » dans snap list --all)."
+on_perd = "Avec la commande proposée : rien tout de suite, snap ne gardera plus que deux révisions à partir des prochaines mises à jour. Une ancienne révision se retire aussi une par une avec sudo snap remove <nom> --revision=<numéro>."
+recuperer = "Une ancienne révision supprimée ne peut plus servir à revenir en arrière (snap revert)."
+methode = "commande"
+commande = ["sudo", "snap", "set", "system", "refresh.retain=2"]
+
+[[regle]]
+id = "flatpak-inutilises"
+nom = "Applications et environnements Flatpak"
+famille = "Système"
+chemins = ["/var/lib/flatpak", "$XDG_DATA_HOME/flatpak"]
+risque = "a-verifier"
+c_est_quoi = "Les applications Flatpak et les environnements (runtimes) dont elles ont besoin. Des environnements restent souvent après la désinstallation des applis."
+on_perd = "Avec la commande proposée : rien d'utile, elle ne retire que les environnements qu'aucune application n'utilise."
+recuperer = "Ils sont réinstallés automatiquement si une application en a de nouveau besoin."
+methode = "commande"
+commande = ["flatpak", "uninstall", "--unused"]
+
+[[regle]]
+id = "rapports-plantage"
+nom = "Rapports de plantage"
+famille = "Système"
+chemins = ["/var/crash"]
+risque = "regenerable"
+c_est_quoi = "Rapports laissés par les programmes qui ont planté (Ubuntu : apport). Seuls ceux qui vous appartiennent peuvent être mis à la corbeille."
+on_perd = "La possibilité d'envoyer ces rapports aux développeurs."
+recuperer = "Impossible, mais ils ne servent qu'au signalement de bogues."

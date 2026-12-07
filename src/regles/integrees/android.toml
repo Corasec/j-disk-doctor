@@ -1,0 +1,111 @@
+# Android, Expo et éditeurs de code (E3-3, E3-5).
+#
+# Le SDK Android est cherché dans `~/Android/*` : `Sdk` est l'emplacement
+# d'Android Studio sous Linux, d'autres installations utilisent `sdk` ou
+# `android-sdk`. Un SDK placé ailleurs (variable ANDROID_HOME) peut être décrit
+# par une règle utilisateur (docs/REGLES.md).
+
+[[regle]]
+id = "android-images-systeme"
+nom = "Images système des émulateurs Android"
+famille = "Android"
+chemins = ["~/Android/*/system-images"]
+risque = "a-verifier"
+c_est_quoi = "Les systèmes Android que démarrent les émulateurs, une image par version et architecture."
+on_perd = "Les émulateurs qui utilisent l'image ne démarrent plus tant qu'elle n'est pas retéléchargée."
+recuperer = "SDK Manager d'Android Studio, ou sdkmanager \"system-images;android-33;google_apis;x86_64\"."
+
+[[regle]]
+id = "android-composants-sdk"
+nom = "Composants du SDK Android"
+famille = "Android"
+chemins = [
+    "~/Android/*/ndk",
+    "~/Android/*/build-tools",
+    "~/Android/*/platforms",
+    "~/Android/*/cmake",
+    "~/Android/*/sources",
+]
+risque = "a-verifier"
+c_est_quoi = "Versions du NDK, des outils de build, des plateformes et de CMake installées par le SDK Manager."
+on_perd = "Un projet qui demande une version supprimée ne compile plus tant qu'elle n'est pas réinstallée. Gradle en retélécharge souvent une partie tout seul."
+recuperer = "SDK Manager d'Android Studio, ou sdkmanager \"ndk;<version>\"."
+
+[[regle]]
+id = "android-emulateurs"
+nom = "Émulateurs Android (AVD)"
+famille = "Android"
+chemins = ["~/.android/avd"]
+risque = "a-verifier"
+c_est_quoi = "Les téléphones virtuels créés dans Android Studio, avec leur stockage interne (applis installées, données de test)."
+on_perd = "Les émulateurs et tout ce qui a été installé ou enregistré dedans."
+recuperer = "Recréer l'émulateur dans le Device Manager d'Android Studio."
+fermer_avant = ["qemu-system-x86_64", "qemu-system-aarch64", "emulator"]
+
+[[regle]]
+id = "android-cache"
+nom = "Cache des outils Android"
+famille = "Android"
+chemins = ["~/.android/cache"]
+risque = "regenerable"
+c_est_quoi = "Fichiers téléchargés par les outils du SDK."
+on_perd = "Rien, ils sont retéléchargés au besoin."
+recuperer = "Rien à faire."
+
+[[regle]]
+id = "expo-caches"
+nom = "Caches d'Expo"
+famille = "Dev"
+chemins = ["~/.expo/*-cache", "~/.expo/expo-go", "$XDG_CACHE_HOME/expo"]
+risque = "regenerable"
+c_est_quoi = "APK téléchargés, application Expo Go et caches de l'outil Expo. La connexion au compte (state.json) n'est pas touchée."
+on_perd = "Rien, sauf du temps. Tout est retéléchargé au prochain lancement."
+recuperer = "Relancer npx expo start."
+
+[[regle]]
+id = "nvm-telechargements"
+nom = "Téléchargements de nvm"
+famille = "Dev"
+chemins = ["~/.nvm/.cache"]
+risque = "regenerable"
+c_est_quoi = "Archives de Node.js téléchargées par nvm. Les versions installées, elles, sont ailleurs (~/.nvm/versions)."
+on_perd = "Rien. Une nouvelle installation retélécharge l'archive."
+recuperer = "Rien à faire."
+
+[[regle]]
+id = "gradle-demon"
+nom = "Journaux du démon Gradle"
+famille = "Dev"
+chemins = ["~/.gradle/daemon"]
+risque = "regenerable"
+c_est_quoi = "Journaux et états des démons Gradle des builds passés."
+on_perd = "Rien d'utile. Un nouveau démon démarre au prochain build."
+recuperer = "Rien à faire."
+fermer_avant = ["java"]
+
+[[regle]]
+id = "vscode-caches"
+nom = "Caches de VS Code"
+famille = "Éditeurs"
+chemins = [
+    "$XDG_CONFIG_HOME/Code/CachedData",
+    "$XDG_CONFIG_HOME/Code/CachedExtensionVSIXs",
+    "$XDG_CONFIG_HOME/Code/logs",
+    "$XDG_CONFIG_HOME/VSCodium/CachedData",
+    "$XDG_CONFIG_HOME/VSCodium/logs",
+]
+risque = "regenerable"
+c_est_quoi = "Code compilé de l'éditeur, paquets d'extensions déjà installées et journaux."
+on_perd = "Rien. Le premier démarrage suivant est un peu plus lent."
+recuperer = "Rien à faire."
+fermer_avant = ["code", "codium"]
+
+[[regle]]
+id = "jetbrains-caches"
+nom = "Caches des IDE JetBrains"
+famille = "Éditeurs"
+chemins = ["$XDG_CACHE_HOME/JetBrains", "$XDG_CACHE_HOME/Google/AndroidStudio*"]
+risque = "regenerable"
+c_est_quoi = "Index et caches d'IntelliJ, Android Studio, PyCharm…"
+on_perd = "Rien. Les projets sont réindexés à la prochaine ouverture, ce qui peut prendre quelques minutes."
+recuperer = "Rien à faire."
