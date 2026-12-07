@@ -64,12 +64,12 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 |---|---|---|---|
 | E3-1 | Format de règles TOML (D-24) : chemins et motifs, risque, textes, méthode, processus à fermer ; règles intégrées + règles utilisateur (S-12) | P0 | ✅ guide : `docs/REGLES.md` |
 | E3-2 | Règles initiales : Chrome/Firefox, npm, yarn, pip, typescript, playwright, miniatures, corbeille | P0 | ✅ plus pnpm, Composer, Cargo, Go, Electron ; éléments protégés (clés, profils, système) ; la corbeille est protégée (vidée par E4-7) |
-| E3-3 | Règles dev : Gradle, Android (AVD, system-images), Expo, node-gyp | P0 | 🔄 Gradle, Maven, node-gyp faits ; Android et Expo à faire |
-| E3-4 | Règles système : apt, journald, snap (anciennes révisions), flatpak | P1 | ⬜ |
-| E3-5 | Règles IDE : VS Code, JetBrains | P1 | ⬜ |
+| E3-3 | Règles dev : Gradle, Android (AVD, system-images), Expo, node-gyp | P0 | ✅ `android.toml` : SDK (`~/Android/*`), images système, NDK et outils, émulateurs « à vérifier » ; cache Android, Expo (sans la connexion), nvm, démon Gradle régénérables |
+| E3-4 | Règles système : apt, journald, snap (anciennes révisions), flatpak | P1 | ✅ `systeme.toml` : apt, dnf, pacman, zypper, journald, snap, flatpak (commandes officielles) ; rapports de plantage ; fichier d'échange protégé |
+| E3-5 | Règles IDE : VS Code, JetBrains | P1 | ✅ VS Code / VSCodium, JetBrains et Android Studio |
 | E3-6 | Analyse de `~/.config` (13 Go) : séparer configs et caches d'applis | P1 | 🔄 caches Electron / Chromium reconnus (`*/Cache`, `*/GPUCache`…) |
-| E3-7 | Utiliser la commande officielle de nettoyage quand elle existe | P1 | ⬜ |
-| E3-8 | Commandes sudo affichées à copier | P1 | 🟡 D-13 |
+| E3-7 | Utiliser la commande officielle de nettoyage quand elle existe | P1 | 🔄 commandes affichées (pnpm, go, apt, dnf, pacman, zypper, journald, snap, flatpak) ; les lancer depuis l'outil reste à faire |
+| E3-8 | Commandes sudo affichées à copier | P1 | ✅ affichées dans la fiche (D-13 option A) ; bouton « copier » à faire |
 | E3-9 | Onglet Caches : caches régénérables groupés par famille, total sans double compte, ajout au panier en un geste | P0 | ✅ onglet 4 ; les caches à commande officielle montrent leur commande |
 
 ## E4 · Panier, actions, sécurité

@@ -76,4 +76,4 @@ Une règle couvre son chemin et tout ce qu'il contient. Le contenu affiche le ri
 
 ## Contribuer une règle
 
-Ajouter la règle dans le bon fichier de `src/regles/integrees/`, puis lancer `cargo test`. Le test `les_regles_integrees_sont_toutes_valides` vérifie toutes les règles fournies. Pour un cache courant, ajouter son chemin d'exemple dans le test `les_caches_connus_sont_regenerables`. Penser à la portabilité (D-23) : chemins XDG plutôt que `~/.cache` en dur, variantes Flatpak (`~/.var/app/…`) et Snap (`~/snap/…`).
+Ajouter la règle dans le bon fichier de `src/regles/integrees/`, puis lancer `cargo test`. Le test `les_regles_integrees_sont_toutes_valides` vérifie toutes les règles fournies. Pour un cache courant, ajouter son chemin d'exemple dans le test `les_caches_connus_sont_regenerables`. À profondeur égale, la règle du fichier chargé en premier gagne : `bureau.toml`, aux motifs génériques, est chargé en dernier. Penser à la portabilité (D-23) : chemins XDG plutôt que `~/.cache` en dur, variantes Flatpak (`~/.var/app/…`) et Snap (`~/snap/…`).

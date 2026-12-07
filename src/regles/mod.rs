@@ -20,6 +20,10 @@ pub use motif::{Environnement, Motif};
 
 /// Les fichiers de règles fournis. `include_str!` copie le contenu du
 /// fichier dans le binaire au moment de la compilation.
+///
+/// L'ordre compte : à profondeur égale, la première règle définie gagne.
+/// `bureau.toml` (motifs génériques comme `$XDG_CONFIG_HOME/*/CachedData`)
+/// vient donc en dernier, pour que les règles propres à une appli passent avant.
 const INTEGREES: &[(&str, &str)] = &[
     ("protege.toml", include_str!("integrees/protege.toml")),
     (
@@ -27,6 +31,8 @@ const INTEGREES: &[(&str, &str)] = &[
         include_str!("integrees/navigateurs.toml"),
     ),
     ("dev.toml", include_str!("integrees/dev.toml")),
+    ("android.toml", include_str!("integrees/android.toml")),
+    ("systeme.toml", include_str!("integrees/systeme.toml")),
     ("bureau.toml", include_str!("integrees/bureau.toml")),
 ];
 
@@ -615,6 +621,113 @@ c_est_quoi = "x"
                 .pour(Path::new(chemin))
                 .unwrap_or_else(|| panic!("{chemin} inconnu"));
             assert_eq!(c.regle.risque, Risque::Regenerable, "{chemin}");
+        }
+    }
+
+    /// L'id de la règle qui s'applique à `chemin`, et si elle le désigne exactement.
+    fn regle_de(r: &Regles, chemin: &str) -> (String, bool) {
+        let c = r
+            .pour(Path::new(chemin))
+            .unwrap_or_else(|| panic!("{chemin} inconnu"));
+        (c.regle.id.clone(), c.exacte)
+    }
+
+    #[test]
+    fn le_sdk_android_est_reconnu_quel_que_soit_le_nom_de_son_dossier() {
+        let r = Regles::integrees(&env());
+        for chemin in [
+            "/home/ana/Android/Sdk/system-images",
+            "/home/ana/Android/sdk/system-images",
+            "/home/ana/Android/android-sdk/system-images",
+        ] {
+            assert_eq!(
+                regle_de(&r, chemin),
+                ("android-images-systeme".to_string(), true),
+                "{chemin}"
+            );
+        }
+        assert_eq!(
+            regle_de(&r, "/home/ana/Android/Sdk/ndk").0,
+            "android-composants-sdk"
+        );
+        assert_eq!(
+            regle_de(&r, "/home/ana/.android/avd").0,
+            "android-emulateurs"
+        );
+    }
+
+    #[test]
+    fn ce_qui_coute_du_travail_a_recreer_est_a_verifier_et_non_regenerable() {
+        let r = Regles::integrees(&env());
+        for chemin in [
+            "/home/ana/Android/Sdk/system-images",
+            "/home/ana/Android/Sdk/ndk",
+            "/home/ana/.android/avd",
+            "/var/lib/snapd/snaps",
+            "/var/lib/flatpak",
+        ] {
+            let c = r.pour(Path::new(chemin)).unwrap();
+            assert_eq!(c.regle.risque, Risque::AVerifier, "{chemin}");
+        }
+    }
+
+    #[test]
+    fn la_connexion_expo_n_est_pas_un_cache() {
+        let r = Regles::integrees(&env());
+
+        assert_eq!(
+            regle_de(&r, "/home/ana/.expo/android-apk-cache").0,
+            "expo-caches"
+        );
+        assert_eq!(regle_de(&r, "/home/ana/.expo/expo-go").0, "expo-caches");
+        assert!(
+            r.pour(Path::new("/home/ana/.expo/state.json")).is_none(),
+            "state.json garde la connexion au compte"
+        );
+    }
+
+    #[test]
+    fn les_caches_des_editeurs_passent_avant_la_configuration() {
+        let r = Regles::integrees(&env());
+
+        let vscode = r
+            .pour(Path::new("/home/ana/.config/Code/CachedData"))
+            .unwrap();
+        assert_eq!(vscode.regle.id, "vscode-caches");
+        assert_eq!(vscode.regle.risque, Risque::Regenerable);
+        let reglages = r.pour(Path::new("/home/ana/.config/Code/User")).unwrap();
+        assert_ne!(reglages.regle.risque, Risque::Regenerable);
+        assert_eq!(
+            regle_de(&r, "/home/ana/.cache/Google/AndroidStudio2024.1").0,
+            "jetbrains-caches"
+        );
+    }
+
+    #[test]
+    fn les_dossiers_systeme_passent_par_la_commande_officielle_de_chaque_distribution() {
+        let r = Regles::integrees(&env());
+        for (chemin, programme) in [
+            ("/var/cache/apt/archives", "apt-get"),
+            ("/var/cache/dnf", "dnf"),
+            ("/var/cache/pacman/pkg", "paccache"),
+            ("/var/cache/zypp/packages", "zypper"),
+            ("/var/log/journal", "journalctl"),
+            ("/var/lib/snapd/snaps", "snap"),
+        ] {
+            let regle = r.pour(Path::new(chemin)).unwrap().regle;
+            assert_eq!(regle.methode, Methode::Commande, "{chemin}");
+            assert!(regle.commande.iter().any(|a| a == programme), "{chemin}");
+        }
+    }
+
+    #[test]
+    fn le_fichier_d_echange_est_protege() {
+        let r = Regles::integrees(&env());
+        for chemin in ["/swapfile", "/swap.img"] {
+            assert_eq!(
+                r.pour(Path::new(chemin)).unwrap().regle.risque,
+                Risque::Protege
+            );
         }
     }
 
