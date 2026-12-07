@@ -23,6 +23,7 @@ Format : chaque décision a un statut **🟡 ouverte** ou **✅ prise**, les opt
 | D-27 | **Panier en mémoire pour la session**, vidé en quittant | 2026-12-07 |
 | D-28 | **Corbeille freedesktop écrite pour le projet** plutôt que la crate `trash` (voir détail) | 2026-12-07 |
 | D-29 | Panier, corbeille et libération en **trois branches** : `feat/panier`, `feat/corbeille`, `feat/liberer` ; protection des dépôts git (E4-4) dès le panier (✅ les trois sont faites) | 2026-12-07 |
+| D-14 | Doublons : **xxh3 (128 bits)** pour la recherche, puis **comparaison octet par octet** juste avant d'agir ; recherche à partir de 1 Mo, petits fichiers en option pour un dossier choisi (voir détail) | 2026-12-07 |
 | D-25 | Nouveau module **Applications** : logiciels et jeux installés, avec la bonne méthode de suppression (SCOPE module 9, E10) | 2026-12-07 |
 
 ### D-10 · Stack technique — détail
@@ -112,10 +113,14 @@ La barre des 9 onglets occupe déjà 98 colonnes sur 100. Onglet dédié (en rac
 - **A.** Afficher les commandes à copier *(recommandée en V1)*
 - B. Exécution via `pkexec` avec demande de mot de passe
 
-### D-14 · Algorithme de hash pour les doublons
-- **A.** `xxhash` (très rapide, non cryptographique ; suffisant après groupement par taille) *(recommandée)*
-- B. `blake3` (rapide et cryptographique)
-- C. `sha256` (standard, plus lent)
+### D-14 · Doublons — détail
+**Choix** (2026-12-07) :
+- Recherche en entonnoir : taille exacte → identité (liens physiques fusionnés, E7-2) → hash partiel (début, milieu, fin) → hash complet **xxh3 128 bits**.
+- Juste avant de mettre une copie à la corbeille : **comparaison octet par octet** avec l'exemplaire gardé (S-14). Elle écarte tout risque de collision, accidentelle ou fabriquée (xxh3 n'est pas cryptographique).
+- Taille minimale : **1 Mo** (fichiers de l'index, D-21) ; en option, pour un dossier choisi, relecture des petits fichiers.
+- Exemplaire gardé proposé : copie protégée d'abord, puis dossier de référence (Photos, Documents, Musique) avant Téléchargements / temporaires / caches, puis chemin le plus court ou copie la plus ancienne. L'utilisateur peut en choisir un autre.
+- Exclus : fichiers vides, liens symboliques, dossiers système, snap/flatpak, objets `.git`, caches et `node_modules` (traités par l'onglet Caches).
+- Écartées : BLAKE3 partout (bon choix aussi, mais la comparaison octet par octet rend déjà la recherche sûre), sha256 (plus lent sans gain).
 
 ### D-15 · Dossiers de projets à cartographier
 `~/projets-dev` par défaut. Faut-il aussi détecter automatiquement tous les dépôts git du disque (`~/Dev`, `~/Downloads`…) ?
