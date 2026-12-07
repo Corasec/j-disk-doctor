@@ -4,8 +4,15 @@
 //!   `~/.local/share/j-disk-doctor` (spécification XDG).
 //! - En scan privilégié (`sudo`, `doas`, `pkexec`) : chez l'utilisateur
 //!   **d'origine**, pas chez root, et les fichiers lui sont rendus.
+//!
+//! L'index contient la liste de tous les fichiers du disque : son dossier est
+//! privé (`0700`, lisible par son seul propriétaire) et le fichier aussi (`0600`).
 
+use std::os::fd::OwnedFd;
+use std::os::unix::fs::{DirBuilderExt, lchown};
 use std::path::{Path, PathBuf};
+
+use rustix::fs::{Mode, OFlags};
 
 use anyhow::{Context, bail};
 use nix::unistd::{Gid, Uid, User};
@@ -120,37 +127,85 @@ pub fn destination_privilegiee() -> anyhow::Result<Destination> {
     })
 }
 
-/// Crée le dossier (et ses parents manquants). En scan privilégié, chaque
-/// dossier **créé** est rendu au propriétaire ; les dossiers existants ne
-/// sont pas touchés.
+/// Droits d'un dossier privé : lecture, écriture et accès pour le seul propriétaire.
+pub const MODE_DOSSIER: u32 = 0o700;
+/// Droits de l'index : lecture et écriture pour le seul propriétaire.
+pub const MODE_FICHIER: u32 = 0o600;
+
+/// Crée le dossier (et ses parents manquants), en mode privé `0700`. En scan
+/// privilégié, chaque dossier **créé** est rendu au propriétaire ; les
+/// dossiers existants ne sont pas touchés.
 pub fn creer_dossier(dossier: &Path, proprietaire: Option<Proprietaire>) -> anyhow::Result<()> {
     // Les ancêtres manquants, du plus haut au plus bas.
     let manquants: Vec<&Path> = dossier
         .ancestors()
-        .take_while(|p| !p.exists())
+        .take_while(|p| p.symlink_metadata().is_err())
         .collect::<Vec<_>>()
         .into_iter()
         .rev()
         .collect();
 
     for chemin in manquants {
-        std::fs::create_dir(chemin)
+        // `DirBuilder` permet de choisir les droits dès la création.
+        std::fs::DirBuilder::new()
+            .mode(MODE_DOSSIER)
+            .create(chemin)
             .with_context(|| format!("création de {} impossible", chemin.display()))?;
         if let Some(p) = proprietaire {
-            rendre(chemin, p)?;
+            // `lchown` et non `chown` : si le chemin était remplacé entre-temps
+            // par un lien, on changerait le lien lui-même, jamais sa cible.
+            lchown(chemin, Some(p.uid), Some(p.gid)).with_context(|| {
+                format!(
+                    "impossible de rendre {} à son propriétaire",
+                    chemin.display()
+                )
+            })?;
         }
     }
     Ok(())
 }
 
-/// Donne un fichier ou un dossier au propriétaire.
-pub fn rendre(chemin: &Path, p: Proprietaire) -> anyhow::Result<()> {
-    std::os::unix::fs::chown(chemin, Some(p.uid), Some(p.gid)).with_context(|| {
+/// Ouvre le dossier de l'index pour y écrire en sécurité, et renvoie son
+/// descripteur (une « poignée » vers le dossier ouvert).
+///
+/// - Le dossier ne doit pas être un lien symbolique (`O_NOFOLLOW`).
+/// - Il doit appartenir à l'utilisateur concerné.
+/// - S'il est ouvert aux autres, il est refermé en `0700`.
+///
+/// Toutes les écritures se font ensuite **par rapport à ce descripteur**
+/// (`openat`, `renameat`…) : même si quelqu'un remplace le dossier par un lien
+/// après la vérification, on continue d'écrire dans le dossier vérifié.
+/// C'est essentiel en scan privilégié, où root écrit chez l'utilisateur.
+pub fn ouvrir_dossier_prive(
+    dossier: &Path,
+    proprietaire: Option<Proprietaire>,
+) -> anyhow::Result<OwnedFd> {
+    let fd = rustix::fs::open(
+        dossier,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+    .with_context(|| {
         format!(
-            "impossible de rendre {} à son propriétaire",
-            chemin.display()
+            "ouverture de {} impossible (ce doit être un vrai dossier, pas un lien)",
+            dossier.display()
         )
-    })
+    })?;
+
+    let infos = rustix::fs::fstat(&fd)?;
+    let attendu = proprietaire.map_or_else(|| rustix::process::geteuid().as_raw(), |p| p.uid);
+    if infos.st_uid != attendu {
+        bail!(
+            "{} appartient à l'utilisateur {} au lieu de {attendu} : index non écrit",
+            dossier.display(),
+            infos.st_uid
+        );
+    }
+    if infos.st_mode & 0o077 != 0 {
+        rustix::fs::fchmod(&fd, Mode::from_raw_mode(MODE_DOSSIER))
+            .with_context(|| format!("impossible de rendre {} privé", dossier.display()))?;
+    }
+    Ok(fd)
 }
 
 #[cfg(test)]
@@ -236,13 +291,59 @@ mod tests {
         assert_eq!(origine(env(&[("SUDO_UID", "abc")])), None);
     }
 
+    use std::os::unix::fs::PermissionsExt;
+
+    fn mode(chemin: &Path) -> u32 {
+        std::fs::metadata(chemin).unwrap().permissions().mode() & 0o777
+    }
+
     #[test]
-    fn creer_dossier_cree_tous_les_parents_manquants() {
+    fn creer_dossier_cree_tous_les_parents_manquants_en_prive() {
         let tmp = tempfile::TempDir::new().unwrap();
         let cible = tmp.path().join("a/b/c");
 
         creer_dossier(&cible, None).unwrap();
 
         assert!(cible.is_dir());
+        assert_eq!(mode(&cible), 0o700);
+        assert_eq!(mode(&tmp.path().join("a")), 0o700);
+    }
+
+    #[test]
+    fn un_dossier_ouvert_aux_autres_est_referme() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let dossier = tmp.path().join("donnees");
+        std::fs::create_dir(&dossier).unwrap();
+        std::fs::set_permissions(&dossier, std::fs::Permissions::from_mode(0o775)).unwrap();
+
+        ouvrir_dossier_prive(&dossier, None).unwrap();
+
+        assert_eq!(mode(&dossier), 0o700);
+    }
+
+    #[test]
+    fn un_lien_a_la_place_du_dossier_est_refuse() {
+        // Préparer : le dossier de l'index est un lien vers un autre dossier
+        let tmp = tempfile::TempDir::new().unwrap();
+        let ailleurs = tmp.path().join("ailleurs");
+        std::fs::create_dir(&ailleurs).unwrap();
+        let lien = tmp.path().join("donnees");
+        std::os::unix::fs::symlink(&ailleurs, &lien).unwrap();
+
+        // Agir et vérifier
+        assert!(ouvrir_dossier_prive(&lien, None).is_err());
+    }
+
+    #[test]
+    fn un_dossier_d_un_autre_proprietaire_est_refuse() {
+        // On attend un autre propriétaire que le vrai : le dossier est refusé.
+        let tmp = tempfile::TempDir::new().unwrap();
+        let moi = rustix::process::geteuid().as_raw();
+        let autre = Proprietaire {
+            uid: moi + 1,
+            gid: 0,
+        };
+
+        assert!(ouvrir_dossier_prive(tmp.path(), Some(autre)).is_err());
     }
 }

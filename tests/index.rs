@@ -292,3 +292,83 @@ fn ouvrir_et_lire_l_index_ne_le_modifie_pas() {
 
     assert_eq!(fs::read(&chemin).unwrap(), avant);
 }
+
+// --- Sécurité de l'écriture ------------------------------------------------------
+
+use std::os::unix::fs::PermissionsExt;
+
+fn mode(chemin: &Path) -> u32 {
+    fs::symlink_metadata(chemin).unwrap().permissions().mode() & 0o777
+}
+
+#[test]
+fn l_index_n_est_lisible_que_par_son_proprietaire() {
+    let (_arbre, rapport) = arbre_scanne();
+    let donnees = TempDir::new().unwrap();
+    fs::set_permissions(donnees.path(), fs::Permissions::from_mode(0o755)).unwrap();
+
+    let chemin = enregistrer_rapport(&rapport, donnees.path());
+
+    assert_eq!(mode(&chemin), 0o600, "fichier");
+    assert_eq!(mode(donnees.path()), 0o700, "dossier");
+}
+
+#[test]
+fn un_lien_piege_a_la_place_de_l_index_n_est_pas_suivi() {
+    // Préparer : `index.sqlite` est un lien vers un fichier « victime »
+    let (_arbre, rapport) = arbre_scanne();
+    let donnees = TempDir::new().unwrap();
+    let ailleurs = TempDir::new().unwrap();
+    let victime = ailleurs.path().join("victime");
+    fs::write(&victime, b"contenu precieux").unwrap();
+    std::os::unix::fs::symlink(&victime, donnees.path().join("index.sqlite")).unwrap();
+
+    // Agir
+    let chemin = enregistrer_rapport(&rapport, donnees.path());
+
+    // Vérifier : la victime est intacte, l'index est un vrai fichier
+    assert_eq!(fs::read(&victime).unwrap(), b"contenu precieux");
+    assert!(fs::symlink_metadata(&chemin).unwrap().is_file());
+    assert!(Index::ouvrir(&chemin).is_ok());
+}
+
+#[test]
+fn un_lien_piege_a_la_place_du_temporaire_n_est_pas_suivi() {
+    let (_arbre, rapport) = arbre_scanne();
+    let donnees = TempDir::new().unwrap();
+    let ailleurs = TempDir::new().unwrap();
+    let victime = ailleurs.path().join("victime");
+    fs::write(&victime, b"contenu precieux").unwrap();
+    let index = donnees.path().join("index.sqlite");
+    std::os::unix::fs::symlink(&victime, chemin_temporaire(&index)).unwrap();
+
+    enregistrer_rapport(&rapport, donnees.path());
+
+    assert_eq!(fs::read(&victime).unwrap(), b"contenu precieux");
+    assert!(!chemin_temporaire(&index).exists(), "pas de déchet");
+}
+
+#[test]
+fn un_dossier_d_index_qui_est_un_lien_est_refuse() {
+    let (_arbre, rapport) = arbre_scanne();
+    let racine = TempDir::new().unwrap();
+    let ailleurs = racine.path().join("ailleurs");
+    fs::create_dir(&ailleurs).unwrap();
+    let lien = racine.path().join("donnees");
+    std::os::unix::fs::symlink(&ailleurs, &lien).unwrap();
+    let scan = Scan {
+        rapports: std::slice::from_ref(&rapport),
+        selection: None,
+        duree: Duration::ZERO,
+        privilegie: false,
+        seuil_gros_fichier: SEUIL_GROS_FICHIER,
+    };
+
+    let resultat = enregistrer(&lien.join("index.sqlite"), &scan, None);
+
+    assert!(resultat.is_err());
+    assert!(
+        fs::read_dir(&ailleurs).unwrap().next().is_none(),
+        "rien écrit"
+    );
+}

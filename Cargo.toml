@@ -19,10 +19,8 @@ ratatui = "0.30.2"                                    # interface terminal (incl
 rayon = "1.12.0"                                      # parcours du disque en parallèle
 rusqlite = { version = "0.43.0", features = ["bundled"] } # index SQLite (SQLite intégré au binaire)
 rustix = { version = "1.1.6", features = ["fs", "process"] } # appels système sûrs (identité, droits)
+tempfile = "3.27.0"                                   # dossiers jetables (tests, brouillon de l'index)
 unicode-width = "0.2.3"                               # largeur affichée d'un texte (accents, idéogrammes)
-
-[dev-dependencies]
-tempfile = "3.27.0"                                   # dossiers jetables pour les tests
 
 [profile.release]
 lto = true          # optimisation sur tout le programme : binaire plus petit et plus rapide
