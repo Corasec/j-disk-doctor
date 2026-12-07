@@ -36,10 +36,10 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 | ID | Tâche | Prio | Statut |
 |---|---|---|---|
 | E1-1 | Parcours du disque entier sans traverser les autres FS (`/proc`, `/sys`, snaps montés, réseau) | P0 | ✅ `jdd scan [chemin]` |
-| E1-2 | Index SQLite : chemin, taille apparente et réelle, mtime, atime, inode, propriétaire, type | P0 | ⬜ |
+| E1-2 | Index SQLite : chemin, taille apparente et réelle, mtime, atime, inode, propriétaire, type | P0 | ✅ (D-21, D-22) |
 | E1-3 | Tailles agrégées par dossier + date du fichier le plus récent | P0 | ✅ (exact à l'octet par rapport à `du`) |
 | E1-4 | Progression en direct pendant le scan (scan dans un fil séparé, interface rafraîchie) | P0 | ⬜ |
-| E1-5 | Gestion des zones illisibles (liste + `sudo jdd scan --privileged` en lecture seule, index rendu à l'utilisateur) | P0 | 🔄 liste et contrôle des droits faits ; index rendu à l'utilisateur avec E1-2 |
+| E1-5 | Gestion des zones illisibles (liste + `sudo jdd scan --privileged` en lecture seule, index rendu à l'utilisateur) | P0 | 🔄 codé et testé (hors root) ; essai réel avec `sudo` à faire par l'utilisateur |
 | E1-6 | Liens physiques comptés une seule fois ; liens symboliques non suivis | P0 | ✅ |
 | E1-7 | Rescan incrémental (seulement ce qui a changé) | P1 | ⬜ |
 | E1-8 | Historique des scans + graphique d'évolution de l'espace | P1 | ⬜ |

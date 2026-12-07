@@ -1,0 +1,205 @@
+//! Consultation de l'index, en lecture seule.
+
+use std::ffi::OsString;
+use std::os::unix::ffi::OsStringExt;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, bail};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, Row, params};
+
+use super::VERSION_SCHEMA;
+use crate::scan::arbre::{Fichier, Totaux};
+
+/// Un index ouvert.
+pub struct Index {
+    connexion: Connection,
+}
+
+/// Un dossier tel qu'enregistré dans l'index (sans ses sous-dossiers, qu'on
+/// lit à la demande avec `Index::sous_dossiers`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LigneDossier {
+    pub id: i64,
+    pub nom: OsString,
+    pub totaux: Totaux,
+    pub petits_fichiers: Totaux,
+    pub plus_recent: i64,
+    pub illisible: bool,
+}
+
+/// Une partition (ou un dossier) scannée.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Racine {
+    pub chemin: PathBuf,
+    pub type_fs: String,
+    pub source: String,
+    pub dossier: LigneDossier,
+}
+
+const COLONNES_DOSSIER: &str = "id, nom, fichiers, sous_dossiers, taille_apparente, taille_disque,
+     petits_fichiers, petits_taille_apparente, petits_taille_disque, plus_recent, illisible";
+
+impl Index {
+    /// Ouvre un index existant, en lecture seule.
+    pub fn ouvrir(chemin: &Path) -> anyhow::Result<Self> {
+        if !chemin.exists() {
+            bail!("aucun index : lancez d'abord un scan (jdd scan)");
+        }
+        let connexion = Connection::open_with_flags(
+            chemin,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .with_context(|| format!("ouverture de {} impossible", chemin.display()))?;
+        let index = Self { connexion };
+
+        let version: Option<i64> = index.meta("version_schema")?.and_then(|v| v.parse().ok());
+        if version != Some(VERSION_SCHEMA) {
+            bail!("index d'une autre version de jdd : relancez un scan pour le recréer");
+        }
+        Ok(index)
+    }
+
+    /// Une métadonnée du scan (`date_scan`, `duree_ms`, `privilegie`…).
+    pub fn meta(&self, cle: &str) -> anyhow::Result<Option<String>> {
+        // `.optional()` : « aucune ligne » devient `None` au lieu d'une erreur.
+        // Une table `meta` absente (fichier qui n'est pas un index) donne `None` aussi.
+        let resultat = self
+            .connexion
+            .query_row(
+                "SELECT valeur FROM meta WHERE cle = ?1",
+                params![cle],
+                |r| r.get(0),
+            )
+            .optional();
+        match resultat {
+            Ok(valeur) => Ok(valeur),
+            Err(rusqlite::Error::SqliteFailure(_, Some(msg))) if msg.contains("no such table") => {
+                Ok(None)
+            }
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// Les partitions scannées, dans l'ordre du scan.
+    pub fn racines(&self) -> anyhow::Result<Vec<Racine>> {
+        let mut stmt = self.connexion.prepare(&format!(
+            "SELECT r.chemin, r.type_fs, r.source, {}
+             FROM racines r JOIN dossiers d ON d.id = r.dossier_id
+             ORDER BY r.rowid",
+            prefixer("d", COLONNES_DOSSIER)
+        ))?;
+        let lignes = stmt.query_map([], |r| {
+            Ok(Racine {
+                chemin: PathBuf::from(octets_vers_os(r.get(0)?)),
+                type_fs: r.get(1)?,
+                source: r.get(2)?,
+                dossier: ligne_dossier(r, 3)?,
+            })
+        })?;
+        Ok(lignes.collect::<Result<_, _>>()?)
+    }
+
+    /// Les sous-dossiers directs d'un dossier, du plus lourd au plus léger.
+    pub fn sous_dossiers(&self, id: i64) -> anyhow::Result<Vec<LigneDossier>> {
+        let mut stmt = self.connexion.prepare(&format!(
+            "SELECT {COLONNES_DOSSIER} FROM dossiers WHERE parent_id = ?1 ORDER BY taille_disque DESC"
+        ))?;
+        let lignes = stmt.query_map(params![id], |r| ligne_dossier(r, 0))?;
+        Ok(lignes.collect::<Result<_, _>>()?)
+    }
+
+    /// Les gros fichiers situés directement dans un dossier, du plus lourd au plus léger.
+    pub fn gros_fichiers(&self, id: i64) -> anyhow::Result<Vec<Fichier>> {
+        let mut stmt = self.connexion.prepare(
+            "SELECT nom, taille_apparente, taille_disque, modifie, accede, proprietaire, inode, liens
+             FROM fichiers WHERE dossier_id = ?1 ORDER BY taille_disque DESC",
+        )?;
+        let lignes = stmt.query_map(params![id], |r| fichier(r, 0))?;
+        Ok(lignes.collect::<Result<_, _>>()?)
+    }
+
+    /// Les plus gros fichiers de tout l'index, avec l'identifiant de leur dossier.
+    pub fn plus_gros_fichiers(&self, limite: usize) -> anyhow::Result<Vec<(i64, Fichier)>> {
+        let mut stmt = self.connexion.prepare(
+            "SELECT dossier_id, nom, taille_apparente, taille_disque, modifie, accede, proprietaire,
+                    inode, liens
+             FROM fichiers ORDER BY taille_disque DESC LIMIT ?1",
+        )?;
+        let limite = i64::try_from(limite).unwrap_or(i64::MAX);
+        let lignes = stmt.query_map(params![limite], |r| Ok((r.get(0)?, fichier(r, 1)?)))?;
+        Ok(lignes.collect::<Result<_, _>>()?)
+    }
+
+    /// Le chemin complet d'un dossier, reconstitué en remontant ses parents.
+    pub fn chemin(&self, id: i64) -> anyhow::Result<PathBuf> {
+        let mut noms: Vec<OsString> = Vec::new();
+        let mut courant = Some(id);
+        let mut stmt = self
+            .connexion
+            .prepare("SELECT nom, parent_id FROM dossiers WHERE id = ?1")?;
+        while let Some(id) = courant {
+            let (nom, parent): (Vec<u8>, Option<i64>) = stmt
+                .query_row(params![id], |r| Ok((r.get(0)?, r.get(1)?)))
+                .with_context(|| format!("dossier {id} absent de l'index"))?;
+            noms.push(octets_vers_os(nom));
+            courant = parent;
+        }
+        // Les noms ont été collectés du dossier vers la racine : on les remet dans l'ordre.
+        Ok(noms.into_iter().rev().collect())
+    }
+}
+
+/// `"id, nom"` → `"d.id, d.nom"`.
+fn prefixer(alias: &str, colonnes: &str) -> String {
+    colonnes
+        .split(',')
+        .map(|c| format!("{alias}.{}", c.trim()))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn octets_vers_os(octets: Vec<u8>) -> OsString {
+    OsString::from_vec(octets)
+}
+
+/// SQLite rend des entiers signés ; nos tailles sont positives.
+fn positif(n: i64) -> u64 {
+    u64::try_from(n).unwrap_or(0)
+}
+
+/// Lit un `LigneDossier` à partir de la colonne `debut`.
+fn ligne_dossier(r: &Row, debut: usize) -> rusqlite::Result<LigneDossier> {
+    let c = |i: usize| -> rusqlite::Result<u64> { Ok(positif(r.get(debut + i)?)) };
+    Ok(LigneDossier {
+        id: r.get(debut)?,
+        nom: octets_vers_os(r.get(debut + 1)?),
+        totaux: Totaux {
+            fichiers: c(2)?,
+            dossiers: c(3)?,
+            taille_apparente: c(4)?,
+            taille_disque: c(5)?,
+        },
+        petits_fichiers: Totaux {
+            fichiers: c(6)?,
+            dossiers: 0,
+            taille_apparente: c(7)?,
+            taille_disque: c(8)?,
+        },
+        plus_recent: r.get(debut + 9)?,
+        illisible: r.get(debut + 10)?,
+    })
+}
+
+fn fichier(r: &Row, debut: usize) -> rusqlite::Result<Fichier> {
+    let c = |i: usize| -> rusqlite::Result<u64> { Ok(positif(r.get(debut + i)?)) };
+    Ok(Fichier {
+        nom: octets_vers_os(r.get(debut)?),
+        taille_apparente: c(1)?,
+        taille_disque: c(2)?,
+        modifie: r.get(debut + 3)?,
+        accede: r.get(debut + 4)?,
+        proprietaire: r.get(debut + 5)?,
+        inode: c(6)?,
+        liens: c(7)?,
+    })
+}
