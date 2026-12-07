@@ -273,3 +273,50 @@ fn espace_met_le_bloc_choisi_au_panier() {
 
     assert!(banc.app.panier.elements()[0].chemin.ends_with("Downloads"));
 }
+
+// --- Bande en bas de l'Explorateur -------------------------------------------------------
+
+#[test]
+fn l_explorateur_montre_la_bande_et_un_clic_sur_un_bloc_ouvre_le_dossier() {
+    let mut banc = banc();
+    touche(&mut banc.app, KeyCode::Char('1'));
+    rendu(&mut banc.app);
+    let videos = Cible::Bloc(rang(&banc.app, "Videos"));
+    let bloc = banc.app.zones.rect_de(videos).expect("bloc dans la bande");
+    let profondeur = banc.app.explorateur.profondeur();
+
+    souris(&mut banc.app, videos, MouseButton::Left);
+
+    assert_eq!(bloc.height, 2, "une bande de deux lignes");
+    assert_eq!(banc.app.explorateur.profondeur(), profondeur + 1);
+}
+
+#[test]
+fn t_masque_la_bande_et_rend_ses_lignes_au_tableau() {
+    let mut banc = banc();
+    touche(&mut banc.app, KeyCode::Char('1'));
+    rendu(&mut banc.app);
+    let hauteur_avec = banc.app.explorateur.hauteur;
+
+    touche(&mut banc.app, KeyCode::Char('t'));
+    rendu(&mut banc.app);
+
+    assert!(!banc.app.bande_treemap);
+    assert_eq!(banc.app.explorateur.hauteur, hauteur_avec + 2);
+    let videos = Cible::Bloc(rang(&banc.app, "Videos"));
+    assert!(banc.app.zones.rect_de(videos).is_none());
+}
+
+#[test]
+fn sur_un_petit_ecran_la_bande_laisse_la_place_au_tableau() {
+    let mut banc = banc();
+    touche(&mut banc.app, KeyCode::Char('1'));
+
+    let mut terminal = Terminal::new(TestBackend::new(100, 14)).unwrap();
+    terminal
+        .draw(|frame| dessiner(frame, &mut banc.app))
+        .unwrap();
+
+    let videos = Cible::Bloc(rang(&banc.app, "Videos"));
+    assert!(banc.app.zones.rect_de(videos).is_none());
+}

@@ -18,6 +18,7 @@ use super::app::App;
 use super::explorateur::{Explorateur, Ligne, Tri};
 use super::theme::Palette;
 use super::vue::ligne_cliquable;
+use super::vue_treemap;
 use super::zones::{Action, Cible, Zones};
 use crate::format;
 use crate::panier::admissibilite::Candidat;
@@ -75,10 +76,21 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
     let message = &app.message;
     let regles = &app.regles;
     let panier = &app.panier;
+    let couleur = app.couleur_treemap;
+    let avec_bande = app.bande_treemap;
     let ex = &mut app.explorateur;
 
     let mut cadre = Block::bordered().title(" Explorer ");
     let interieur = cadre.inner(zone);
+    // La bande de treemap (`t`) prend les deux dernières lignes, s'il reste
+    // assez de place pour le tableau.
+    let (interieur, rect_bande) = if avec_bande && interieur.height >= 10 {
+        let [haut, bande] =
+            Layout::vertical([Constraint::Min(0), Constraint::Length(2)]).areas(interieur);
+        (haut, Some(bande))
+    } else {
+        (interieur, None)
+    };
 
     // Hauteur du corps : l'intérieur moins le fil d'Ariane et l'en-tête.
     ex.hauteur = usize::from(interieur.height.saturating_sub(2)).max(1);
@@ -113,6 +125,16 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
 
     dessiner_fil(frame, rect_fil, ex, palette, survol, zones);
     dessiner_entete(frame, rect_entete, ex, palette, survol, zones);
+    if let Some(rect_bande) = rect_bande {
+        let ctx = vue_treemap::Contexte {
+            ex,
+            regles,
+            palette,
+            couleur,
+            survol,
+        };
+        vue_treemap::dessiner_bande(frame, rect_bande, &ctx, zones);
+    }
 
     if let Some(erreur) = &ex.erreur {
         let texte = Paragraph::new(erreur.as_str()).wrap(Wrap { trim: true });

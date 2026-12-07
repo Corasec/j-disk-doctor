@@ -11,17 +11,22 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph};
 
 use super::app::App;
-use super::explorateur::Ligne;
+use super::explorateur::{Explorateur, Ligne};
+use super::theme::Palette;
 use super::treemap::{self, Coloration};
 use super::vue::ligne_cliquable;
 use super::vue_explorateur::{ajuster, dessiner_fil};
 use super::zones::{Action, Cible, Zones};
 use crate::format;
+use crate::regles::Regles;
 use crate::risque::Risque;
 
 /// Surface minimale d'un bloc, en cases : en dessous, l'élément rejoint le
 /// bloc « autres » (il resterait illisible).
 const SURFACE_MIN: u64 = 12;
+/// Dans la bande (deux lignes de haut), un bloc de 5 cases de large montre
+/// encore un début de nom et une taille courte.
+const SURFACE_MIN_BANDE: u64 = 10;
 /// Nombre maximal de blocs affichés.
 const BLOCS_MAX: usize = 80;
 
@@ -32,6 +37,60 @@ enum Bloc {
     Element(usize),
     /// Les éléments trop petits : leur nombre.
     Autres(usize),
+}
+
+/// Ce qu'il faut pour dessiner des blocs : de quoi lire les éléments, les
+/// règles et les réglages d'affichage. Le regrouper évite des fonctions à
+/// rallonge, et permet de dessiner la bande de l'Explorateur sans `App`.
+pub(super) struct Contexte<'a> {
+    pub ex: &'a Explorateur,
+    pub regles: &'a Regles,
+    pub palette: Palette,
+    pub couleur: Coloration,
+    pub survol: Option<Cible>,
+}
+
+impl<'a> Contexte<'a> {
+    fn de(app: &'a App) -> Self {
+        Self {
+            ex: &app.explorateur,
+            regles: &app.regles,
+            palette: app.palette,
+            couleur: app.couleur_treemap,
+            survol: app.survol,
+        }
+    }
+}
+
+/// La bande en bas de l'Explorateur : la même répartition, sur une rangée.
+pub(super) fn dessiner_bande(frame: &mut Frame, zone: Rect, ctx: &Contexte, zones: &mut Zones) {
+    if ctx.ex.lignes.is_empty() || ctx.ex.taille_totale() == 0 {
+        return;
+    }
+    let (blocs, tailles) = choisir_blocs(&ctx.ex.lignes, zone, SURFACE_MIN_BANDE);
+    let rects = treemap::bande(&tailles, zone);
+    dessiner_blocs(frame, &blocs, &tailles, &rects, ctx, zones);
+}
+
+/// Dessine les blocs et enregistre leurs zones cliquables.
+fn dessiner_blocs(
+    frame: &mut Frame,
+    blocs: &[Bloc],
+    tailles: &[u64],
+    rects: &[Rect],
+    ctx: &Contexte,
+    zones: &mut Zones,
+) {
+    let total: u64 = tailles.iter().sum();
+    for ((bloc, rect), taille) in blocs.iter().zip(rects).zip(tailles) {
+        if rect.width == 0 || rect.height == 0 {
+            continue;
+        }
+        dessiner_bloc(frame, *rect, *bloc, *taille, total, ctx);
+        if let Bloc::Element(i) = bloc {
+            zones.ajouter(*rect, Cible::Bloc(*i));
+        }
+    }
 }
 
 pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones) {
@@ -55,24 +114,15 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
         return;
     }
 
-    let (blocs, tailles) = choisir_blocs(&ex.lignes, carte);
+    let (blocs, tailles) = choisir_blocs(&ex.lignes, carte, SURFACE_MIN);
     let rects = treemap::disposer(&tailles, carte);
-    let total: u64 = tailles.iter().sum();
-    for ((bloc, rect), taille) in blocs.iter().zip(&rects).zip(&tailles) {
-        if rect.width == 0 || rect.height == 0 {
-            continue;
-        }
-        dessiner_bloc(frame, *rect, *bloc, *taille, total, app);
-        if let Bloc::Element(i) = bloc {
-            zones.ajouter(*rect, Cible::Bloc(*i));
-        }
-    }
+    dessiner_blocs(frame, &blocs, &tailles, &rects, &Contexte::de(app), zones);
     dessiner_info(frame, info, app, zones);
 }
 
 /// Les blocs affichés, du plus gros au plus petit, et leurs tailles. Les
-/// éléments trop petits pour être lisibles sont regroupés en un bloc.
-fn choisir_blocs(lignes: &[Ligne], carte: Rect) -> (Vec<Bloc>, Vec<u64>) {
+/// éléments de moins de `surface_min` cases, illisibles, sont regroupés en un bloc.
+fn choisir_blocs(lignes: &[Ligne], carte: Rect, surface_min: u64) -> (Vec<Bloc>, Vec<u64>) {
     let ordre = treemap::ordre(lignes);
     let total: u64 = ordre.iter().map(|&i| lignes[i].taille()).sum();
     let surface = u64::from(carte.width) * u64::from(carte.height);
@@ -83,7 +133,7 @@ fn choisir_blocs(lignes: &[Ligne], carte: Rect) -> (Vec<Bloc>, Vec<u64>) {
         let taille = lignes[i].taille();
         // `u128` : taille × surface peut dépasser les limites d'un `u64`.
         let cases = u128::from(taille) * u128::from(surface) / u128::from(total.max(1));
-        if blocs.len() < BLOCS_MAX && cases >= u128::from(SURFACE_MIN) {
+        if blocs.len() < BLOCS_MAX && cases >= u128::from(surface_min) {
             blocs.push(Bloc::Element(i));
             tailles.push(taille);
         } else {
@@ -98,9 +148,16 @@ fn choisir_blocs(lignes: &[Ligne], carte: Rect) -> (Vec<Bloc>, Vec<u64>) {
     (blocs, tailles)
 }
 
-fn dessiner_bloc(frame: &mut Frame, rect: Rect, bloc: Bloc, taille: u64, total: u64, app: &App) {
-    let ex = &app.explorateur;
-    let palette = app.palette;
+fn dessiner_bloc(
+    frame: &mut Frame,
+    rect: Rect,
+    bloc: Bloc,
+    taille: u64,
+    total: u64,
+    ctx: &Contexte,
+) {
+    let ex = ctx.ex;
+    let palette = ctx.palette;
     let maintenant = format::maintenant();
 
     // Un espace à droite et en bas sépare les blocs voisins, s'il y a la place.
@@ -121,9 +178,9 @@ fn dessiner_bloc(frame: &mut Frame, rect: Rect, bloc: Bloc, taille: u64, total: 
             let ligne = &ex.lignes[i];
             let risque = ex
                 .chemin_de(ligne)
-                .and_then(|c| app.regles.pour(&c))
+                .and_then(|c| ctx.regles.pour(&c))
                 .map(|c| c.regle.risque);
-            let fond = match app.couleur_treemap {
+            let fond = match ctx.couleur {
                 Coloration::Risque => risque.map_or_else(
                     || palette.fond_neutre(!ligne.est_ouvrable()),
                     |r| palette.couleur_risque(r),
@@ -144,7 +201,7 @@ fn dessiner_bloc(frame: &mut Frame, rect: Rect, bloc: Bloc, taille: u64, total: 
                 fond,
                 risque,
                 i == ex.selection,
-                app.survol == Some(Cible::Bloc(i)),
+                ctx.survol == Some(Cible::Bloc(i)),
             )
         }
         Bloc::Autres(n) => (
@@ -157,7 +214,7 @@ fn dessiner_bloc(frame: &mut Frame, rect: Rect, bloc: Bloc, taille: u64, total: 
     };
 
     // Texte clair sur fond sombre, foncé sur fond vif (couleurs de risque).
-    let texte = match (app.couleur_treemap, risque) {
+    let texte = match (ctx.couleur, risque) {
         (Coloration::Risque, Some(_)) => Color::Black,
         _ => Color::White,
     };
