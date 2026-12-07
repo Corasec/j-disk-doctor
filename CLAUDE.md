@@ -11,3 +11,5 @@
 - Tests : une tâche de code n'est finie qu'avec des tests **clairs** (règles dans `CONTRIBUTING.md` § Tests).
 - Feature future à ne pas perdre : module 8 Snapshot & Migration = transporter son setup de PC en PC par simple copie ou script (voir `docs/SCOPE.md`) ; à discuter en détail le moment venu.
 - Tenir à jour les statuts dans `docs/BACKLOG.md` et `docs/DECISIONS.md` au fil du travail.
+- **Point de reprise (2026-12-07)** : M4 presque fini (doublons de fichiers, dossiers identiques E7-4 niveau A, ouvrir/montrer `o`/`O`, Tout au panier). Prochaine étape **E7-9 « dossiers presque identiques »** (niveau B, cas des deux sites WordPress de `~/Downloads/site-wp`) : plan proposé, **à faire valider par l'utilisateur avant de coder** (paires trouvées par les gros fichiers communs au même chemin relatif ; « 92 % du contenu se retrouve dans… » ; liste des fichiers propres à chacun ; décision manuelle, confirmation signalant ce qui serait perdu).
+- **En fin de projet** (E11 du backlog) : test de parcours utilisateur et audit avec une casquette de testeur ; puis discussion publication, installation et mise à jour pour une large gamme de distributions.

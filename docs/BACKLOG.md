@@ -175,3 +175,12 @@ Reconnaître les logiciels et jeux installés, et la bonne méthode pour les enl
 | E9-6 | Profils de personnalisation enregistrés (ex. « portable », « grand écran ») et bascule rapide (touche ou `jdd --profil grand-ecran`) ; choix automatique possible selon la taille du terminal | P3 | ⬜ en fin de projet, avec E9-5 |
 | E9-7 | Langue de l'interface : **français et anglais** uniquement. Textes regroupés dans un catalogue, choix par réglage ou selon `LANG` ; les fiches des règles TOML ont aussi leur version anglaise | P2 | ⬜ demandé |
 | E9-8 | Version macOS : voir D-30 (couche `plateforme`, corbeille macOS, clones APFS, règles `~/Library`) | P3 | 💡 à évaluer |
+
+## E11 · Fin de projet
+
+| ID | Tâche | Prio | Statut |
+|---|---|---|---|
+| E11-1 | **Test de parcours utilisateur** de bout en bout, « casquette de testeur » : premier lancement, scan, chaque onglet, panier, corbeille, restauration, petits et grands écrans, souris et clavier | P1 | ⬜ demandé, à faire à la fin |
+| E11-2 | **Audit** : ce qui aurait échappé pendant la conception (sécurité, cas limites, systèmes de fichiers, distributions, terminaux, messages d'erreur, performance sur gros disques) | P1 | ⬜ demandé, à faire à la fin |
+| E11-3 | **Publication** : où et comment distribuer (GitHub Releases, binaire statique musl, paquets .deb/.rpm, AUR, Flatpak ?), licence, signature des binaires | P1 | ⬜ à discuter à la fin |
+| E11-4 | **Installation et mise à jour** pour une large gamme de distributions : commande de téléchargement et d'installation, commande de mise à jour (`jdd --mise-a-jour` ou gestionnaire de paquets), désinstallation propre | P1 | ⬜ à discuter à la fin, avec E11-3 |
