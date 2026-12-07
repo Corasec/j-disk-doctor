@@ -169,3 +169,6 @@ Reconnaître les logiciels et jeux installés, et la bonne méthode pour les enl
 | E9-1 | Thème sombre / clair | P1 | ⬜ |
 | E9-2 | Scans planifiés et alerte « disque presque plein » | P2 | 🟡 D-18 |
 | E9-3 | Export des rapports (CSV / Markdown) | P2 | ⬜ |
+| E9-4 | Défilement horizontal quand le contenu dépasse la largeur (noms et chemins tronqués, fiche, tableaux) : Maj+molette, Maj+←/→, indicateur « ◂ ▸ » ; option à activer ou non, pour s'adapter aux petits écrans | P1 | ⬜ demandé après test sur petit écran |
+| E9-5 | Personnalisation de l'affichage : densité (compacte / aérée), largeur de la fiche, colonnes affichées, couleurs, symboles Unicode ou ASCII. La police et sa taille appartiennent au terminal (l'outil ne peut pas les changer) : l'aide indiquera comment zoomer (Ctrl + / Ctrl −) | P3 | ⬜ en fin de projet |
+| E9-6 | Profils de personnalisation enregistrés (ex. « portable », « grand écran ») et bascule rapide (touche ou `jdd --profil grand-ecran`) ; choix automatique possible selon la taille du terminal | P3 | ⬜ en fin de projet, avec E9-5 |
