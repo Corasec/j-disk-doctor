@@ -95,6 +95,22 @@ fn rendu(app: &mut App) -> String {
         .join("\n")
 }
 
+/// Le texte de la fiche (colonne de droite), lignes recollées et espaces
+/// retirés : un chemin renvoyé à la ligne s'y retrouve d'un seul tenant.
+fn fiche(texte: &str) -> String {
+    texte
+        .lines()
+        .filter_map(|l| l.rsplit_once('│').map(|(avant, _)| avant))
+        .filter_map(|l| l.rsplit_once("││").map(|(_, fiche)| fiche))
+        .collect::<String>()
+        .split_whitespace()
+        .collect()
+}
+
+fn sans_espaces(chemin: &Path) -> String {
+    chemin.to_string_lossy().split_whitespace().collect()
+}
+
 /// Ouvre l'onglet, lance la recherche (Entrée) et attend qu'elle finisse,
 /// comme le ferait la boucle de l'interface.
 fn chercher(banc: &mut Banc) {
@@ -239,11 +255,38 @@ fn la_fiche_dit_pourquoi_l_exemplaire_est_garde() {
     let mut banc = banc();
     chercher(&mut banc);
 
-    let texte = rendu(&mut banc.app);
+    let texte = fiche(&rendu(&mut banc.app));
 
-    assert!(texte.contains("3 copies de 2,0 Mo"), "{texte}");
-    assert!(texte.contains("★ gardé :"), "{texte}");
-    assert!(texte.contains("octet par octet"), "{texte}");
+    assert!(texte.contains("3copiesde2,0Mo"), "{texte}");
+    assert!(texte.contains("★gardé:"), "{texte}");
+    assert!(
+        texte.contains(&sans_espaces(&banc.chemin("Images/photo.raw"))),
+        "{texte}"
+    );
+    assert!(texte.contains("octetparoctet"), "{texte}");
+}
+
+#[test]
+fn la_fiche_liste_les_chemins_complets_des_copies_a_supprimer() {
+    let mut banc = banc();
+    chercher(&mut banc);
+
+    let avant = fiche(&rendu(&mut banc.app));
+    touche(&mut banc.app, KeyCode::Char(' '));
+    let apres = fiche(&rendu(&mut banc.app));
+
+    assert!(avant.contains("Àsupprimer(2):"), "{avant}");
+    for copie in ["Downloads/photo.raw", "Downloads/vieux/photo (1).raw"] {
+        let chemin = sans_espaces(&banc.chemin(copie));
+        assert!(
+            avant.contains(&format!("[]{chemin}")),
+            "{chemin} absent : {avant}"
+        );
+        assert!(
+            apres.contains(&format!("[x]{chemin}")),
+            "{chemin} non cochée : {apres}"
+        );
+    }
 }
 
 #[test]

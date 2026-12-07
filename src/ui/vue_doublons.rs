@@ -8,6 +8,7 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Padding, Paragraph, Wrap};
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use super::app::App;
 use super::onglet_doublons::LigneDoublons;
@@ -247,7 +248,7 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
                         Span::raw("    "),
                         marque,
                         Span::raw(" "),
-                        Span::raw(ajuster(&chemin, place)),
+                        Span::raw(ajuster_milieu(&chemin, place)),
                         Span::raw(format!(
                             "{:>LARGEUR_TAILLE$} ",
                             format::taille(copie.taille_disque)
@@ -278,9 +279,8 @@ fn dessiner_fiche(frame: &mut Frame, zone: Rect, app: &App) {
     let cadre = Block::bordered()
         .title(" Fiche ")
         .padding(Padding::horizontal(1));
-    let largeur = usize::from(cadre.inner(zone).width);
     let lignes = match app.doublons.groupe_choisi() {
-        Some(g) if app.doublons.recherche.is_none() => lignes_fiche(app, g, largeur),
+        Some(g) if app.doublons.recherche.is_none() => lignes_fiche(app, g),
         _ => Vec::new(),
     };
     frame.render_widget(
@@ -291,10 +291,23 @@ fn dessiner_fiche(frame: &mut Frame, zone: Rect, app: &App) {
     );
 }
 
-fn lignes_fiche(app: &App, g: usize, largeur: usize) -> Vec<Line<'static>> {
+/// La fiche d'un groupe : l'exemplaire gardé, puis **toutes les copies à
+/// supprimer**, chemins complets (renvoyés à la ligne, jamais coupés), pour
+/// les consulter avant de les mettre au panier.
+pub(super) fn lignes_fiche(app: &App, g: usize) -> Vec<Line<'static>> {
     let groupe = &app.doublons.groupes[g];
     let garde = groupe.exemplaire_garde();
     let home = Environnement::actuel().map(|e| e.home);
+    let chemin =
+        |c: &crate::doublons::Copie| format::nom_affichable(&abreger(&c.chemin, home.as_deref()));
+    let date_si_details = |c: &crate::doublons::Copie| {
+        app.explorateur.detaille.then(|| {
+            Line::from(Span::styled(
+                format!("    modifié {}", date(c.modifie)),
+                Style::new().dim(),
+            ))
+        })
+    };
     let nom = garde
         .chemin
         .file_name()
@@ -309,34 +322,111 @@ fn lignes_fiche(app: &App, g: usize, largeur: usize) -> Vec<Line<'static>> {
             format::taille(groupe.gain())
         )),
         Line::default(),
-        Line::from(
-            "Contenu identique vérifié. Avant la corbeille, chaque copie est encore comparée octet par octet à l'exemplaire gardé.",
-        ),
-        Line::default(),
         Line::from(vec![
             Span::styled("★ gardé : ", Style::new().fg(app.palette.accent())),
             Span::raw(groupe.raison.explication().to_string()),
         ]),
-        Line::from(Span::styled(
-            format::nom_affichable(&abreger(&garde.chemin, home.as_deref())),
-            Style::new().dim(),
-        )),
+        Line::from(format!("  {}", chemin(garde))),
     ];
-    if app.explorateur.detaille {
-        lignes.push(Line::default());
-        for copie in &groupe.copies {
-            let chemin = format::nom_affichable(&abreger(&copie.chemin, home.as_deref()));
-            lignes.push(Line::from(ajuster(&chemin, largeur)));
-            lignes.push(Line::from(Span::styled(
-                format!("  modifié {}", date(copie.modifie)),
+    lignes.extend(date_si_details(garde));
+
+    let autres: Vec<(usize, &crate::doublons::Copie)> = groupe
+        .copies
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| *i != groupe.garde)
+        .collect();
+    let a_supprimer = autres.iter().filter(|(_, c)| !c.protegee).count();
+    lignes.push(Line::default());
+    lignes.push(Line::from(Span::styled(
+        format!("À supprimer ({a_supprimer}) :"),
+        Style::new().bold(),
+    )));
+    for (_, copie) in &autres {
+        let marque = if copie.protegee {
+            Span::raw("■")
+        } else if app.panier.etat(&copie.chemin) != Etat::Absent {
+            span_case(Case::Cochee, app.palette)
+        } else {
+            span_case(Case::Vide, app.palette)
+        };
+        // Espace insécable entre la case et le chemin : le renvoi à la ligne
+        // ne les sépare pas (Ratatui ne coupe pas sur U+00A0).
+        let mut spans = vec![
+            Span::raw("  "),
+            marque,
+            Span::raw("\u{a0}"),
+            Span::raw(chemin(copie)),
+        ];
+        if copie.protegee {
+            spans.push(Span::styled(
+                " (protégée : gardée aussi)",
                 Style::new().dim(),
-            )));
+            ));
         }
+        lignes.push(Line::from(spans));
+        lignes.extend(date_si_details(copie));
     }
     lignes.push(Line::default());
     lignes.push(Line::from(Span::styled(
-        "Entrée sur une copie : la garder à la place. Espace : panier.",
+        "Avant la corbeille, chaque copie est encore comparée octet par octet à l'exemplaire ★.",
+        Style::new().dim(),
+    )));
+    lignes.push(Line::from(Span::styled(
+        "Entrée sur une copie : la garder à la place. Espace : panier. d : dates.",
         Style::new().dim(),
     )));
     lignes
+}
+
+/// Ajuste un chemin à `largeur` colonnes en le coupant **au milieu** : le
+/// début (où il commence) et la fin (dossier et nom) restent lisibles.
+fn ajuster_milieu(texte: &str, largeur: usize) -> String {
+    if texte.width() <= largeur || largeur < 5 {
+        return ajuster(texte, largeur);
+    }
+    let fin_max = (largeur - 1) * 3 / 5;
+    let debut_max = largeur - 1 - fin_max;
+    let mut debut = String::new();
+    let mut occupe = 0;
+    for c in texte.chars() {
+        let w = c.width().unwrap_or(0);
+        if occupe + w > debut_max {
+            break;
+        }
+        debut.push(c);
+        occupe += w;
+    }
+    let mut fin: Vec<char> = Vec::new();
+    let mut occupe_fin = 0;
+    for c in texte.chars().rev() {
+        let w = c.width().unwrap_or(0);
+        if occupe_fin + w > fin_max {
+            break;
+        }
+        fin.push(c);
+        occupe_fin += w;
+    }
+    let fin: String = fin.into_iter().rev().collect();
+    ajuster(&format!("{debut}…{fin}"), largeur)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn un_chemin_trop_long_est_coupe_au_milieu() {
+        let coupe = ajuster_milieu("~/Documents/projet-a/archives/rapport final.pdf", 30);
+
+        assert_eq!(coupe.width(), 30);
+        assert!(coupe.starts_with("~/Documents"), "{coupe}");
+        assert!(coupe.trim_end().ends_with("rapport final.pdf"), "{coupe}");
+        assert!(coupe.contains('…'), "{coupe}");
+    }
+
+    #[test]
+    fn un_chemin_court_reste_entier() {
+        assert_eq!(ajuster_milieu("~/a.pdf", 10), "~/a.pdf   ");
+    }
 }
