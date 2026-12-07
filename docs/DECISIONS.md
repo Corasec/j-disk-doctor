@@ -11,24 +11,29 @@ Format : chaque décision a un statut **🟡 ouverte** ou **✅ prise**, les opt
 | D-03 | L'outil gère Docker **lui-même**, comme si `~/nettoyage-docker.sh` n'existait pas | 2026-12-04 |
 | D-04 | Suppression : **panier + corbeille par défaut** ; jamais de suppression directe | 2026-12-04 |
 | D-05 | Le module Snapshot & Migration est **reporté** après les modules de nettoyage | 2026-12-04 |
+| D-10 | Stack : **Rust + Ratatui**, interface terminal (TUI) pilotable à la souris (voir détail) | 2026-12-07 |
+| D-11 | Droits : appli en **utilisateur** ; seule la sous-commande de scan peut tourner en `sudo`, en lecture seule (voir détail) | 2026-12-07 |
 
-## 🟡 Ouvertes
+### D-10 · Stack technique — détail
+**Choix : Rust + Ratatui (TUI).** Objectifs de l'utilisateur : qualité, légèreté, interface terminal lisible et utilisable comme une vraie interface graphique (défilement, clics), et apprendre un nouveau langage.
 
-### D-10 · Stack technique *(bloquante pour démarrer le code)*
 | Option | Pour | Contre |
 |---|---|---|
-| **A. Appli web locale : Python FastAPI + React (Vite)** *(recommandée)* | Python excellent pour le parcours disque et le hash ; stack déjà maîtrisée (Django, React) ; treemap et graphiques faciles en web | Deux langages ; nécessite Node ≥ 20 pour le build du front |
-| B. Electron | Une vraie appli de bureau | Très lourd, paradoxal pour un outil qui libère de l'espace |
-| C. Tauri (Rust + web) | Léger, appli de bureau | Rust non installé, courbe d'apprentissage |
-| D. Interface terminal (TUI, Python Textual) | Léger, pas de navigateur | Pas de vraie treemap ni graphiques riches |
+| **Rust + Ratatui** ✅ | Binaire unique (~5–10 Mo), démarrage instantané ; scan parallèle le plus rapide (`jwalk`) ; le compilateur oblige à traiter les erreurs (idéal pour un outil qui supprime) ; écosystème complet (`trash`, `rusqlite`, `xxhash`/`blake3`, `bollard`, `serde_yaml`) | Apprentissage exigeant ; compilation lente ; clics souris à gérer soi-même (repérer la zone cliquée) ; outillage lourd en dev (rustup ~1–1,5 Go, `target/` 1–3 Go) |
+| Go + Bubble Tea | Presque aussi léger et rapide, langage simple | Moins de garanties à la compilation |
+| Python + Textual | Widgets et souris les plus complets d'emblée | Lourd (interpréteur), scan 3–10× plus lent, rien de nouveau à apprendre |
+| Web local (FastAPI + React), Electron, Tauri | Treemap et graphiques riches | Plus lourds ; l'utilisateur préfère le terminal |
 
-Prérequis si A : passer à Node 22 via `nvm install 22` (Node 18 installé, plus maintenu).
+Ce que l'on accepte en terminal : une treemap plus grossière (blocs colorés, ~20–40 rectangles lisibles) en complément du tableau, et pas d'aperçu d'images pour l'instant.
+Conséquences : pas de serveur web ni de port à protéger. Il faut prévoir tôt une couche « zones cliquables » réutilisable (E0-6). Le terminal cible (GNOME Terminal) gère les couleurs 24 bits et la souris.
 
-### D-11 · Droits pour scanner tout le disque
+### D-11 · Droits pour scanner tout le disque — détail
 Certaines zones (`/var/lib/docker`, `/root`, `/var/log`…) ne sont lisibles qu'en root.
-- **A.** Appli lancée en utilisateur ; zones illisibles signalées, avec option de lancer *seulement le scanner* via `sudo` (lecture seule) *(recommandée)*
-- B. Toute l'appli en root : simple mais dangereux (une interface web root)
-- C. Helper privilégié via polkit/pkexec pour des opérations précises
+- **A. ✅** L'appli (interface, panier, suppressions) tourne en utilisateur. Les zones illisibles sont signalées. Seule une sous-commande de scan (ex. `jdd scan --privileged`) peut être lancée via `sudo`, en lecture seule. Elle écrit l'index, puis rend le fichier à l'utilisateur (`chown`). L'interface n'est jamais lancée en root.
+- B. Toute l'appli en root : simple mais dangereux.
+- C. Helper privilégié via polkit/pkexec pour des opérations précises.
+
+## 🟡 Ouvertes
 
 ### D-12 · Suppression définitive
 Faut-il autoriser la suppression définitive (sans corbeille) pour les éléments 🟢 ?

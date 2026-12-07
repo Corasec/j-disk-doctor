@@ -7,8 +7,8 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 
 | Jalon | Contenu | But |
 |---|---|---|
-| **M0 · Cadrage** | Scope, décisions, backlog, dépôt git | ✅ en cours de finalisation |
-| **M1 · Socle** | Stack, structure, scanner + index, API de base, interface vide | Scanner le disque entier et voir les chiffres |
+| **M0 · Cadrage** | Scope, décisions, backlog, dépôt git | ✅ fait |
+| **M1 · Socle** | Squelette Cargo, scanner + index, interface TUI de base (navigation, souris) | Scanner le disque entier et voir les chiffres |
 | **M2 · MVP nettoyage** | Explorateur, gros fichiers, caches, panier + corbeille, journal | Premier vrai gain d'espace en sécurité |
 | **M3 · Dev & Docker** | Inventaire environnement dev, cartographie projets, Docker | Supprimer les toolchains et caches inutilisés |
 | **M4 · Doublons** | Recherche et résolution des doublons | Nettoyer Downloads & données perso |
@@ -21,12 +21,13 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 | ID | Tâche | Prio | Statut |
 |---|---|---|---|
 | E0-1 | Rédiger scope, décisions, backlog ; initialiser le dépôt | P0 | ✅ |
-| E0-2 | Choisir la stack | P0 | 🟡 D-10 |
-| E0-3 | Décider des droits de scan du disque entier | P0 | 🟡 D-11 |
-| E0-4 | Mettre à jour Node (≥ 20) si stack web | P0 | ⬜ |
-| E0-5 | Squelette du dépôt (backend, frontend, Makefile, lint, tests) | P0 | ⬜ |
-| E0-6 | Commande de lancement unique (démarre l'API + ouvre le navigateur, `localhost` uniquement) | P0 | ⬜ |
-| E0-7 | CI GitHub Actions (lint + tests) | P1 | ⬜ |
+| E0-2 | Choisir la stack | P0 | ✅ D-10 (Rust + Ratatui) |
+| E0-3 | Décider des droits de scan du disque entier | P0 | ✅ D-11 |
+| E0-4 | Installer la toolchain Rust (rustup, stable, clippy, rustfmt) | P0 | ✅ rustc 1.100.1 |
+| E0-5 | Maquettes texte des écrans principaux, validées avant le code | P0 | ⬜ |
+| E0-6 | Squelette Cargo : binaire `jdd`, sous-commandes (`jdd` = interface, `jdd scan`), clippy, rustfmt, tests | P0 | ⬜ |
+| E0-7 | Base de l'interface : boucle d'événements, thème, couche « zones cliquables » (clic, molette, survol) | P0 | ⬜ |
+| E0-8 | CI GitHub Actions (fmt + clippy + tests) | P1 | ⬜ |
 
 ## E1 · Scanner et index
 
@@ -35,8 +36,8 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 | E1-1 | Parcours du disque entier sans traverser les autres FS (`/proc`, `/sys`, snaps montés, réseau) | P0 | ⬜ |
 | E1-2 | Index SQLite : chemin, taille apparente et réelle, mtime, atime, inode, propriétaire, type | P0 | ⬜ |
 | E1-3 | Tailles agrégées par dossier + date du fichier le plus récent | P0 | ⬜ |
-| E1-4 | Progression en direct pendant le scan (SSE/WebSocket) | P0 | ⬜ |
-| E1-5 | Gestion des zones illisibles (liste + option scan privilégié) | P0 | 🟡 D-11 |
+| E1-4 | Progression en direct pendant le scan (scan dans un fil séparé, interface rafraîchie) | P0 | ⬜ |
+| E1-5 | Gestion des zones illisibles (liste + `sudo jdd scan --privileged` en lecture seule, index rendu à l'utilisateur) | P0 | ⬜ |
 | E1-6 | Liens physiques comptés une seule fois ; liens symboliques non suivis | P0 | ⬜ |
 | E1-7 | Rescan incrémental (seulement ce qui a changé) | P1 | ⬜ |
 | E1-8 | Historique des scans + graphique d'évolution de l'espace | P1 | ⬜ |

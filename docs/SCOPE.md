@@ -29,7 +29,7 @@ Ces chiffres servent de cas de test réel pour valider l'outil.
 5. **Chemins protégés** jamais proposés (`~/.ssh`, `~/.gnupg`, dépôts git avec travail non poussé, etc.).
 6. **Journal** de toutes les actions (quoi, quand, taille, destination).
 7. **Lecture seule par défaut** : scanner ne modifie rien. Les actions système (sudo) sont d'abord proposées sous forme de commandes.
-8. **100 % local** : aucune donnée ne sort de la machine ; l'interface écoute uniquement sur `localhost`.
+8. **100 % local** : aucune donnée ne sort de la machine ; interface terminal, sans serveur réseau.
 9. **Autonome** : l'outil fait le travail comme si aucun script externe n'existait (ex. il gère Docker lui-même, indépendamment de `~/nettoyage-docker.sh`).
 
 ## Périmètre
