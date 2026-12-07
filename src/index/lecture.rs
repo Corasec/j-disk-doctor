@@ -25,6 +25,9 @@ pub struct LigneDossier {
     pub petits_fichiers: Totaux,
     pub plus_recent: i64,
     pub illisible: bool,
+    /// Identité du dossier sur le disque (numéro du système de fichiers, inode).
+    pub peripherique: u64,
+    pub inode: u64,
 }
 
 /// Une partition (ou un dossier) scannée.
@@ -51,7 +54,8 @@ pub struct Resume {
 }
 
 const COLONNES_DOSSIER: &str = "id, nom, fichiers, sous_dossiers, taille_apparente, taille_disque,
-     petits_fichiers, petits_taille_apparente, petits_taille_disque, plus_recent, illisible";
+     petits_fichiers, petits_taille_apparente, petits_taille_disque, plus_recent, illisible,
+     peripherique, inode";
 
 impl Index {
     /// Ouvre un index existant, en lecture seule.
@@ -149,7 +153,8 @@ impl Index {
     /// Les gros fichiers situés directement dans un dossier, du plus lourd au plus léger.
     pub fn gros_fichiers(&self, id: i64) -> anyhow::Result<Vec<Fichier>> {
         let mut stmt = self.connexion.prepare(
-            "SELECT nom, taille_apparente, taille_disque, modifie, accede, proprietaire, inode, liens
+            "SELECT nom, taille_apparente, taille_disque, modifie, accede, proprietaire, inode, liens,
+                    peripherique
              FROM fichiers WHERE dossier_id = ?1 ORDER BY taille_disque DESC",
         )?;
         let lignes = stmt.query_map(params![id], |r| fichier(r, 0))?;
@@ -160,7 +165,7 @@ impl Index {
     pub fn plus_gros_fichiers(&self, limite: usize) -> anyhow::Result<Vec<(i64, Fichier)>> {
         let mut stmt = self.connexion.prepare(
             "SELECT dossier_id, nom, taille_apparente, taille_disque, modifie, accede, proprietaire,
-                    inode, liens
+                    inode, liens, peripherique
              FROM fichiers ORDER BY taille_disque DESC LIMIT ?1",
         )?;
         let limite = i64::try_from(limite).unwrap_or(i64::MAX);
@@ -246,6 +251,8 @@ fn ligne_dossier(r: &Row, debut: usize) -> rusqlite::Result<LigneDossier> {
         },
         plus_recent: r.get(debut + 9)?,
         illisible: r.get(debut + 10)?,
+        peripherique: c(11)?,
+        inode: c(12)?,
     })
 }
 
@@ -260,5 +267,6 @@ fn fichier(r: &Row, debut: usize) -> rusqlite::Result<Fichier> {
         proprietaire: r.get(debut + 5)?,
         inode: c(6)?,
         liens: c(7)?,
+        peripherique: c(8)?,
     })
 }

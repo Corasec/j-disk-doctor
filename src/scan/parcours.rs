@@ -134,6 +134,8 @@ pub fn scanner(racine: &Path, options: &Options, progression: &Progression) -> i
 fn scanner_dossier(chemin: &Path, nom: OsString, meta: &Metadata, ctx: &Contexte) -> Dossier {
     let mut dossier = Dossier {
         nom,
+        peripherique: meta.dev(),
+        inode: meta.ino(),
         plus_recent: meta.mtime(),
         // Le dossier lui-même occupe un peu de place sur le disque (comme le
         // compte `du`). Sa taille apparente, elle, n'est pas comptée : elle
@@ -247,6 +249,7 @@ impl Dossier {
                 accede: meta.atime(),
                 proprietaire: meta.uid(),
                 inode: meta.ino(),
+                peripherique: meta.dev(),
                 liens: meta.nlink(),
             });
         } else {

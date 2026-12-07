@@ -256,6 +256,7 @@ mod tests {
             accede: 0,
             proprietaire: 0,
             inode: 1,
+            peripherique: 1,
             liens: 1,
         });
 

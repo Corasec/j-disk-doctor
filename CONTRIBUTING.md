@@ -61,6 +61,12 @@ src/
 ├── cli.rs         ligne de commande (clap) : `jdd`, `jdd scan [--privileged]`
 ├── risque.rs      niveaux de risque (● régén., ▲ vérif., ■ protégé), sans dépendance à l'interface
 ├── format.rs      tailles, nombres et durées à la française
+├── journal.rs     journal des actions (journal.sqlite, privé), une ligne par élément traité
+├── corbeille/     mise à la corbeille freedesktop, la seule partie qui déplace des fichiers
+│   ├── mod.rs         vérifications de dernière minute, .trashinfo, renommage sans écraser
+│   ├── emplacement.rs quelle corbeille (même partition, S-8), ouverte sans suivre les liens
+│   ├── verifications.rs identité, montages, programmes en cours (S-4, S-5, S-9)
+│   └── execution.rs   exécuter le panier élément par élément, compte rendu, journal
 ├── index/         index SQLite du dernier scan complet
 │   ├── emplacement.rs où ranger l'index, et pour qui (XDG, sudo/doas/pkexec)
 │   ├── ecriture.rs    enregistrement : brouillon privé, copie sans suivre de lien, renommage
@@ -86,7 +92,7 @@ src/
     ├── tache_scan.rs  scan en arrière-plan (fil séparé, progression partagée)
     ├── explorateur.rs navigation dans l'index (niveaux, sélection, tri), sans dessin
     ├── vue_explorateur.rs  dessin de l'Explorateur : fil d'Ariane, tableau, fiche
-    ├── vue_panier.rs  fenêtre du panier, par-dessus l'écran
+    ├── vue_panier.rs  fenêtres du panier, de confirmation et du compte rendu
     ├── theme.rs   couleurs (24 bits ou 256 couleurs selon COLORTERM) et styles
     └── aide.rs    contenu de l'onglet Aide
 tests/             tests d'intégration

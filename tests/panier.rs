@@ -9,13 +9,15 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+use j_disk_doctor::corbeille::Contexte;
 use j_disk_doctor::index::emplacement::Destination;
 use j_disk_doctor::index::{Scan, enregistrer};
+use j_disk_doctor::journal::{Journal, Resultat};
 use j_disk_doctor::regles::{Environnement, Regles, analyser};
 use j_disk_doctor::scan::parcours::{Options, SEUIL_GROS_FICHIER, scanner};
 use j_disk_doctor::scan::progression::Progression;
 use j_disk_doctor::ui::explorateur::Ligne;
-use j_disk_doctor::ui::{Action, App, Cible, Config, Onglet, dessiner};
+use j_disk_doctor::ui::{Action, App, Cible, Config, Fenetre, Onglet, dessiner};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::{
@@ -42,6 +44,10 @@ struct Banc {
 impl Banc {
     fn chemin(&self, relatif: &str) -> PathBuf {
         self.arbre.path().join(relatif)
+    }
+
+    fn corbeille(&self, relatif: &str) -> PathBuf {
+        self._donnees.path().join("Trash").join(relatif)
     }
 }
 
@@ -82,6 +88,11 @@ c_est_quoi = "À ne jamais toucher."
     let mut r = Regles::default();
     r.ajouter(analyser(&regles, "test.toml", &env).unwrap());
     app.regles = r;
+    // Une fausse corbeille personnelle, jetable : la vraie n'est jamais touchée.
+    app.contexte_corbeille = Some(Contexte {
+        personnelle: donnees.path().join("Trash"),
+        montages: Vec::new(),
+    });
 
     Banc {
         app,
@@ -324,7 +335,7 @@ fn p_ouvre_la_fenetre_qui_liste_les_elements_et_echap_la_ferme() {
     assert!(texte.contains("l'espace n'est libéré qu'une fois"));
 
     touche(&mut banc.app, KeyCode::Esc);
-    assert!(!banc.app.panier_ouvert);
+    assert_eq!(banc.app.fenetre, None);
 }
 
 #[test]
@@ -334,7 +345,7 @@ fn cliquer_sur_le_panier_du_titre_ouvre_la_fenetre() {
 
     clic(&mut banc.app, Cible::Action(Action::OuvrirPanier));
 
-    assert!(banc.app.panier_ouvert);
+    assert_eq!(banc.app.fenetre, Some(Fenetre::Panier));
 }
 
 #[test]
@@ -364,14 +375,14 @@ fn la_fenetre_ouverte_bloque_l_ecran_derriere() {
     let mut banc = banc_avec_deux_elements();
     touche(&mut banc.app, KeyCode::Char('p'));
     // L'onglet Docker est dessiné derrière, mais caché par la fenêtre.
-    banc.app.panier_ouvert = false;
+    banc.app.fenetre = None;
     rendu(&mut banc.app);
     let docker = banc
         .app
         .zones
         .rect_de(Cible::Onglet(Onglet::Docker))
         .unwrap();
-    banc.app.panier_ouvert = true;
+    banc.app.fenetre = Some(Fenetre::Panier);
     rendu(&mut banc.app);
 
     banc.app.gerer_souris(MouseEvent {
@@ -383,24 +394,132 @@ fn la_fenetre_ouverte_bloque_l_ecran_derriere() {
     touche(&mut banc.app, KeyCode::Char('3'));
 
     assert_eq!(banc.app.onglet_actif, Onglet::Explorer);
-    assert!(banc.app.panier_ouvert);
+    assert_eq!(banc.app.fenetre, Some(Fenetre::Panier));
+}
+
+// --- Confirmation et exécution --------------------------------------------------------
+
+/// Panier avec deux éléments, fenêtre ouverte, puis Entrée : la confirmation.
+fn banc_en_confirmation() -> Banc {
+    let mut banc = banc_avec_deux_elements();
+    touche(&mut banc.app, KeyCode::Char('p'));
+    touche(&mut banc.app, KeyCode::Enter);
+    banc
 }
 
 #[test]
-fn executer_ne_touche_encore_a_rien_sur_le_disque() {
-    // L'exécution arrive avec la corbeille : pour l'instant, rien ne bouge.
-    let mut banc = banc_avec_deux_elements();
-    touche(&mut banc.app, KeyCode::Char('p'));
+fn executer_demande_confirmation_sans_rien_toucher() {
+    let mut banc = banc_en_confirmation();
+
+    let texte = rendu(&mut banc.app);
+
+    assert_eq!(
+        banc.app.fenetre,
+        Some(Fenetre::Confirmation {
+            confirmer_choisi: false
+        })
+    );
+    assert!(
+        texte.contains("Mettre à la corbeille 2 éléments (7,0 Mo) ?"),
+        "{texte}"
+    );
+    assert!(banc.chemin("Videos/film.mkv").exists());
+}
+
+#[test]
+fn entree_dans_la_confirmation_annule_par_defaut() {
+    // « Annuler » est choisi au départ : deux Entrée de suite ne suffisent pas.
+    let mut banc = banc_en_confirmation();
 
     touche(&mut banc.app, KeyCode::Enter);
 
+    assert_eq!(banc.app.fenetre, Some(Fenetre::Panier));
     assert!(banc.chemin("Videos/film.mkv").exists());
-    assert!(banc.chemin("Musique/titre.flac").exists());
+    assert_eq!(banc.app.panier.len(), 2);
+}
+
+#[test]
+fn tab_puis_entree_met_le_panier_a_la_corbeille() {
+    // Préparer
+    let mut banc = banc_en_confirmation();
+
+    // Agir
+    touche(&mut banc.app, KeyCode::Tab);
+    touche(&mut banc.app, KeyCode::Enter);
+
+    // Vérifier : partis de leur place, dans la fausse corbeille, panier vidé
+    assert!(!banc.chemin("Videos").exists());
+    assert!(!banc.chemin("Musique").exists());
+    assert!(banc.corbeille("files/Videos/film.mkv").exists());
+    assert!(banc.corbeille("info/Musique.trashinfo").exists());
+    assert!(banc.app.panier.is_empty());
+    let texte = rendu(&mut banc.app);
     assert!(
-        banc.app
-            .message
-            .as_deref()
-            .unwrap()
-            .contains("rien n'a été touché")
+        texte.contains("2 mis à la corbeille (7,0 Mo) · 0 laissé en place"),
+        "{texte}"
     );
+}
+
+#[test]
+fn cliquer_sur_confirmer_execute_aussi() {
+    let mut banc = banc_en_confirmation();
+    rendu(&mut banc.app);
+
+    clic(&mut banc.app, Cible::Action(Action::Confirmer));
+
+    assert!(!banc.chemin("Videos").exists());
+}
+
+#[test]
+fn les_elements_partis_disparaissent_de_l_explorateur() {
+    let mut banc = banc_en_confirmation();
+
+    banc.app.confirmer();
+
+    let noms: Vec<String> = banc.app.explorateur.lignes.iter().map(Ligne::nom).collect();
+    assert!(!noms.contains(&"Videos".to_string()), "{noms:?}");
+    assert!(noms.contains(&"Documents".to_string()));
+}
+
+#[test]
+fn chaque_element_est_note_dans_le_journal() {
+    let mut banc = banc_en_confirmation();
+
+    banc.app.confirmer();
+
+    let journal = Journal::ouvrir(banc._donnees.path()).unwrap();
+    let entrees = journal.dernieres(10).unwrap();
+    assert_eq!(entrees.len(), 2);
+    assert!(
+        entrees
+            .iter()
+            .all(|e| matches!(e.resultat, Resultat::Fait { .. }))
+    );
+}
+
+#[test]
+fn un_element_bloque_reste_dans_le_panier_avec_sa_raison() {
+    // Préparer : Musique a disparu entre l'ajout et l'exécution
+    let mut banc = banc_en_confirmation();
+    fs::remove_dir_all(banc.chemin("Musique")).unwrap();
+
+    // Agir
+    banc.app.confirmer();
+
+    // Vérifier : Videos est parti, Musique reste au panier, la raison est dite
+    assert!(!banc.chemin("Videos").exists());
+    assert_eq!(banc.app.panier.len(), 1);
+    let texte = rendu(&mut banc.app);
+    assert!(texte.contains("1 laissé en place"), "{texte}");
+    assert!(texte.contains("il n'existe plus"), "{texte}");
+}
+
+#[test]
+fn echap_ferme_le_compte_rendu() {
+    let mut banc = banc_en_confirmation();
+    banc.app.confirmer();
+
+    touche(&mut banc.app, KeyCode::Esc);
+
+    assert_eq!(banc.app.fenetre, None);
 }

@@ -15,9 +15,12 @@ use super::onglet::Onglet;
 use super::tache_scan::TacheScan;
 use super::theme::Palette;
 use super::zones::{Action, Cible, Zones};
+use crate::corbeille::Contexte;
+use crate::corbeille::execution::{self, CompteRendu};
 use crate::format;
-use crate::index::emplacement::Destination;
+use crate::index::emplacement::{self, Destination};
 use crate::index::{Index, Resume};
+use crate::journal::Journal;
 use crate::panier::admissibilite::{self, Refus};
 use crate::panier::{Ajout, Element, Etat, Panier};
 use crate::regles::{self, Environnement, Regles};
@@ -58,13 +61,29 @@ pub struct App {
     pub regles: Regles,
     /// Le panier, en mémoire pour la session (D-27).
     pub panier: Panier,
-    /// La fenêtre du panier est-elle ouverte ?
-    pub panier_ouvert: bool,
+    /// La fenêtre ouverte par-dessus l'écran, s'il y en a une.
+    pub fenetre: Option<Fenetre>,
+    /// Corbeille et montages à utiliser ; `None` : ceux de l'utilisateur.
+    /// Les tests y mettent une fausse corbeille.
+    pub contexte_corbeille: Option<Contexte>,
     /// Ligne sélectionnée dans la fenêtre du panier.
     pub selection_panier: usize,
     /// Le dernier clic (sa cible et son heure), pour reconnaître un double-clic.
     /// `pub(super)` : visible dans le module `ui` (la vue et ses tests), pas au-delà.
     pub(super) dernier_clic: Option<(Cible, Instant)>,
+}
+
+/// Une fenêtre affichée par-dessus l'écran. Une seule à la fois.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Fenetre {
+    Panier,
+    /// « Mettre à la corbeille ? ». `confirmer_choisi` : le bouton qui réagit
+    /// à Entrée ; au départ, c'est « Annuler ».
+    Confirmation {
+        confirmer_choisi: bool,
+    },
+    /// Ce qu'a donné l'exécution, élément par élément.
+    CompteRendu(CompteRendu),
 }
 
 /// Réglages de l'application.
@@ -94,7 +113,8 @@ impl Default for App {
             explorateur: Explorateur::default(),
             regles: Regles::default(),
             panier: Panier::default(),
-            panier_ouvert: false,
+            fenetre: None,
+            contexte_corbeille: None,
             selection_panier: 0,
             dernier_clic: None,
         }
@@ -167,7 +187,7 @@ impl App {
     pub fn explorateur_actif(&self) -> bool {
         self.onglet_actif == Onglet::Explorer
             && self.scan.is_none()
-            && !self.panier_ouvert
+            && self.fenetre.is_none()
             && self.explorateur.est_charge()
     }
 
@@ -234,8 +254,8 @@ impl App {
     pub fn gerer_touche(&mut self, touche: KeyEvent) {
         let ctrl = touche.modifiers.contains(KeyModifiers::CONTROL);
 
-        if self.panier_ouvert && !ctrl {
-            self.gerer_touche_panier(touche.code);
+        if self.fenetre.is_some() && !ctrl {
+            self.gerer_touche_fenetre(touche.code);
             return;
         }
         if self.explorateur_actif() && !ctrl && self.gerer_touche_explorateur(touche.code) {
@@ -288,11 +308,34 @@ impl App {
         true
     }
 
-    /// Les touches de la fenêtre du panier (elle capte tout le clavier).
+    /// Les touches d'une fenêtre ouverte (elle capte tout le clavier).
+    fn gerer_touche_fenetre(&mut self, code: KeyCode) {
+        match &mut self.fenetre {
+            Some(Fenetre::Panier) => self.gerer_touche_panier(code),
+            Some(Fenetre::Confirmation { confirmer_choisi }) => match code {
+                // Le bouton choisi au départ est « Annuler » : Entrée seule ne
+                // met rien à la corbeille.
+                KeyCode::Tab | KeyCode::BackTab | KeyCode::Left | KeyCode::Right => {
+                    *confirmer_choisi = !*confirmer_choisi;
+                }
+                KeyCode::Enter if *confirmer_choisi => self.confirmer(),
+                KeyCode::Enter | KeyCode::Esc => self.fenetre = Some(Fenetre::Panier),
+                _ => {}
+            },
+            Some(Fenetre::CompteRendu(_)) => {
+                if matches!(code, KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q')) {
+                    self.fenetre = None;
+                }
+            }
+            None => {}
+        }
+    }
+
+    /// Les touches de la fenêtre du panier.
     fn gerer_touche_panier(&mut self, code: KeyCode) {
         let dernier = self.panier.len().saturating_sub(1);
         match code {
-            KeyCode::Esc | KeyCode::Char('p') => self.panier_ouvert = false,
+            KeyCode::Esc | KeyCode::Char('p') => self.fenetre = None,
             KeyCode::Char('q') => self.doit_quitter = true,
             KeyCode::Down => self.selection_panier = (self.selection_panier + 1).min(dernier),
             KeyCode::Up => self.selection_panier = self.selection_panier.saturating_sub(1),
@@ -334,21 +377,32 @@ impl App {
             Etat::Absent => {}
         }
 
-        if let Some(refus) = self.refus_a_l_ajout(&ligne, &chemin) {
-            self.message = Some(format!(
-                "« {nom} » ne peut pas aller au panier : {}.",
-                refus.explication()
-            ));
+        let depots = match self.verifier_ajout(&ligne, &chemin) {
+            Ok(depots) => depots,
+            Err(refus) => {
+                self.message = Some(format!(
+                    "« {nom} » ne peut pas aller au panier : {}.",
+                    refus.explication()
+                ));
+                return;
+            }
+        };
+        let Some(identite) = ligne.identite() else {
             return;
-        }
+        };
 
         let correspondance = self.regles.pour(&chemin);
         let element = Element {
             chemin,
+            identite,
             taille: ligne.taille(),
             est_dossier: ligne.est_ouvrable(),
             risque: correspondance.map(|c| c.regle.risque),
             regle: correspondance.map(|c| c.regle.nom.clone()),
+            fermer_avant: correspondance
+                .map(|c| c.regle.fermer_avant.clone())
+                .unwrap_or_default(),
+            depots,
         };
         self.message = Some(match self.panier.ajouter(element) {
             Ajout::Ajoute { remplaces: 0 } => format!("« {nom} » ajouté au panier."),
@@ -362,26 +416,34 @@ impl App {
     }
 
     /// Toutes les vérifications avant l'ajout : règles, droits, dépôts git.
-    fn refus_a_l_ajout(
+    /// Renvoie les dépôts git trouvés dedans (tous propres), revérifiés à
+    /// l'exécution.
+    fn verifier_ajout(
         &self,
         ligne: &super::explorateur::Ligne,
         chemin: &std::path::Path,
-    ) -> Option<Refus> {
+    ) -> Result<Vec<std::path::PathBuf>, Refus> {
         let ex = &self.explorateur;
         if let Some(refus) = ex.refus_immediat(ligne, &self.regles) {
-            return Some(refus);
+            return Err(refus);
         }
         if let Some(refus) = admissibilite::verifier_droits(chemin, ligne.est_ouvrable()) {
-            return Some(refus);
+            return Err(refus);
         }
-        match ex.depots_git(ligne) {
-            Ok(depots) => depots.iter().find_map(|d| admissibilite::probleme_depot(d)),
-            Err(erreur) => Some(Refus::Index(format!("{erreur:#}"))),
-        }
+        let depots = ex
+            .depots_git(ligne)
+            .map_err(|erreur| Refus::Index(format!("{erreur:#}")))?;
+        // `?` sur un `Option` dans un `Result` ne marche pas : on passe par
+        // `map_or` pour transformer le premier problème trouvé en erreur.
+        depots
+            .iter()
+            .find_map(|d| admissibilite::probleme_depot(d))
+            .map_or(Ok(()), Err)?;
+        Ok(depots)
     }
 
     pub fn ouvrir_panier(&mut self) {
-        self.panier_ouvert = true;
+        self.fenetre = Some(Fenetre::Panier);
         self.selection_panier = self
             .selection_panier
             .min(self.panier.len().saturating_sub(1));
@@ -398,14 +460,72 @@ impl App {
             .min(self.panier.len().saturating_sub(1));
     }
 
-    /// Passer à l'exécution. La corbeille arrive à l'étape suivante (`feat/corbeille`).
+    /// Demander confirmation avant d'exécuter le panier.
     fn executer(&mut self) {
         if !self.panier.is_empty() {
-            self.message = Some(
-                "L'exécution (mise à la corbeille) arrive à la prochaine étape : rien n'a été touché."
-                    .into(),
-            );
+            self.fenetre = Some(Fenetre::Confirmation {
+                confirmer_choisi: false,
+            });
         }
+    }
+
+    /// Confirmé : met le panier à la corbeille, élément par élément.
+    ///
+    /// Sans journal, rien n'est fait (principe 4 : tout est tracé).
+    pub fn confirmer(&mut self) {
+        let journal = match self.ouvrir_journal() {
+            Ok(journal) => journal,
+            Err(erreur) => {
+                self.fenetre = Some(Fenetre::Panier);
+                self.message = Some(format!(
+                    "Journal inaccessible, rien n'a été fait : {erreur:#}"
+                ));
+                return;
+            }
+        };
+        let ctx = match self
+            .contexte_corbeille
+            .clone()
+            .map_or_else(Contexte::actuel, Ok)
+        {
+            Ok(ctx) => ctx,
+            Err(erreur) => {
+                self.fenetre = Some(Fenetre::Panier);
+                self.message = Some(format!(
+                    "Corbeille introuvable, rien n'a été fait : {erreur:#}"
+                ));
+                return;
+            }
+        };
+
+        let compte_rendu = execution::executer(self.panier.elements(), &ctx, &journal);
+        let partis: Vec<PathBuf> = compte_rendu
+            .reussis()
+            .map(|i| i.element.chemin.clone())
+            .collect();
+        for chemin in &partis {
+            self.panier.retirer(chemin);
+        }
+        self.explorateur.masquer(partis);
+        self.selection_panier = 0;
+        self.message = Some(format!(
+            "{} élément(s) mis à la corbeille ({}). Tailles à jour au prochain scan.",
+            compte_rendu.reussis().count(),
+            format::taille(compte_rendu.taille_deplacee())
+        ));
+        self.fenetre = Some(Fenetre::CompteRendu(compte_rendu));
+    }
+
+    fn ouvrir_journal(&self) -> anyhow::Result<Journal> {
+        let config = self
+            .config
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("dossier de données inconnu"))?;
+        let dossier = &config.destination.dossier;
+        emplacement::creer_dossier(dossier, None)?;
+        // Vérifie le propriétaire et referme le dossier en `0700` si besoin.
+        emplacement::ouvrir_dossier_prive(dossier, None)?;
+        Journal::ouvrir(dossier)
     }
 
     /// Met à jour l'état selon l'action de la souris.
@@ -444,9 +564,10 @@ impl App {
 
     /// Un clic gauche : un second clic rapide sur la même ligne l'ouvre (double-clic).
     fn cliquer(&mut self, cible: Cible) {
-        // Fenêtre du panier ouverte : seules ses propres cibles réagissent.
-        if self.panier_ouvert
-            && !matches!(
+        // Une fenêtre ouverte : seules ses propres cibles réagissent.
+        let autorisee = match self.fenetre {
+            None => true,
+            Some(Fenetre::Panier) => matches!(
                 cible,
                 Cible::LignePanier(_)
                     | Cible::Action(
@@ -455,8 +576,16 @@ impl App {
                             | Action::ViderPanier
                             | Action::Executer
                     )
-            )
-        {
+            ),
+            Some(Fenetre::Confirmation { .. }) => matches!(
+                cible,
+                Cible::Action(Action::Confirmer | Action::AnnulerConfirmation)
+            ),
+            Some(Fenetre::CompteRendu(_)) => {
+                matches!(cible, Cible::Action(Action::FermerCompteRendu))
+            }
+        };
+        if !autorisee {
             return;
         }
         let double = matches!(
@@ -496,7 +625,9 @@ impl App {
             }
             Cible::Action(Action::OuvrirPanier) => self.ouvrir_panier(),
             Cible::Action(Action::BasculerPanier) => self.basculer_panier(),
-            Cible::Action(Action::FermerPanier) => self.panier_ouvert = false,
+            Cible::Action(Action::FermerPanier | Action::FermerCompteRendu) => self.fenetre = None,
+            Cible::Action(Action::Confirmer) => self.confirmer(),
+            Cible::Action(Action::AnnulerConfirmation) => self.fenetre = Some(Fenetre::Panier),
             Cible::Action(Action::RetirerDuPanier) => self.retirer_du_panier(),
             Cible::Action(Action::ViderPanier) => {
                 self.panier.vider();

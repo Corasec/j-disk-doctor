@@ -1,4 +1,5 @@
-//! La fenêtre du panier, dessinée par-dessus l'écran (maquette 9a).
+//! Les fenêtres du panier, dessinées par-dessus l'écran : le panier
+//! (maquette 9a), la confirmation, puis le compte rendu de l'exécution.
 
 use std::path::Path;
 
@@ -8,10 +9,11 @@ use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Clear, Paragraph, Wrap};
 
-use super::app::App;
+use super::app::{App, Fenetre};
 use super::vue::ligne_cliquable;
 use super::vue_explorateur::ajuster;
 use super::zones::{Action, Cible, Zones};
+use crate::corbeille::execution::CompteRendu;
 use crate::format;
 use crate::panier::Element;
 use crate::regles::Environnement;
@@ -20,21 +22,56 @@ const LARGEUR_TAILLE: usize = 10;
 const LARGEUR_RISQUE: usize = 10;
 const LARGEUR_ACTION: usize = 10;
 
-/// Dessine la fenêtre, centrée dans `ecran`.
-pub fn dessiner(frame: &mut Frame, ecran: Rect, app: &mut App, zones: &mut Zones) {
+/// Dessine la fenêtre ouverte, centrée dans `ecran`.
+pub fn dessiner_fenetre(frame: &mut Frame, ecran: Rect, app: &App, zones: &mut Zones) {
     // Tout l'écran derrière la fenêtre absorbe les clics (fenêtre « modale »).
     zones.ajouter(ecran, Cible::Fond);
+    match &app.fenetre {
+        Some(Fenetre::Panier) => {
+            if let Some(interieur) = cadre(frame, centrer(ecran, 96, 80), " Panier ") {
+                dessiner_panier(frame, interieur, app, zones);
+            }
+        }
+        Some(Fenetre::Confirmation { confirmer_choisi }) => {
+            if let Some(interieur) = cadre(frame, centrer_fixe(ecran, 72, 11), " Confirmer ") {
+                dessiner_confirmation(frame, interieur, app, *confirmer_choisi, zones);
+            }
+        }
+        Some(Fenetre::CompteRendu(compte_rendu)) => {
+            if let Some(interieur) = cadre(frame, centrer(ecran, 96, 80), " Compte rendu ") {
+                dessiner_compte_rendu(frame, interieur, app, compte_rendu, zones);
+            }
+        }
+        None => {}
+    }
+}
 
-    let fenetre = centrer(ecran, 96, 80);
+/// Efface la zone, dessine le cadre et renvoie l'intérieur (s'il est assez grand).
+fn cadre(frame: &mut Frame, fenetre: Rect, titre: &str) -> Option<Rect> {
     // `Clear` efface ce qui était dessiné dessous.
     frame.render_widget(Clear, fenetre);
-    let cadre = Block::bordered().title(" Panier ");
-    let interieur = cadre.inner(fenetre);
-    frame.render_widget(cadre, fenetre);
-    if interieur.height < 6 {
-        return;
-    }
+    let bloc = Block::bordered().title(titre.to_string());
+    let interieur = bloc.inner(fenetre);
+    frame.render_widget(bloc, fenetre);
+    (interieur.height >= 6).then_some(interieur)
+}
 
+fn bouton(
+    app: &App,
+    libelle: &str,
+    action: Action,
+    choisi: bool,
+) -> (Span<'static>, Option<Cible>) {
+    let cible = Cible::Action(action);
+    let style = if choisi || app.survol == Some(cible) {
+        app.palette.survol()
+    } else {
+        app.palette.touche()
+    };
+    (Span::styled(format!("[{libelle}]"), style), Some(cible))
+}
+
+fn dessiner_panier(frame: &mut Frame, interieur: Rect, app: &App, zones: &mut Zones) {
     let [resume, entete, liste, avertissement, boutons] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Length(1),
@@ -124,15 +161,7 @@ pub fn dessiner(frame: &mut Frame, ecran: Rect, app: &mut App, zones: &mut Zones
         avertissement,
     );
 
-    let bouton = |libelle: &str, action: Action| -> (Span<'static>, Option<Cible>) {
-        let cible = Cible::Action(action);
-        let style = if app.survol == Some(cible) {
-            app.palette.survol()
-        } else {
-            app.palette.touche()
-        };
-        (Span::styled(format!("[{libelle}]"), style), Some(cible))
-    };
+    let bouton = |libelle: &str, action: Action| bouton(app, libelle, action, false);
     let espace = || (Span::raw("  "), None);
     let aide = |texte: &str| (Span::styled(texte.to_string(), Style::new().dim()), None);
     ligne_cliquable(
@@ -148,6 +177,139 @@ pub fn dessiner(frame: &mut Frame, ecran: Rect, app: &mut App, zones: &mut Zones
             espace(),
             bouton("Fermer", Action::FermerPanier),
             aide("   ↑↓ · Espace retirer · Échap fermer"),
+        ],
+        zones,
+    );
+}
+
+/// « Mettre N éléments à la corbeille ? », avec Annuler choisi au départ.
+fn dessiner_confirmation(
+    frame: &mut Frame,
+    interieur: Rect,
+    app: &App,
+    confirmer_choisi: bool,
+    zones: &mut Zones,
+) {
+    let panier = &app.panier;
+    let mut lignes = vec![
+        Line::from(Span::styled(
+            format!(
+                " Mettre à la corbeille {} élément{} ({}) ?",
+                panier.len(),
+                if panier.len() > 1 { "s" } else { "" },
+                format::taille(panier.total())
+            ),
+            Style::new().bold(),
+        )),
+        Line::default(),
+        Line::from(" Récupérables depuis la corbeille du gestionnaire de fichiers."),
+        Line::from(" L'espace ne sera libéré qu'une fois la corbeille vidée."),
+    ];
+    let a_verifier = panier.a_verifier();
+    if a_verifier > 0 {
+        lignes.push(Line::default());
+        lignes.push(Line::from(Span::styled(
+            format!(
+                " ⚠ Dont {a_verifier} élément{} « à vérifier » : relisez-les avant de confirmer.",
+                if a_verifier > 1 { "s" } else { "" }
+            ),
+            Style::new().fg(app.palette.couleur_risque(crate::risque::Risque::AVerifier)),
+        )));
+    }
+    let [texte, boutons] =
+        Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(interieur);
+    frame.render_widget(Paragraph::new(lignes).wrap(Wrap { trim: false }), texte);
+    ligne_cliquable(
+        frame,
+        boutons,
+        vec![
+            (Span::raw(" "), None),
+            bouton(
+                app,
+                "Annuler",
+                Action::AnnulerConfirmation,
+                !confirmer_choisi,
+            ),
+            (Span::raw("  "), None),
+            bouton(
+                app,
+                "Mettre à la corbeille",
+                Action::Confirmer,
+                confirmer_choisi,
+            ),
+            (
+                Span::styled("   Tab changer · Entrée valider", Style::new().dim()),
+                None,
+            ),
+        ],
+        zones,
+    );
+}
+
+/// Chaque élément : parti (✓) ou resté, avec la raison (✗).
+fn dessiner_compte_rendu(
+    frame: &mut Frame,
+    interieur: Rect,
+    app: &App,
+    compte_rendu: &CompteRendu,
+    zones: &mut Zones,
+) {
+    let home = Environnement::actuel().map(|e| e.home);
+    let reussis = compte_rendu.reussis().count();
+    let bloques = compte_rendu.nombre_bloques();
+    let mut lignes = vec![
+        Line::from(Span::styled(
+            format!(
+                " {reussis} mis à la corbeille ({}) · {bloques} laissé{} en place",
+                format::taille(compte_rendu.taille_deplacee()),
+                if bloques > 1 { "s" } else { "" }
+            ),
+            Style::new().bold(),
+        )),
+        Line::default(),
+    ];
+    let ok = Style::new().fg(app
+        .palette
+        .couleur_risque(crate::risque::Risque::Regenerable));
+    let refus = Style::new().fg(app.palette.couleur_risque(crate::risque::Risque::AVerifier));
+    for issue in &compte_rendu.issues {
+        let chemin = format::nom_affichable(&abreger(&issue.element.chemin, home.as_deref()));
+        lignes.push(match &issue.resultat {
+            Ok(_) => Line::from(vec![
+                Span::styled(" ✓ ", ok),
+                Span::raw(format!(
+                    "{chemin} ({})",
+                    format::taille(issue.element.taille)
+                )),
+            ]),
+            Err(blocage) => Line::from(vec![
+                Span::styled(" ✗ ", refus),
+                Span::raw(format!("{chemin} : {}", blocage.explication())),
+            ]),
+        });
+    }
+    if let Some(erreur) = &compte_rendu.erreur_journal {
+        lignes.push(Line::default());
+        lignes.push(Line::from(Span::styled(
+            format!(" ⚠ Journal incomplet : {erreur}"),
+            refus,
+        )));
+    }
+    lignes.push(Line::default());
+    lignes.push(Line::from(Span::styled(
+        " Les tailles affichées seront à jour au prochain scan.",
+        Style::new().dim(),
+    )));
+
+    let [texte, boutons] =
+        Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(interieur);
+    frame.render_widget(Paragraph::new(lignes).wrap(Wrap { trim: false }), texte);
+    ligne_cliquable(
+        frame,
+        boutons,
+        vec![
+            (Span::raw(" "), None),
+            bouton(app, "Fermer", Action::FermerCompteRendu, true),
         ],
         zones,
     );
@@ -185,6 +347,18 @@ pub fn abreger(chemin: &Path, home: Option<&Path>) -> String {
         Some(reste) => format!("~/{}", reste.display()),
         None => chemin.display().to_string(),
     }
+}
+
+/// Un rectangle centré de taille fixe (réduite si l'écran est trop petit).
+fn centrer_fixe(ecran: Rect, largeur: u16, hauteur: u16) -> Rect {
+    let largeur = largeur.min(ecran.width);
+    let hauteur = hauteur.min(ecran.height);
+    Rect::new(
+        ecran.x + (ecran.width - largeur) / 2,
+        ecran.y + (ecran.height - hauteur) / 2,
+        largeur,
+        hauteur,
+    )
 }
 
 /// Un rectangle centré, en pourcentage de l'écran.

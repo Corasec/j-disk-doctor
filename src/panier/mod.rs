@@ -2,7 +2,7 @@
 //! confirmation (principe 1 de docs/SCOPE.md).
 //!
 //! Le panier vit en mémoire pour la session (D-27) : il est vidé en quittant.
-//! Il ne touche jamais au disque ; l'exécution viendra avec la corbeille.
+//! Il ne touche jamais au disque : c'est `crate::corbeille` qui déplace.
 //!
 //! - `admissibilite` : ce qui peut entrer dans le panier, et sinon pourquoi.
 
@@ -12,10 +12,20 @@ use std::path::{Path, PathBuf};
 
 use crate::risque::Risque;
 
+/// L'identité d'un fichier ou dossier sur le disque : numéro du système de
+/// fichiers et inode. Un autre élément mis à la même place en aurait une autre.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Identite {
+    pub peripherique: u64,
+    pub inode: u64,
+}
+
 /// Un élément du panier.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Element {
     pub chemin: PathBuf,
+    /// Identité au moment du scan, revérifiée avant l'action (S-4).
+    pub identite: Identite,
     /// Taille sur le disque, d'après l'index.
     pub taille: u64,
     pub est_dossier: bool,
@@ -23,6 +33,10 @@ pub struct Element {
     pub risque: Option<Risque>,
     /// Le nom de la règle (ou de son dossier, si elle est héritée).
     pub regle: Option<String>,
+    /// Programmes à fermer avant (d'après la règle), revérifiés à l'action.
+    pub fermer_avant: Vec<String>,
+    /// Dépôts git trouvés à l'intérieur à l'ajout, revérifiés à l'action.
+    pub depots: Vec<PathBuf>,
 }
 
 /// Où en est un chemin par rapport au panier.
@@ -130,10 +144,13 @@ mod tests {
     fn element(chemin: &str, taille: u64) -> Element {
         Element {
             chemin: PathBuf::from(chemin),
+            identite: Identite::default(),
             taille,
             est_dossier: true,
             risque: None,
             regle: None,
+            fermer_avant: Vec::new(),
+            depots: Vec::new(),
         }
     }
 

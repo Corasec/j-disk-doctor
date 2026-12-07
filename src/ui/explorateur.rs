@@ -12,6 +12,7 @@ use std::path::PathBuf;
 
 use crate::index::Index;
 use crate::index::lecture::LigneDossier;
+use crate::panier::Identite;
 use crate::panier::admissibilite::{self, Contexte, Refus};
 use crate::regles::Regles;
 use crate::scan::arbre::{Fichier, Totaux};
@@ -82,6 +83,21 @@ impl Ligne {
     /// Peut-on entrer dedans ?
     pub fn est_ouvrable(&self) -> bool {
         matches!(self, Ligne::Partition { .. } | Ligne::Dossier(_))
+    }
+
+    /// Identité sur le disque au moment du scan (absente pour les petits fichiers).
+    pub fn identite(&self) -> Option<Identite> {
+        match self {
+            Ligne::Partition { dossier, .. } | Ligne::Dossier(dossier) => Some(Identite {
+                peripherique: dossier.peripherique,
+                inode: dossier.inode,
+            }),
+            Ligne::Fichier(f) => Some(Identite {
+                peripherique: f.peripherique,
+                inode: f.inode,
+            }),
+            Ligne::PetitsFichiers(_) => None,
+        }
     }
 
     /// Le dossier n'a pas pu être lu entièrement (droits insuffisants).
@@ -160,6 +176,8 @@ pub struct Explorateur {
     pub detaille: bool,
     /// Dernière erreur de lecture de l'index.
     pub erreur: Option<String>,
+    /// Éléments mis à la corbeille depuis le scan : on ne les montre plus.
+    masques: Vec<PathBuf>,
 }
 
 // `Index` contient une connexion SQLite qui ne sait pas s'afficher en
@@ -375,6 +393,17 @@ impl Explorateur {
         self.assurer_visible();
     }
 
+    /// Ne plus montrer ces éléments (partis à la corbeille). Les tailles des
+    /// dossiers parents, elles, restent celles du scan.
+    pub fn masquer(&mut self, chemins: Vec<PathBuf>) {
+        if chemins.is_empty() {
+            return;
+        }
+        self.masques.extend(chemins);
+        self.relire();
+        self.assurer_visible();
+    }
+
     pub fn basculer_details(&mut self) {
         self.detaille = !self.detaille;
     }
@@ -401,6 +430,11 @@ impl Explorateur {
         };
         match resultat {
             Ok(mut lignes) => {
+                // `is_none_or` : vrai si `None`, sinon le test sur la valeur.
+                lignes.retain(|l| {
+                    self.chemin_de(l)
+                        .is_none_or(|c| !self.masques.iter().any(|m| c.starts_with(m)))
+                });
                 trier(&mut lignes, self.tri);
                 self.lignes = lignes;
                 self.erreur = None;
@@ -481,6 +515,8 @@ mod tests {
             petits_fichiers: Totaux::default(),
             plus_recent: recent,
             illisible: false,
+            peripherique: 0,
+            inode: 0,
         })
     }
 
