@@ -1,7 +1,7 @@
 # J Disk Doctor — contexte pour les sessions de travail
 
 - Langue : l'utilisateur échange en **français** ; docs et interface en français.
-- Phase actuelle : **jalon M2 en cours** (M1 fait ; Explorateur, panier, corbeille et journal faits ; restent les onglets Gros fichiers et Caches). Lire `docs/SCOPE.md`, `docs/DECISIONS.md`, `docs/BACKLOG.md` avant toute chose.
+- Phase actuelle : **jalon M2 atteint** (Explorateur, Gros fichiers, Caches, panier, corbeille, journal). Prochaine étape à choisir avec l'utilisateur. Lire `docs/SCOPE.md`, `docs/DECISIONS.md`, `docs/BACKLOG.md` avant toute chose.
 - Stack : **Rust + Ratatui** (interface terminal pilotable à la souris), binaire `jdd`. L'utilisateur apprend Rust avec ce projet : expliquer les notions Rust nouvelles au fil du code.
 - Maquettes validées : `docs/MAQUETTES.md`. Prochaine étape : à choisir avec l'utilisateur. Panier, corbeille, « libérer » et vue corbeille sont faits (D-29 terminé). Prochaine étape : à choisir avec l'utilisateur (pistes : E3-3/E3-4 règles Android et système, onglets Gros fichiers / Caches, E4-8 simulation). Règles de sécurité : `docs/SCOPE.md` § « Règles de sécurité techniques » ; format des règles : `docs/REGLES.md`.
 - Méthode de travail souhaitée : discuter et expliquer avant de faire ; l'utilisateur valide les décisions.

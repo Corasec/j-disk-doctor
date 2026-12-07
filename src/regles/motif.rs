@@ -100,6 +100,11 @@ impl Motif {
         Ok(Self { composants })
     }
 
+    /// Les noms qui composent le motif (sans la racine), `*` compris.
+    pub fn composants(&self) -> &[OsString] {
+        &self.composants
+    }
+
     /// Nombre de composants : plus il y en a, plus la règle est précise.
     pub fn profondeur(&self) -> usize {
         self.composants.len()
@@ -144,6 +149,11 @@ fn noms(chemin: &Path) -> Vec<&OsStr> {
             _ => None,
         })
         .collect()
+}
+
+/// Un nom correspond-il à un composant de motif (avec ses éventuelles `*`) ?
+pub fn nom_correspond(motif: &OsStr, nom: &OsStr) -> bool {
+    correspond(motif, nom)
 }
 
 /// Un nom correspond-il à un motif où `*` remplace n'importe quelle suite de

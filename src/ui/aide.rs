@@ -47,6 +47,17 @@ const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
+        "Gros fichiers et Caches",
+        &[
+            (
+                "t f a",
+                "gros fichiers : filtre type, taille, âge (ou clic sur [ ])",
+            ),
+            ("s", "gros fichiers : ordre (taille, âge, nom)"),
+            ("Espace", "caches : tous les dossiers du cache au panier"),
+        ],
+    ),
+    (
         "Panier",
         &[
             (

@@ -11,7 +11,9 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use super::explorateur::Explorateur;
+use super::gros_fichiers::GrosFichiers;
 use super::onglet::Onglet;
+use super::onglet_caches::{self, OngletCaches};
 use super::tache_scan::TacheScan;
 use super::theme::Palette;
 use super::zones::{Action, Cible, Zones};
@@ -23,7 +25,7 @@ use crate::format;
 use crate::index::emplacement::{self, Destination};
 use crate::index::{Index, Resume};
 use crate::journal::{self, Journal, Resultat};
-use crate::panier::admissibilite::{self, Refus};
+use crate::panier::admissibilite::{self, Candidat, Refus};
 use crate::panier::{Ajout, Element, Etat, Panier};
 use crate::regles::{self, Environnement, Regles};
 
@@ -59,6 +61,10 @@ pub struct App {
     pub message: Option<String>,
     /// Navigation dans l'index du dernier scan.
     pub explorateur: Explorateur,
+    /// Onglet Gros fichiers.
+    pub gros: GrosFichiers,
+    /// Onglet Caches.
+    pub caches: OngletCaches,
     /// Ce que l'outil sait des dossiers connus (risque, explications).
     pub regles: Regles,
     /// Le panier, en mémoire pour la session (D-27).
@@ -147,6 +153,8 @@ impl Default for App {
             explorateur: Explorateur::default(),
             regles: Regles::default(),
             panier: Panier::default(),
+            gros: GrosFichiers::default(),
+            caches: OngletCaches::default(),
             fenetre: None,
             contexte_corbeille: None,
             selection_panier: 0,
@@ -209,6 +217,11 @@ impl App {
             Ok(index) => {
                 self.resume = index.resume().ok();
                 self.explorateur.charger(index);
+                // Les autres onglets lisent le même index (un seul est ouvert).
+                if let Some(index) = self.explorateur.index() {
+                    self.gros.charger(index);
+                    self.caches.charger(index, &self.regles);
+                }
             }
             Err(erreur) => {
                 self.resume = None;
@@ -216,6 +229,22 @@ impl App {
                 self.message = Some(format!("Index illisible : {erreur:#}"));
             }
         }
+    }
+
+    /// L'onglet Gros fichiers est-il à l'écran et utilisable ?
+    pub fn gros_actif(&self) -> bool {
+        self.onglet_actif == Onglet::GrosFichiers
+            && self.scan.is_none()
+            && self.fenetre.is_none()
+            && self.explorateur.est_charge()
+    }
+
+    /// L'onglet Caches est-il à l'écran et utilisable ?
+    pub fn caches_actif(&self) -> bool {
+        self.onglet_actif == Onglet::Caches
+            && self.scan.is_none()
+            && self.fenetre.is_none()
+            && self.explorateur.est_charge()
     }
 
     /// L'Explorateur est-il à l'écran et utilisable ?
@@ -296,6 +325,12 @@ impl App {
         if self.explorateur_actif() && !ctrl && self.gerer_touche_explorateur(touche.code) {
             return;
         }
+        if self.gros_actif() && !ctrl && self.gerer_touche_gros(touche.code) {
+            return;
+        }
+        if self.caches_actif() && !ctrl && self.gerer_touche_caches(touche.code) {
+            return;
+        }
 
         match touche.code {
             KeyCode::Char('q') => self.doit_quitter = true,
@@ -339,6 +374,44 @@ impl App {
             KeyCode::Char('s') => ex.trier_par(ex.tri.suivant()),
             KeyCode::Char('d') => ex.basculer_details(),
             KeyCode::Char(' ') => self.basculer_panier(),
+            _ => return false,
+        }
+        true
+    }
+
+    /// Les touches de l'onglet Gros fichiers. Renvoie `true` si la touche a servi.
+    fn gerer_touche_gros(&mut self, code: KeyCode) -> bool {
+        let page = isize::try_from(self.gros.curseur.hauteur.max(1)).unwrap_or(1);
+        let g = &mut self.gros;
+        match code {
+            KeyCode::Down => g.deplacer(1),
+            KeyCode::Up => g.deplacer(-1),
+            KeyCode::PageDown => g.deplacer(page),
+            KeyCode::PageUp => g.deplacer(-page),
+            KeyCode::Home => g.aller(0),
+            KeyCode::End => g.aller(usize::MAX),
+            KeyCode::Char('t') => g.type_suivant(),
+            KeyCode::Char('f') => g.taille_suivante(),
+            KeyCode::Char('a') => g.age_suivant(),
+            KeyCode::Char('s') => g.tri_suivant(),
+            KeyCode::Char(' ') => self.basculer_gros(),
+            _ => return false,
+        }
+        true
+    }
+
+    /// Les touches de l'onglet Caches. Renvoie `true` si la touche a servi.
+    fn gerer_touche_caches(&mut self, code: KeyCode) -> bool {
+        let page = isize::try_from(self.caches.curseur.hauteur.max(1)).unwrap_or(1);
+        let c = &mut self.caches;
+        match code {
+            KeyCode::Down => c.deplacer(1),
+            KeyCode::Up => c.deplacer(-1),
+            KeyCode::PageDown => c.deplacer(page),
+            KeyCode::PageUp => c.deplacer(-page),
+            KeyCode::Home => c.aller(0),
+            KeyCode::End => c.aller(usize::MAX),
+            KeyCode::Char(' ') => self.basculer_cache(),
             _ => return false,
         }
         true
@@ -428,86 +501,156 @@ impl App {
     /// retire. Si elle ne peut pas y aller, le message dit pourquoi.
     pub fn basculer_panier(&mut self) {
         let ex = &self.explorateur;
-        let Some(ligne) = ex.ligne_selectionnee().cloned() else {
+        let Some(ligne) = ex.ligne_selectionnee() else {
             return;
         };
-        let Some(chemin) = ex.chemin_de(&ligne) else {
+        let Some(candidat) = ex.candidat(ligne) else {
             return;
         };
-        let nom = crate::format::nom_affichable(&ligne.nom());
+        let nom = format::nom_affichable(&ligne.nom());
+        self.basculer_candidat(candidat, &nom);
+    }
 
-        match self.panier.etat(&chemin) {
+    /// Onglet Gros fichiers : le fichier choisi entre au panier ou en sort.
+    pub fn basculer_gros(&mut self) {
+        let Some(gros) = self.gros.selection() else {
+            return;
+        };
+        let nom = format::nom_affichable(&gros.fichier.nom.to_string_lossy());
+        let candidat = gros.candidat();
+        self.basculer_candidat(candidat, &nom);
+    }
+
+    /// Onglet Caches : tous les dossiers du cache choisi entrent au panier,
+    /// ou en sortent s'ils y sont déjà tous.
+    pub fn basculer_cache(&mut self) {
+        let Some(cache) = self.caches.selection() else {
+            return;
+        };
+        let nom = format::nom_affichable(&cache.regle.nom);
+        let candidats: Vec<Candidat> = cache
+            .emplacements
+            .iter()
+            .map(onglet_caches::candidat)
+            .collect();
+        let tous_dedans = candidats
+            .iter()
+            .all(|c| self.panier.etat(&c.chemin) != Etat::Absent);
+        if tous_dedans {
+            for c in &candidats {
+                self.panier.retirer(&c.chemin);
+            }
+            self.message = Some(format!("« {nom} » retiré du panier."));
+            return;
+        }
+        let nombre = candidats.len();
+        let mut ajoutes = 0;
+        let mut refus = None;
+        for c in candidats {
+            if self.panier.etat(&c.chemin) != Etat::Absent {
+                ajoutes += 1;
+                continue;
+            }
+            match self.ajouter_candidat(c) {
+                Ok(_) => ajoutes += 1,
+                Err(r) => refus = refus.or(Some(r)),
+            }
+        }
+        self.message = Some(match refus {
+            None if nombre > 1 => format!("« {nom} » ajouté au panier ({nombre} dossiers)."),
+            None => format!("« {nom} » ajouté au panier."),
+            Some(r) if ajoutes == 0 => {
+                format!(
+                    "« {nom} » ne peut pas aller au panier : {}.",
+                    r.explication()
+                )
+            }
+            Some(r) => format!(
+                "« {nom} » : {ajoutes} dossier(s) sur {nombre} ajoutés ; les autres : {}.",
+                r.explication()
+            ),
+        });
+    }
+
+    /// Ajoute un élément au panier, ou l'en retire s'il y est déjà. Le
+    /// message dit ce qui s'est passé (ou pourquoi il ne peut pas y aller).
+    pub fn basculer_candidat(&mut self, candidat: Candidat, nom: &str) {
+        match self.panier.etat(&candidat.chemin) {
             Etat::Coche => {
-                self.panier.retirer(&chemin);
+                self.panier.retirer(&candidat.chemin);
                 self.message = Some(format!("« {nom} » retiré du panier."));
-                return;
             }
             Etat::Couvert(parent) => {
                 self.message = Some(format!(
                     "« {nom} » partira déjà avec {} (dans le panier).",
-                    crate::format::nom_affichable(&parent.display().to_string())
+                    format::nom_affichable(&parent.display().to_string())
                 ));
-                return;
             }
-            Etat::Absent => {}
+            Etat::Absent => {
+                self.message = Some(match self.ajouter_candidat(candidat) {
+                    Ok(Ajout::Ajoute { remplaces: 0 }) => format!("« {nom} » ajouté au panier."),
+                    Ok(Ajout::Ajoute { remplaces }) => format!(
+                        "« {nom} » ajouté au panier ; il remplace {remplaces} élément(s) qu'il contient."
+                    ),
+                    Ok(Ajout::DejaPresent | Ajout::DejaCouvert(_)) => {
+                        format!("« {nom} » est déjà dans le panier.")
+                    }
+                    Err(refus) => format!(
+                        "« {nom} » ne peut pas aller au panier : {}.",
+                        refus.explication()
+                    ),
+                });
+            }
         }
+    }
 
-        let depots = match self.verifier_ajout(&ligne, &chemin) {
-            Ok(depots) => depots,
-            Err(refus) => {
-                self.message = Some(format!(
-                    "« {nom} » ne peut pas aller au panier : {}.",
-                    refus.explication()
-                ));
-                return;
-            }
-        };
-        let Some(identite) = ligne.identite() else {
-            return;
-        };
-
-        let correspondance = self.regles.pour(&chemin);
+    /// Vérifie puis ajoute au panier (sans retirer s'il y est déjà).
+    pub fn ajouter_candidat(&mut self, candidat: Candidat) -> Result<Ajout, Refus> {
+        let depots = self.verifier_ajout(&candidat)?;
+        let identite = candidat.identite.ok_or(Refus::PetitsFichiers)?;
+        let correspondance = self.regles.pour(&candidat.chemin);
         let element = Element {
-            chemin,
             identite,
-            taille: ligne.taille(),
-            est_dossier: ligne.est_ouvrable(),
+            taille: candidat.taille,
+            est_dossier: candidat.est_dossier,
             risque: correspondance.map(|c| c.regle.risque),
             regle: correspondance.map(|c| c.regle.nom.clone()),
             fermer_avant: correspondance
                 .map(|c| c.regle.fermer_avant.clone())
                 .unwrap_or_default(),
             depots,
+            chemin: candidat.chemin,
         };
-        self.message = Some(match self.panier.ajouter(element) {
-            Ajout::Ajoute { remplaces: 0 } => format!("« {nom} » ajouté au panier."),
-            Ajout::Ajoute { remplaces } => format!(
-                "« {nom} » ajouté au panier ; il remplace {remplaces} élément(s) qu'il contient."
-            ),
-            Ajout::DejaPresent | Ajout::DejaCouvert(_) => {
-                format!("« {nom} » est déjà dans le panier.")
-            }
-        });
+        Ok(self.panier.ajouter(element))
     }
 
     /// Toutes les vérifications avant l'ajout : règles, droits, dépôts git.
     /// Renvoie les dépôts git trouvés dedans (tous propres), revérifiés à
     /// l'exécution.
-    fn verifier_ajout(
-        &self,
-        ligne: &super::explorateur::Ligne,
-        chemin: &std::path::Path,
-    ) -> Result<Vec<std::path::PathBuf>, Refus> {
-        let ex = &self.explorateur;
-        if let Some(refus) = ex.refus_immediat(ligne, &self.regles) {
+    fn verifier_ajout(&self, candidat: &Candidat) -> Result<Vec<PathBuf>, Refus> {
+        if let Some(refus) = candidat.refus_immediat(&self.regles) {
             return Err(refus);
         }
-        if let Some(refus) = admissibilite::verifier_droits(chemin, ligne.est_ouvrable()) {
+        if let Some(refus) = admissibilite::verifier_droits(&candidat.chemin, candidat.est_dossier)
+        {
             return Err(refus);
         }
-        let depots = ex
-            .depots_git(ligne)
-            .map_err(|erreur| Refus::Index(format!("{erreur:#}")))?;
+        let depots = if candidat.chemin.file_name().is_some_and(|n| n == ".git") {
+            // Le dossier `.git` lui-même : c'est le dépôt qui le contient.
+            candidat
+                .chemin
+                .parent()
+                .map(PathBuf::from)
+                .into_iter()
+                .collect()
+        } else {
+            match (candidat.id_dossier, self.explorateur.index()) {
+                (Some(id), Some(index)) => index
+                    .depots_git(id)
+                    .map_err(|erreur| Refus::Index(format!("{erreur:#}")))?,
+                _ => Vec::new(),
+            }
+        };
         // `?` sur un `Option` dans un `Result` ne marche pas : on passe par
         // `map_or` pour transformer le premier problème trouvé en erreur.
         depots
@@ -577,6 +720,8 @@ impl App {
         for chemin in &partis {
             self.panier.retirer(chemin);
         }
+        self.gros.masquer(&partis);
+        self.caches.masquer(&partis);
         self.explorateur.masquer(partis);
         self.selection_panier = 0;
         self.message = Some(format!(
@@ -856,6 +1001,18 @@ impl App {
             MouseEventKind::ScrollUp if sur_contenu && self.explorateur_actif() => {
                 self.explorateur.deplacer(-(LIGNES_PAR_CRAN as isize));
             }
+            MouseEventKind::ScrollDown if sur_contenu && self.gros_actif() => {
+                self.gros.deplacer(LIGNES_PAR_CRAN as isize);
+            }
+            MouseEventKind::ScrollUp if sur_contenu && self.gros_actif() => {
+                self.gros.deplacer(-(LIGNES_PAR_CRAN as isize));
+            }
+            MouseEventKind::ScrollDown if sur_contenu && self.caches_actif() => {
+                self.caches.deplacer(LIGNES_PAR_CRAN as isize);
+            }
+            MouseEventKind::ScrollUp if sur_contenu && self.caches_actif() => {
+                self.caches.deplacer(-(LIGNES_PAR_CRAN as isize));
+            }
             MouseEventKind::Moved => self.survol = cible,
             // La molette ne fait défiler que si la souris est sur le contenu.
             MouseEventKind::ScrollDown if cible == Some(Cible::Contenu) => {
@@ -920,7 +1077,7 @@ impl App {
             self.dernier_clic,
             Some((precedente, quand)) if precedente == cible && quand.elapsed() < DELAI_DOUBLE_CLIC
         );
-        if double && matches!(cible, Cible::Ligne(_)) {
+        if double && matches!(cible, Cible::Ligne(_)) && self.onglet_actif == Onglet::Explorer {
             self.dernier_clic = None;
             self.explorateur.ouvrir_selection();
         } else {
@@ -944,15 +1101,38 @@ impl App {
                 self.explorateur.trier_par(self.explorateur.tri.suivant());
             }
             Cible::Action(Action::Details) => self.explorateur.basculer_details(),
-            Cible::Ligne(ligne) => self.explorateur.selectionner(ligne),
+            // Une ligne ou sa case : selon l'onglet affiché.
+            Cible::Ligne(ligne) => match self.onglet_actif {
+                Onglet::GrosFichiers => self.gros.aller(ligne),
+                Onglet::Caches => self.caches.aller(ligne),
+                _ => self.explorateur.selectionner(ligne),
+            },
             Cible::Fil(profondeur) => self.explorateur.aller_a(profondeur),
             Cible::Colonne(tri) => self.explorateur.trier_par(tri),
-            Cible::Case(ligne) => {
-                self.explorateur.selectionner(ligne);
-                self.basculer_panier();
-            }
+            Cible::Case(ligne) => match self.onglet_actif {
+                Onglet::GrosFichiers => {
+                    self.gros.aller(ligne);
+                    self.basculer_gros();
+                }
+                Onglet::Caches => {
+                    self.caches.aller(ligne);
+                    self.basculer_cache();
+                }
+                _ => {
+                    self.explorateur.selectionner(ligne);
+                    self.basculer_panier();
+                }
+            },
+            Cible::Action(Action::FiltreType) => self.gros.type_suivant(),
+            Cible::Action(Action::FiltreTaille) => self.gros.taille_suivante(),
+            Cible::Action(Action::FiltreAge) => self.gros.age_suivant(),
+            Cible::Action(Action::TriGros) => self.gros.tri_suivant(),
             Cible::Action(Action::OuvrirPanier) => self.ouvrir_panier(),
-            Cible::Action(Action::BasculerPanier) => self.basculer_panier(),
+            Cible::Action(Action::BasculerPanier) => match self.onglet_actif {
+                Onglet::GrosFichiers => self.basculer_gros(),
+                Onglet::Caches => self.basculer_cache(),
+                _ => self.basculer_panier(),
+            },
             Cible::Action(Action::FermerPanier | Action::FermerCompteRendu) => self.fenetre = None,
             Cible::Action(Action::Confirmer) => self.confirmer(),
             Cible::Action(Action::Liberer) => self.demander_liberation(),

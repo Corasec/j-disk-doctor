@@ -70,6 +70,15 @@ c_est_quoi = "Le système d'exploitation, sa configuration et son démarrage."
 on_perd = "Le système peut ne plus démarrer."
 
 [[regle]]
+id = "fichier-echange"
+nom = "Fichier d'échange (swap)"
+famille = "Système"
+chemins = ["/swapfile", "/swap.img", "/swap/swapfile"]
+risque = "protege"
+c_est_quoi = "La mémoire de secours du système, utilisée quand la RAM est pleine."
+on_perd = "Le système peut se bloquer ou planter. Se règle dans /etc/fstab, pas en supprimant le fichier."
+
+[[regle]]
 id = "bases-paquets"
 nom = "Bases des gestionnaires de paquets"
 famille = "Système"

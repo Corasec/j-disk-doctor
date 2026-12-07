@@ -53,8 +53,8 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 | E2-1 | Tableau triable des dossiers avec navigation (fil d'Ariane) | P0 | ✅ clavier, double-clic, clic droit, tri par en-tête, mode `d` |
 | E2-2 | Treemap interactive | P0 | ⬜ |
 | E2-3 | Fiche d'un élément : taille, dates, nb fichiers, catégorie, risque, explication | P0 | ✅ risque, famille, c'est quoi, on perd, récupérer, méthode ; alerte si le dossier contient un protégé |
-| E2-4 | Top des plus gros fichiers avec filtres (type, âge, taille, emplacement) | P0 | ⬜ |
-| E2-5 | Classification par type (vidéo, archive, ISO, APK, image disque, BDD…) | P0 | ⬜ |
+| E2-4 | Top des plus gros fichiers avec filtres (type, âge, taille, emplacement) | P0 | ✅ onglet 3 : les 5 000 plus gros de l'index, filtres type/taille/âge cliquables, tri, panier ; filtre d'emplacement à faire |
+| E2-5 | Classification par type (vidéo, archive, ISO, APK, image disque, BDD…) | P0 | ✅ d'après l'extension (`types.rs`) |
 | E2-6 | Ouvrir dans le gestionnaire de fichiers | P1 | ⬜ |
 | E2-7 | Répartition de l'espace par catégorie (graphique) | P1 | ⬜ |
 
@@ -70,6 +70,7 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 | E3-6 | Analyse de `~/.config` (13 Go) : séparer configs et caches d'applis | P1 | 🔄 caches Electron / Chromium reconnus (`*/Cache`, `*/GPUCache`…) |
 | E3-7 | Utiliser la commande officielle de nettoyage quand elle existe | P1 | ⬜ |
 | E3-8 | Commandes sudo affichées à copier | P1 | 🟡 D-13 |
+| E3-9 | Onglet Caches : caches régénérables groupés par famille, total sans double compte, ajout au panier en un geste | P0 | ✅ onglet 4 ; les caches à commande officielle montrent leur commande |
 
 ## E4 · Panier, actions, sécurité
 

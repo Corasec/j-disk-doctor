@@ -12,13 +12,18 @@
 
 mod aide;
 mod app;
+pub mod curseur;
 pub mod explorateur;
+pub mod gros_fichiers;
 mod onglet;
+pub mod onglet_caches;
 mod tache_scan;
 mod theme;
 mod vue;
+mod vue_caches;
 mod vue_corbeille;
 mod vue_explorateur;
+mod vue_gros_fichiers;
 mod vue_journal;
 mod vue_panier;
 mod zones;

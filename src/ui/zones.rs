@@ -50,6 +50,14 @@ pub enum Action {
     TriSuivant,
     /// Basculer entre mode épuré et mode détaillé.
     Details,
+    /// Onglet Gros fichiers : type suivant.
+    FiltreType,
+    /// Onglet Gros fichiers : seuil de taille suivant.
+    FiltreTaille,
+    /// Onglet Gros fichiers : seuil d'âge suivant.
+    FiltreAge,
+    /// Onglet Gros fichiers : ordre suivant.
+    TriGros,
     /// Ajouter au panier la ligne sélectionnée, ou l'en retirer.
     BasculerPanier,
     OuvrirPanier,

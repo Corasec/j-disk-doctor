@@ -13,7 +13,9 @@ use ratatui::widgets::{Block, Gauge, Paragraph};
 use super::aide;
 use super::app::{App, Fenetre};
 use super::onglet::Onglet;
+use super::vue_caches;
 use super::vue_explorateur;
+use super::vue_gros_fichiers;
 use super::vue_journal;
 use super::vue_panier;
 use super::zones::{Action, Cible, Zones};
@@ -302,6 +304,16 @@ fn dessiner_contenu(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zo
         vue_explorateur::dessiner(frame, zone, app, zones);
         return;
     }
+    if actif == Onglet::GrosFichiers && app.explorateur.est_charge() {
+        app.defilement_max = 0;
+        vue_gros_fichiers::dessiner(frame, zone, app, zones);
+        return;
+    }
+    if actif == Onglet::Caches && app.explorateur.est_charge() {
+        app.defilement_max = 0;
+        vue_caches::dessiner(frame, zone, app, zones);
+        return;
+    }
     if actif == Onglet::Explorer {
         app.defilement_max = 0;
         let lignes = panneau_accueil(app);
@@ -421,6 +433,19 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
             ("d", mode.to_string(), Action::Details),
         ]);
     }
+    if app.gros_actif() {
+        actions.extend([
+            ("Espace", "panier".to_string(), Action::BasculerPanier),
+            ("t", "type".to_string(), Action::FiltreType),
+            ("f", "taille".to_string(), Action::FiltreTaille),
+            ("a", "âge".to_string(), Action::FiltreAge),
+            ("s", "tri".to_string(), Action::TriGros),
+        ]);
+    }
+    if app.caches_actif() {
+        actions.push(("Espace", "panier".to_string(), Action::BasculerPanier));
+    }
+    let explorateur = explorateur || app.gros_actif() || app.caches_actif();
     if app.scan.is_some() {
         actions.push(("Échap", "annuler le scan".to_string(), Action::AnnulerScan));
     } else if explorateur {
