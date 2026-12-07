@@ -47,8 +47,16 @@ pub struct Copie {
     /// Place réellement occupée : ce que la suppression libère.
     pub taille_disque: u64,
     pub modifie: i64,
-    /// Dans un emplacement protégé : toujours gardée, jamais proposée.
+    /// Dans un emplacement protégé : toujours gardée, jamais proposée (elle
+    /// peut servir d'exemplaire gardé).
     pub protegee: bool,
+}
+
+impl Copie {
+    /// Peut-elle être proposée à la suppression ?
+    pub fn supprimable(&self) -> bool {
+        !self.protegee
+    }
 }
 
 /// Pourquoi tel exemplaire est gardé plutôt qu'un autre (E7-3).
@@ -110,7 +118,7 @@ impl Groupe {
         self.copies
             .iter()
             .enumerate()
-            .filter(move |(i, c)| *i != self.garde && !c.protegee)
+            .filter(move |(i, c)| *i != self.garde && c.supprimable())
             .map(|(_, c)| c)
     }
 
@@ -225,8 +233,9 @@ fn lire_user_dirs(texte: &str, home: &Path) -> Vec<(String, PathBuf)> {
 /// - un fichier qu'une règle décrit (SDK, caches…). Seules les règles
 ///   « protégé » font exception : leurs fichiers restent examinés, mais comme
 ///   exemplaires à garder, jamais proposés ;
-/// - les fichiers d'un dépôt git (voir [`candidats`]) : ils appartiennent au
-///   projet, que le module Dev traite.
+/// - les fichiers d'un dépôt git ou d'un projet repéré par ses fichiers
+///   (voir [`candidats`] et [`Projets`]) : ils appartiennent au projet, que
+///   le module Dev traite.
 fn exclu(chemin: &Path, regles: &Regles, home: Option<&Path>) -> bool {
     const DOSSIERS_SYSTEME: [&str; 29] = [
         "/usr",
@@ -327,6 +336,74 @@ fn dans_donnees_snap(chemin: &Path, home: Option<&Path>) -> bool {
     })
 }
 
+/// Fichiers dont la présence fait d'un dossier un **projet** : site web
+/// (WordPress, Laravel, Django…), sources d'un logiciel, application. Ses
+/// fichiers se ressemblent d'une copie du projet à l'autre (`react-dom.js`,
+/// `style.css`…), mais en supprimer un casserait le projet : c'est au niveau
+/// du dossier entier que la question se pose (E7-4, module Dev).
+const REPERES_PROJET: [&str; 21] = [
+    "package.json",
+    "composer.json",
+    "Cargo.toml",
+    "go.mod",
+    "pom.xml",
+    "build.gradle",
+    "build.gradle.kts",
+    "settings.gradle",
+    "pyproject.toml",
+    "setup.py",
+    "manage.py",
+    "Gemfile",
+    "mix.exs",
+    "pubspec.yaml",
+    "CMakeLists.txt",
+    "meson.build",
+    "configure.ac",
+    "Makefile",
+    "artisan",
+    "wp-settings.php",
+    "wp-load.php",
+];
+
+/// Repère les fichiers situés dans un projet (un dossier parent contient un
+/// fichier repère). Le résultat de chaque dossier est gardé : les fichiers
+/// voisins ne refont pas les vérifications.
+#[derive(Debug, Default)]
+struct Projets {
+    home: Option<PathBuf>,
+    connus: HashMap<PathBuf, bool>,
+}
+
+impl Projets {
+    fn contient(&mut self, chemin: &Path) -> bool {
+        // `skip(1)` : le fichier lui-même n'est pas un dossier.
+        for dossier in chemin.ancestors().skip(1) {
+            // On s'arrête au dossier personnel (un `Makefile` posé là ne fait
+            // pas de tout le dossier personnel un projet) et à la racine.
+            let personnel = Some(dossier) == self.home.as_deref()
+                || dossier.parent() == Some(Path::new("/home"))
+                || dossier.parent().is_none();
+            if personnel {
+                return false;
+            }
+            let projet = *self
+                .connus
+                .entry(dossier.to_path_buf())
+                .or_insert_with(|| est_un_projet(dossier));
+            if projet {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+fn est_un_projet(dossier: &Path) -> bool {
+    REPERES_PROJET
+        .iter()
+        .any(|r| std::fs::symlink_metadata(dossier.join(r)).is_ok_and(|m| m.is_file()))
+}
+
 /// Étapes 1 et 2 : les groupes de fichiers de même taille, liens physiques
 /// fusionnés, exclusions faites. Seuls restent les groupes d'au moins deux
 /// fichiers dont un au moins pourrait partir.
@@ -335,6 +412,10 @@ pub fn candidats(index: &Index, regles: &Regles) -> anyhow::Result<Vec<Vec<Copie
     let mut chemins_dossiers: HashMap<i64, PathBuf> = HashMap::new();
     let mut par_taille: Vec<Vec<Copie>> = Vec::new();
     let depots = index.tous_les_depots_git()?;
+    let mut projets = Projets {
+        home: home.clone(),
+        ..Projets::default()
+    };
     for (dossier, f) in index.fichiers_de_meme_taille()? {
         let parent = match chemins_dossiers.get(&dossier) {
             Some(p) => p.clone(),
@@ -345,7 +426,10 @@ pub fn candidats(index: &Index, regles: &Regles) -> anyhow::Result<Vec<Vec<Copie
             }
         };
         let chemin = parent.join(&f.nom);
-        if exclu(&chemin, regles, home.as_deref()) || depots.iter().any(|d| chemin.starts_with(d)) {
+        if exclu(&chemin, regles, home.as_deref())
+            || depots.iter().any(|d| chemin.starts_with(d))
+            || projets.contient(&chemin)
+        {
             continue;
         }
         let copie = Copie {
@@ -373,7 +457,7 @@ pub fn candidats(index: &Index, regles: &Regles) -> anyhow::Result<Vec<Vec<Copie
         let mut vus = std::collections::HashSet::new();
         groupe.retain(|c| vus.insert(c.identite));
     }
-    par_taille.retain(|g| g.len() >= 2 && g.iter().any(|c| !c.protegee));
+    par_taille.retain(|g| g.len() >= 2 && g.iter().any(Copie::supprimable));
     Ok(par_taille)
 }
 
@@ -426,7 +510,7 @@ pub fn rechercher(
                 regrouper(partiel, |c| empreinte_complete(c, avancement))
             };
             for copies in identiques {
-                if copies.iter().any(|c| !c.protegee) {
+                if copies.iter().any(Copie::supprimable) {
                     let (garde, raison) = choisir_garde(&copies, preferences);
                     let groupe = Groupe {
                         copies,
@@ -525,15 +609,15 @@ fn empreinte_complete(copie: &Copie, avancement: &Avancement) -> io::Result<u128
 }
 
 /// Choisit l'exemplaire gardé (E7-3) : protégé d'abord, puis rangé dans un
-/// dossier de référence, puis hors des dossiers de passage, puis le chemin le
-/// plus court, puis le plus ancien. Renvoie aussi le critère qui a décidé.
+/// dossier de référence, puis hors des dossiers de passage, puis le chemin
+/// le plus court, puis le plus ancien. Renvoie aussi le critère qui a décidé.
 pub fn choisir_garde(copies: &[Copie], preferences: &Preferences) -> (usize, Raison) {
     let dans = |c: &Copie, dossiers: &[PathBuf]| dossiers.iter().any(|d| c.chemin.starts_with(d));
     // Une clé par copie : la plus petite gagne. Comparer deux tuples compare
     // le premier élément, puis le deuxième en cas d'égalité, etc.
     let cle = |c: &Copie| {
         (
-            !c.protegee,
+            c.supprimable(),
             !dans(c, &preferences.reference),
             dans(c, &preferences.passage),
             c.chemin.components().count(),
@@ -883,6 +967,31 @@ mod tests {
                 "{chemin} devrait être examiné"
             );
         }
+    }
+
+    #[test]
+    fn un_fichier_d_un_projet_est_reconnu_par_les_reperes_de_ses_parents() {
+        let tmp = TempDir::new().unwrap();
+        let home = tmp.path().join("ana");
+        let site = home.join("Downloads/vieux-site");
+        ecrire(&site.join("wp-settings.php"), b"<?php");
+        let mut projets = Projets {
+            home: Some(home.clone()),
+            ..Projets::default()
+        };
+
+        assert!(projets.contient(&site.join("wp-includes/js/dist/vendor/react-dom.js")));
+        assert!(projets.contient(&site.join("wp-content/themes/t/style.css")));
+        assert!(!projets.contient(&home.join("Downloads/rapport.pdf")));
+
+        // Un `Makefile` dans le dossier personnel ne fait pas du dossier
+        // personnel entier un projet.
+        ecrire(&home.join("Makefile"), b"all:");
+        let mut projets = Projets {
+            home: Some(home.clone()),
+            ..Projets::default()
+        };
+        assert!(!projets.contient(&home.join("Documents/rapport.pdf")));
     }
 
     // --- S-14 ------------------------------------------------------------------------

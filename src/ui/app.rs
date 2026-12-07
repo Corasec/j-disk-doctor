@@ -387,7 +387,9 @@ impl App {
                             .into(),
                     );
                 } else if copie.protegee {
-                    self.message = Some("Cette copie est dans un emplacement protégé.".into());
+                    self.message = Some(
+                        "Cette copie est dans un emplacement protégé : elle est gardée.".into(),
+                    );
                 } else if self.panier.etat(&copie.chemin) == Etat::Coche {
                     let chemin = copie.chemin.clone();
                     self.panier.retirer(&chemin);
@@ -409,7 +411,7 @@ impl App {
             LigneDoublons::Groupe(g) => {
                 let groupe = &self.doublons.groupes[g];
                 let supprimables: Vec<usize> = (0..groupe.copies.len())
-                    .filter(|&c| c != groupe.garde && !groupe.copies[c].protegee)
+                    .filter(|&c| c != groupe.garde && groupe.copies[c].supprimable())
                     .collect();
                 let au_panier = self.copies_au_panier(g);
                 if supprimables.iter().all(|c| au_panier.contains(c)) {
@@ -443,6 +445,66 @@ impl App {
                 });
             }
         }
+    }
+
+    /// `A` ou [Tout au panier] : les copies supprimables de **tous** les
+    /// groupes entrent au panier (jamais l'exemplaire ★ ni une copie
+    /// protégée). Si elles y sont déjà toutes, elles en sortent. Rien n'est
+    /// supprimé ici : la corbeille se fait depuis le panier (« Libérer »),
+    /// après confirmation et comparaison octet par octet (S-14).
+    pub fn tout_au_panier(&mut self) {
+        let copies: Vec<(usize, usize)> = self
+            .doublons
+            .groupes
+            .iter()
+            .enumerate()
+            .flat_map(|(g, groupe)| {
+                (0..groupe.copies.len())
+                    .filter(move |&c| c != groupe.garde && groupe.copies[c].supprimable())
+                    .map(move |c| (g, c))
+            })
+            .collect();
+        if copies.is_empty() {
+            return;
+        }
+        let au_panier = |app: &Self, (g, c): (usize, usize)| {
+            app.panier.etat(&app.doublons.groupes[g].copies[c].chemin) == Etat::Coche
+        };
+        if copies.iter().all(|&gc| au_panier(self, gc)) {
+            for (g, c) in copies {
+                let chemin = self.doublons.groupes[g].copies[c].chemin.clone();
+                self.panier.retirer(&chemin);
+            }
+            self.message = Some("Toutes les copies sont retirées du panier.".into());
+            return;
+        }
+        let mut ajoutees = 0;
+        let mut octets = 0;
+        let mut refusees = 0;
+        for (g, c) in copies {
+            if au_panier(self, (g, c)) {
+                continue;
+            }
+            match self.ajouter_copie(g, c) {
+                Ok(Ajout::Ajoute { .. }) => {
+                    ajoutees += 1;
+                    octets += self.doublons.groupes[g].copies[c].taille_disque;
+                }
+                Ok(Ajout::GardeMenace(_)) | Err(_) => refusees += 1,
+                Ok(_) => {}
+            }
+        }
+        let mut texte = format!(
+            "{ajoutees} copie(s) ajoutée(s) au panier ({}) ; les exemplaires ★ restent.",
+            format::taille(octets)
+        );
+        if refusees > 0 {
+            texte.push_str(&format!(
+                " {refusees} refusée(s) (Espace sur une copie pour savoir pourquoi)."
+            ));
+        }
+        texte.push_str(" p : ouvrir le panier, puis Libérer.");
+        self.message = Some(texte);
     }
 
     /// `Entrée` sur une copie : la garder à la place de l'exemplaire actuel.
@@ -692,6 +754,7 @@ impl App {
                 _ => self.doublons.basculer_depli(),
             },
             KeyCode::Char(' ') => self.basculer_doublon(),
+            KeyCode::Char('A') => self.tout_au_panier(),
             KeyCode::Char('o') => self.ouvrir_element(crate::ouvrir::Mode::Ouvrir),
             KeyCode::Char('O') => self.ouvrir_element(crate::ouvrir::Mode::MontrerDansLeDossier),
             KeyCode::Char('f') => self.chercher_doublons(),
@@ -1737,6 +1800,7 @@ impl App {
                 }
             }
             Cible::Action(Action::GarderCopie) => self.garder_copie(),
+            Cible::Action(Action::ToutAuPanier) => self.tout_au_panier(),
             Cible::Action(Action::OuvrirAppli) => self.ouvrir_element(crate::ouvrir::Mode::Ouvrir),
             Cible::Action(Action::OuvrirDossier) => {
                 self.ouvrir_element(crate::ouvrir::Mode::MontrerDansLeDossier)

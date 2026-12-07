@@ -76,6 +76,10 @@ const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
             ),
             ("Espace", "une copie, ou toutes celles du groupe, au panier"),
             (
+                "A",
+                "toutes les copies de tous les groupes au panier (★ gardés), puis p et Libérer",
+            ),
+            (
                 "o",
                 "sur un groupe : ouvrir toutes ses copies pour les comparer ; sur une copie : celle-là",
             ),
