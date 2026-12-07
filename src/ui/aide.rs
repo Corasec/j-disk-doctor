@@ -1,0 +1,121 @@
+//! Contenu de l'onglet Aide : raccourcis, légende des risques, règles de sécurité.
+
+use ratatui::style::{Modifier, Style};
+use ratatui::text::{Line, Span};
+
+use super::theme::Palette;
+use crate::risque::Risque;
+
+/// Les raccourcis, groupés par section : (section, [(touche, description)]).
+const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
+    (
+        "Navigation",
+        &[
+            ("1 … 8", "ouvrir un onglet (ou clic sur l'onglet)"),
+            ("?", "ouvrir cette aide"),
+            ("Tab / Maj+Tab", "onglet suivant / précédent"),
+            ("↑ ↓", "défiler d'une ligne (ou molette)"),
+            ("PgUp PgDn", "défiler d'une page"),
+            ("Début Fin", "aller en haut / en bas"),
+            ("q, Ctrl+C", "quitter"),
+        ],
+    ),
+    (
+        "Panier (à venir)",
+        &[
+            ("Espace", "ajouter ou retirer l'élément du panier"),
+            ("p", "ouvrir le panier pour revoir et confirmer"),
+        ],
+    ),
+    (
+        "Affichage (à venir)",
+        &[
+            ("d", "passer du mode épuré au mode détaillé"),
+            ("/", "filtrer"),
+            ("s", "trier"),
+        ],
+    ),
+];
+
+/// Les règles de sécurité rappelées dans l'aide.
+const SECURITE: &[&str] = &[
+    "Rien n'est supprimé sans passer par le panier et une confirmation.",
+    "Corbeille par défaut : tout est restaurable.",
+    "Chaque élément est revérifié juste avant d'être traité.",
+    "L'interface ne tourne jamais en root ; seul `sudo jdd scan --privileged`",
+    "lit les zones réservées, et en lecture seule.",
+];
+
+/// Construit les lignes de l'aide.
+///
+/// `Line<'static>` : les textes viennent de constantes du programme, ils vivent
+/// donc aussi longtemps que lui.
+pub fn lignes(palette: Palette) -> Vec<Line<'static>> {
+    let titre = Style::new().add_modifier(Modifier::BOLD);
+    let mut lignes = Vec::new();
+
+    for (section, raccourcis) in RACCOURCIS {
+        lignes.push(Line::from(Span::styled(*section, titre)));
+        for (touche, description) in *raccourcis {
+            lignes.push(Line::from(vec![
+                Span::raw("  "),
+                // `{:<16}` : aligne la touche à gauche sur 16 colonnes.
+                Span::styled(format!("{touche:<16}"), palette.touche()),
+                Span::raw(*description),
+            ]));
+        }
+        lignes.push(Line::default());
+    }
+
+    lignes.push(Line::from(Span::styled("Légende des risques", titre)));
+    for risque in Risque::TOUS {
+        lignes.push(Line::from(vec![
+            Span::raw("  "),
+            palette.span_risque(risque),
+            Span::raw(" ".repeat(10 - risque.libelle().chars().count())),
+            Span::raw(risque.explication()),
+        ]));
+    }
+    lignes.push(Line::default());
+
+    lignes.push(Line::from(Span::styled("Sécurité", titre)));
+    for regle in SECURITE {
+        lignes.push(Line::from(format!("  {regle}")));
+    }
+
+    lignes
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Le texte brut de toutes les lignes, pour chercher dedans.
+    fn texte() -> String {
+        lignes(Palette::Couleurs256)
+            .iter()
+            .map(|l| l.to_string())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    #[test]
+    fn l_aide_contient_la_legende_des_trois_risques() {
+        let texte = texte();
+
+        for risque in Risque::TOUS {
+            let attendu = format!("{} {}", risque.symbole(), risque.libelle());
+            assert!(texte.contains(&attendu), "« {attendu} » absent de l'aide");
+        }
+    }
+
+    #[test]
+    fn l_aide_rappelle_comment_quitter() {
+        assert!(texte().contains("quitter"));
+    }
+
+    #[test]
+    fn l_aide_rappelle_la_regle_du_panier() {
+        assert!(texte().contains("Rien n'est supprimé sans passer par le panier"));
+    }
+}

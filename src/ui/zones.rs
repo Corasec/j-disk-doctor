@@ -1,0 +1,131 @@
+//! Zones cliquables : relier une position de l'écran à ce qui s'y trouve.
+//!
+//! Ratatui dessine l'écran mais ne sait pas ce qui est cliquable. À chaque
+//! dessin, la vue enregistre ici les rectangles des éléments cliquables, avec
+//! leur « cible ». Quand la souris clique en (colonne, ligne), on cherche la
+//! zone qui contient ce point.
+
+use ratatui::layout::Rect;
+
+use super::onglet::Onglet;
+
+/// Ce qu'il y a sous la souris.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cible {
+    /// Un onglet de la barre.
+    Onglet(Onglet),
+    /// Une action de la barre du bas.
+    Action(Action),
+    /// La zone de contenu de l'onglet (pour la molette).
+    Contenu,
+}
+
+/// Les actions déclenchables depuis la barre du bas.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    OngletSuivant,
+    Aide,
+    Quitter,
+}
+
+/// La liste des zones cliquables d'un écran.
+#[derive(Debug, Default)]
+pub struct Zones {
+    // `Vec` : un tableau qui peut grandir. Chaque élément est un couple
+    // (rectangle, cible), appelé « tuple ».
+    zones: Vec<(Rect, Cible)>,
+}
+
+impl Zones {
+    /// Enregistre une zone. Une zone ajoutée plus tard passe devant les
+    /// précédentes (utile pour une fenêtre dessinée par-dessus l'écran).
+    pub fn ajouter(&mut self, rect: Rect, cible: Cible) {
+        if rect.width > 0 && rect.height > 0 {
+            self.zones.push((rect, cible));
+        }
+    }
+
+    /// La cible située en (colonne, ligne), s'il y en a une.
+    pub fn cible_en(&self, colonne: u16, ligne: u16) -> Option<Cible> {
+        self.zones
+            .iter()
+            .rev() // de la dernière ajoutée à la première : celle du dessus d'abord
+            .find(|(rect, _)| contient(*rect, colonne, ligne))
+            .map(|(_, cible)| *cible)
+    }
+
+    /// Le rectangle d'une cible, s'il est à l'écran (utile pour les tests).
+    pub fn rect_de(&self, cible: Cible) -> Option<Rect> {
+        self.zones
+            .iter()
+            .find(|(_, c)| *c == cible)
+            .map(|(rect, _)| *rect)
+    }
+}
+
+/// Le point (colonne, ligne) est-il dans le rectangle ?
+fn contient(rect: Rect, colonne: u16, ligne: u16) -> bool {
+    // Les bords droit et bas sont exclus : un rectangle qui commence en x=10
+    // et fait 3 de large couvre les colonnes 10, 11 et 12.
+    colonne >= rect.x
+        && colonne < rect.x.saturating_add(rect.width)
+        && ligne >= rect.y
+        && ligne < rect.y.saturating_add(rect.height)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DEV: Cible = Cible::Onglet(Onglet::Dev);
+
+    #[test]
+    fn un_clic_dans_une_zone_renvoie_sa_cible() {
+        // Préparer
+        let mut zones = Zones::default();
+        zones.ajouter(Rect::new(10, 2, 5, 1), DEV);
+
+        // Agir et vérifier : premier et dernier point couverts
+        assert_eq!(zones.cible_en(10, 2), Some(DEV));
+        assert_eq!(zones.cible_en(14, 2), Some(DEV));
+    }
+
+    #[test]
+    fn un_clic_juste_a_cote_d_une_zone_ne_renvoie_rien() {
+        let mut zones = Zones::default();
+        zones.ajouter(Rect::new(10, 2, 5, 1), DEV);
+
+        assert_eq!(zones.cible_en(9, 2), None, "à gauche");
+        assert_eq!(zones.cible_en(15, 2), None, "à droite (bord exclu)");
+        assert_eq!(zones.cible_en(12, 3), None, "en dessous");
+    }
+
+    #[test]
+    fn la_zone_ajoutee_en_dernier_passe_devant() {
+        // Préparer : une grande zone, puis une petite par-dessus
+        let mut zones = Zones::default();
+        zones.ajouter(Rect::new(0, 0, 100, 30), Cible::Contenu);
+        zones.ajouter(Rect::new(40, 10, 10, 3), Cible::Action(Action::Quitter));
+
+        // Vérifier
+        assert_eq!(zones.cible_en(45, 11), Some(Cible::Action(Action::Quitter)));
+        assert_eq!(zones.cible_en(5, 5), Some(Cible::Contenu));
+    }
+
+    #[test]
+    fn une_zone_vide_n_est_pas_enregistree() {
+        let mut zones = Zones::default();
+        zones.ajouter(Rect::new(10, 2, 0, 1), DEV);
+
+        assert_eq!(zones.cible_en(10, 2), None);
+    }
+
+    #[test]
+    fn une_zone_au_bord_de_l_ecran_ne_deborde_pas() {
+        // `saturating_add` évite un dépassement de capacité des entiers u16.
+        let mut zones = Zones::default();
+        zones.ajouter(Rect::new(u16::MAX - 1, 0, 5, 1), DEV);
+
+        assert_eq!(zones.cible_en(u16::MAX - 1, 0), Some(DEV));
+    }
+}

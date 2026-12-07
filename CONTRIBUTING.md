@@ -59,15 +59,21 @@ src/
 ├── main.rs        point d'entrée du binaire `jdd` : lit la ligne de commande et délègue
 ├── lib.rs         déclare les modules (utilisables aussi par les tests de tests/)
 ├── cli.rs         ligne de commande (clap) : `jdd`, `jdd scan [--privileged]`
+├── risque.rs      niveaux de risque (● régén., ▲ vérif., ■ protégé), sans dépendance à l'interface
 ├── scan/          scanner du disque
 └── ui/            interface terminal (Ratatui)
     ├── onglet.rs  liste des onglets, touches associées
-    ├── app.rs     état de l'interface et réaction aux touches (testable sans terminal)
-    └── vue.rs     dessin de l'écran à partir de l'état
+    ├── app.rs     état de l'interface, réaction au clavier et à la souris (testable sans terminal)
+    ├── vue.rs     dessin de l'écran à partir de l'état ; enregistre les zones cliquables
+    ├── zones.rs   zones cliquables : quelle cible sous la souris ?
+    ├── theme.rs   couleurs (24 bits ou 256 couleurs selon COLORTERM) et styles
+    └── aide.rs    contenu de l'onglet Aide
 tests/             tests d'intégration
 ```
 
 Principe : l'**état** (`app.rs`) est séparé du **dessin** (`vue.rs`). Le comportement se teste sans terminal, et le dessin se teste dans un faux terminal (`ratatui::backend::TestBackend`).
+
+**Souris.** Ratatui dessine mais ne sait pas ce qui est cliquable. À chaque dessin, la vue enregistre le rectangle de chaque élément cliquable avec sa *cible* (`Zones`). Un clic en (colonne, ligne) est ensuite traduit en cible par `Zones::cible_en`. Pour rendre un nouvel élément cliquable : l'ajouter à `Cible`, l'enregistrer dans la vue (par exemple avec `ligne_cliquable`), puis gérer la cible dans `App::activer`.
 
 ## Utilisation prévue
 

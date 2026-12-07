@@ -28,7 +28,7 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 | E0-4 | Installer la toolchain Rust (rustup, stable, clippy, rustfmt) | P0 | ✅ rustc 1.100.1 |
 | E0-5 | Maquettes texte des écrans principaux, validées avant le code ([MAQUETTES.md](MAQUETTES.md)) | P0 | ✅ |
 | E0-6 | Squelette Cargo : binaire `jdd`, sous-commandes (`jdd` = interface, `jdd scan`), clippy, rustfmt, tests | P0 | ✅ |
-| E0-7 | Base de l'interface : boucle d'événements, thème, couche « zones cliquables » (clic, molette, survol) | P0 | ⬜ |
+| E0-7 | Base de l'interface : boucle d'événements, thème, couche « zones cliquables » (clic, molette, survol) | P0 | ✅ (double-clic : avec les premières listes, E2-1) |
 | E0-8 | CI GitHub Actions (fmt + clippy + tests) | P1 | ⬜ |
 
 ## E1 · Scanner et index
