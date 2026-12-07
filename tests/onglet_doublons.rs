@@ -39,7 +39,12 @@ impl Banc {
 /// Trois copies d'une photo de 2 Mo, plus un fichier de même taille au
 /// contenu différent.
 fn banc() -> Banc {
-    let home = TempDir::new().unwrap();
+    // Nom visible : `TempDir::new()` donnerait `/tmp/.tmpXXXX`, un dossier
+    // caché, que la recherche écarte (données d'application).
+    let home = tempfile::Builder::new()
+        .prefix("jdd-test")
+        .tempdir()
+        .unwrap();
     let h = home.path();
     let photo: Vec<u8> = (0..2 * MO).map(|i| (i % 253) as u8).collect();
     ecrire(&h.join("Images/photo.raw"), &photo);

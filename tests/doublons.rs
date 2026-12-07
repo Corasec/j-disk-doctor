@@ -28,7 +28,12 @@ fn contenu(graine: u8) -> Vec<u8> {
 
 #[test]
 fn les_doublons_sont_trouves_dans_l_index_et_les_faux_ecartes() {
-    let home = TempDir::new().unwrap();
+    // Nom visible : `TempDir::new()` donnerait `/tmp/.tmpXXXX`, un dossier
+    // caché, que la recherche écarte (données d'application).
+    let home = tempfile::Builder::new()
+        .prefix("jdd-test")
+        .tempdir()
+        .unwrap();
     let h = home.path();
     let photo = contenu(1);
     ecrire(&h.join("Images/vacances/photo.raw"), &photo);
