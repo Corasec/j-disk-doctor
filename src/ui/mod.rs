@@ -17,11 +17,13 @@ mod onglet;
 mod tache_scan;
 mod theme;
 mod vue;
+mod vue_corbeille;
 mod vue_explorateur;
+mod vue_journal;
 mod vue_panier;
 mod zones;
 
-pub use app::{App, Config, Fenetre};
+pub use app::{App, Config, Fenetre, VueCorbeille};
 pub use onglet::Onglet;
 pub use theme::Palette;
 pub use vue::dessiner;

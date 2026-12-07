@@ -14,6 +14,7 @@ use super::aide;
 use super::app::{App, Fenetre};
 use super::onglet::Onglet;
 use super::vue_explorateur;
+use super::vue_journal;
 use super::vue_panier;
 use super::zones::{Action, Cible, Zones};
 use crate::format;
@@ -315,6 +316,11 @@ fn dessiner_contenu(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zo
         return;
     }
 
+    if actif == Onglet::Journal && app.config.is_some() {
+        vue_journal::dessiner(frame, zone, app, zones);
+        return;
+    }
+
     let cadre = Block::bordered().title(format!(" {} ", actif.titre()));
 
     let lignes = match actif {
@@ -374,6 +380,18 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
                 ("Échap", "revenir au compte rendu"),
             ],
             Fenetre::Liberation(_) => &[("Entrée", "fermer")],
+            Fenetre::Corbeille(_) => &[
+                ("↑↓", "choisir"),
+                ("r", "restaurer"),
+                ("Suppr", "supprimer…"),
+                ("v", "vider…"),
+                ("Échap", "fermer"),
+            ],
+            Fenetre::ConfirmerCorbeille { .. } => &[
+                ("Tab", "changer de bouton"),
+                ("Entrée", "valider"),
+                ("Échap", "revenir à la corbeille"),
+            ],
         };
         for (i, (touche, description)) in touches.iter().enumerate() {
             if i > 0 {

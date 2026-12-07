@@ -8,6 +8,7 @@
 //! - `emplacement` : quelle corbeille (S-8), ouverte sans suivre les liens ;
 //! - `verifications` : identité, montages, fichiers ouverts (S-4, S-5, S-9).
 
+pub mod contenu;
 pub mod emplacement;
 pub mod execution;
 pub mod verifications;
@@ -251,7 +252,7 @@ fn deplacer(
 /// fichiers (anciens NFS, FUSE…) ne connaissent pas cette option : on vérifie
 /// alors que la place est libre avant un renommage ordinaire. La corbeille
 /// est à nous seuls, le risque d'y être devancé est négligeable.
-fn renommer(
+pub(super) fn renommer(
     fd_source: &OwnedFd,
     nom: &OsStr,
     fd_cible: &OwnedFd,

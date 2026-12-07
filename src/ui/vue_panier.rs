@@ -11,6 +11,7 @@ use ratatui::widgets::{Block, Clear, Paragraph, Wrap};
 
 use super::app::{App, Fenetre};
 use super::vue::ligne_cliquable;
+use super::vue_corbeille;
 use super::vue_explorateur::ajuster;
 use super::zones::{Action, Cible, Zones};
 use crate::corbeille::execution::{CompteRendu, Liberation};
@@ -58,6 +59,28 @@ pub fn dessiner_fenetre(frame: &mut Frame, ecran: Rect, app: &App, zones: &mut Z
                 );
             }
         }
+        Some(Fenetre::Corbeille(vue)) => {
+            if let Some(interieur) = cadre(frame, centrer(ecran, 96, 80), " Corbeille ") {
+                vue_corbeille::dessiner(frame, interieur, app, vue, zones);
+            }
+        }
+        Some(Fenetre::ConfirmerCorbeille {
+            vue,
+            tout,
+            confirmer_choisi,
+        }) => {
+            if let Some(interieur) = cadre(frame, centrer_fixe(ecran, 72, 10), " Confirmer ") {
+                vue_corbeille::dessiner_confirmation(
+                    frame,
+                    interieur,
+                    app,
+                    vue,
+                    *tout,
+                    *confirmer_choisi,
+                    zones,
+                );
+            }
+        }
         Some(Fenetre::Liberation(liberation)) => {
             if let Some(interieur) = cadre(frame, centrer(ecran, 96, 80), " Espace libéré ") {
                 dessiner_liberation(frame, interieur, app, liberation, zones);
@@ -77,7 +100,7 @@ fn cadre(frame: &mut Frame, fenetre: Rect, titre: &str) -> Option<Rect> {
     (interieur.height >= 6).then_some(interieur)
 }
 
-fn bouton(
+pub(super) fn bouton(
     app: &App,
     libelle: &str,
     action: Action,
@@ -488,7 +511,7 @@ pub fn abreger(chemin: &Path, home: Option<&Path>) -> String {
 }
 
 /// Un rectangle centré de taille fixe (réduite si l'écran est trop petit).
-fn centrer_fixe(ecran: Rect, largeur: u16, hauteur: u16) -> Rect {
+pub(super) fn centrer_fixe(ecran: Rect, largeur: u16, hauteur: u16) -> Rect {
     let largeur = largeur.min(ecran.width);
     let hauteur = hauteur.min(ecran.height);
     Rect::new(

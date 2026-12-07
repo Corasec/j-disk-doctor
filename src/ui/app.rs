@@ -16,11 +16,13 @@ use super::tache_scan::TacheScan;
 use super::theme::Palette;
 use super::zones::{Action, Cible, Zones};
 use crate::corbeille::Contexte;
+use crate::corbeille::contenu::{self, EntreeCorbeille};
 use crate::corbeille::execution::{self, CompteRendu, Liberation};
+use crate::corbeille::vidage::{self, Bilan};
 use crate::format;
 use crate::index::emplacement::{self, Destination};
 use crate::index::{Index, Resume};
-use crate::journal::Journal;
+use crate::journal::{self, Journal, Resultat};
 use crate::panier::admissibilite::{self, Refus};
 use crate::panier::{Ajout, Element, Etat, Panier};
 use crate::regles::{self, Environnement, Regles};
@@ -68,6 +70,8 @@ pub struct App {
     pub contexte_corbeille: Option<Contexte>,
     /// Ligne sélectionnée dans la fenêtre du panier.
     pub selection_panier: usize,
+    /// Les dernières lignes du journal, lues à l'ouverture de l'onglet Journal.
+    pub journal: Vec<journal::Entree>,
     /// Le dernier clic (sa cible et son heure), pour reconnaître un double-clic.
     /// `pub(super)` : visible dans le module `ui` (la vue et ses tests), pas au-delà.
     pub(super) dernier_clic: Option<(Cible, Instant)>,
@@ -92,6 +96,28 @@ pub enum Fenetre {
     },
     /// L'espace rendu au disque.
     Liberation(Liberation),
+    /// Le contenu des corbeilles (E4-7).
+    Corbeille(VueCorbeille),
+    /// « Supprimer définitivement ? » depuis la vue corbeille : l'élément
+    /// choisi, ou tout (`tout`).
+    ConfirmerCorbeille {
+        vue: VueCorbeille,
+        tout: bool,
+        confirmer_choisi: bool,
+    },
+}
+
+/// La vue corbeille : son contenu, lu à l'ouverture, et la ligne choisie.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct VueCorbeille {
+    pub entrees: Vec<EntreeCorbeille>,
+    pub selection: usize,
+}
+
+impl VueCorbeille {
+    pub fn taille(&self) -> u64 {
+        self.entrees.iter().map(|e| e.taille).sum()
+    }
 }
 
 /// Réglages de l'application.
@@ -124,6 +150,7 @@ impl Default for App {
             fenetre: None,
             contexte_corbeille: None,
             selection_panier: 0,
+            journal: Vec::new(),
             dernier_clic: None,
         }
     }
@@ -275,6 +302,7 @@ impl App {
             KeyCode::Char('c') if ctrl => self.doit_quitter = true,
             KeyCode::Char('r') => self.lancer_scan(),
             KeyCode::Char('p') => self.ouvrir_panier(),
+            KeyCode::Char('c') if self.onglet_actif == Onglet::Journal => self.ouvrir_corbeille(),
             KeyCode::Esc => self.annuler_scan(),
             KeyCode::Tab => self.ouvrir(self.onglet_actif.suivant()),
             KeyCode::BackTab => self.ouvrir(self.onglet_actif.precedent()),
@@ -350,6 +378,30 @@ impl App {
                     self.fenetre = None;
                 }
             }
+            Some(Fenetre::Corbeille(vue)) => {
+                let dernier = vue.entrees.len().saturating_sub(1);
+                match code {
+                    KeyCode::Down => vue.selection = (vue.selection + 1).min(dernier),
+                    KeyCode::Up => vue.selection = vue.selection.saturating_sub(1),
+                    KeyCode::Home => vue.selection = 0,
+                    KeyCode::End => vue.selection = dernier,
+                    KeyCode::Char('r') => self.restaurer_selection(),
+                    KeyCode::Delete => self.demander_suppression(false),
+                    KeyCode::Char('v') => self.demander_suppression(true),
+                    KeyCode::Esc | KeyCode::Char('c' | 'q') => self.fenetre = None,
+                    _ => {}
+                }
+            }
+            Some(Fenetre::ConfirmerCorbeille {
+                confirmer_choisi, ..
+            }) => match code {
+                KeyCode::Tab | KeyCode::BackTab | KeyCode::Left | KeyCode::Right => {
+                    *confirmer_choisi = !*confirmer_choisi;
+                }
+                KeyCode::Enter if *confirmer_choisi => self.supprimer_de_la_corbeille(),
+                KeyCode::Enter | KeyCode::Esc => self.annuler_suppression(),
+                _ => {}
+            },
             None => {}
         }
     }
@@ -506,11 +558,7 @@ impl App {
                 return;
             }
         };
-        let ctx = match self
-            .contexte_corbeille
-            .clone()
-            .map_or_else(Contexte::actuel, Ok)
-        {
+        let ctx = match self.contexte() {
             Ok(ctx) => ctx,
             Err(erreur) => {
                 self.fenetre = Some(Fenetre::Panier);
@@ -537,6 +585,7 @@ impl App {
             format::taille(compte_rendu.taille_deplacee())
         ));
         self.fenetre = Some(Fenetre::CompteRendu(compte_rendu));
+        self.relire_journal();
     }
 
     /// Depuis le compte rendu : demander confirmation avant de supprimer
@@ -582,6 +631,195 @@ impl App {
             format::taille(liberation.total().liberes)
         ));
         self.fenetre = Some(Fenetre::Liberation(liberation));
+        self.relire_journal();
+    }
+
+    // --- Corbeille (E4-7) ------------------------------------------------------------
+
+    /// La corbeille personnelle et la table des montages à utiliser.
+    fn contexte(&self) -> anyhow::Result<Contexte> {
+        self.contexte_corbeille
+            .clone()
+            .map_or_else(Contexte::actuel, Ok)
+    }
+
+    /// Ouvre la vue corbeille, en relisant son contenu.
+    pub fn ouvrir_corbeille(&mut self) {
+        let ctx = match self.contexte() {
+            Ok(ctx) => ctx,
+            Err(erreur) => {
+                self.message = Some(format!("Corbeille introuvable : {erreur:#}"));
+                return;
+            }
+        };
+        let selection = match &self.fenetre {
+            Some(Fenetre::Corbeille(vue)) => vue.selection,
+            _ => 0,
+        };
+        let entrees = contenu::lister(&contenu::corbeilles_connues(&ctx));
+        let selection = selection.min(entrees.len().saturating_sub(1));
+        self.fenetre = Some(Fenetre::Corbeille(VueCorbeille { entrees, selection }));
+    }
+
+    /// Remet l'élément choisi à sa place d'origine.
+    fn restaurer_selection(&mut self) {
+        let Some(Fenetre::Corbeille(vue)) = &self.fenetre else {
+            return;
+        };
+        let Some(entree) = vue.entrees.get(vue.selection).cloned() else {
+            return;
+        };
+        let journal = match self.ouvrir_journal() {
+            Ok(journal) => journal,
+            Err(erreur) => {
+                self.message = Some(format!(
+                    "Journal inaccessible, rien n'a été fait : {erreur:#}"
+                ));
+                return;
+            }
+        };
+        let resultat = contenu::restaurer(&entree);
+        let nom = format::nom_affichable(&entree.nom.to_string_lossy());
+        self.message = Some(match &resultat {
+            Ok(origine) => format!(
+                "« {nom} » restauré dans {}.",
+                format::nom_affichable(&origine.display().to_string())
+            ),
+            Err(raison) => format!("« {nom} » n'a pas été restauré : {raison}."),
+        });
+        self.noter(
+            &journal,
+            "restauration",
+            entree
+                .origine
+                .clone()
+                .unwrap_or_else(|| entree.nom.clone().into()),
+            entree.taille,
+            resultat.map(Some),
+        );
+        self.ouvrir_corbeille();
+        self.relire_journal();
+    }
+
+    /// Demande confirmation avant de supprimer l'élément choisi, ou tout.
+    fn demander_suppression(&mut self, tout: bool) {
+        match self.fenetre.take() {
+            Some(Fenetre::Corbeille(vue)) if !vue.entrees.is_empty() => {
+                self.fenetre = Some(Fenetre::ConfirmerCorbeille {
+                    vue,
+                    tout,
+                    confirmer_choisi: false,
+                });
+            }
+            autre => self.fenetre = autre,
+        }
+    }
+
+    fn annuler_suppression(&mut self) {
+        if let Some(Fenetre::ConfirmerCorbeille { vue, .. }) = self.fenetre.take() {
+            self.fenetre = Some(Fenetre::Corbeille(vue));
+        }
+    }
+
+    /// Confirmé : supprime définitivement l'élément choisi, ou tout.
+    pub fn supprimer_de_la_corbeille(&mut self) {
+        let Some(Fenetre::ConfirmerCorbeille { vue, tout, .. }) = self.fenetre.take() else {
+            return;
+        };
+        let journal = match self.ouvrir_journal() {
+            Ok(journal) => journal,
+            Err(erreur) => {
+                self.fenetre = Some(Fenetre::Corbeille(vue));
+                self.message = Some(format!(
+                    "Journal inaccessible, rien n'a été fait : {erreur:#}"
+                ));
+                return;
+            }
+        };
+        let choisies: Vec<EntreeCorbeille> = if tout {
+            vue.entrees.clone()
+        } else {
+            vue.entrees
+                .get(vue.selection)
+                .cloned()
+                .into_iter()
+                .collect()
+        };
+        let mut total = Bilan::default();
+        let mut echecs = 0;
+        for entree in &choisies {
+            let resultat = crate::corbeille::emplacement::ouvrir_existante(&entree.corbeille, None)
+                .map_err(|e| format!("{e:#}"))
+                .and_then(|corbeille| vidage::supprimer(&corbeille, &entree.nom, None));
+            match &resultat {
+                Ok(bilan) => total += *bilan,
+                Err(_) => echecs += 1,
+            }
+            self.noter(
+                &journal,
+                "suppression",
+                entree
+                    .origine
+                    .clone()
+                    .unwrap_or_else(|| entree.nom.clone().into()),
+                entree.taille,
+                resultat.map(|_| None),
+            );
+        }
+        let mut message = format!(
+            "Espace rendu au disque : {}.",
+            format::taille(total.liberes)
+        );
+        if total.partages > 0 {
+            message.push_str(&format!(
+                " {} non libérés (fichiers à plusieurs noms).",
+                format::taille(total.partages)
+            ));
+        }
+        if total.instantanes_possibles {
+            message.push_str(" btrfs/ZFS : un instantané peut encore garder ces données.");
+        }
+        if echecs > 0 {
+            message.push_str(&format!(
+                " {echecs} élément(s) n'ont pas pu être supprimés."
+            ));
+        }
+        self.message = Some(message);
+        self.fenetre = Some(Fenetre::Corbeille(vue));
+        self.ouvrir_corbeille();
+        self.relire_journal();
+    }
+
+    /// Ajoute une ligne au journal ; une erreur d'écriture est signalée.
+    fn noter(
+        &mut self,
+        journal: &Journal,
+        action: &str,
+        chemin: PathBuf,
+        taille: u64,
+        resultat: Result<Option<PathBuf>, String>,
+    ) {
+        let entree = journal::Entree {
+            date: format::maintenant(),
+            action: action.into(),
+            chemin,
+            taille,
+            resultat: match resultat {
+                Ok(destination) => Resultat::Fait { destination },
+                Err(raison) => Resultat::Refuse { raison },
+            },
+        };
+        if let Err(erreur) = journal.noter(&entree) {
+            self.message = Some(format!("Écriture du journal impossible : {erreur:#}"));
+        }
+    }
+
+    /// Relit les dernières lignes du journal (onglet Journal).
+    pub fn relire_journal(&mut self) {
+        match self.ouvrir_journal().and_then(|j| j.dernieres(500)) {
+            Ok(entrees) => self.journal = entrees,
+            Err(erreur) => self.message = Some(format!("Journal illisible : {erreur:#}")),
+        }
     }
 
     fn ouvrir_journal(&self) -> anyhow::Result<Journal> {
@@ -660,6 +898,20 @@ impl App {
             Some(Fenetre::Liberation(_)) => {
                 matches!(cible, Cible::Action(Action::FermerCompteRendu))
             }
+            Some(Fenetre::Corbeille(_)) => matches!(
+                cible,
+                Cible::LigneCorbeille(_)
+                    | Cible::Action(
+                        Action::RestaurerCorbeille
+                            | Action::SupprimerCorbeille
+                            | Action::ViderCorbeille
+                            | Action::FermerCorbeille
+                    )
+            ),
+            Some(Fenetre::ConfirmerCorbeille { .. }) => matches!(
+                cible,
+                Cible::Action(Action::ConfirmerCorbeille | Action::AnnulerCorbeille)
+            ),
         };
         if !autorisee {
             return;
@@ -706,6 +958,22 @@ impl App {
             Cible::Action(Action::Liberer) => self.demander_liberation(),
             Cible::Action(Action::ConfirmerLiberation) => self.liberer(),
             Cible::Action(Action::AnnulerLiberation) => self.annuler_liberation(),
+            Cible::Action(Action::OuvrirCorbeille) => self.ouvrir_corbeille(),
+            Cible::Action(Action::ViderLaCorbeille) => {
+                self.ouvrir_corbeille();
+                self.demander_suppression(true);
+            }
+            Cible::Action(Action::RestaurerCorbeille) => self.restaurer_selection(),
+            Cible::Action(Action::SupprimerCorbeille) => self.demander_suppression(false),
+            Cible::Action(Action::ViderCorbeille) => self.demander_suppression(true),
+            Cible::Action(Action::FermerCorbeille) => self.fenetre = None,
+            Cible::Action(Action::ConfirmerCorbeille) => self.supprimer_de_la_corbeille(),
+            Cible::Action(Action::AnnulerCorbeille) => self.annuler_suppression(),
+            Cible::LigneCorbeille(ligne) => {
+                if let Some(Fenetre::Corbeille(vue)) = &mut self.fenetre {
+                    vue.selection = ligne.min(vue.entrees.len().saturating_sub(1));
+                }
+            }
             Cible::Action(Action::AnnulerConfirmation) => self.fenetre = Some(Fenetre::Panier),
             Cible::Action(Action::RetirerDuPanier) => self.retirer_du_panier(),
             Cible::Action(Action::ViderPanier) => {
@@ -726,6 +994,9 @@ impl App {
             self.onglet_actif = onglet;
             self.defilement = 0;
             self.defilement_max = 0;
+            if onglet == Onglet::Journal && self.config.is_some() {
+                self.relire_journal();
+            }
         }
     }
 

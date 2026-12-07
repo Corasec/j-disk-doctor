@@ -64,6 +64,7 @@ src/
 ├── journal.rs     journal des actions (journal.sqlite, privé), une ligne par élément traité
 ├── corbeille/     mise à la corbeille freedesktop, la seule partie qui déplace des fichiers
 │   ├── mod.rs         vérifications de dernière minute, .trashinfo, renommage sans écraser
+│   ├── contenu.rs     lister les corbeilles (.trashinfo), mesurer, restaurer sans écraser
 │   ├── emplacement.rs quelle corbeille (même partition, S-8), ouverte sans suivre les liens
 │   ├── verifications.rs identité, montages, programmes en cours (S-4, S-5, S-9)
 │   ├── execution.rs   exécuter le panier élément par élément, compte rendu, « libérer » (D-12)
@@ -93,7 +94,9 @@ src/
     ├── tache_scan.rs  scan en arrière-plan (fil séparé, progression partagée)
     ├── explorateur.rs navigation dans l'index (niveaux, sélection, tri), sans dessin
     ├── vue_explorateur.rs  dessin de l'Explorateur : fil d'Ariane, tableau, fiche
-    ├── vue_panier.rs  fenêtres du panier, de confirmation et du compte rendu
+    ├── vue_panier.rs  fenêtres du panier, de confirmation, du compte rendu et de « libérer »
+    ├── vue_corbeille.rs vue corbeille et sa confirmation
+    ├── vue_journal.rs onglet Journal
     ├── theme.rs   couleurs (24 bits ou 256 couleurs selon COLORTERM) et styles
     └── aide.rs    contenu de l'onglet Aide
 tests/             tests d'intégration

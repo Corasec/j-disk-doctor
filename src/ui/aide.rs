@@ -58,6 +58,15 @@ const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
                 "ouvrir le panier (ou clic sur « Panier » dans le titre)",
             ),
             ("Échap", "fermer le panier"),
+            (
+                "Entrée",
+                "dans le panier : exécuter (confirmation, « Annuler » choisi)",
+            ),
+            ("l", "après l'exécution : libérer l'espace maintenant"),
+            (
+                "c",
+                "onglet Journal : voir la corbeille (r restaurer, Suppr, v vider)",
+            ),
         ],
     ),
     ("Affichage (à venir)", &[("/", "filtrer")]),

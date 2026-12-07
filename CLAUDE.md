@@ -1,9 +1,9 @@
 # J Disk Doctor — contexte pour les sessions de travail
 
 - Langue : l'utilisateur échange en **français** ; docs et interface en français.
-- Phase actuelle : **jalon M1 en cours** (squelette Cargo fait). Lire `docs/SCOPE.md`, `docs/DECISIONS.md`, `docs/BACKLOG.md` avant toute chose.
+- Phase actuelle : **jalon M2 en cours** (M1 fait ; Explorateur, panier, corbeille et journal faits ; restent les onglets Gros fichiers et Caches). Lire `docs/SCOPE.md`, `docs/DECISIONS.md`, `docs/BACKLOG.md` avant toute chose.
 - Stack : **Rust + Ratatui** (interface terminal pilotable à la souris), binaire `jdd`. L'utilisateur apprend Rust avec ce projet : expliquer les notions Rust nouvelles au fil du code.
-- Maquettes validées : `docs/MAQUETTES.md`. Prochaine étape : à choisir avec l'utilisateur. Décidé (D-29) : `feat/liberer` (D-12 « libérer l'espace maintenant », E4-7 vue corbeille, S-7 espace honnête). Le panier (`feat/panier`) et la corbeille (`feat/corbeille`) sont faits. Règles de sécurité : `docs/SCOPE.md` § « Règles de sécurité techniques » ; format des règles : `docs/REGLES.md`.
+- Maquettes validées : `docs/MAQUETTES.md`. Prochaine étape : à choisir avec l'utilisateur. Panier, corbeille, « libérer » et vue corbeille sont faits (D-29 terminé). Prochaine étape : à choisir avec l'utilisateur (pistes : E3-3/E3-4 règles Android et système, onglets Gros fichiers / Caches, E4-8 simulation). Règles de sécurité : `docs/SCOPE.md` § « Règles de sécurité techniques » ; format des règles : `docs/REGLES.md`.
 - Méthode de travail souhaitée : discuter et expliquer avant de faire ; l'utilisateur valide les décisions.
 - Principes de sécurité non négociables : voir `docs/SCOPE.md` § « Principes ». Jamais de suppression directe pendant le développement sur la vraie machine : tester sur des dossiers jetables.
 - Workflow git : `main` est la branche principale. Une branche par feature ou bug (`feat/…`, `fix/…`, `docs/…`), créée depuis `main`. Chaque branche est **poussée** sur GitHub ; une fois le travail fini, merge `--no-ff` dans `main`, **push de `main`**, et seulement ensuite la tâche suivante. Objectif : traçabilité complète en ligne. Détail dans `CONTRIBUTING.md`.
