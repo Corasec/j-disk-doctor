@@ -61,6 +61,7 @@ src/
 ├── cli.rs         ligne de commande (clap) : `jdd`, `jdd scan [--privileged]`
 ├── risque.rs      niveaux de risque (● régén., ▲ vérif., ■ protégé), sans dépendance à l'interface
 ├── format.rs      tailles, nombres et durées à la française
+├── doublons.rs    doublons : entonnoir taille → identité → empreintes, exemplaire gardé, vérification S-14
 ├── commande.rs    commande officielle d'une règle : vérification, lancement sans shell, espace gagné
 ├── types.rs       nature d'un fichier d'après son extension (vidéo, archive, image disque…)
 ├── caches.rs      caches présents : règles régénérables retrouvées dans l'index

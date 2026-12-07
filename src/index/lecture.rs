@@ -173,6 +173,38 @@ impl Index {
         Ok(lignes.collect::<Result<_, _>>()?)
     }
 
+    /// Les fichiers qui ont au moins un autre fichier de **même taille
+    /// exacte** dans l'index (seuls candidats possibles à être des doublons),
+    /// avec l'identifiant de leur dossier. Les fichiers vides sont exclus.
+    ///
+    /// La sous-requête (`IN (SELECT …)`) liste les tailles présentes au moins
+    /// deux fois ; SQLite fait ce tri bien plus vite que nous.
+    pub fn fichiers_de_meme_taille(&self) -> anyhow::Result<Vec<(i64, Fichier)>> {
+        let mut stmt = self.connexion.prepare(
+            "SELECT dossier_id, nom, taille_apparente, taille_disque, modifie, accede, proprietaire,
+                    inode, liens, peripherique
+             FROM fichiers
+             WHERE taille_apparente > 0 AND taille_apparente IN (
+                 SELECT taille_apparente FROM fichiers GROUP BY taille_apparente HAVING COUNT(*) > 1
+             )
+             ORDER BY taille_apparente DESC",
+        )?;
+        let lignes = stmt.query_map([], |r| Ok((r.get(0)?, fichier(r, 1)?)))?;
+        Ok(lignes.collect::<Result<_, _>>()?)
+    }
+
+    /// Tous les dépôts git de l'index : les dossiers qui contiennent un
+    /// sous-dossier `.git`.
+    pub fn tous_les_depots_git(&self) -> anyhow::Result<Vec<PathBuf>> {
+        let mut stmt = self
+            .connexion
+            .prepare("SELECT parent_id FROM dossiers WHERE nom = ?1 AND parent_id IS NOT NULL")?;
+        let parents: Vec<i64> = stmt
+            .query_map(params![b".git".as_slice()], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
+        parents.into_iter().map(|p| self.chemin(p)).collect()
+    }
+
     /// Les dépôts git situés dans un dossier (lui compris) : les dossiers qui
     /// contiennent un sous-dossier `.git`.
     ///

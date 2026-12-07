@@ -32,6 +32,16 @@ on_perd = "Un projet qui demande une version supprimée ne compile plus tant qu'
 recuperer = "SDK Manager d'Android Studio, ou sdkmanager \"ndk;<version>\"."
 
 [[regle]]
+id = "android-sdk"
+nom = "SDK Android"
+famille = "Android"
+chemins = ["~/Android/*"]
+risque = "a-verifier"
+c_est_quoi = "Le kit de développement Android installé par Android Studio : outils, émulateur, plateformes, NDK. Ses composants ont chacun leur fiche."
+on_perd = "Android Studio et les builds Android ne fonctionnent plus tant qu'il n'est pas réinstallé."
+recuperer = "SDK Manager d'Android Studio."
+
+[[regle]]
 id = "android-emulateurs"
 nom = "Émulateurs Android (AVD)"
 famille = "Android"

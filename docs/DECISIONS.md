@@ -119,7 +119,7 @@ Compatible avec la corbeille du bureau (fichiers `.trashinfo`), donc restaurable
 - Juste avant de mettre une copie à la corbeille : **comparaison octet par octet** avec l'exemplaire gardé (S-14). Elle écarte tout risque de collision, accidentelle ou fabriquée (xxh3 n'est pas cryptographique).
 - Taille minimale : **1 Mo** (fichiers de l'index, D-21) ; en option, pour un dossier choisi, relecture des petits fichiers.
 - Exemplaire gardé proposé : copie protégée d'abord, puis dossier de référence (Photos, Documents, Musique) avant Téléchargements / temporaires / caches, puis chemin le plus court ou copie la plus ancienne. L'utilisateur peut en choisir un autre.
-- Exclus : fichiers vides, liens symboliques, dossiers système, snap/flatpak, objets `.git`, caches et `node_modules` (traités par l'onglet Caches).
+- Exclus : fichiers vides, liens symboliques, snap/flatpak, `node_modules`, caches. Après mesure sur la machine de développement (2026-12-07), principe élargi : **seules les données de l'utilisateur sont examinées**. Un fichier décrit par une règle (SDK, configuration…) ou situé dans un dépôt git appartient à un outil ou à un projet, dont les copies internes sont voulues (ex. les `libc.a` du NDK : 6 Go de « doublons » à ne pas toucher). Les fichiers protégés restent examinés, comme exemplaires à garder seulement.
 - Écartées : BLAKE3 partout (bon choix aussi, mais la comparaison octet par octet rend déjà la recherche sûre), sha256 (plus lent sans gain).
 
 ## 🟡 Ouvertes

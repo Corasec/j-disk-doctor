@@ -68,6 +68,9 @@ pub enum Blocage {
     Panier(Refus),
     /// L'élément contient la corbeille, ou est dedans.
     DansLaCorbeille,
+    /// Copie d'un doublon : l'exemplaire gardé a disparu ou n'est plus
+    /// identique (S-14).
+    Doublon(String),
     /// La corbeille et l'élément ne sont pas sur le même système de fichiers :
     /// on ne copie jamais (S-8).
     AutrePartition,
@@ -97,6 +100,7 @@ impl Blocage {
             }
             Blocage::Panier(refus) => refus.explication(),
             Blocage::DansLaCorbeille => "il contient la corbeille ou il est dedans".into(),
+            Blocage::Doublon(detail) => format!("copie gardée par sécurité : {detail}"),
             Blocage::AutrePartition => {
                 "pas de corbeille sur sa partition : il faudrait le copier, ce que l'outil ne fait jamais"
                     .into()
@@ -170,6 +174,12 @@ pub fn mettre(element: &Element, ctx: &Contexte) -> Result<PathBuf, Blocage> {
         .find_map(|d| admissibilite::probleme_depot(d))
     {
         return Err(Blocage::Panier(refus));
+    }
+    // S-14 : la copie d'un doublon ne part que si l'exemplaire gardé est
+    // toujours là et identique, octet par octet.
+    if let Some(garde) = &element.doublon {
+        crate::doublons::verifier_avant_corbeille(chemin, element.identite, garde)
+            .map_err(Blocage::Doublon)?;
     }
 
     let corbeille = emplacement::pour(chemin, infos.st_dev, &ctx.personnelle)

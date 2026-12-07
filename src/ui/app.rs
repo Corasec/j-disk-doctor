@@ -642,6 +642,7 @@ impl App {
                 continue;
             }
             match self.ajouter_candidat(c) {
+                Ok(Ajout::GardeMenace(_)) => {}
                 Ok(_) => ajoutes += 1,
                 Err(r) => refus = refus.or(Some(r)),
             }
@@ -685,6 +686,11 @@ impl App {
                     Ok(Ajout::DejaPresent | Ajout::DejaCouvert(_)) => {
                         format!("« {nom} » est déjà dans le panier.")
                     }
+                    Ok(Ajout::GardeMenace(garde)) => format!(
+                        "« {nom} » ne peut pas aller au panier : l'exemplaire gardé d'un groupe de \
+                         doublons ({}) partirait aussi, et il doit en rester un.",
+                        format::nom_affichable(&garde.display().to_string())
+                    ),
                     Err(refus) => format!(
                         "« {nom} » ne peut pas aller au panier : {}.",
                         refus.explication()
@@ -709,6 +715,7 @@ impl App {
                 .map(|c| c.regle.fermer_avant.clone())
                 .unwrap_or_default(),
             depots,
+            doublon: None,
             chemin: candidat.chemin,
         };
         Ok(self.panier.ajouter(element))
