@@ -19,7 +19,13 @@ fn sans_argument_jdd_ouvre_l_interface() {
 fn jdd_scan_lance_un_scan_utilisateur() {
     let cli = Cli::try_parse_from(["jdd", "scan"]).expect("`jdd scan` doit être accepté");
 
-    assert_eq!(cli.commande, Some(Commande::Scan { privilegie: false }));
+    assert_eq!(
+        cli.commande,
+        Some(Commande::Scan {
+            chemin: None,
+            privilegie: false
+        })
+    );
 }
 
 #[test]
@@ -27,7 +33,27 @@ fn l_option_privileged_active_le_scan_privilegie() {
     let cli = Cli::try_parse_from(["jdd", "scan", "--privileged"])
         .expect("`jdd scan --privileged` doit être accepté");
 
-    assert_eq!(cli.commande, Some(Commande::Scan { privilegie: true }));
+    assert_eq!(
+        cli.commande,
+        Some(Commande::Scan {
+            chemin: None,
+            privilegie: true
+        })
+    );
+}
+
+#[test]
+fn jdd_scan_accepte_un_chemin() {
+    let cli = Cli::try_parse_from(["jdd", "scan", "/home/moi/Downloads"])
+        .expect("`jdd scan <chemin>` doit être accepté");
+
+    assert_eq!(
+        cli.commande,
+        Some(Commande::Scan {
+            chemin: Some("/home/moi/Downloads".into()),
+            privilegie: false
+        })
+    );
 }
 
 #[test]

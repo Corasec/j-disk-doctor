@@ -3,7 +3,7 @@
 - Langue : l'utilisateur échange en **français** ; docs et interface en français.
 - Phase actuelle : **jalon M1 en cours** (squelette Cargo fait). Lire `docs/SCOPE.md`, `docs/DECISIONS.md`, `docs/BACKLOG.md` avant toute chose.
 - Stack : **Rust + Ratatui** (interface terminal pilotable à la souris), binaire `jdd`. L'utilisateur apprend Rust avec ce projet : expliquer les notions Rust nouvelles au fil du code.
-- Maquettes validées : `docs/MAQUETTES.md`. Prochaine étape : scanner et index (E1-1, E1-2…).
+- Maquettes validées : `docs/MAQUETTES.md`. Prochaine étape : enregistrer l'index SQLite (E1-2, D-21, D-22), puis le scan dans l'interface (E1-4).
 - Méthode de travail souhaitée : discuter et expliquer avant de faire ; l'utilisateur valide les décisions.
 - Principes de sécurité non négociables : voir `docs/SCOPE.md` § « Principes ». Jamais de suppression directe pendant le développement sur la vraie machine : tester sur des dossiers jetables.
 - Workflow git : `main` est la branche principale. Une branche par feature ou bug (`feat/…`, `fix/…`, `docs/…`), créée depuis `main`. Chaque branche est **poussée** sur GitHub ; une fois le travail fini, merge `--no-ff` dans `main`, **push de `main`**, et seulement ensuite la tâche suivante. Objectif : traçabilité complète en ligne. Détail dans `CONTRIBUTING.md`.
