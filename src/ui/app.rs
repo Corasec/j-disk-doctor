@@ -93,6 +93,8 @@ pub struct App {
     /// Où chercher les programmes des commandes ; `None` : la variable `PATH`.
     /// Les tests y mettent un dossier jetable.
     pub chemins_programmes: Option<OsString>,
+    /// Une session graphique est-elle là (pour ouvrir un fichier) ?
+    pub session_graphique: bool,
     /// Les dernières lignes du journal, lues à l'ouverture de l'onglet Journal.
     pub journal: Vec<journal::Entree>,
     /// Le dernier clic (sa cible et son heure), pour reconnaître un double-clic.
@@ -187,6 +189,7 @@ impl Default for App {
             selection_panier: 0,
             commande_a_lancer: None,
             chemins_programmes: None,
+            session_graphique: crate::ouvrir::session_graphique(),
             journal: Vec::new(),
             dernier_clic: None,
         }
@@ -629,6 +632,8 @@ impl App {
             KeyCode::Char(' ') => self.basculer_panier(),
             KeyCode::Char('x') => self.demander_commande(),
             KeyCode::Char('t') => self.bande_treemap = !self.bande_treemap,
+            KeyCode::Char('o') => self.ouvrir_element(crate::ouvrir::Mode::Ouvrir),
+            KeyCode::Char('O') => self.ouvrir_element(crate::ouvrir::Mode::MontrerDansLeDossier),
             _ => return false,
         }
         true
@@ -647,6 +652,8 @@ impl App {
             KeyCode::Char('d') => self.explorateur.basculer_details(),
             KeyCode::Char(' ') => self.basculer_panier(),
             KeyCode::Char('x') => self.demander_commande(),
+            KeyCode::Char('o') => self.ouvrir_element(crate::ouvrir::Mode::Ouvrir),
+            KeyCode::Char('O') => self.ouvrir_element(crate::ouvrir::Mode::MontrerDansLeDossier),
             _ => return false,
         }
         true
@@ -683,6 +690,8 @@ impl App {
                 _ => self.doublons.basculer_depli(),
             },
             KeyCode::Char(' ') => self.basculer_doublon(),
+            KeyCode::Char('o') => self.ouvrir_element(crate::ouvrir::Mode::Ouvrir),
+            KeyCode::Char('O') => self.ouvrir_element(crate::ouvrir::Mode::MontrerDansLeDossier),
             KeyCode::Char('f') => self.chercher_doublons(),
             KeyCode::Char('d') => self.explorateur.basculer_details(),
             _ => return false,
@@ -706,6 +715,8 @@ impl App {
             KeyCode::Char('a') => g.age_suivant(),
             KeyCode::Char('s') => g.tri_suivant(),
             KeyCode::Char(' ') => self.basculer_gros(),
+            KeyCode::Char('o') => self.ouvrir_element(crate::ouvrir::Mode::Ouvrir),
+            KeyCode::Char('O') => self.ouvrir_element(crate::ouvrir::Mode::MontrerDansLeDossier),
             _ => return false,
         }
         true
@@ -1316,6 +1327,57 @@ impl App {
             .is_some_and(|(regle, _, _)| regle.methode == regles::Methode::Commande)
     }
 
+    /// Le chemin de l'élément choisi dans l'onglet actif, pour l'ouvrir.
+    /// Doublons : la copie choisie (l'exemplaire gardé sur une ligne de groupe).
+    fn chemin_a_ouvrir(&self) -> Option<PathBuf> {
+        match self.onglet_actif {
+            Onglet::Doublons => match self.doublons.selection()? {
+                LigneDoublons::Copie(g, c) => {
+                    Some(self.doublons.groupes[g].copies[c].chemin.clone())
+                }
+                LigneDoublons::Groupe(g) => {
+                    Some(self.doublons.groupes[g].exemplaire_garde().chemin.clone())
+                }
+            },
+            Onglet::GrosFichiers => self.gros.selection().map(|g| g.chemin.clone()),
+            Onglet::Explorer | Onglet::Treemap => self.explorateur.chemin_selection(),
+            _ => None,
+        }
+    }
+
+    /// `o` / `O` : ouvre l'élément choisi avec l'application par défaut, ou
+    /// le montre dans son dossier (E7-8, E2-6). Rien n'est modifié.
+    pub fn ouvrir_element(&mut self, mode: crate::ouvrir::Mode) {
+        let Some(chemin) = self.chemin_a_ouvrir() else {
+            return;
+        };
+        let nom = format::nom_affichable(
+            &chemin
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| chemin.display().to_string()),
+        );
+        let path = self
+            .chemins_programmes
+            .clone()
+            .or_else(|| std::env::var_os("PATH"))
+            .unwrap_or_default();
+        self.message = Some(
+            match crate::ouvrir::preparer(&chemin, mode, &path, self.session_graphique) {
+                Ok(ouverture) => {
+                    crate::ouvrir::lancer(ouverture);
+                    match mode {
+                        crate::ouvrir::Mode::Ouvrir => format!("Ouverture de « {nom} »…"),
+                        crate::ouvrir::Mode::MontrerDansLeDossier => {
+                            format!("« {nom} » montré dans son dossier…")
+                        }
+                    }
+                }
+                Err(raison) => format!("« {nom} » : {raison}."),
+            },
+        );
+    }
+
     /// `x` : propose de lancer la commande officielle de l'élément choisi.
     pub fn demander_commande(&mut self) {
         let Some((regle, chemin, taille)) = self.regle_choisie() else {
@@ -1617,6 +1679,10 @@ impl App {
                 }
             }
             Cible::Action(Action::GarderCopie) => self.garder_copie(),
+            Cible::Action(Action::OuvrirAppli) => self.ouvrir_element(crate::ouvrir::Mode::Ouvrir),
+            Cible::Action(Action::OuvrirDossier) => {
+                self.ouvrir_element(crate::ouvrir::Mode::MontrerDansLeDossier)
+            }
             Cible::Action(Action::BasculerPanier) => match self.onglet_actif {
                 Onglet::Doublons => self.basculer_doublon(),
                 Onglet::GrosFichiers => self.basculer_gros(),

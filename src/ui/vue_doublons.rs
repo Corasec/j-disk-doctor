@@ -373,7 +373,7 @@ pub(super) fn lignes_fiche(app: &App, g: usize) -> Vec<Line<'static>> {
         Style::new().dim(),
     )));
     lignes.push(Line::from(Span::styled(
-        "Entrée sur une copie : la garder à la place. Espace : panier. d : dates.",
+        "Entrée sur une copie : la garder à la place. o : l'ouvrir pour la vérifier, O : son dossier. Espace : panier. d : dates.",
         Style::new().dim(),
     )));
     lignes

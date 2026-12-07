@@ -13,7 +13,7 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 | **M1 · Socle** | Squelette Cargo, scanner + index, interface TUI de base (navigation, souris) | Scanner le disque entier et voir les chiffres |
 | **M2 · MVP nettoyage** | Explorateur, gros fichiers, caches, panier + corbeille, journal | Premier vrai gain d'espace en sécurité |
 | **M3 · Dev, Docker & Applications** | Inventaire environnement dev, cartographie projets, Docker, logiciels et jeux installés (E10) | Supprimer les toolchains, caches et applis inutilisés |
-| **M4 · Doublons** | Recherche et résolution des doublons | Nettoyer Downloads & données perso · 🔄 tâches P1 faites (E7-1 à E7-3, E7-6, E7-7) ; restent E7-4, E7-5, E7-8 |
+| **M4 · Doublons** | Recherche et résolution des doublons | Nettoyer Downloads & données perso · 🔄 tâches P1 faites (E7-1 à E7-3, E7-6, E7-7) ; E7-8 fait ; restent E7-4, E7-5 (P2) |
 | **M5 · Snapshot & Migration** | Sauvegarde de l'essentiel, script de réinstallation | Changer de machine sans douleur |
 
 ---
@@ -55,7 +55,7 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 | E2-3 | Fiche d'un élément : taille, dates, nb fichiers, catégorie, risque, explication | P0 | ✅ risque, famille, c'est quoi, on perd, récupérer, méthode ; alerte si le dossier contient un protégé |
 | E2-4 | Top des plus gros fichiers avec filtres (type, âge, taille, emplacement) | P0 | ✅ onglet 3 : les 5 000 plus gros de l'index, filtres type/taille/âge cliquables, tri, panier ; filtre d'emplacement à faire |
 | E2-5 | Classification par type (vidéo, archive, ISO, APK, image disque, BDD…) | P0 | ✅ d'après l'extension (`types.rs`) |
-| E2-6 | Ouvrir dans le gestionnaire de fichiers | P1 | ⬜ |
+| E2-6 | Ouvrir dans le gestionnaire de fichiers | P1 | ✅ `O` : montre l'élément dans son dossier (sélectionné via D-Bus `FileManager1`, sinon dossier ouvert) ; `o` : ouvre avec l'application par défaut ; Explorateur, Treemap, Gros fichiers, Doublons |
 | E2-7 | Répartition de l'espace par catégorie (graphique) | P1 | ⬜ |
 
 ## E3 · Caches d'applications
@@ -133,7 +133,7 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 | E7-4 | Dossiers entièrement dupliqués | P2 | ⬜ |
 | E7-5 | Images similaires (non identiques) | P2 | ⬜ |
 | E7-6 | Onglet Doublons (maquette 8) : groupes et gain possible, copies ajoutées au panier ; le panier refuse de retirer tous les exemplaires d'un groupe | P1 | ✅ recherche en arrière-plan lancée par bouton (annulable, Échap), groupes dépliables triés par gain, ★ exemplaire gardé (Entrée ou double-clic sur une copie pour le changer, le panier suit), Espace sur un groupe = toutes ses copies ; fiche avec la raison du choix et **la liste complète des copies à supprimer** (chemins entiers, état au panier ; dates avec `d`) ; dans la liste, chemins coupés au milieu |
-| E7-8 | Ouvrir une copie (application par défaut, `xdg-open` / `gio open`) ou son dossier pour la vérifier avant de la supprimer ; voir aussi E2-6 | P2 | 💡 pour plus tard |
+| E7-8 | Ouvrir une copie (application par défaut, `xdg-open` / `gio open`) ou son dossier pour la vérifier avant de la supprimer ; voir aussi E2-6 | P2 | ✅ `o` / `O` dans l'onglet Doublons (sur un groupe : l'exemplaire gardé) ; jamais d'exécution (S-16) |
 | E7-7 | Juste avant la mise à la corbeille d'une copie, l'exemplaire gardé existe toujours et son contenu est encore identique (comparaison octet par octet), sinon la copie est laissée en place (S-14) | P1 | ✅ dans `corbeille::mettre` ; le panier refuse aussi tout ajout qui emporterait l'exemplaire gardé |
 
 ## E8 · Snapshot & Migration
