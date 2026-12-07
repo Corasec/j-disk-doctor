@@ -62,7 +62,7 @@ src/
 ├── risque.rs      niveaux de risque (● régén., ▲ vérif., ■ protégé), sans dépendance à l'interface
 ├── format.rs      tailles, nombres et durées à la française
 ├── ouvrir.rs      ouvrir un fichier ou montrer son dossier (xdg-open, gio, D-Bus FileManager1), S-16
-├── doublons.rs    doublons : entonnoir taille → identité → empreintes, exemplaire gardé, vérification S-14
+├── doublons/      doublons : entonnoir taille → identité → empreintes, exemplaire gardé, vérification S-14 ; dossiers.rs : dossiers identiques (E7-4)
 ├── commande.rs    commande officielle d'une règle : vérification, lancement sans shell, espace gagné
 ├── types.rs       nature d'un fichier d'après son extension (vidéo, archive, image disque…)
 ├── caches.rs      caches présents : règles régénérables retrouvées dans l'index

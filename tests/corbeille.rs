@@ -532,3 +532,45 @@ fn la_copie_reste_si_l_exemplaire_garde_est_deja_parti() {
     );
     assert!(banc.chemin("Téléchargements/photo.jpg").exists());
 }
+
+#[test]
+fn un_dossier_copie_reste_si_l_exemplaire_garde_a_change() {
+    let banc = Banc::nouveau();
+    for d in ["Images/album", "Téléchargements/album"] {
+        ecrire(&banc.chemin(&format!("{d}/a.jpg")), "pixels");
+        ecrire(&banc.chemin(&format!("{d}/2024/b.jpg")), "autres pixels");
+    }
+    let copie = copie_de(
+        &banc.chemin("Téléchargements/album"),
+        &banc.chemin("Images/album"),
+    );
+    fs::write(banc.chemin("Images/album/2024/b.jpg"), "AUTRES pixels").unwrap();
+
+    let blocage = corbeille::mettre(&copie, &banc.ctx).unwrap_err();
+
+    assert!(matches!(blocage, Blocage::Doublon(_)), "{blocage:?}");
+    assert!(
+        blocage.explication().contains("b.jpg"),
+        "{}",
+        blocage.explication()
+    );
+    assert!(banc.chemin("Téléchargements/album/2024/b.jpg").exists());
+}
+
+#[test]
+fn un_dossier_copie_identique_part_en_entier() {
+    let banc = Banc::nouveau();
+    for d in ["Images/album", "Téléchargements/album"] {
+        ecrire(&banc.chemin(&format!("{d}/a.jpg")), "pixels");
+        ecrire(&banc.chemin(&format!("{d}/2024/b.jpg")), "autres pixels");
+    }
+    let copie = copie_de(
+        &banc.chemin("Téléchargements/album"),
+        &banc.chemin("Images/album"),
+    );
+
+    corbeille::mettre(&copie, &banc.ctx).unwrap();
+
+    assert!(!banc.chemin("Téléchargements/album").exists());
+    assert!(banc.chemin("Images/album/2024/b.jpg").exists());
+}

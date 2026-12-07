@@ -27,6 +27,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use xxhash_rust::xxh3::{Xxh3, xxh3_128};
 
+pub mod dossiers;
+
 use crate::index::Index;
 use crate::panier::{ExemplaireGarde, Identite};
 use crate::regles::{Environnement, Regles};
@@ -50,6 +52,18 @@ pub struct Copie {
     /// Dans un emplacement protégé : toujours gardée, jamais proposée (elle
     /// peut servir d'exemplaire gardé).
     pub protegee: bool,
+    /// `Some` pour un dossier entier (dossiers identiques, E7-4).
+    pub dossier: Option<InfosDossier>,
+}
+
+/// Ce que l'index sait d'un dossier copié.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InfosDossier {
+    /// Son identifiant dans l'index (pour le panier : dépôts git dedans).
+    pub id: i64,
+    /// Contenu cumulé : fichiers et sous-dossiers à toutes profondeurs.
+    pub fichiers: u64,
+    pub sous_dossiers: u64,
 }
 
 impl Copie {
@@ -104,6 +118,11 @@ pub struct Groupe {
 }
 
 impl Groupe {
+    /// Un groupe de dossiers identiques (sinon : de fichiers).
+    pub fn est_dossier(&self) -> bool {
+        self.copies.first().is_some_and(|c| c.dossier.is_some())
+    }
+
     pub fn taille(&self) -> u64 {
         self.copies.first().map_or(0, |c| c.taille)
     }
@@ -237,6 +256,20 @@ fn lire_user_dirs(texte: &str, home: &Path) -> Vec<(String, PathBuf)> {
 ///   (voir [`candidats`] et [`Projets`]) : ils appartiennent au projet, que
 ///   le module Dev traite.
 fn exclu(chemin: &Path, regles: &Regles, home: Option<&Path>) -> bool {
+    // Le nom du fichier lui-même n'est pas regardé : un fichier caché d'un
+    // dossier ordinaire reste examiné.
+    chemin
+        .parent()
+        .is_none_or(|dossier| zone_exclue(dossier, home))
+        || regles
+            .pour(chemin)
+            .is_some_and(|c| c.regle.risque != Risque::Protege)
+}
+
+/// Le dossier est-il (ou est-il dans) une zone jamais examinée : système,
+/// dossier caché, dossier d'outil, données snap ? Sert aux fichiers (leur
+/// dossier) et aux dossiers identiques (le dossier lui-même).
+fn zone_exclue(dossier: &Path, home: Option<&Path>) -> bool {
     const DOSSIERS_SYSTEME: [&str; 29] = [
         "/usr",
         "/opt",
@@ -285,13 +318,10 @@ fn exclu(chemin: &Path, regles: &Regles, home: Option<&Path>) -> bool {
         "lost+found",
         "timeshift-btrfs",
     ];
-    if DOSSIERS_SYSTEME.iter().any(|d| chemin.starts_with(d)) {
+    if DOSSIERS_SYSTEME.iter().any(|d| dossier.starts_with(d)) {
         return true;
     }
-    // Les dossiers du chemin (le nom du fichier lui-même n'est pas regardé :
-    // un fichier caché d'un dossier ordinaire reste examiné).
-    let dossiers = chemin.parent().into_iter().flat_map(Path::components);
-    for composant in dossiers {
+    for composant in dossier.components() {
         let nom = composant.as_os_str();
         if nom.as_encoded_bytes().first() == Some(&b'.') && nom != "." && nom != ".." {
             return true;
@@ -300,15 +330,12 @@ fn exclu(chemin: &Path, regles: &Regles, home: Option<&Path>) -> bool {
             return true;
         }
     }
-    if chemin.to_string_lossy().contains("/go/pkg/mod/") {
+    // `/go/pkg/mod` : le chemin contient `go`, puis `pkg`, puis `mod`.
+    let noms: Vec<_> = dossier.components().map(|c| c.as_os_str()).collect();
+    if noms.windows(3).any(|w| w == ["go", "pkg", "mod"]) {
         return true;
     }
-    if dans_donnees_snap(chemin, home) {
-        return true;
-    }
-    regles
-        .pour(chemin)
-        .is_some_and(|c| c.regle.risque != Risque::Protege)
+    dans_donnees_snap(dossier, home)
 }
 
 /// Les données d'une appli snap : `<dossier personnel>/snap/<appli>/<révision>/…`,
@@ -444,6 +471,7 @@ pub fn candidats(index: &Index, regles: &Regles) -> anyhow::Result<Vec<Vec<Copie
             taille: f.taille_apparente,
             taille_disque: f.taille_disque,
             modifie: f.modifie,
+            dossier: None,
         };
         // Les fichiers arrivent triés par taille : un nouveau groupe commence
         // quand la taille change.
@@ -468,6 +496,9 @@ pub fn candidats(index: &Index, regles: &Regles) -> anyhow::Result<Vec<Vec<Copie
 pub struct Avancement {
     pub fichiers_total: AtomicU64,
     pub fichiers_faits: AtomicU64,
+    /// Dossiers candidats (même signature dans l'index) et déjà vérifiés.
+    pub dossiers_total: AtomicU64,
+    pub dossiers_faits: AtomicU64,
     pub octets_lus: AtomicU64,
     pub groupes: AtomicU64,
     annule: AtomicBool,
@@ -649,14 +680,18 @@ pub fn choisir_garde(copies: &[Copie], preferences: &Preferences) -> (usize, Rai
 }
 
 /// S-14, juste avant de mettre une copie à la corbeille : l'exemplaire gardé
-/// existe toujours, c'est le même fichier, et son contenu est **octet par
-/// octet** identique à celui de la copie. Sinon, la copie reste en place.
+/// existe toujours, c'est le même, et son contenu est **octet par octet**
+/// identique à celui de la copie (pour un dossier : toute l'arborescence).
+/// Sinon, la copie reste en place.
 pub fn verifier_avant_corbeille(
     copie: &Path,
     identite_copie: Identite,
     garde: &ExemplaireGarde,
 ) -> Result<(), String> {
     let infos_copie = std::fs::symlink_metadata(copie).map_err(|_| "la copie n'existe plus")?;
+    if infos_copie.is_dir() {
+        return dossiers::verifier_avant_corbeille(copie, identite_copie, garde);
+    }
     let taille = infos_copie.len();
     let mut a = ouvrir_verifie(copie, identite_copie, taille)
         .map_err(|e| format!("la copie ne peut pas être relue ({e})"))?;
@@ -667,18 +702,67 @@ pub fn verifier_avant_corbeille(
     }
     let mut b = ouvrir_verifie(&garde.chemin, garde.identite, taille)
         .map_err(|e| format!("l'exemplaire gardé a changé ({e})"))?;
+    comparer(&mut a, &mut b)
+        .map_err(|_| "son contenu n'est plus identique à celui de l'exemplaire gardé".to_string())
+}
+
+/// Compare deux fichiers ouverts, octet par octet. `Err` s'ils diffèrent ou
+/// si la lecture échoue.
+fn comparer(a: &mut File, b: &mut File) -> Result<(), ()> {
     let mut tampon_a = vec![0u8; TAMPON];
     let mut tampon_b = vec![0u8; TAMPON];
     loop {
-        let lus = lire_plein(&mut a, &mut tampon_a).map_err(|e| e.to_string())?;
-        let lus_b = lire_plein(&mut b, &mut tampon_b).map_err(|e| e.to_string())?;
+        let lus = lire_plein(a, &mut tampon_a).map_err(|_| ())?;
+        let lus_b = lire_plein(b, &mut tampon_b).map_err(|_| ())?;
         if lus != lus_b || tampon_a[..lus] != tampon_b[..lus] {
-            return Err("son contenu n'est plus identique à celui de l'exemplaire gardé".into());
+            return Err(());
         }
         if lus == 0 {
             return Ok(());
         }
     }
+}
+
+/// Toute la recherche : fichiers puis dossiers identiques, du plus gros gain
+/// au plus petit. Un fichier situé dans une copie de dossier proposée n'est
+/// pas proposé à part : il part avec son dossier.
+pub fn tout_rechercher(
+    index: &Index,
+    regles: &Regles,
+    preferences: &Preferences,
+    avancement: &Avancement,
+) -> anyhow::Result<Vec<Groupe>> {
+    let candidats_dossiers = dossiers::candidats(index, regles)?;
+    avancement.dossiers_total.store(
+        candidats_dossiers.iter().map(Vec::len).sum::<usize>() as u64,
+        Ordering::Relaxed,
+    );
+    let mut groupes = rechercher(candidats(index, regles)?, preferences, avancement);
+    let groupes_dossiers = dossiers::rechercher(candidats_dossiers, preferences, avancement);
+    let partent: Vec<PathBuf> = groupes_dossiers
+        .iter()
+        .flat_map(|g| g.copies_supprimables().map(|c| c.chemin.clone()))
+        .collect();
+    for groupe in &mut groupes {
+        let garde = groupe.exemplaire_garde().chemin.clone();
+        let avant = groupe.copies.len();
+        groupe
+            .copies
+            .retain(|c| !partent.iter().any(|d| c.chemin.starts_with(d)));
+        if groupe.copies.len() != avant {
+            match groupe.copies.iter().position(|c| c.chemin == garde) {
+                Some(rang) => groupe.garde = rang,
+                None if !groupe.copies.is_empty() => {
+                    (groupe.garde, groupe.raison) = choisir_garde(&groupe.copies, preferences);
+                }
+                None => {}
+            }
+        }
+    }
+    groupes.retain(|g| g.copies.len() >= 2 && g.gain() > 0);
+    groupes.extend(groupes_dossiers);
+    groupes.sort_by_key(|g| std::cmp::Reverse(g.gain()));
+    Ok(groupes)
 }
 
 /// Remplit le tampon autant que possible (`read` peut rendre moins que demandé).
@@ -711,6 +795,7 @@ mod tests {
             taille_disque: m.blocks() * 512,
             modifie: m.mtime(),
             protegee: false,
+            dossier: None,
         }
     }
 
@@ -819,6 +904,7 @@ mod tests {
             taille_disque: 10,
             modifie,
             protegee: false,
+            dossier: None,
         }
     }
 

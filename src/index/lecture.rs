@@ -30,6 +30,20 @@ pub struct LigneDossier {
     pub inode: u64,
 }
 
+/// Un dossier candidat aux dossiers identiques (voir
+/// [`Index::dossiers_de_meme_signature`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SignatureDossier {
+    pub id: i64,
+    pub fichiers: u64,
+    pub sous_dossiers: u64,
+    pub taille_apparente: u64,
+    pub taille_disque: u64,
+    pub plus_recent: i64,
+    pub peripherique: u64,
+    pub inode: u64,
+}
+
 /// Une partition (ou un dossier) scannée.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Racine {
@@ -190,6 +204,44 @@ impl Index {
              ORDER BY taille_apparente DESC",
         )?;
         let lignes = stmt.query_map([], |r| Ok((r.get(0)?, fichier(r, 1)?)))?;
+        Ok(lignes.collect::<Result<_, _>>()?)
+    }
+
+    /// Les dossiers d'au moins `taille_min` octets dont la **signature**
+    /// (nombre de fichiers, de sous-dossiers, taille cumulés) est partagée
+    /// par un autre dossier : les candidats aux dossiers identiques (E7-4).
+    /// Du plus gros au plus petit, ceux de même signature à la suite.
+    pub fn dossiers_de_meme_signature(
+        &self,
+        taille_min: u64,
+    ) -> anyhow::Result<Vec<SignatureDossier>> {
+        let mut stmt = self.connexion.prepare(
+            "SELECT d.id, d.fichiers, d.sous_dossiers, d.taille_apparente, d.taille_disque,
+                    d.plus_recent, d.peripherique, d.inode
+             FROM dossiers d
+             JOIN (SELECT fichiers, sous_dossiers, taille_apparente FROM dossiers
+                   WHERE taille_apparente >= ?1 AND fichiers > 0 AND illisible = 0
+                   GROUP BY fichiers, sous_dossiers, taille_apparente HAVING COUNT(*) > 1) s
+               ON d.fichiers = s.fichiers AND d.sous_dossiers = s.sous_dossiers
+                  AND d.taille_apparente = s.taille_apparente
+             WHERE d.illisible = 0 AND d.parent_id IS NOT NULL
+             ORDER BY d.taille_apparente DESC, d.fichiers, d.sous_dossiers",
+        )?;
+        let taille_min = i64::try_from(taille_min).unwrap_or(i64::MAX);
+        let lignes = stmt.query_map(params![taille_min], |r| {
+            // SQLite ne stocke que des entiers signés : `positif` les relit.
+            let c = |i: usize| -> rusqlite::Result<u64> { Ok(positif(r.get(i)?)) };
+            Ok(SignatureDossier {
+                id: r.get(0)?,
+                fichiers: c(1)?,
+                sous_dossiers: c(2)?,
+                taille_apparente: c(3)?,
+                taille_disque: c(4)?,
+                plus_recent: r.get(5)?,
+                peripherique: c(6)?,
+                inode: c(7)?,
+            })
+        })?;
         Ok(lignes.collect::<Result<_, _>>()?)
     }
 
