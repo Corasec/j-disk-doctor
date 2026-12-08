@@ -11,8 +11,9 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Padding, Paragraph, Wrap};
 
 use super::app::App;
+use super::colonne;
 use super::onglet_applis::{LectureApplis, LigneApplis, SousOngletApplis};
-use super::vue_explorateur::{Case, ajuster, largeur_fiche, span_case};
+use super::vue_explorateur::{Case, largeur_fiche, span_case};
 use super::zones::{Cible, Zones};
 use crate::applis::{self, Appli, Methode, Origine};
 use crate::format;
@@ -108,7 +109,7 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
                     span_case(case, app.palette),
                     Span::raw(format!(" {fleche} ")),
                     Span::styled(
-                        ajuster(&nom, place),
+                        colonne::nom(&nom, place, app.decalage),
                         if desinstalle {
                             Style::new().dim()
                         } else {
@@ -140,9 +141,10 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
                         format!(" {} ", trace.risque.symbole()),
                         Style::new().fg(app.palette.couleur_risque(trace.risque)),
                     ),
-                    Span::raw(ajuster(
+                    Span::raw(colonne::chemin(
                         &format!("{} ({})", court(app, &trace.chemin), trace.nature),
                         place_trace,
+                        app.decalage,
                     )),
                     Span::raw(format!("{:>LARGEUR_TAILLE$}", format::taille(trace.taille))),
                 ])

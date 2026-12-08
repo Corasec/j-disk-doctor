@@ -29,6 +29,7 @@ use crate::format;
 
 /// Dessine tout l'écran : titre, onglets, contenu, barre du bas.
 pub fn dessiner(frame: &mut Frame, app: &mut App) {
+    app.preparer_defilement();
     // On découpe l'écran en quatre bandes horizontales.
     let [titre, onglets, contenu, bas] = Layout::vertical([
         Constraint::Length(1),
@@ -53,6 +54,7 @@ pub fn dessiner(frame: &mut Frame, app: &mut App) {
     }
 
     app.zones = zones;
+    app.terminer_defilement();
 }
 
 /// Dessine une ligne faite de morceaux, dont certains sont cliquables.
@@ -467,6 +469,12 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
             ],
             Fenetre::BilanDocker(_) => &[("Entrée", "fermer")],
         };
+        for (touche, description, action) in actions_defilement(app) {
+            let cible = Cible::Action(action);
+            morceaux.push((Span::styled(touche, palette.touche()), Some(cible)));
+            morceaux.push((Span::raw(format!(" {description}")), Some(cible)));
+            morceaux.push((Span::styled(" · ", Style::new().dim()), None));
+        }
         for (i, (touche, description)) in touches.iter().enumerate() {
             if i > 0 {
                 morceaux.push((Span::styled(" · ", Style::new().dim()), None));
@@ -480,7 +488,9 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
 
     // Chaque action : (touche, description, action déclenchée par un clic).
     let explorateur = app.explorateur_actif();
-    let mut actions: Vec<(&str, String, Action)> = Vec::new();
+    // Le défilement en tête : c'est sur un petit écran, où la barre est
+    // coupée, qu'il sert.
+    let mut actions: Vec<(&str, String, Action)> = actions_defilement(app);
     if explorateur {
         let mode = if app.explorateur.detaille {
             "épuré"
@@ -684,6 +694,27 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
     }
 
     ligne_cliquable(frame, zone, morceaux, zones);
+}
+
+/// Le défilement horizontal (E9-4), seulement quand il sert : `▸` s'il
+/// reste des noms coupés à droite, `◂` si l'on a déjà décalé.
+fn actions_defilement(app: &App) -> Vec<(&'static str, String, Action)> {
+    // La liste de l'écran est déjà dessinée : sa mesure est celle de cette
+    // image. Une fenêtre se dessine après la barre : on reprend aussi la
+    // mesure de l'image précédente, qui la comprend.
+    let depassement = if app.fenetre.is_some() {
+        super::colonne::depassement().max(app.depassement)
+    } else {
+        super::colonne::depassement()
+    };
+    let mut actions = Vec::new();
+    if app.decalage > 0 {
+        actions.push(("Maj+←", "◂".to_string(), Action::DefilerGauche));
+    }
+    if depassement > 0 && app.decalage <= depassement {
+        actions.push(("Maj+→", "▸ noms coupés".to_string(), Action::DefilerDroite));
+    }
+    actions
 }
 
 #[cfg(test)]

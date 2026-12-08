@@ -10,6 +10,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Clear, Paragraph, Wrap};
 
 use super::app::{App, Fenetre};
+use super::colonne;
 use super::vue::ligne_cliquable;
 use super::vue_commande;
 use super::vue_corbeille;
@@ -643,7 +644,7 @@ fn ligne_element(
     };
     let largeur_risque = risque.width();
     vec![
-        Span::raw(ajuster(&chemin, largeur_nom)),
+        Span::raw(colonne::chemin(&chemin, largeur_nom, app.decalage)),
         Span::raw(format!(
             "{:>LARGEUR_TAILLE$}  ",
             format::taille(element.taille)

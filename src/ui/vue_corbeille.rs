@@ -7,6 +7,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Wrap};
 
 use super::app::{App, VueCorbeille};
+use super::colonne;
 use super::vue::ligne_cliquable;
 use super::vue_explorateur::ajuster;
 use super::vue_panier::{abreger, bouton};
@@ -100,7 +101,7 @@ pub fn dessiner(
             };
             let texte = format!(
                 "  {}{date:<LARGEUR_DATE$}  {:>LARGEUR_TAILLE$}",
-                ajuster(&nom, largeur_nom),
+                colonne::chemin(&nom, largeur_nom, app.decalage),
                 format::taille(entree.taille)
             );
             frame.render_widget(Line::from(texte).style(style), rect);

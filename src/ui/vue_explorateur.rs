@@ -15,6 +15,7 @@ use ratatui::widgets::{Block, Padding, Paragraph, Wrap};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use super::app::App;
+use super::colonne;
 use super::explorateur::{Explorateur, Ligne, Tri};
 use super::theme::Palette;
 use super::vue::ligne_cliquable;
@@ -80,6 +81,7 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
 fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones) {
     let palette = app.palette;
     let survol = app.survol;
+    let decalage = app.decalage;
     // On emprunte deux champs différents de `app` en même temps : l'un en
     // lecture (`message`), l'autre en écriture (`explorateur`). Rust l'accepte
     // car il voit qu'ils ne se chevauchent pas.
@@ -163,6 +165,7 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
         plus_gros: ex.lignes.iter().map(Ligne::taille).max().unwrap_or(0),
         maintenant: format::maintenant(),
         palette,
+        decalage,
     };
 
     // `skip` saute les lignes défilées, `take` s'arrête au bas de l'écran.
@@ -269,6 +272,8 @@ struct Tableau {
     plus_gros: u64,
     maintenant: i64,
     palette: Palette,
+    /// Défilement horizontal des noms (E9-4).
+    decalage: usize,
 }
 
 fn cellules(
@@ -284,6 +289,7 @@ fn cellules(
         plus_gros,
         maintenant,
         palette,
+        decalage,
     } = *tableau;
     let attenue = matches!(ligne, Ligne::PetitsFichiers(_));
     let style_nom = if attenue {
@@ -308,7 +314,7 @@ fn cellules(
         span_case(case, palette),
         Span::raw(marque),
         Span::styled(
-            ajuster(&ligne.nom(), largeur_nom(largeur, detaille)),
+            colonne::nom(&ligne.nom(), largeur_nom(largeur, detaille), decalage),
             style_nom,
         ),
         Span::raw(" "),

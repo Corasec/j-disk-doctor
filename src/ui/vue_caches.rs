@@ -7,6 +7,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Padding, Paragraph, Wrap};
 
 use super::app::App;
+use super::colonne;
 use super::onglet_caches::{self, LigneCaches};
 use super::vue_explorateur::{Case, ajuster, case_pour, largeur_fiche, lignes_regle, span_case};
 use super::vue_panier::abreger;
@@ -136,7 +137,7 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
             LigneCaches::Famille { nom, taille } => {
                 let texte = format!(
                     " ▾ {}{:>LARGEUR_TAILLE$}",
-                    ajuster(nom, largeur_nom + LARGEUR_CASE - 3),
+                    colonne::nom(nom, largeur_nom + LARGEUR_CASE - 3, app.decalage),
                     format::taille(*taille)
                 );
                 frame.render_widget(Line::from(Span::styled(texte, Style::new().bold())), rect);
@@ -150,7 +151,7 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
                     Span::raw("  "),
                     span_case(case, app.palette),
                     Span::raw(" "),
-                    Span::raw(ajuster(&cache.regle.nom, largeur_nom)),
+                    Span::raw(colonne::nom(&cache.regle.nom, largeur_nom, app.decalage)),
                     Span::raw(format!(
                         "{:>LARGEUR_TAILLE$}  ",
                         format::taille(cache.taille())
@@ -225,7 +226,7 @@ fn lignes_fiche(cache: &Cache, app: &App, largeur: usize) -> Vec<Line<'static>> 
         let place = largeur.saturating_sub(taille.chars().count() + 1);
         lignes.push(Line::from(format!(
             "{} {taille}",
-            ajuster(&abreger(&emplacement.chemin, home.as_deref()), place)
+            colonne::milieu(&abreger(&emplacement.chemin, home.as_deref()), place)
         )));
         if let Some(parent) = caches::contenu_dans(&app.caches.caches, &emplacement.chemin) {
             lignes.push(Line::from(Span::styled(
