@@ -37,6 +37,7 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
     match app.dev.sous_onglet {
         SousOnglet::Projets => dessiner_liste(frame, reste, app, zones),
         SousOnglet::Outils => dessiner_outils(frame, reste, app, zones),
+        SousOnglet::Inutilises => dessiner_inutilises(frame, reste, app, zones),
     }
     if fiche.width > 0 {
         dessiner_fiche(frame, fiche, app);
@@ -47,6 +48,12 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
 fn dessiner_sous_onglets(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
     let taille_outils: u64 = app.dev.outils.iter().map(|g| g.taille()).sum();
     let taille_projets: u64 = app.dev.projets.iter().map(Projet::regenerable).sum();
+    let taille_inutilises: u64 = app
+        .dev
+        .inutilises
+        .iter()
+        .map(|&(g, v)| app.dev.outils[g].versions[v].taille_disque)
+        .sum();
     let titres = [
         (
             SousOnglet::Outils,
@@ -58,6 +65,14 @@ fn dessiner_sous_onglets(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Z
                 "Projets ({} · {} régén.)",
                 format::nombre(app.dev.projets.len() as u64),
                 format::taille(taille_projets)
+            ),
+        ),
+        (
+            SousOnglet::Inutilises,
+            format!(
+                "Inutilisés ({} · {})",
+                app.dev.inutilises.len(),
+                format::taille(taille_inutilises)
             ),
         ),
     ];
@@ -85,7 +100,6 @@ fn dessiner_sous_onglets(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Z
         });
         spans.push(Span::raw(" "));
     }
-    spans.push(Span::styled(" Inutilisés : à venir", Style::new().dim()));
     if app.dev.sous_onglet == SousOnglet::Projets {
         spans.push(Span::styled(
             format!(" · tri : {}", app.dev.tri.libelle()),
@@ -287,6 +301,11 @@ fn dessiner_fiche(frame: &mut Frame, zone: Rect, app: &App) {
             .dev
             .selection_outil()
             .map(|l| lignes_fiche_outil(app, l))
+            .unwrap_or_default(),
+        SousOnglet::Inutilises => app
+            .dev
+            .selection_inutilise()
+            .map(|(g, v)| lignes_fiche_inutilise(app, g, v))
             .unwrap_or_default(),
     };
     frame.render_widget(
@@ -693,6 +712,158 @@ fn lignes_besoins(app: &App, p: usize) -> Vec<Line<'static>> {
                 Style::new().dim(),
             ))
         });
+    }
+    lignes
+}
+
+/// Le sous-onglet Inutilisés (maquette 6c) : à plat, du plus gros au plus
+/// petit, avec la case du panier.
+fn dessiner_inutilises(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones) {
+    let [entete, corps] = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(zone);
+    if app.dev.inutilises.is_empty() {
+        frame.render_widget(
+            Paragraph::new(
+                " Rien à proposer. Une version n'apparaît ici que si aucun projet ne peut \
+                 l'utiliser, alors que son outil est demandé par d'autres projets ; jamais la \
+                 version par défaut, ni celle du système. La fiche de l'onglet Outils installés \
+                 dit pourquoi une version est gardée.",
+            )
+            .style(Style::new().dim())
+            .wrap(Wrap { trim: false }),
+            corps,
+        );
+        return;
+    }
+    const LARGEUR_OUTIL: usize = 26;
+    let largeur = usize::from(corps.width);
+    let place = largeur.saturating_sub(7 + LARGEUR_OUTIL + LARGEUR_TAILLE + 1);
+    frame.render_widget(
+        Line::from(Span::styled(
+            format!(
+                "       {:<place$}{:<LARGEUR_OUTIL$}{:>LARGEUR_TAILLE$}",
+                "Version", "Outil", "Taille"
+            ),
+            Style::new().dim(),
+        )),
+        entete,
+    );
+    let n = app.dev.inutilises.len();
+    app.dev.curseur_inutilises.hauteur = usize::from(corps.height);
+    app.dev.curseur_inutilises.assurer_visible(n);
+    for (rang, (i, &(g, v))) in app
+        .dev
+        .inutilises
+        .iter()
+        .enumerate()
+        .skip(app.dev.curseur_inutilises.defilement)
+        .take(usize::from(corps.height))
+        .enumerate()
+    {
+        let y = corps.y + u16::try_from(rang).unwrap_or(u16::MAX);
+        let rect = Rect::new(corps.x, y, corps.width, 1);
+        let groupe = &app.dev.outils[g];
+        let version = &groupe.versions[v];
+        let case = if app.panier.etat(&version.chemin) != Etat::Absent {
+            Case::Cochee
+        } else {
+            Case::Vide
+        };
+        let spans = vec![
+            Span::raw(" "),
+            span_case(case, app.palette),
+            Span::raw("   "),
+            Span::raw(ajuster(
+                &format::nom_affichable(&version.libelle),
+                place.saturating_sub(1),
+            )),
+            Span::raw(" "),
+            Span::styled(ajuster(&groupe.titre(), LARGEUR_OUTIL), Style::new().dim()),
+            Span::raw(format!(
+                "{:>LARGEUR_TAILLE$}",
+                format::taille(version.taille_disque)
+            )),
+        ];
+        let cible = Cible::Ligne(i);
+        let style = if i == app.dev.curseur_inutilises.selection {
+            app.palette.selection()
+        } else if app.survol == Some(cible) {
+            Style::new().fg(app.palette.accent())
+        } else {
+            Style::new()
+        };
+        frame.render_widget(Line::from(spans).style(style), rect);
+        zones.ajouter(rect, cible);
+        zones.ajouter(Rect::new(rect.x + 1, y, 3, 1), Cible::Case(i));
+    }
+}
+
+/// La fiche d'une version inutilisée : pourquoi elle est proposée, et
+/// comment s'en défaire (commande officielle, sinon corbeille).
+fn lignes_fiche_inutilise(app: &App, g: usize, v: usize) -> Vec<Line<'static>> {
+    let groupe = &app.dev.outils[g];
+    let version = &groupe.versions[v];
+    let home = Environnement::actuel().map(|e| e.home);
+    let mut lignes = vec![
+        Line::from(Span::styled(
+            format!(
+                "{} {}",
+                groupe.outil,
+                format::nom_affichable(&version.libelle)
+            ),
+            Style::new().bold(),
+        )),
+        Line::from(format!("par {}", groupe.gestionnaire)),
+        Line::from(format::nom_affichable(&abreger(
+            &version.chemin,
+            home.as_deref(),
+        ))),
+        Line::from(format!(
+            "{} · modifié {}",
+            format::taille(version.taille_disque),
+            super::vue_explorateur::date(version.plus_recent)
+        )),
+        Line::default(),
+    ];
+    if version.libelle.starts_with("system-images;") {
+        lignes.push(Line::from("Aucun émulateur (AVD) ne l'utilise."));
+    } else {
+        lignes.push(Line::from(
+            "Aucun projet ne peut l'utiliser. Les projets demandent :",
+        ));
+        let demandes =
+            crate::dev::inutilises::demandes_de_la_famille(&app.dev.outils, &app.dev.besoins, g, v);
+        for (p, besoin) in demandes.iter().take(6) {
+            lignes.push(Line::from(Span::styled(
+                format!(
+                    "• {} {} ({})",
+                    format::nom_affichable(&app.dev.projets[*p].nom()),
+                    besoin.texte,
+                    besoin.source.rsplit('/').next().unwrap_or_default()
+                ),
+                Style::new().dim(),
+            )));
+        }
+        if demandes.len() > 6 {
+            lignes.push(Line::from(Span::styled(
+                format!("… et {} autres", demandes.len() - 6),
+                Style::new().dim(),
+            )));
+        }
+    }
+    lignes.push(Line::default());
+    match app.preparer_desinstallation(g, v) {
+        Ok(demande) => {
+            lignes.push(Line::from("x : lancer la commande officielle"));
+            lignes.push(Line::from(Span::styled(
+                demande.texte(),
+                Style::new().fg(app.palette.accent()),
+            )));
+        }
+        Err(raison) => {
+            lignes.push(Line::from(format!(
+                "Espace : au panier, puis à la corbeille. {raison}"
+            )));
+        }
     }
     lignes
 }

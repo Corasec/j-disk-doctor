@@ -14,7 +14,7 @@ use j_disk_doctor::index::{Scan, enregistrer};
 use j_disk_doctor::regles::Environnement;
 use j_disk_doctor::scan::parcours::{Options, SEUIL_GROS_FICHIER, scanner};
 use j_disk_doctor::scan::progression::Progression;
-use j_disk_doctor::ui::{App, Config, Onglet, dessiner};
+use j_disk_doctor::ui::{App, Config, Fenetre, Onglet, dessiner};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -336,7 +336,7 @@ fn le_sous_onglet_outils_montre_les_versions_et_la_commande_officielle() {
     touche(&mut banc.app, KeyCode::Char(' '));
     assert!(banc.app.panier.is_empty());
 
-    // Tab revient à Projets, puis passe à l'onglet suivant.
+    // Tab passe à Projets, à Inutilisés, puis à l'onglet suivant.
     touche(&mut banc.app, KeyCode::Tab);
     assert_eq!(banc.app.onglet_actif, Onglet::Dev);
     let texte = rendu(&mut banc.app);
@@ -346,5 +346,103 @@ fn le_sous_onglet_outils_montre_les_versions_et_la_commande_officielle() {
     );
     assert!(texte.contains("v16.20.2 (nvm)"), "{texte}");
     touche(&mut banc.app, KeyCode::Tab);
+    assert_eq!(banc.app.onglet_actif, Onglet::Dev, "puis Inutilisés");
+    touche(&mut banc.app, KeyCode::Tab);
     assert_ne!(banc.app.onglet_actif, Onglet::Dev);
+}
+
+/// Trois Node par nvm (le site demande 16, la 18 est par défaut) : la 14
+/// est inutilisée.
+fn trois_node(h: &Path) -> bool {
+    for v in ["v14.21.3", "v16.20.2", "v18.20.5"] {
+        ecrire(&h.join(format!(".nvm/versions/node/{v}/bin/node")), "elf");
+    }
+    ecrire(&h.join(".nvm/alias/default"), "18");
+    ecrire(&h.join("site/.nvmrc"), "16");
+    true
+}
+
+/// Ouvre le sous-onglet Inutilisés.
+fn inutilises(banc: &mut Banc) {
+    touche(&mut banc.app, KeyCode::Tab);
+}
+
+#[test]
+fn seule_la_version_inutilisee_est_proposee_et_part_a_la_corbeille() {
+    // Préparer : nvm est une fonction du shell, jamais un programme du PATH.
+    let Some(mut banc) = banc(trois_node) else {
+        return;
+    };
+    inutilises(&mut banc);
+    let texte = rendu(&mut banc.app);
+    assert!(texte.contains("[Inutilisés (1 · "), "{texte}");
+    assert!(texte.contains("v14.21.3"), "{texte}");
+    assert!(
+        !texte.contains("v16.20.2"),
+        "utilisée par le site : {texte}"
+    );
+    assert!(
+        texte.contains("site 16 (.nvmrc)"),
+        "la fiche dit pourquoi : {texte}"
+    );
+
+    // Agir
+    touche(&mut banc.app, KeyCode::Char(' '));
+    banc.app.ouvrir_panier();
+    touche(&mut banc.app, KeyCode::Enter);
+    banc.app.confirmer();
+
+    // Vérifier
+    assert!(!banc.chemin(".nvm/versions/node/v14.21.3").exists());
+    assert!(banc.chemin(".nvm/versions/node/v16.20.2").exists());
+    assert!(banc.chemin(".nvm/versions/node/v18.20.5").exists());
+    assert!(banc.app.dev.inutilises.is_empty(), "elle quitte la liste");
+}
+
+#[test]
+fn une_commande_officielle_installee_est_proposee_plutot_que_la_corbeille() {
+    // Préparer : les mêmes versions posées par fnm, et un faux `fnm` dans
+    // un PATH jetable (jamais lancé ici).
+    let Some(mut banc) = banc(|h| {
+        for v in ["v14.21.3", "v16.20.2"] {
+            ecrire(
+                &h.join(format!(
+                    ".local/share/fnm/node-versions/{v}/installation/bin/node"
+                )),
+                "elf",
+            );
+        }
+        ecrire(&h.join("site/.nvmrc"), "16");
+        true
+    }) else {
+        return;
+    };
+    let bin = TempDir::new().unwrap();
+    let faux = bin.path().join("fnm");
+    fs::write(&faux, "#!/bin/sh\nexit 1\n").unwrap();
+    fs::set_permissions(&faux, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    banc.app.chemins_programmes = Some(bin.path().as_os_str().to_os_string());
+    inutilises(&mut banc);
+
+    // Agir : Espace, puis x.
+    touche(&mut banc.app, KeyCode::Char(' '));
+    let message = banc.app.message.clone().unwrap();
+    touche(&mut banc.app, KeyCode::Char('x'));
+
+    // Vérifier
+    assert!(banc.app.panier.is_empty(), "la commande passe d'abord");
+    assert!(
+        message.contains("x pour lancer « fnm uninstall v14.21.3 »"),
+        "{message}"
+    );
+    match &banc.app.fenetre {
+        Some(Fenetre::ConfirmerCommande {
+            demande,
+            confirmer_choisi,
+        }) => {
+            assert_eq!(demande.arguments, ["fnm", "uninstall", "v14.21.3"]);
+            assert!(!confirmer_choisi, "Annuler est choisi par défaut");
+        }
+        autre => panic!("pas de confirmation : {autre:?}"),
+    }
 }

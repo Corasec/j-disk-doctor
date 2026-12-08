@@ -9,6 +9,7 @@ use std::sync::mpsc::{Receiver, channel};
 
 use super::curseur::Curseur;
 use crate::dev::besoins::{self, Besoin};
+use crate::dev::inutilises;
 use crate::dev::outils::{self, Groupe};
 use crate::dev::projets::{self, EtatGit, Projet};
 use crate::index::Index;
@@ -20,6 +21,8 @@ pub enum SousOnglet {
     Outils,
     #[default]
     Projets,
+    /// Installé mais utilisé par aucun projet (E5-10).
+    Inutilises,
 }
 
 /// Une ligne du sous-onglet Outils : un outil vu par un gestionnaire, ou
@@ -94,6 +97,9 @@ pub struct OngletDev {
     /// Les groupes d'outils repliés (tous dépliés au départ).
     pub replies: HashSet<usize>,
     pub curseur_outils: Curseur,
+    /// Les versions inutilisées (groupe, version), les plus grosses d'abord.
+    pub inutilises: Vec<(usize, usize)>,
+    pub curseur_inutilises: Curseur,
     pub erreur: Option<String>,
     /// Les réponses de git, envoyées par le fil d'analyse.
     reponses: Option<Receiver<(usize, EtatGit)>>,
@@ -128,6 +134,7 @@ impl OngletDev {
                 Ok(mut groupes) => {
                     besoins::croiser(&mut groupes, &self.besoins);
                     self.outils = groupes;
+                    self.inutilises = inutilises::inutilises(&self.outils, &self.besoins);
                 }
                 Err(erreur) => {
                     self.erreur = Some(format!("Lecture de l'index impossible : {erreur:#}"));
@@ -255,6 +262,10 @@ impl OngletDev {
                 let n = self.lignes_outils().len();
                 self.curseur_outils.deplacer(delta, n);
             }
+            SousOnglet::Inutilises => {
+                let n = self.inutilises.len();
+                self.curseur_inutilises.deplacer(delta, n);
+            }
         }
     }
 
@@ -268,7 +279,18 @@ impl OngletDev {
                 let n = self.lignes_outils().len();
                 self.curseur_outils.aller(ligne, n);
             }
+            SousOnglet::Inutilises => {
+                let n = self.inutilises.len();
+                self.curseur_inutilises.aller(ligne, n);
+            }
         }
+    }
+
+    /// La version inutilisée choisie (groupe, version).
+    pub fn selection_inutilise(&self) -> Option<(usize, usize)> {
+        self.inutilises
+            .get(self.curseur_inutilises.selection)
+            .copied()
     }
 
     /// Le sous-onglet suivant (`Tab`), ou `false` après le dernier : `Tab`
@@ -279,13 +301,21 @@ impl OngletDev {
                 self.sous_onglet = SousOnglet::Projets;
                 true
             }
-            SousOnglet::Projets => false,
+            SousOnglet::Projets => {
+                self.sous_onglet = SousOnglet::Inutilises;
+                true
+            }
+            SousOnglet::Inutilises => false,
         }
     }
 
     /// Le sous-onglet précédent (`Maj+Tab`), ou `false` avant le premier.
     pub fn sous_onglet_precedent(&mut self) -> bool {
         match self.sous_onglet {
+            SousOnglet::Inutilises => {
+                self.sous_onglet = SousOnglet::Projets;
+                true
+            }
             SousOnglet::Projets => {
                 self.sous_onglet = SousOnglet::Outils;
                 true
@@ -324,12 +354,19 @@ impl OngletDev {
                 LigneOutil::Groupe(_) => None,
                 LigneOutil::Version(g, v) => Some(self.outils[g].versions[v].chemin.clone()),
             },
+            SousOnglet::Inutilises => {
+                let (g, v) = self.selection_inutilise()?;
+                Some(self.outils[g].versions[v].chemin.clone())
+            }
         }
     }
 
     /// Déplie ou replie le groupe ou le projet choisi ; la sélection revient
     /// sur lui.
     pub fn basculer_depli(&mut self) {
+        if self.sous_onglet == SousOnglet::Inutilises {
+            return;
+        }
         if self.sous_onglet == SousOnglet::Outils {
             let g = match self.selection_outil() {
                 Some(LigneOutil::Groupe(g) | LigneOutil::Version(g, _)) => g,
@@ -385,6 +422,11 @@ impl OngletDev {
         self.curseur.aller(self.curseur.selection, n);
         let n = self.lignes_outils().len();
         self.curseur_outils.aller(self.curseur_outils.selection, n);
+        // Les indices ont bougé : on recalcule la liste.
+        self.inutilises = inutilises::inutilises(&self.outils, &self.besoins);
+        let n = self.inutilises.len();
+        self.curseur_inutilises
+            .aller(self.curseur_inutilises.selection, n);
     }
 }
 
@@ -490,10 +532,13 @@ mod tests {
         // Agir / vérifier
         assert!(o.sous_onglet_suivant());
         assert_eq!(o.sous_onglet, SousOnglet::Projets);
+        assert!(o.sous_onglet_suivant());
+        assert_eq!(o.sous_onglet, SousOnglet::Inutilises);
         assert!(
             !o.sous_onglet_suivant(),
             "après le dernier : onglet suivant"
         );
+        assert!(o.sous_onglet_precedent());
         assert!(o.sous_onglet_precedent());
         assert!(
             !o.sous_onglet_precedent(),

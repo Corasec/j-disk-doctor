@@ -103,7 +103,7 @@ const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
         &[
             (
                 "Tab",
-                "sous-onglet suivant : Outils installés, Projets (puis onglet suivant)",
+                "sous-onglet suivant : Outils installés, Projets, Inutilisés (puis onglet suivant)",
             ),
             (
                 "→ Entrée",
@@ -114,6 +114,14 @@ const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
                 "un dossier, ou tous ceux du projet, au panier (jamais si le travail git n'est pas poussé)",
             ),
             ("o / O", "ouvrir le projet ou le dossier / le montrer"),
+            (
+                "Inutilisés",
+                "versions qu'aucun projet ne peut utiliser alors que l'outil est demandé ; jamais la version par défaut ni le système",
+            ),
+            (
+                "x",
+                "Inutilisés : lancer la commande officielle (nvm, sdkmanager…), sinon Espace : au panier",
+            ),
             (
                 "s",
                 "trier : plus gros régénérable, ou projets inactifs (6 mois et plus) d'abord",
