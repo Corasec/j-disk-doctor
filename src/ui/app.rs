@@ -21,6 +21,7 @@ use super::onglet_caches::{self, OngletCaches};
 use super::onglet_dev::{LigneDev, OngletDev, SousOnglet};
 use super::onglet_docker::{Lecture, OngletDocker, SousOngletDocker};
 use super::onglet_doublons::{LigneDoublons, OngletDoublons, Recherche};
+use super::reglages::Reglage;
 use super::tache_scan::TacheScan;
 use super::theme::Palette;
 use super::treemap::{self, Coloration};
@@ -38,6 +39,7 @@ use crate::index::{Index, Resume};
 use crate::journal::{self, Journal, Resultat};
 use crate::panier::admissibilite::{self, Candidat, Refus};
 use crate::panier::{Ajout, Element, Etat, ExemplaireGarde, Panier};
+use crate::preferences as prefs;
 use crate::regles::{self, Environnement, Regles};
 
 /// Nombre de lignes défilées par cran de molette.
@@ -129,6 +131,16 @@ pub struct App {
     /// De combien le plus long texte de l'écran dépassait de sa colonne, au
     /// dernier dessin.
     pub depassement: usize,
+    /// Le défilement horizontal est-il permis (réglage, E9-9) ?
+    pub defilement_horizontal: bool,
+    /// Le fichier de préférences (E9-9) ; `None` : rien n'est enregistré
+    /// (tests qui ne le demandent pas).
+    pub preferences: Option<prefs::Fichier>,
+    /// Les préférences au dernier enregistrement : un changement se voit
+    /// en les comparant à l'état actuel.
+    pub(super) preferences_vues: prefs::Preferences,
+    /// Pourquoi le dernier enregistrement a échoué.
+    pub erreur_preferences: Option<String>,
     /// Où chercher les programmes des commandes ; `None` : la variable `PATH`.
     /// Les tests y mettent un dossier jetable.
     pub chemins_programmes: Option<OsString>,
@@ -195,6 +207,10 @@ pub enum Fenetre {
         paire: usize,
         part_a: bool,
         defilement: usize,
+    },
+    /// Les réglages (E9-9), et celui qui est choisi.
+    Reglages {
+        selection: usize,
     },
 }
 
@@ -268,6 +284,10 @@ impl Default for App {
             paquets: LecturePaquets::default(),
             decalage: 0,
             decalage_vue: 0,
+            defilement_horizontal: true,
+            preferences: None,
+            preferences_vues: prefs::Preferences::default(),
+            erreur_preferences: None,
             depassement: 0,
             chemins_programmes: None,
             session_graphique: crate::ouvrir::session_graphique(),
@@ -299,6 +319,7 @@ impl App {
                     format!("Règle ignorée : {premier}")
                 });
             }
+            app.charger_preferences(prefs::chemin(&env.config));
         }
         Ok(app)
     }
@@ -827,7 +848,13 @@ impl App {
     ///
     /// `&mut self` : la méthode a le droit de modifier l'`App`. Rust garantit
     /// qu'à ce moment personne d'autre ne la lit ou ne la modifie.
+    /// Une touche, puis l'enregistrement des préférences si elle en a changé.
     pub fn gerer_touche(&mut self, touche: KeyEvent) {
+        self.traiter_touche(touche);
+        self.suivre_preferences();
+    }
+
+    fn traiter_touche(&mut self, touche: KeyEvent) {
         let ctrl = touche.modifiers.contains(KeyModifiers::CONTROL);
 
         // Défilement horizontal (E9-4), partout, fenêtres comprises.
@@ -877,6 +904,7 @@ impl App {
             KeyCode::Char('c') if ctrl => self.doit_quitter = true,
             KeyCode::Char('r') => self.lancer_scan(),
             KeyCode::Char('p') => self.ouvrir_panier(),
+            KeyCode::Char(',') => self.ouvrir_reglages(),
             KeyCode::Char('c') if self.onglet_actif == Onglet::Journal => self.ouvrir_corbeille(),
             KeyCode::Esc => self.annuler_scan(),
             KeyCode::Tab => self.ouvrir(self.onglet_actif.suivant()),
@@ -1540,6 +1568,20 @@ impl App {
                 KeyCode::Enter | KeyCode::Esc => self.fenetre = None,
                 _ => {}
             },
+            Some(Fenetre::Reglages { selection }) => match code {
+                KeyCode::Down => {
+                    *selection = (*selection + 1).min(Reglage::TOUS.len() - 1);
+                }
+                KeyCode::Up => *selection = selection.saturating_sub(1),
+                KeyCode::Home => *selection = 0,
+                KeyCode::End => *selection = Reglage::TOUS.len() - 1,
+                KeyCode::Enter | KeyCode::Char(' ') | KeyCode::Right => {
+                    let reglage = Reglage::TOUS[*selection];
+                    self.changer_reglage(reglage);
+                }
+                KeyCode::Esc | KeyCode::Char(',' | 'q') => self.fenetre = None,
+                _ => {}
+            },
             Some(Fenetre::Perdus { defilement, .. }) => match code {
                 KeyCode::Down => *defilement += 1,
                 KeyCode::Up => *defilement = defilement.saturating_sub(1),
@@ -1778,7 +1820,7 @@ impl App {
     /// Avant de dessiner : le décalage revient à zéro si la vue a changé.
     pub fn preparer_defilement(&mut self) {
         let vue = self.empreinte_vue();
-        if vue != self.decalage_vue {
+        if vue != self.decalage_vue || !self.defilement_horizontal {
             self.decalage_vue = vue;
             self.decalage = 0;
         }
@@ -1804,11 +1846,110 @@ impl App {
 
     /// `Maj+→` (vers la fin des noms) ou `Maj+←` : d'un pas.
     pub fn defiler_horizontalement(&mut self, vers_la_fin: bool) {
+        if !self.defilement_horizontal {
+            self.message = Some(
+                "Défilement horizontal désactivé : il se réactive dans les Réglages (touche « , »)."
+                    .into(),
+            );
+            return;
+        }
         self.decalage = if vers_la_fin {
             (self.decalage + super::colonne::PAS).min(self.decalage_maximum())
         } else {
             self.decalage.saturating_sub(super::colonne::PAS)
         };
+    }
+
+    // --- Préférences (E9-9) -------------------------------------------------------
+
+    /// Ouvre la fenêtre Réglages, sur le premier réglage.
+    pub fn ouvrir_reglages(&mut self) {
+        self.fenetre = Some(Fenetre::Reglages { selection: 0 });
+    }
+
+    /// Lit le fichier de préférences et applique ce qu'il contient ; un
+    /// fichier abîmé ou une valeur refusée sont signalés par un message.
+    pub fn charger_preferences(&mut self, chemin: PathBuf) {
+        let chargement = prefs::charger(&chemin);
+        self.appliquer_preferences(&chargement.preferences);
+        self.preferences_vues = chargement.preferences;
+        let message = if let Some(raison) = &chargement.fichier.abime {
+            Some(format!(
+                "Préférences illisibles ({raison}) : valeurs par défaut ; le fichier n'est pas \
+                 modifié tant qu'il n'est pas corrigé."
+            ))
+        } else {
+            chargement.avertissements.first().map(|premier| {
+                let autres = chargement.avertissements.len() - 1;
+                if autres > 0 {
+                    format!("Préférences : {premier} (+{autres} autres)")
+                } else {
+                    format!("Préférences : {premier}")
+                }
+            })
+        };
+        if let Some(message) = message {
+            // Un message des règles, déjà là, n'est pas perdu.
+            self.message = Some(match self.message.take() {
+                Some(avant) => format!("{avant} · {message}"),
+                None => message,
+            });
+        }
+        self.erreur_preferences = None;
+        self.preferences = Some(chargement.fichier);
+    }
+
+    /// Les réglages tels qu'ils sont en ce moment dans l'interface.
+    pub fn preferences_actuelles(&self) -> prefs::Preferences {
+        prefs::Preferences {
+            defilement_horizontal: self.defilement_horizontal,
+            explorateur_detaille: self.explorateur.detaille,
+            explorateur_tri: self.explorateur.tri,
+            gros_type: self.gros.type_choisi,
+            gros_seuil_taille: self.gros.seuil_taille,
+            gros_seuil_age: self.gros.seuil_age,
+            gros_tri: self.gros.tri,
+            docker_tags_gardes: self.docker.garder,
+            docker_retention_jours: self.docker.jours_cache,
+        }
+    }
+
+    fn appliquer_preferences(&mut self, p: &prefs::Preferences) {
+        self.defilement_horizontal = p.defilement_horizontal;
+        self.explorateur.detaille = p.explorateur_detaille;
+        self.explorateur.trier_par(p.explorateur_tri);
+        self.gros.type_choisi = p.gros_type;
+        self.gros.seuil_taille = p.gros_seuil_taille;
+        self.gros.seuil_age = p.gros_seuil_age;
+        self.gros.tri = p.gros_tri;
+        self.gros.filtrer();
+        self.docker.garder = p.docker_tags_gardes;
+        self.docker.jours_cache = p.docker_retention_jours;
+    }
+
+    /// Enregistre les préférences si un réglage a changé depuis la dernière
+    /// fois. Un échec est signalé une fois ; les réglages restent valables
+    /// jusqu'à la fermeture.
+    pub fn suivre_preferences(&mut self) {
+        let actuelles = self.preferences_actuelles();
+        if actuelles == self.preferences_vues {
+            return;
+        }
+        self.preferences_vues = actuelles;
+        let Some(fichier) = &mut self.preferences else {
+            return;
+        };
+        match fichier.enregistrer(&actuelles) {
+            Ok(()) => self.erreur_preferences = None,
+            Err(erreur) => {
+                if self.erreur_preferences.is_none() {
+                    self.message = Some(format!(
+                        "Réglage non enregistré : {erreur}. Il reste valable jusqu'à la fermeture."
+                    ));
+                }
+                self.erreur_preferences = Some(erreur);
+            }
+        }
     }
 
     // --- Fichiers des paquets (S-13) ---------------------------------------------
@@ -2653,7 +2794,14 @@ impl App {
     }
 
     /// Met à jour l'état selon l'action de la souris.
+    /// Un événement de souris, puis l'enregistrement des préférences si
+    /// elles ont changé.
     pub fn gerer_souris(&mut self, souris: MouseEvent) {
+        self.traiter_souris(souris);
+        self.suivre_preferences();
+    }
+
+    fn traiter_souris(&mut self, souris: MouseEvent) {
         let cible = self.zones.cible_en(souris.column, souris.row);
         let sur_contenu = matches!(
             cible,
@@ -2776,6 +2924,10 @@ impl App {
                 matches!(cible, Cible::Action(Action::FermerCompteRendu))
             }
             Some(Fenetre::Perdus { .. }) => matches!(cible, Cible::Action(Action::FermerPerdus)),
+            Some(Fenetre::Reglages { .. }) => matches!(
+                cible,
+                Cible::LigneReglage(_) | Cible::Action(Action::FermerReglages)
+            ),
         };
         if !autorisee {
             return;
@@ -2816,6 +2968,15 @@ impl App {
                 if self.applis_actif() && self.applis.sous_onglet_suivant() => {}
             Cible::Action(Action::OngletSuivant) => self.ouvrir(self.onglet_actif.suivant()),
             Cible::Action(Action::Aide) => self.ouvrir(Onglet::Aide),
+            Cible::Action(Action::OuvrirReglages) => self.ouvrir_reglages(),
+            Cible::Action(Action::FermerReglages) => self.fenetre = None,
+            // Un clic sur un réglage le choisit et passe à la valeur suivante.
+            Cible::LigneReglage(i) => {
+                if let Some(reglage) = Reglage::TOUS.get(i).copied() {
+                    self.fenetre = Some(Fenetre::Reglages { selection: i });
+                    self.changer_reglage(reglage);
+                }
+            }
             Cible::Action(Action::Quitter) => self.doit_quitter = true,
             Cible::Action(Action::DefilerGauche) => self.defiler_horizontalement(false),
             Cible::Action(Action::DefilerDroite) => self.defiler_horizontalement(true),

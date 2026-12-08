@@ -1,0 +1,416 @@
+//! Préférences retenues d'une session à l'autre (E9-9) et fenêtre
+//! Réglages. Chaque test a son dossier de configuration jetable ; aucune
+//! préférence réelle n'est lue ni écrite.
+
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+
+use j_disk_doctor::preferences;
+use j_disk_doctor::ui::explorateur::Tri;
+use j_disk_doctor::ui::onglet_docker::SousOngletDocker;
+use j_disk_doctor::ui::{Action, App, Cible, Fenetre, Onglet, dessiner};
+use ratatui::Terminal;
+use ratatui::backend::TestBackend;
+use ratatui::crossterm::event::{
+    KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
+
+fn touche(app: &mut App, code: KeyCode) {
+    app.gerer_touche(KeyEvent::new(code, KeyModifiers::NONE));
+}
+
+/// Une session de `jdd` qui lit ses préférences dans `config`.
+fn session(config: &Path) -> App {
+    let mut app = App::default();
+    app.charger_preferences(preferences::chemin(config));
+    app
+}
+
+/// `g` dans l'onglet Docker (sous-onglet Images) : un tag gardé de plus.
+/// L'onglet est ouvert sans interroger le moteur de la machine.
+fn tag_de_plus(app: &mut App) {
+    app.onglet_actif = Onglet::Docker;
+    app.docker.sous_onglet = SousOngletDocker::Images;
+    touche(app, KeyCode::Char('g'));
+}
+
+fn fichier(config: &Path) -> PathBuf {
+    preferences::chemin(config)
+}
+
+fn ecrire(config: &Path, texte: &str) {
+    let chemin = fichier(config);
+    fs::create_dir_all(chemin.parent().unwrap()).unwrap();
+    fs::write(chemin, texte).unwrap();
+}
+
+fn lire(config: &Path) -> String {
+    fs::read_to_string(fichier(config)).unwrap()
+}
+
+fn rendu(app: &mut App) -> String {
+    let mut terminal = Terminal::new(TestBackend::new(110, 30)).unwrap();
+    terminal.draw(|frame| dessiner(frame, app)).unwrap();
+    let buffer = terminal.backend().buffer();
+    (0..buffer.area.height)
+        .map(|y| {
+            (0..buffer.area.width)
+                .map(|x| buffer[(x, y)].symbol())
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn cliquer(app: &mut App, cible: Cible) {
+    let rect = app
+        .zones
+        .rect_de(cible)
+        .unwrap_or_else(|| panic!("{cible:?} absent de l'écran"));
+    app.gerer_souris(MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: rect.x,
+        row: rect.y,
+        modifiers: KeyModifiers::NONE,
+    });
+}
+
+#[test]
+fn sans_fichier_les_valeurs_par_defaut_et_rien_n_est_ecrit() {
+    // Préparer
+    let config = tempfile::tempdir().unwrap();
+
+    // Agir
+    let mut app = session(config.path());
+    touche(&mut app, KeyCode::Down);
+
+    // Vérifier
+    assert!(app.defilement_horizontal);
+    assert_eq!(app.docker.garder, 1);
+    assert_eq!(app.docker.jours_cache, 7);
+    assert_eq!(app.message, None);
+    assert!(
+        !fichier(config.path()).exists(),
+        "rien n'a changé : pas de fichier"
+    );
+}
+
+#[test]
+fn un_reglage_change_est_retrouve_a_la_session_suivante() {
+    // Préparer
+    let config = tempfile::tempdir().unwrap();
+    let mut app = session(config.path());
+
+    // Agir : fenêtre Réglages, troisième ligne (tri de l'Explorateur).
+    touche(&mut app, KeyCode::Char(','));
+    touche(&mut app, KeyCode::Down);
+    touche(&mut app, KeyCode::Down);
+    touche(&mut app, KeyCode::Enter);
+    let suivante = session(config.path());
+
+    // Vérifier
+    assert_eq!(app.explorateur.tri, Tri::Nom);
+    assert!(lire(config.path()).contains("tri = \"nom\""));
+    assert_eq!(suivante.explorateur.tri, Tri::Nom);
+    assert_eq!(suivante.message, None);
+}
+
+#[test]
+fn la_touche_d_un_onglet_enregistre_aussi() {
+    // Préparer
+    let config = tempfile::tempdir().unwrap();
+    let mut app = session(config.path());
+
+    // Agir : `g` dans l'onglet Docker.
+    tag_de_plus(&mut app);
+
+    // Vérifier
+    assert_eq!(app.docker.garder, 2);
+    assert_eq!(session(config.path()).docker.garder, 2);
+}
+
+#[test]
+fn le_fichier_ecrit_explique_ses_cles_et_porte_sa_version() {
+    // Préparer
+    let config = tempfile::tempdir().unwrap();
+    let mut app = session(config.path());
+
+    // Agir
+    touche(&mut app, KeyCode::Char(','));
+    touche(&mut app, KeyCode::Enter);
+    let texte = lire(config.path());
+
+    // Vérifier
+    assert!(
+        texte.starts_with("# Préférences de J Disk Doctor"),
+        "{texte}"
+    );
+    assert!(texte.contains("version = 1"), "{texte}");
+    assert!(
+        texte.contains("[affichage]\ndefilement_horizontal = false"),
+        "{texte}"
+    );
+    assert!(
+        texte.contains("[docker]\nretention_cache_jours = 7\ntags_gardes = 1"),
+        "{texte}"
+    );
+}
+
+#[test]
+fn un_fichier_abime_n_est_jamais_reecrit() {
+    // Préparer : un crochet oublié à la ligne 3.
+    let config = tempfile::tempdir().unwrap();
+    let abime = "version = 1\n[docker]\ntags_gardes = 3\n[explorateur\n";
+    ecrire(config.path(), abime);
+
+    // Agir
+    let mut app = session(config.path());
+    let au_lancement = app.message.clone().unwrap();
+    app.message = None;
+    tag_de_plus(&mut app);
+
+    // Vérifier : valeurs par défaut, la ligne fautive est donnée, le
+    // fichier est intact et l'échec est dit.
+    assert!(
+        au_lancement.contains("Préférences illisibles (ligne 4"),
+        "{au_lancement}"
+    );
+    assert_eq!(
+        app.docker.garder, 2,
+        "1 par défaut (le 3 du fichier abîmé n'est pas lu), puis `g`"
+    );
+    assert_eq!(lire(config.path()), abime);
+    let message = app.message.clone().unwrap();
+    assert!(message.contains("Réglage non enregistré"), "{message}");
+    assert!(message.contains("pas modifié"), "{message}");
+}
+
+#[test]
+fn une_valeur_hors_bornes_reprend_sa_valeur_par_defaut_seule() {
+    // Préparer
+    let config = tempfile::tempdir().unwrap();
+    ecrire(
+        config.path(),
+        "[docker]\ntags_gardes = 300\nretention_cache_jours = 30\n",
+    );
+
+    // Agir
+    let app = session(config.path());
+
+    // Vérifier
+    assert_eq!(app.docker.garder, 1, "300 : hors de 1 à 20");
+    assert_eq!(app.docker.jours_cache, 30, "l'autre clé est gardée");
+    let message = app.message.unwrap();
+    assert!(message.contains("docker.tags_gardes"), "{message}");
+    assert!(message.contains("1 à 20"), "{message}");
+}
+
+#[test]
+fn une_valeur_du_mauvais_type_ou_non_proposee_est_signalee() {
+    // Préparer
+    let config = tempfile::tempdir().unwrap();
+    ecrire(
+        config.path(),
+        "[explorateur]\ndetaille = \"oui\"\ntri = \"taile\"\n",
+    );
+
+    // Agir
+    let app = session(config.path());
+
+    // Vérifier
+    assert!(!app.explorateur.detaille);
+    assert_eq!(app.explorateur.tri, Tri::Taille);
+    let message = app.message.unwrap();
+    assert!(message.contains("explorateur.detaille"), "{message}");
+    assert!(message.contains("+1 autres"), "{message}");
+}
+
+#[test]
+fn une_valeur_hors_du_cycle_mais_dans_les_bornes_est_acceptee() {
+    // Préparer : 4 tags, que `g` ne propose pas.
+    let config = tempfile::tempdir().unwrap();
+    ecrire(config.path(), "[docker]\ntags_gardes = 4\n");
+    let mut app = session(config.path());
+
+    // Agir : fenêtre Réglages, ligne des tags.
+    touche(&mut app, KeyCode::Char(','));
+    let avant = app.docker.garder;
+    touche(&mut app, KeyCode::End);
+    touche(&mut app, KeyCode::Up);
+    touche(&mut app, KeyCode::Enter);
+
+    // Vérifier
+    assert_eq!(avant, 4);
+    assert_eq!(app.docker.garder, 5, "la valeur proposée suivante");
+}
+
+#[test]
+fn les_cles_inconnues_sont_signalees_puis_gardees() {
+    // Préparer : une faute de frappe et une section d'une version future.
+    let config = tempfile::tempdir().unwrap();
+    ecrire(
+        config.path(),
+        "[docker]\ntags_garde = 2\n\n[futur]\noption = true\n",
+    );
+    let mut app = session(config.path());
+    let message = app.message.clone().unwrap();
+
+    // Agir
+    tag_de_plus(&mut app);
+    let texte = lire(config.path());
+
+    // Vérifier
+    assert!(
+        message.contains("clé inconnue « docker.tags_garde »"),
+        "{message}"
+    );
+    assert!(texte.contains("tags_garde = 2"), "{texte}");
+    assert!(texte.contains("[futur]\noption = true"), "{texte}");
+}
+
+#[test]
+fn un_fichier_d_une_version_plus_recente_est_lu_quand_meme() {
+    // Préparer
+    let config = tempfile::tempdir().unwrap();
+    ecrire(config.path(), "version = 2\n[docker]\ntags_gardes = 3\n");
+
+    // Agir
+    let app = session(config.path());
+
+    // Vérifier
+    assert_eq!(app.docker.garder, 3);
+    let message = app.message.unwrap();
+    assert!(message.contains("version plus récente"), "{message}");
+}
+
+#[test]
+fn un_dossier_non_modifiable_est_signale_une_fois_et_le_reglage_reste_valable() {
+    // Préparer : le dossier de configuration est en lecture seule.
+    if rustix::process::geteuid().is_root() {
+        return; // root écrit partout : rien à vérifier.
+    }
+    let config = tempfile::tempdir().unwrap();
+    fs::set_permissions(config.path(), fs::Permissions::from_mode(0o500)).unwrap();
+    let mut app = session(config.path());
+
+    // Agir : deux changements.
+    tag_de_plus(&mut app);
+    let premier = app.message.take();
+    tag_de_plus(&mut app);
+    let second = app.message.take();
+    fs::set_permissions(config.path(), fs::Permissions::from_mode(0o700)).unwrap();
+
+    // Vérifier
+    assert!(
+        premier
+            .as_deref()
+            .unwrap_or_default()
+            .contains("Réglage non enregistré"),
+        "{premier:?}"
+    );
+    assert_eq!(second, None, "signalé une seule fois");
+    assert!(app.erreur_preferences.is_some());
+    assert_eq!(app.docker.garder, 3, "les réglages restent valables");
+}
+
+#[test]
+fn l_ecriture_garde_le_lien_symbolique_les_droits_et_ne_laisse_rien_trainer() {
+    // Préparer : le fichier est un lien vers un autre dossier (dépôt de
+    // fichiers de configuration), en 0600.
+    let config = tempfile::tempdir().unwrap();
+    let depot = tempfile::tempdir().unwrap();
+    let vrai = depot.path().join("preferences.toml");
+    fs::write(&vrai, "[docker]\ntags_gardes = 2\n").unwrap();
+    fs::set_permissions(&vrai, fs::Permissions::from_mode(0o600)).unwrap();
+    let lien = fichier(config.path());
+    fs::create_dir_all(lien.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(&vrai, &lien).unwrap();
+    let mut app = session(config.path());
+
+    // Agir
+    tag_de_plus(&mut app);
+
+    // Vérifier
+    assert!(
+        fs::symlink_metadata(&lien)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    let texte = fs::read_to_string(&vrai).unwrap();
+    assert!(texte.contains("tags_gardes = 3"), "{texte}");
+    let mode = fs::metadata(&vrai).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600);
+    let restes: Vec<_> = fs::read_dir(depot.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(restes, ["preferences.toml"], "pas de fichier provisoire");
+}
+
+#[test]
+fn la_fenetre_reglages_s_ouvre_par_la_barre_et_montre_le_fichier() {
+    // Préparer
+    let config = tempfile::tempdir().unwrap();
+    let mut app = session(config.path());
+    rendu(&mut app);
+
+    // Agir
+    cliquer(&mut app, Cible::Action(Action::OuvrirReglages));
+    let texte = rendu(&mut app);
+
+    // Vérifier
+    assert!(matches!(
+        app.fenetre,
+        Some(Fenetre::Reglages { selection: 0 })
+    ));
+    assert!(texte.contains(" Réglages "), "{texte}");
+    assert!(texte.contains("Docker · tags gardés par dépôt"), "{texte}");
+    assert!(texte.contains("‹ activé ›"), "{texte}");
+    assert!(texte.contains("preferences.toml"), "{texte}");
+    assert!(
+        texte.contains("Enregistré dès qu'un réglage change"),
+        "{texte}"
+    );
+}
+
+#[test]
+fn un_clic_sur_un_reglage_le_change_et_echap_ferme() {
+    // Préparer
+    let config = tempfile::tempdir().unwrap();
+    let mut app = session(config.path());
+    touche(&mut app, KeyCode::Char(','));
+    rendu(&mut app);
+
+    // Agir : la ligne des tags Docker (8e).
+    cliquer(&mut app, Cible::LigneReglage(7));
+    let apres_clic = app.docker.garder;
+    let texte = rendu(&mut app);
+    touche(&mut app, KeyCode::Esc);
+
+    // Vérifier
+    assert_eq!(apres_clic, 2);
+    assert!(texte.contains("‹ 2 ›"), "{texte}");
+    assert!(session(config.path()).docker.garder == 2, "enregistré");
+    assert_eq!(app.fenetre, None);
+}
+
+#[test]
+fn le_defilement_desactive_ne_decale_plus_et_le_dit() {
+    // Préparer
+    let config = tempfile::tempdir().unwrap();
+    ecrire(
+        config.path(),
+        "[affichage]\ndefilement_horizontal = false\n",
+    );
+    let mut app = session(config.path());
+
+    // Agir
+    app.gerer_touche(KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT));
+
+    // Vérifier
+    assert_eq!(app.decalage, 0);
+    let message = app.message.unwrap();
+    assert!(message.contains("Réglages"), "{message}");
+}

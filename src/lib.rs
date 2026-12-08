@@ -19,6 +19,7 @@ pub mod index;
 pub mod journal;
 pub mod ouvrir;
 pub mod panier;
+pub mod preferences;
 pub mod regles;
 pub mod risque;
 pub mod scan;

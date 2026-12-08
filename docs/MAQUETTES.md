@@ -512,6 +512,34 @@ Un onglet de référence qui rappelle les commandes et raccourcis, la légende e
 
 ---
 
+## 12. Réglages (touche `,`, E9-9, D-37)
+
+Une fenêtre par-dessus l'écran. Chaque changement est enregistré aussitôt dans le fichier de préférences.
+
+```
+┌ Réglages ────────────────────────────────────────────────────────────────────┐
+│ Affichage · défilement des noms coupés      ‹ activé ›                       │
+│ Explorateur · mode                          ‹ épuré ›                        │
+│ Explorateur · tri                           ‹ taille ›                       │
+│ Gros fichiers · type                        ‹ tous ›                         │
+│ Gros fichiers · taille minimum              ‹ tous ›                         │
+│ Gros fichiers · non modifiés depuis         ‹ tous ›                         │
+│ Gros fichiers · tri                         ‹ taille ›                       │
+│ Docker · tags gardés par dépôt              ‹ 1 ›                            │
+│ Docker · cache de construction gardé        ‹ 7 jours ›                      │
+│                                                                              │
+│ Fichier : ~/.config/j-disk-doctor/preferences.toml                           │
+│ Enregistré dès qu'un réglage change. Le fichier s'édite aussi à la main (lu  │
+│ au lancement).                                                               │
+│                                                                              │
+│ [Fermer]  Entrée ou clic : valeur suivante · Échap fermer                    │
+└──────────────────────────────────────────────────────────────────────────────┘
+```
+
+Fichier illisible : la ligne d'état devient « ⚠ Fichier illisible (ligne 4 : …) : les changements ne sont pas enregistrés tant qu'il n'est pas corrigé ».
+
+---
+
 ## Décisions prises sur les maquettes
 
 1. ~~Onglet Journal~~ → **onglet + accès depuis le panier** (décidé le 2026-12-07), et ajout d'un onglet **Aide**.

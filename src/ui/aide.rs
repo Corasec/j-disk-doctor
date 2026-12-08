@@ -21,6 +21,10 @@ const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
                 "Maj+← →",
                 "faire défiler les noms coupés (ou Maj+molette, molette horizontale) ; Maj+Début : revenir",
             ),
+            (
+                ",",
+                "réglages : retenus d'une session à l'autre (ou clic sur « réglages »)",
+            ),
             ("q, Ctrl+C", "quitter"),
         ],
     ),

@@ -444,6 +444,11 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
             ],
             Fenetre::Liberation(_) => &[("Entrée", "fermer")],
             Fenetre::Perdus { .. } => &[("↑↓ Page↑↓", "défiler"), ("Échap", "fermer")],
+            Fenetre::Reglages { .. } => &[
+                ("↑↓", "choisir"),
+                ("Entrée", "valeur suivante"),
+                ("Échap", "fermer"),
+            ],
             Fenetre::Corbeille(_) => &[
                 ("↑↓", "choisir"),
                 ("r", "restaurer"),
@@ -661,6 +666,7 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
     if !explorateur {
         actions.push(("Tab", "onglet suivant".to_string(), Action::OngletSuivant));
     }
+    actions.push((",", "réglages".to_string(), Action::OuvrirReglages));
     actions.push(("?", "aide".to_string(), Action::Aide));
     actions.push(("q", "quitter".to_string(), Action::Quitter));
 
@@ -699,6 +705,9 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
 /// Le défilement horizontal (E9-4), seulement quand il sert : `▸` s'il
 /// reste des noms coupés à droite, `◂` si l'on a déjà décalé.
 fn actions_defilement(app: &App) -> Vec<(&'static str, String, Action)> {
+    if !app.defilement_horizontal {
+        return Vec::new();
+    }
     // La liste de l'écran est déjà dessinée : sa mesure est celle de cette
     // image. Une fenêtre se dessine après la barre : on reprend aussi la
     // mesure de l'image précédente, qui la comprend.
