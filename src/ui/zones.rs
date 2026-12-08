@@ -43,6 +43,8 @@ pub enum Cible {
     /// Un sous-onglet de l'onglet Docker.
     SousOngletDocker(SousOngletDocker),
     SousOngletApplis(SousOngletApplis),
+    /// Une ligne de la fenêtre Réglages.
+    LigneReglage(usize),
 }
 
 /// Les actions déclenchables depuis la barre du bas.
@@ -51,6 +53,9 @@ pub enum Action {
     OngletSuivant,
     Aide,
     Quitter,
+    /// La fenêtre Réglages (E9-9).
+    OuvrirReglages,
+    FermerReglages,
     /// Défilement horizontal des noms coupés (E9-4).
     DefilerGauche,
     DefilerDroite,

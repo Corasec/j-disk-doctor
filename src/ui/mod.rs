@@ -22,6 +22,7 @@ pub mod onglet_caches;
 pub mod onglet_dev;
 pub mod onglet_docker;
 pub mod onglet_doublons;
+pub mod reglages;
 mod tache_scan;
 mod theme;
 pub mod treemap;

@@ -58,6 +58,17 @@ pub const TAGS_GARDES: [usize; 4] = [1, 2, 3, 5];
 /// Les durées de rétention proposées pour le cache (`j` pour changer).
 pub const RETENTIONS: [i64; 4] = [1, 7, 30, 90];
 
+/// La valeur proposée qui suit `actuelle` dans `cycle` (trié), et la
+/// première après la dernière. Une valeur hors du cycle, écrite à la main
+/// dans les préférences (4 tags), passe à la proposée suivante (5).
+fn suivant_dans<T: Copy + PartialOrd>(cycle: &[T], actuelle: T) -> T {
+    cycle
+        .iter()
+        .copied()
+        .find(|v| *v > actuelle)
+        .unwrap_or(cycle[0])
+}
+
 #[derive(Debug)]
 pub struct OngletDocker {
     pub moteur: Option<Moteur>,
@@ -245,11 +256,7 @@ impl OngletDocker {
     /// statuts sont recalculés sur l'inventaire déjà lu, sans réinterroger
     /// le moteur ; une image devenue gardée sort de la sélection.
     pub fn tags_suivants(&mut self) {
-        let i = TAGS_GARDES
-            .iter()
-            .position(|n| *n == self.garder)
-            .map_or(0, |i| (i + 1) % TAGS_GARDES.len());
-        self.garder = TAGS_GARDES[i];
+        self.garder = suivant_dans(&TAGS_GARDES, self.garder);
         if let Lecture::Prete(inventaire) = &mut self.lecture {
             docker::evaluer(
                 inventaire,
@@ -264,11 +271,7 @@ impl OngletDocker {
     /// Rétention suivante du cache (1, 7, 30, 90 jours). Un cache déjà
     /// choisi suit la nouvelle durée.
     pub fn retention_suivante(&mut self) {
-        let i = RETENTIONS
-            .iter()
-            .position(|j| *j == self.jours_cache)
-            .map_or(0, |i| (i + 1) % RETENTIONS.len());
-        self.jours_cache = RETENTIONS[i];
+        self.jours_cache = suivant_dans(&RETENTIONS, self.jours_cache);
         for c in &mut self.choisis {
             if let Choix::Cache(jours) = c {
                 *jours = self.jours_cache;
@@ -431,6 +434,17 @@ mod tests {
         }
         assert!(!o.sous_onglet_suivant(), "après le cache : onglet suivant");
         assert!(o.sous_onglet_precedent());
+    }
+
+    #[test]
+    fn une_valeur_hors_du_cycle_passe_a_la_proposee_suivante() {
+        assert_eq!(suivant_dans(&TAGS_GARDES, 4), 5);
+        assert_eq!(
+            suivant_dans(&TAGS_GARDES, 12),
+            1,
+            "après la dernière, la première"
+        );
+        assert_eq!(suivant_dans(&RETENTIONS, 14), 30);
     }
 
     #[test]
