@@ -120,8 +120,8 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 | E6-1 | Inventaire images, conteneurs, volumes, build cache avec tailles | P0 | ✅ onglet Docker, une seule commande `system df -v` (docker, sinon podman), lue dans un autre fil ; jamais les fichiers (règle protégée `/var/lib/docker`…) ; `docker/mod.rs` |
 | E6-2 | Règle « garder le dernier tag par dépôt » (tri par date, configurable) | P0 | 🔄 1 tag gardé par dépôt (★) ; le réglage du nombre reste à exposer |
 | E6-3 | Images utilisées par aucun conteneur ni aucun projet (lien avec E5-8) | P1 | ✅ images utilisées par un conteneur (même arrêté) ou citées par un projet (`FROM` des Dockerfile, `image:` des fichiers compose) gardées, avec la raison |
-| E6-4 | Conteneurs arrêtés, volumes orphelins (🟠) | P1 | 🔄 listés « ▲ à vérifier », avec avertissement ; suppression : `feat/docker-nettoyage` |
-| E6-5 | Nettoyage du build cache avec rétention | P0 | 🔄 place libérée estimée pour 1, 7 (défaut), 30, 90 jours ; l'action : `feat/docker-nettoyage` |
+| E6-4 | Conteneurs arrêtés, volumes orphelins (🟠) | P1 | ✅ « ▲ à vérifier », jamais cochés d'office ; `container rm` / `volume rm` sans `--force` ; seconde confirmation nommant chaque volume avec sa taille |
+| E6-5 | Nettoyage du build cache avec rétention | P0 | ✅ `builder prune --all --filter until=…h`, rétention 1, 7 (défaut), 30, 90 jours, estimation affichée ; Docker seulement (BuildKit) |
 
 ## E7 · Doublons
 

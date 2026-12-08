@@ -330,7 +330,9 @@ Réalisé (2026-12-08) : colonnes Version, Outil, Taille, avec la case du panier
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-Réalisé (2026-12-08, lecture seule) : sous-onglets Images (groupées par dépôt, ★ gardée, gardée, proposée), Conteneurs, Volumes (▲ à vérifier pour les arrêtés et les orphelins), Build cache (bilan, et place libérée pour 1, 7, 30, 90 jours, `j` pour changer). La fiche dit pourquoi chaque élément est gardé ou proposé. `a` réinterroge le moteur. Sélection et suppression : branche suivante.
+Réalisé (2026-12-08, lecture seule) : sous-onglets Images (groupées par dépôt, ★ gardée, gardée, proposée), Conteneurs, Volumes (▲ à vérifier pour les arrêtés et les orphelins), Build cache (bilan, et place libérée pour 1, 7, 30, 90 jours, `j` pour changer). La fiche dit pourquoi chaque élément est gardé ou proposé. `a` réinterroge le moteur.
+
+Réalisé (2026-12-08, nettoyage) : cases `[ ]` / `[x]` sur ce qui est proposé seulement ; `Espace` sélectionne (sélection Docker, hors panier) ; `x` ouvre « Nettoyage Docker » avec chaque commande exacte, ce qu'on perd et le gain estimé (Annuler choisi) ; s'il y a des volumes, seconde fenêtre qui les nomme avec leur taille (Annuler de nouveau choisi). Les commandes tournent hors de l'interface, l'une après l'autre ; compte rendu (✓ / ✗ par commande, espace gagné sur la partition), journal, puis moteur réinterrogé.
 
 - Le **build cache** a une action dédiée : garder ce qui a moins de N jours (valeur réglable).
 - Les **volumes** sont toujours `▲ vérif.`, car ils peuvent contenir des données de bases de données.

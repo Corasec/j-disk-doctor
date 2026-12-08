@@ -12,7 +12,7 @@ use super::app::App;
 use super::onglet_docker::{Lecture, LigneImage, SousOngletDocker};
 use super::vue_explorateur::{ajuster, largeur_fiche};
 use super::zones::{Cible, Zones};
-use crate::docker::Inventaire;
+use crate::docker::{Choix, Inventaire};
 use crate::format;
 use crate::risque::Risque;
 
@@ -164,6 +164,18 @@ fn statut(app: &App, gardee: Option<&str>, a_verifier: bool) -> Span<'static> {
     }
 }
 
+/// La case d'une ligne : `[x]` / `[ ]` pour ce qui est proposé, rien pour
+/// ce qui est gardé (5 colonnes).
+fn case(app: &App, proposee: bool, choix: &Choix) -> Span<'static> {
+    if !proposee {
+        Span::raw("     ")
+    } else if app.docker.est_choisi(choix) {
+        Span::styled(" [x] ", Style::new().fg(app.palette.accent()).bold())
+    } else {
+        Span::raw(" [ ] ")
+    }
+}
+
 /// Dessine des lignes déjà préparées, avec sélection et zones cliquables.
 fn dessiner_lignes(
     frame: &mut Frame,
@@ -199,6 +211,7 @@ fn dessiner_lignes(
         };
         frame.render_widget(ligne.style(style), rect);
         zones.ajouter(rect, cible);
+        zones.ajouter(Rect::new(rect.x + 1, y, 3, 1), Cible::Case(i));
     }
 }
 
@@ -214,12 +227,12 @@ fn dessiner_images(
     zones: &mut Zones,
 ) {
     let largeur = usize::from(corps.width);
-    let place = largeur.saturating_sub(4 + LARGEUR_TAILLE + LARGEUR_AGE + LARGEUR_STATUT + 2);
+    let place = largeur.saturating_sub(5 + LARGEUR_TAILLE + LARGEUR_AGE + LARGEUR_STATUT + 2);
     entete(
         frame,
         zone_entete,
         format!(
-            "    {:<place$}{:>LARGEUR_TAILLE$}  {:<LARGEUR_AGE$}{:<LARGEUR_STATUT$}",
+            "     {:<place$}{:>LARGEUR_TAILLE$}  {:<LARGEUR_AGE$}{:<LARGEUR_STATUT$}",
             "Image", "Taille", "Créée", "Statut"
         ),
     );
@@ -244,7 +257,11 @@ fn dessiner_images(
                     image.tag.clone()
                 };
                 Line::from(vec![
-                    Span::raw("    "),
+                    case(
+                        app,
+                        image.gardee.is_none(),
+                        &Choix::Image(image.reference()),
+                    ),
                     Span::raw(ajuster(&nom, place)),
                     Span::raw(format!(
                         "{:>LARGEUR_TAILLE$}  ",
@@ -274,12 +291,12 @@ fn dessiner_conteneurs(
 ) {
     const LARGEUR_IMAGE: usize = 22;
     let largeur = usize::from(corps.width);
-    let place = largeur.saturating_sub(1 + LARGEUR_IMAGE + LARGEUR_TAILLE + LARGEUR_STATUT + 2);
+    let place = largeur.saturating_sub(5 + LARGEUR_IMAGE + LARGEUR_TAILLE + LARGEUR_STATUT + 2);
     entete(
         frame,
         zone_entete,
         format!(
-            " {:<place$}{:<LARGEUR_IMAGE$}{:>LARGEUR_TAILLE$}  {:<LARGEUR_STATUT$}",
+            "     {:<place$}{:<LARGEUR_IMAGE$}{:>LARGEUR_TAILLE$}  {:<LARGEUR_STATUT$}",
             "Conteneur", "Image", "Taille", "Statut"
         ),
     );
@@ -291,7 +308,7 @@ fn dessiner_conteneurs(
         .iter()
         .map(|c| {
             Line::from(vec![
-                Span::raw(" "),
+                case(app, c.gardee.is_none(), &Choix::Conteneur(c.id.clone())),
                 Span::raw(ajuster(&c.nom, place)),
                 Span::styled(ajuster(&c.image, LARGEUR_IMAGE), Style::new().dim()),
                 Span::raw(format!("{:>LARGEUR_TAILLE$}  ", format::taille(c.taille))),
@@ -320,12 +337,12 @@ fn dessiner_volumes(
     zones: &mut Zones,
 ) {
     let largeur = usize::from(corps.width);
-    let place = largeur.saturating_sub(1 + LARGEUR_TAILLE + LARGEUR_STATUT + 2);
+    let place = largeur.saturating_sub(5 + LARGEUR_TAILLE + LARGEUR_STATUT + 2);
     entete(
         frame,
         zone_entete,
         format!(
-            " {:<place$}{:>LARGEUR_TAILLE$}  {:<LARGEUR_STATUT$}",
+            "     {:<place$}{:>LARGEUR_TAILLE$}  {:<LARGEUR_STATUT$}",
             "Volume", "Taille", "Statut"
         ),
     );
@@ -337,7 +354,7 @@ fn dessiner_volumes(
         .iter()
         .map(|v| {
             Line::from(vec![
-                Span::raw(" "),
+                case(app, v.gardee.is_none(), &Choix::Volume(v.nom.clone())),
                 Span::raw(ajuster(&nom_volume(&v.nom, v.anonyme), place)),
                 Span::raw(format!("{:>LARGEUR_TAILLE$}  ", format::taille(v.taille))),
                 statut(app, v.gardee.as_deref(), true),
@@ -381,6 +398,18 @@ fn lignes_cache(app: &App) -> Vec<Line<'static>> {
             ),
             Style::new().fg(app.palette.accent()).bold(),
         )),
+        Line::from(
+            if app
+                .docker
+                .choisis
+                .iter()
+                .any(|c| matches!(c, Choix::Cache(_)))
+            {
+                " [x] sélectionné : x pour nettoyer"
+            } else {
+                " [ ] Espace pour le sélectionner"
+            },
+        ),
         Line::default(),
     ];
     for j in super::onglet_docker::RETENTIONS {

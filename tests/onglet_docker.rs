@@ -6,7 +6,11 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::time::{Duration, Instant};
 
-use j_disk_doctor::ui::{App, Onglet, dessiner};
+use j_disk_doctor::commande;
+use j_disk_doctor::docker::Choix;
+use j_disk_doctor::index::emplacement::Destination;
+use j_disk_doctor::journal::Resultat;
+use j_disk_doctor::ui::{App, Config, Fenetre, Onglet, dessiner};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -40,14 +44,23 @@ fn banc() -> (App, TempDir) {
     let programme = bin.path().join("docker");
     fs::write(
         &programme,
+        // L'inventaire est répondu ; toute autre commande est seulement notée.
         format!(
-            "#!/bin/sh\ncat '{}'\n",
-            bin.path().join("reponse.json").display()
+            "#!/bin/sh\nif [ \"$1\" = system ]; then cat '{}'; else echo \"$@\" >> '{}'; fi\n",
+            bin.path().join("reponse.json").display(),
+            bin.path().join("appels.log").display()
         ),
     )
     .unwrap();
     fs::set_permissions(&programme, fs::Permissions::from_mode(0o755)).unwrap();
-    let mut app = App::default();
+    // Le journal s'écrit dans le dossier jetable.
+    let mut app = App::avec_config(Config {
+        destination: Destination {
+            dossier: bin.path().join("donnees"),
+            proprietaire: None,
+        },
+        racine_scan: Some(bin.path().to_path_buf()),
+    });
     app.chemins_programmes = Some(bin.path().as_os_str().to_os_string());
     touche(&mut app, KeyCode::Char('6'));
     let debut = Instant::now();
@@ -80,7 +93,7 @@ fn les_images_sont_groupees_par_depot_avec_le_dernier_tag_garde() {
     let ligne = |tag: &str| {
         texte
             .lines()
-            .find(|l| l.contains(&format!("    {tag} ")))
+            .find(|l| l.contains(&format!("] {tag} ")) || l.contains(&format!("     {tag} ")))
             .unwrap()
             .to_string()
     };
@@ -127,4 +140,147 @@ fn le_cache_montre_ce_que_libere_la_retention_choisie() {
     // Tab après le dernier sous-onglet : l'onglet suivant.
     touche(&mut app, KeyCode::Tab);
     assert_ne!(app.onglet_actif, Onglet::Docker);
+}
+
+/// Les commandes reçues par le faux moteur (hors inventaire).
+fn appels(bin: &TempDir) -> String {
+    fs::read_to_string(bin.path().join("appels.log")).unwrap_or_default()
+}
+
+/// Ce que fait la boucle principale avec un nettoyage confirmé (sans
+/// terminal) : chaque commande, puis le bilan.
+fn lancer_le_lot(app: &mut App) {
+    let lot = app.lot_a_lancer.take().expect("nettoyage confirmé");
+    let bilans = lot.iter().map(commande::executer).collect();
+    app.lot_docker_termine(bilans);
+}
+
+/// Tab puis Entrée : choisir le bouton de droite et valider.
+fn valider(app: &mut App) {
+    touche(app, KeyCode::Tab);
+    touche(app, KeyCode::Enter);
+}
+
+#[test]
+fn une_image_gardee_ne_se_selectionne_pas() {
+    // Préparer : la ligne 1 est postgres:16, la plus récente.
+    let (mut app, _bin) = banc();
+    touche(&mut app, KeyCode::Down);
+
+    // Agir
+    touche(&mut app, KeyCode::Char(' '));
+
+    // Vérifier
+    assert!(app.docker.choisis.is_empty());
+    assert!(app.message.clone().unwrap().contains("gardée"));
+}
+
+#[test]
+fn une_ancienne_image_est_retiree_par_la_commande_du_moteur_apres_confirmation() {
+    // Préparer : postgres:14 (ligne 3).
+    let (mut app, bin) = banc();
+    for _ in 0..3 {
+        touche(&mut app, KeyCode::Down);
+    }
+    touche(&mut app, KeyCode::Char(' '));
+    assert_eq!(app.docker.choisis, [Choix::Image("postgres:14".into())]);
+
+    // Agir : x, puis confirmer.
+    touche(&mut app, KeyCode::Char('x'));
+    let texte = rendu(&mut app);
+    valider(&mut app);
+    lancer_le_lot(&mut app);
+
+    // Vérifier
+    assert!(
+        texte.contains("$ docker image rm -- postgres:14"),
+        "{texte}"
+    );
+    assert!(texte.contains("rien ne passe par la corbeille"), "{texte}");
+    assert_eq!(appels(&bin), "image rm -- postgres:14\n");
+    assert!(app.docker.choisis.is_empty(), "sélection vidée");
+    assert!(matches!(app.fenetre, Some(Fenetre::BilanDocker(_))));
+    let entree = &app.journal[0];
+    assert_eq!(entree.action, "docker");
+    assert_eq!(
+        entree.chemin.to_string_lossy(),
+        "docker image rm -- postgres:14"
+    );
+    assert!(matches!(entree.resultat, Resultat::Fait { .. }));
+}
+
+#[test]
+fn un_volume_demande_une_seconde_confirmation_qui_le_nomme() {
+    // Préparer : le volume orphelin.
+    let (mut app, bin) = banc();
+    touche(&mut app, KeyCode::Tab);
+    touche(&mut app, KeyCode::Tab);
+    touche(&mut app, KeyCode::Down);
+    touche(&mut app, KeyCode::Char(' '));
+
+    // Agir : première confirmation, puis Entrée sur « Annuler » (choisi
+    // d'office à la seconde étape).
+    touche(&mut app, KeyCode::Char('x'));
+    valider(&mut app);
+    let seconde = rendu(&mut app);
+    touche(&mut app, KeyCode::Enter);
+
+    // Vérifier : rien n'est lancé.
+    assert!(
+        seconde.contains("Supprimer définitivement 1 volume(s)"),
+        "{seconde}"
+    );
+    assert!(seconde.contains("• 0f3c9e · 73,4 Mo"), "{seconde}");
+    assert!(app.lot_a_lancer.is_none());
+    assert!(app.fenetre.is_none());
+    assert_eq!(appels(&bin), "");
+
+    // Et avec les deux confirmations : le volume part.
+    touche(&mut app, KeyCode::Char('x'));
+    valider(&mut app);
+    valider(&mut app);
+    lancer_le_lot(&mut app);
+    assert_eq!(appels(&bin), "volume rm -- 0f3c9e\n");
+}
+
+#[test]
+fn un_conteneur_en_marche_et_un_volume_monte_ne_se_selectionnent_pas() {
+    // Préparer
+    let (mut app, _bin) = banc();
+
+    // Agir : le conteneur « cache » (en marche), puis le volume monté.
+    touche(&mut app, KeyCode::Tab);
+    touche(&mut app, KeyCode::Down);
+    touche(&mut app, KeyCode::Char(' '));
+    let refus_conteneur = app.message.clone().unwrap();
+    touche(&mut app, KeyCode::Tab);
+    touche(&mut app, KeyCode::Char(' '));
+    let refus_volume = app.message.clone().unwrap();
+
+    // Vérifier
+    assert!(app.docker.choisis.is_empty());
+    assert!(refus_conteneur.contains("en marche"), "{refus_conteneur}");
+    assert!(refus_volume.contains("monté"), "{refus_volume}");
+}
+
+#[test]
+fn le_cache_se_nettoie_avec_la_retention_choisie() {
+    // Préparer : Build cache, sélectionné, puis 30 jours.
+    let (mut app, bin) = banc();
+    for _ in 0..3 {
+        touche(&mut app, KeyCode::Tab);
+    }
+    touche(&mut app, KeyCode::Char(' '));
+    touche(&mut app, KeyCode::Char('j'));
+
+    // Agir
+    touche(&mut app, KeyCode::Char('x'));
+    valider(&mut app);
+    lancer_le_lot(&mut app);
+
+    // Vérifier : la sélection a suivi la nouvelle durée.
+    assert_eq!(
+        appels(&bin),
+        "builder prune --all --force --filter until=720h\n"
+    );
 }

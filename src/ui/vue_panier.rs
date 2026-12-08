@@ -143,6 +143,40 @@ pub fn dessiner_fenetre(frame: &mut Frame, ecran: Rect, app: &App, zones: &mut Z
                 );
             }
         }
+        Some(Fenetre::ConfirmerDocker {
+            lot,
+            volumes,
+            etape_volumes,
+            confirmer_choisi,
+        }) => {
+            let hauteur = u16::try_from(11 + lot.len() * 2 + volumes.len()).unwrap_or(u16::MAX);
+            if let Some(interieur) = cadre(
+                frame,
+                centrer_fixe(ecran, 90, hauteur),
+                " Nettoyage Docker ",
+            ) {
+                vue_commande::dessiner_confirmation_docker(
+                    frame,
+                    interieur,
+                    app,
+                    lot,
+                    volumes,
+                    *etape_volumes,
+                    *confirmer_choisi,
+                    zones,
+                );
+            }
+        }
+        Some(Fenetre::BilanDocker(bilans)) => {
+            let hauteur = u16::try_from(9 + bilans.len() * 2).unwrap_or(u16::MAX);
+            if let Some(interieur) = cadre(
+                frame,
+                centrer_fixe(ecran, 90, hauteur),
+                " Compte rendu Docker ",
+            ) {
+                vue_commande::dessiner_bilan_docker(frame, interieur, app, bilans, zones);
+            }
+        }
         Some(Fenetre::BilanCommande(bilan)) => {
             if let Some(interieur) = cadre(frame, centrer_fixe(ecran, 80, 13), " Compte rendu ") {
                 vue_commande::dessiner_bilan(frame, interieur, app, bilan, zones);

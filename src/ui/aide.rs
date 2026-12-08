@@ -136,6 +136,14 @@ const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
                 "sous-onglet suivant : Images, Conteneurs, Volumes, Build cache",
             ),
             (
+                "Espace",
+                "sélectionner une ligne proposée (un dépôt : toutes ses images proposées) ; hors panier",
+            ),
+            (
+                "x",
+                "nettoyer la sélection par les commandes du moteur, après confirmation (volumes : deux fois)",
+            ),
+            (
                 "a",
                 "réinterroger docker (ou podman) ; jamais de fichiers de /var/lib/docker",
             ),
