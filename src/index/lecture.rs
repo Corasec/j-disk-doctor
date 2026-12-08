@@ -28,6 +28,8 @@ pub struct LigneDossier {
     /// Identité du dossier sur le disque (numéro du système de fichiers, inode).
     pub peripherique: u64,
     pub inode: u64,
+    /// Fichiers repères présents dans le dossier (`dev::reperes`).
+    pub reperes: crate::dev::reperes::Reperes,
 }
 
 /// Un dossier candidat aux dossiers identiques (voir
@@ -69,7 +71,7 @@ pub struct Resume {
 
 const COLONNES_DOSSIER: &str = "id, nom, fichiers, sous_dossiers, taille_apparente, taille_disque,
      petits_fichiers, petits_taille_apparente, petits_taille_disque, plus_recent, illisible,
-     peripherique, inode";
+     peripherique, inode, reperes";
 
 impl Index {
     /// Ouvre un index existant, en lecture seule.
@@ -337,6 +339,7 @@ fn ligne_dossier(r: &Row, debut: usize) -> rusqlite::Result<LigneDossier> {
         illisible: r.get(debut + 10)?,
         peripherique: c(11)?,
         inode: c(12)?,
+        reperes: crate::dev::reperes::Reperes(c(13)?),
     })
 }
 
