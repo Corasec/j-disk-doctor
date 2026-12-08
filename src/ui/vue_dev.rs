@@ -342,6 +342,7 @@ pub(super) fn lignes_fiche(app: &App, p: usize) -> Vec<Line<'static>> {
             });
         }
     }
+    lignes.extend(lignes_besoins(app, p));
     if app.dev.inactif(p, format::maintenant()) && !projet.regenerables.is_empty() {
         lignes.push(Line::from(Span::styled(
             "Inactif depuis plus de 6 mois : ses dossiers régénérables sont de bons candidats.",
@@ -394,6 +395,7 @@ pub(super) fn lignes_fiche(app: &App, p: usize) -> Vec<Line<'static>> {
 }
 
 const LARGEUR_AGE: usize = 9;
+const LARGEUR_PROJETS: usize = 7;
 
 /// Le sous-onglet Outils installés (maquette 6a) : chaque outil vu par son
 /// gestionnaire, puis ses versions.
@@ -412,12 +414,12 @@ fn dessiner_outils(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zon
         return;
     }
     let largeur = usize::from(corps.width);
-    let place = largeur.saturating_sub(5 + LARGEUR_TAILLE + LARGEUR_AGE + 2);
+    let place = largeur.saturating_sub(5 + LARGEUR_TAILLE + LARGEUR_AGE + LARGEUR_PROJETS + 2);
     frame.render_widget(
         Line::from(Span::styled(
             format!(
-                "     {:<place$}{:>LARGEUR_TAILLE$}  {:<LARGEUR_AGE$}",
-                "Outil / version", "Taille", "Modifié"
+                "     {:<place$}{:>LARGEUR_TAILLE$}  {:<LARGEUR_AGE$}{:>LARGEUR_PROJETS$}",
+                "Outil / version", "Taille", "Modifié", "Projets"
             ),
             Style::new().dim(),
         )),
@@ -482,6 +484,14 @@ fn dessiner_outils(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zon
                         ),
                         Style::new().dim(),
                     ),
+                    // Combien de projets elle peut servir (E5-9).
+                    match version.utilisateurs.len() {
+                        0 => Span::styled(
+                            format!("{:>LARGEUR_PROJETS$}", "aucun"),
+                            Style::new().dim(),
+                        ),
+                        n => Span::raw(format!("{n:>LARGEUR_PROJETS$}")),
+                    },
                 ]
             }
         };
@@ -580,9 +590,109 @@ pub(super) fn lignes_fiche_outil(app: &App, ligne: LigneOutil) -> Vec<Line<'stat
         )));
     }
     lignes.push(Line::default());
-    lignes.push(Line::from(Span::styled(
-        "Quels projets l'utilisent : bientôt (E5-8, E5-9).",
-        Style::new().dim(),
-    )));
+    lignes.extend(lignes_utilisateurs(app, groupe, version));
+    lignes
+}
+
+/// Les projets qu'une version peut servir, avec ce qu'ils demandent et où.
+fn lignes_utilisateurs(
+    app: &App,
+    groupe: &crate::dev::outils::Groupe,
+    version: &crate::dev::outils::Installe,
+) -> Vec<Line<'static>> {
+    let maintenant = format::maintenant();
+    if version.utilisateurs.is_empty() {
+        let mut lignes = vec![Line::from("Aucun projet ne la demande.")];
+        if version.defaut {
+            lignes.push(Line::from(Span::styled(
+                "C'est la version par défaut : celle des projets qui ne précisent rien.",
+                Style::new().dim(),
+            )));
+        }
+        return lignes;
+    }
+    let mut lignes = vec![Line::from(format!(
+        "Utilisée par {} projet(s) :",
+        version.utilisateurs.len()
+    ))];
+    for &p in &version.utilisateurs {
+        let projet = &app.dev.projets[p];
+        let demandes: Vec<String> = app.dev.besoins[p]
+            .iter()
+            .filter(|b| b.satisfait_par(groupe, version))
+            .map(|b| format!("{} dans {}", b.texte, b.source))
+            .collect();
+        lignes.push(Line::from(format!(
+            "• {} ({})",
+            format::nom_affichable(&projet.nom()),
+            format::age_court(app.dev.activite(p), maintenant)
+        )));
+        if !demandes.is_empty() {
+            lignes.push(Line::from(Span::styled(
+                format!("  {}", demandes.join(", ")),
+                Style::new().dim(),
+            )));
+        }
+    }
+    lignes
+}
+
+/// Les outils que demande un projet, et la version installée qui y répond
+/// (ou ⚠ si aucune).
+fn lignes_besoins(app: &App, p: usize) -> Vec<Line<'static>> {
+    let besoins = &app.dev.besoins[p];
+    if besoins.is_empty() {
+        return Vec::new();
+    }
+    let attention = Style::new().fg(app.palette.couleur_risque(Risque::AVerifier));
+    let mut lignes = vec![
+        Line::default(),
+        Line::from(Span::styled("Outils demandés :", Style::new().bold())),
+    ];
+    for besoin in besoins {
+        let installees: Vec<String> = app
+            .dev
+            .outils
+            .iter()
+            .flat_map(|g| {
+                g.versions
+                    .iter()
+                    .filter(|v| besoin.satisfait_par(g, v))
+                    .map(|v| {
+                        format!(
+                            "{} ({})",
+                            format::nom_affichable(&v.libelle),
+                            g.gestionnaire
+                        )
+                    })
+            })
+            .collect();
+        // `platforms;android-34` se suffit ; sinon « Node 16 ».
+        let quoi = if besoin.outil == "Android SDK" {
+            besoin.texte.clone()
+        } else {
+            format!("{} {}", besoin.outil, besoin.texte)
+        };
+        // La source en court : le fichier, et son dossier s'il y en a un
+        // (`app/build.gradle`, pas `gradle/wrapper/…`).
+        let source = besoin
+            .source
+            .rsplit('/')
+            .next()
+            .filter(|_| besoin.source.matches('/').count() > 1)
+            .unwrap_or(&besoin.source);
+        lignes.push(Line::from(vec![
+            Span::raw(format::nom_affichable(&quoi)),
+            Span::styled(format!(" ({source})"), Style::new().dim()),
+        ]));
+        lignes.push(if installees.is_empty() {
+            Line::from(Span::styled("  ⚠ pas installé (ou pas repéré)", attention))
+        } else {
+            Line::from(Span::styled(
+                format!("  → {}", installees.join(", ")),
+                Style::new().dim(),
+            ))
+        });
+    }
     lignes
 }

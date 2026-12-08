@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, channel};
 
 use super::curseur::Curseur;
+use crate::dev::besoins::{self, Besoin};
 use crate::dev::outils::{self, Groupe};
 use crate::dev::projets::{self, EtatGit, Projet};
 use crate::index::Index;
@@ -86,8 +87,10 @@ pub struct OngletDev {
     pub tri: Tri,
     pub curseur: Curseur,
     pub sous_onglet: SousOnglet,
-    /// Les outils installés (E5-3 à E5-7).
+    /// Les outils installés (E5-3 à E5-7), croisés avec les besoins.
     pub outils: Vec<Groupe>,
+    /// Ce que demande chaque projet (E5-8), même ordre que `projets`.
+    pub besoins: Vec<Vec<Besoin>>,
     /// Les groupes d'outils repliés (tous dépliés au départ).
     pub replies: HashSet<usize>,
     pub curseur_outils: Curseur,
@@ -113,10 +116,19 @@ impl OngletDev {
                 return;
             }
         }
+        // Les besoins : un projet illisible n'en a simplement aucun.
+        self.besoins = self
+            .projets
+            .iter()
+            .map(|p| besoins::besoins(index, p).unwrap_or_default())
+            .collect();
         if let Some(env) = env {
             let android = outils::racines_android(env, |v| std::env::var(v).ok());
             match outils::inventorier(index, env, &android, &self.projets) {
-                Ok(groupes) => self.outils = groupes,
+                Ok(mut groupes) => {
+                    besoins::croiser(&mut groupes, &self.besoins);
+                    self.outils = groupes;
+                }
                 Err(erreur) => {
                     self.erreur = Some(format!("Lecture de l'index impossible : {erreur:#}"));
                 }
