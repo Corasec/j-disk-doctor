@@ -13,6 +13,7 @@
 //! - un **point de montage n'est jamais franchi** : on le note et on s'arrête ;
 //! - un fichier à plusieurs noms (**lien physique**) n'est compté qu'une fois.
 
+use super::exclusions::Exclusions;
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::fs::{self, Metadata};
@@ -41,6 +42,8 @@ pub struct Options {
     pub seuil_gros_fichier: u64,
     /// Points de montage où le parcours doit s'arrêter.
     pub points_de_montage: HashSet<PathBuf>,
+    /// Dossiers à ne pas parcourir (E1-9).
+    pub exclusions: Exclusions,
 }
 
 impl Default for Options {
@@ -48,6 +51,7 @@ impl Default for Options {
         Self {
             seuil_gros_fichier: SEUIL_GROS_FICHIER,
             points_de_montage: HashSet::new(),
+            exclusions: Exclusions::default(),
         }
     }
 }
@@ -67,6 +71,8 @@ pub struct Rapport {
     pub illisibles: Vec<Illisible>,
     /// Points de montage rencontrés et non franchis.
     pub montages_croises: Vec<PathBuf>,
+    /// Dossiers exclus rencontrés, donc non parcourus (E1-9).
+    pub exclus: Vec<PathBuf>,
     /// Le parcours a été arrêté avant la fin : les totaux sont incomplets.
     pub interrompu: bool,
 }
@@ -79,6 +85,7 @@ struct Contexte<'a> {
     deja_comptes: Mutex<HashSet<(u64, u64)>>,
     illisibles: Mutex<Vec<Illisible>>,
     montages_croises: Mutex<Vec<PathBuf>>,
+    exclus: Mutex<Vec<PathBuf>>,
 }
 
 /// Parcourt `racine` et tout ce qu'elle contient.
@@ -99,6 +106,7 @@ pub fn scanner(racine: &Path, options: &Options, progression: &Progression) -> i
         deja_comptes: Mutex::new(HashSet::new()),
         illisibles: Mutex::new(Vec::new()),
         montages_croises: Mutex::new(Vec::new()),
+        exclus: Mutex::new(Vec::new()),
     };
 
     let pool = rayon::ThreadPoolBuilder::new()
@@ -119,14 +127,17 @@ pub fn scanner(racine: &Path, options: &Options, progression: &Progression) -> i
         .montages_croises
         .into_inner()
         .unwrap_or_else(|e| e.into_inner());
+    let mut exclus = ctx.exclus.into_inner().unwrap_or_else(|e| e.into_inner());
     illisibles.sort_by(|a, b| a.chemin.cmp(&b.chemin));
     montages_croises.sort();
+    exclus.sort();
 
     Ok(Rapport {
         chemin: racine.to_path_buf(),
         racine: racine_scannee,
         illisibles,
         montages_croises,
+        exclus,
         interrompu: progression.est_annule(),
     })
 }
@@ -167,6 +178,8 @@ fn scanner_dossier(chemin: &Path, nom: OsString, meta: &Metadata, ctx: &Contexte
     };
 
     let mut a_explorer: Vec<(PathBuf, OsString, Metadata)> = Vec::new();
+    // Les sous-dossiers exclus : notés, mais leur contenu n'est pas lu.
+    let mut exclus: Vec<Dossier> = Vec::new();
 
     for entree in lecture {
         let entree = match entree {
@@ -191,6 +204,20 @@ fn scanner_dossier(chemin: &Path, nom: OsString, meta: &Metadata, ctx: &Contexte
             let chemin_enfant = entree.path();
             if ctx.options.points_de_montage.contains(&chemin_enfant) {
                 ctx.noter_montage(chemin_enfant);
+            } else if ctx.options.exclusions.exclut(&chemin_enfant) {
+                exclus.push(Dossier {
+                    nom: entree.file_name(),
+                    peripherique: meta.dev(),
+                    inode: meta.ino(),
+                    plus_recent: meta.mtime(),
+                    totaux: Totaux {
+                        taille_disque: taille_sur_disque(&meta),
+                        ..Totaux::default()
+                    },
+                    exclu: true,
+                    ..Dossier::default()
+                });
+                ctx.noter_exclu(chemin_enfant);
             } else {
                 a_explorer.push((chemin_enfant, entree.file_name(), meta));
             }
@@ -204,10 +231,11 @@ fn scanner_dossier(chemin: &Path, nom: OsString, meta: &Metadata, ctx: &Contexte
 
     // Les sous-dossiers, en parallèle. `into_par_iter` est la version
     // parallèle de `into_iter` : rayon distribue les éléments aux cœurs libres.
-    let sous_dossiers: Vec<Dossier> = a_explorer
+    let mut sous_dossiers: Vec<Dossier> = a_explorer
         .into_par_iter()
         .map(|(chemin_enfant, nom, meta)| scanner_dossier(&chemin_enfant, nom, &meta, ctx))
         .collect();
+    sous_dossiers.append(&mut exclus);
 
     for sous in &sous_dossiers {
         dossier.totaux += sous.totaux;
@@ -290,6 +318,13 @@ impl Contexte<'_> {
                 chemin: chemin.to_path_buf(),
                 raison,
             });
+    }
+
+    fn noter_exclu(&self, chemin: PathBuf) {
+        self.exclus
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(chemin);
     }
 
     fn noter_montage(&self, chemin: PathBuf) {

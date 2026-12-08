@@ -7,6 +7,7 @@
 //! - `resume` : le résumé affiché à la fin de `jdd scan`.
 
 pub mod arbre;
+pub mod exclusions;
 pub mod montages;
 pub mod parcours;
 pub mod progression;
@@ -22,6 +23,9 @@ use anyhow::{Context, bail};
 
 use crate::format;
 use crate::index::{self, emplacement, emplacement::Destination};
+use crate::preferences;
+use crate::regles::Environnement;
+use exclusions::Exclusions;
 use montages::Selection;
 use parcours::{Options, Rapport};
 use progression::Progression;
@@ -35,9 +39,28 @@ pub struct Plan {
     pub selection: Option<Selection>,
     /// Tous les points de montage, où le parcours s'arrête.
     pub points_de_montage: HashSet<PathBuf>,
+    /// Les dossiers à ne pas parcourir (E1-9).
+    pub exclusions: Exclusions,
+    /// Les partitions entières écartées parce qu'exclues.
+    pub racines_exclues: Vec<PathBuf>,
 }
 
 impl Plan {
+    /// Applique les exclusions de l'utilisateur. Dans un scan complet, une
+    /// partition exclue (ou dans un dossier exclu) n'est pas parcourue du
+    /// tout ; un dossier demandé explicitement (`jdd scan <dossier>`) l'est,
+    /// mais ses sous-dossiers exclus sont sautés.
+    pub fn avec_exclusions(mut self, exclusions: Exclusions) -> Self {
+        if self.est_complet() {
+            let (exclues, gardees): (Vec<PathBuf>, Vec<PathBuf>) =
+                self.racines.into_iter().partition(|r| exclusions.couvre(r));
+            self.racines = gardees;
+            self.racines_exclues = exclues;
+        }
+        self.exclusions = exclusions;
+        self
+    }
+
     /// Un scan complet du disque (par opposition au scan d'un seul dossier).
     pub fn est_complet(&self) -> bool {
         self.selection.is_some()
@@ -76,6 +99,8 @@ pub fn planifier(chemin: Option<&Path>) -> anyhow::Result<Plan> {
                 racines: vec![racine],
                 selection: None,
                 points_de_montage,
+                exclusions: Exclusions::default(),
+                racines_exclues: Vec::new(),
             }
         }
         None => {
@@ -93,6 +118,8 @@ pub fn planifier(chemin: Option<&Path>) -> anyhow::Result<Plan> {
                 racines,
                 selection: Some(selection),
                 points_de_montage,
+                exclusions: Exclusions::default(),
+                racines_exclues: Vec::new(),
             }
         }
     };
@@ -111,6 +138,7 @@ pub fn executer(plan: &Plan, progression: &Progression) -> anyhow::Result<Vec<Ra
                 .filter(|p| p.as_path() != racine.as_path())
                 .cloned()
                 .collect(),
+            exclusions: plan.exclusions.clone(),
             ..Options::default()
         };
         let rapport = parcours::scanner(racine, &options, progression)
@@ -163,7 +191,14 @@ pub fn enregistrer_index(
 /// `jdd scan` : scan sans interface, résumé, puis index (scan complet seulement).
 pub fn lancer(chemin: Option<PathBuf>, privilegie: bool) -> anyhow::Result<()> {
     verifier_droits(privilegie, rustix::process::geteuid().is_root())?;
-    let plan = planifier(chemin.as_deref())?;
+    let (exclusions, refus) = exclusions_utilisateur(privilegie);
+    for refus in &refus {
+        eprintln!("Préférences : {refus}");
+    }
+    let plan = planifier(chemin.as_deref())?.avec_exclusions(exclusions);
+    for racine in &plan.racines_exclues {
+        println!("Partition exclue (Réglages) : {}", racine.display());
+    }
 
     let progression = Progression::default();
     let debut = Instant::now();
@@ -206,6 +241,33 @@ pub fn lancer(chemin: Option<PathBuf>, privilegie: bool) -> anyhow::Result<()> {
         );
     }
     Ok(())
+}
+
+/// Les exclusions des préférences de l'utilisateur, et ce qui en est
+/// refusé. En scan privilégié, celles de l'utilisateur **d'origine** :
+/// root n'a pas de préférences à lui. Sa variable `XDG_CONFIG_HOME` n'étant
+/// pas connue sous root, on lit `~/.config`.
+fn exclusions_utilisateur(privilegie: bool) -> (Exclusions, Vec<String>) {
+    let env = if privilegie {
+        emplacement::dossier_personnel_d_origine()
+            .ok()
+            .map(|home| Environnement::depuis(&home, |_| None))
+    } else {
+        Environnement::actuel()
+    };
+    let Some(env) = env else {
+        return (Exclusions::default(), Vec::new());
+    };
+    let chargement = preferences::charger(&preferences::chemin(&env.config));
+    let mut refus = chargement.avertissements;
+    if let Some(raison) = chargement.fichier.abime {
+        refus.push(format!(
+            "fichier illisible ({raison}) : aucune exclusion appliquée"
+        ));
+    }
+    let exclusions = Exclusions::depuis(&chargement.preferences.exclusions, &env);
+    refus.extend(exclusions.refusees.iter().cloned());
+    (exclusions, refus)
 }
 
 /// Le mode privilégié exige root, et root exige le mode privilégié : l'intention

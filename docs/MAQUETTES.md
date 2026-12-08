@@ -528,6 +528,10 @@ Une fenêtre par-dessus l'écran. Chaque changement est enregistré aussitôt da
 │ Docker · tags gardés par dépôt              ‹ 1 ›                            │
 │ Docker · cache de construction gardé        ‹ 7 jours ›                      │
 │                                                                              │
+│ Exclusions des scans · dossiers jamais parcourus (e sur un dossier de l'Exp… │
+│   ~/Archives                                                             [✕] │
+│   /mnt/sauvegardes                                                       [✕] │
+│                                                                              │
 │ Fichier : ~/.config/j-disk-doctor/preferences.toml                           │
 │ Enregistré dès qu'un réglage change. Le fichier s'édite aussi à la main (lu  │
 │ au lancement).                                                               │
@@ -535,6 +539,16 @@ Une fenêtre par-dessus l'écran. Chaque changement est enregistré aussitôt da
 │ [Fermer]  Entrée ou clic : valeur suivante · Échap fermer                    │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
+
+Les exclusions (E1-9, D-38) : `Suppr` ou un clic sur `[✕]` en retire une ; une entrée refusée (`/`, dossier personnel entier, chemin relatif) est signalée par une ligne « ⚠ ». Dans l'Explorateur, un dossier exclu reste visible, sans taille :
+
+```
+│ [ ] ▸ VMs                       1,0 Mo  ████████████████                     │
+│     ▸ Archives                       —                    ⊘ exclu            │
+│ [ ] ▸ photos                    8,0 Ko                    ⊘ à exclure        │
+```
+
+« ⊘ à exclure » : exclu depuis le dernier scan (le contenu disparaîtra au prochain) ; « ⊘ à scanner » : n'est plus exclu.
 
 Fichier illisible : la ligne d'état devient « ⚠ Fichier illisible (ligne 4 : …) : les changements ne sont pas enregistrés tant qu'il n'est pas corrigé ».
 

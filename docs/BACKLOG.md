@@ -43,7 +43,7 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 | E1-6 | Liens physiques comptés une seule fois ; liens symboliques non suivis | P0 | ✅ |
 | E1-7 | Rescan incrémental (seulement ce qui a changé) | P1 | ⬜ |
 | E1-8 | Historique des scans + graphique d'évolution de l'espace | P1 | ⬜ |
-| E1-9 | Exclusions configurables | P1 | ⬜ |
+| E1-9 | Exclusions configurables | P1 | ✅ D-38 : dossiers jamais parcourus (`[scan] exclusions` des préférences, chemins des règles avec `*`), `e` dans l'Explorateur et la Treemap, liste dans la fenêtre Réglages, « ⊘ exclu » sans taille, appliquées par les trois scans ; index v4 |
 | E1-10 | Avertir que `atime` est peu fiable (montage `relatime`) | P1 | ⬜ |
 
 ## E2 · Explorateur et gros fichiers

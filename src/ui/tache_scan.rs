@@ -20,6 +20,8 @@ pub struct Bilan {
     pub duree: Duration,
     pub total: Totaux,
     pub illisibles: usize,
+    /// Dossiers exclus par l'utilisateur, partitions entières comprises.
+    pub exclus: usize,
     /// Le scan a été annulé : l'index précédent est conservé.
     pub interrompu: bool,
     /// L'index écrit, si le scan est allé au bout.
@@ -120,6 +122,7 @@ pub fn executer(
         duree,
         total,
         illisibles: rapports.iter().map(|r| r.illisibles.len()).sum(),
+        exclus: rapports.iter().map(|r| r.exclus.len()).sum::<usize>() + plan.racines_exclues.len(),
         interrompu,
         index,
     })

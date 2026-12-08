@@ -100,6 +100,14 @@ impl Ligne {
         }
     }
 
+    /// Le dossier a été exclu du scan (E1-9) : son contenu n'a pas été lu.
+    pub fn est_exclu(&self) -> bool {
+        match self {
+            Ligne::Partition { dossier, .. } | Ligne::Dossier(dossier) => dossier.exclu,
+            _ => false,
+        }
+    }
+
     /// Le dossier n'a pas pu être lu entièrement (droits insuffisants).
     pub fn est_illisible(&self) -> bool {
         match self {
@@ -263,6 +271,11 @@ impl Explorateur {
 
     /// Ce que cette ligne proposerait au panier.
     pub fn candidat(&self, ligne: &Ligne) -> Option<Candidat> {
+        // Un dossier exclu : son contenu est inconnu, il ne peut pas aller
+        // au panier.
+        if ligne.est_exclu() {
+            return None;
+        }
         let id_dossier = match ligne {
             Ligne::Partition { dossier, .. } | Ligne::Dossier(dossier) => Some(dossier.id),
             Ligne::Fichier(_) | Ligne::PetitsFichiers(_) => None,
@@ -513,6 +526,7 @@ mod tests {
             peripherique: 0,
             inode: 0,
             reperes: Default::default(),
+            exclu: false,
         })
     }
 

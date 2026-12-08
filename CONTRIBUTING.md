@@ -93,6 +93,7 @@ src/
 ├── risque.rs      niveaux de risque (● régén., ▲ vérif., ■ protégé), sans dépendance à l'interface
 ├── format.rs      tailles, nombres et durées à la française
 ├── ouvrir.rs      ouvrir un fichier ou montrer son dossier (xdg-open, gio, D-Bus FileManager1), S-16
+├── preferences.rs préférences retenues d'une session à l'autre (preferences.toml, D-37), exclusions comprises
 ├── doublons/      doublons : entonnoir taille → identité → empreintes, exemplaire gardé, vérification S-14 ; dossiers.rs : dossiers identiques (E7-4)
 ├── commande.rs    commande officielle d'une règle : vérification, lancement sans shell, espace gagné
 ├── types.rs       nature d'un fichier d'après son extension (vidéo, archive, image disque…)
@@ -118,6 +119,7 @@ src/
 │   └── integrees/     règles fournies (protege, navigateurs, dev, android, systeme, bureau en dernier : à égalité la première gagne), intégrées au binaire
 ├── scan/          scanner du disque
 │   ├── montages.rs    table des montages : quelles partitions scanner (D-20)
+│   ├── exclusions.rs  dossiers jamais parcourus, choisis par l'utilisateur (E1-9, D-38)
 │   ├── parcours.rs    parcours parallèle, lecture seule (D-19)
 │   ├── arbre.rs       résultat en mémoire : dossiers, totaux, gros fichiers
 │   ├── progression.rs compteurs partagés pendant le scan
@@ -193,6 +195,16 @@ Les tests travaillent dans des dossiers jetables (`tempfile`) et ne lisent rien 
 
 Une tâche de code n'est terminée qu'avec ses tests.
 
+### Essai dans un vrai terminal
+
+Les tests d'interface dessinent l'écran en mémoire. Pour voir l'application telle qu'elle tourne vraiment (touches, rafraîchissement, messages), `scripts/essai-terminal.sh` la lance dans `tmux`, lui envoie des touches et vérifie l'écran à chaque étape :
+
+```bash
+cargo build --release && scripts/essai-terminal.sh
+```
+
+Il ne touche à rien de la machine : environnement vide (`env -i`), `HOME` et dossiers XDG dans un dossier jetable supprimé à la fin (même en cas d'échec), dossier personnel factice aux noms inventés, aucune exécution du panier. La variable **`JDD_RACINE_SCAN=<dossier>`**, prévue pour ces essais, fait scanner à l'interface ce seul dossier au lieu du disque. Chaque fonction d'interface nouvelle y ajoute son scénario.
+
 ### Vérifier l'exactitude du scanner
 
 Les totaux de `jdd scan` doivent être identiques à ceux de GNU `du` (version 9 ou plus) sur une partition :
@@ -222,13 +234,17 @@ Le but est une **traçabilité complète sur GitHub** : chaque branche et chaque
    - `docs/<sujet>` pour de la documentation ;
    - `chore/<sujet>` pour l'outillage ou la CI.
 3. Committer, puis **pousser la branche** : `git push -u origin <branche>`.
-4. Une fois le travail terminé et vérifié, merger dans `main` **avec un commit de merge**, puis pousser `main` :
+4. Avant de merger, vérifier :
+   - formatage, clippy et tests (§ Vérifications avant chaque commit) ;
+   - **systématiquement, quand c'est possible, la nouvelle fonction dans un vrai terminal** : ajouter son scénario à `scripts/essai-terminal.sh` et le lancer (§ Essai dans un vrai terminal) ;
+   - la CI de la branche, verte (`gh run list`, voir § Prérequis).
+5. Une fois le travail terminé et vérifié, merger dans `main` **avec un commit de merge**, puis pousser `main` :
    ```bash
    git switch main
    git merge --no-ff <branche>
    git push origin main
    ```
-5. Passer à la tâche suivante seulement après ce merge.
+6. Passer à la tâche suivante seulement après ce merge.
 
 Messages de commit : en français, préfixés comme les branches (`feat:`, `fix:`, `docs:`, `chore:`), avec une première ligne courte qui dit ce qui change.
 

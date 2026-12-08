@@ -72,6 +72,9 @@ pub struct Dossier {
     pub plus_recent: i64,
     /// Le contenu n'a pas pu être lu (droits insuffisants).
     pub illisible: bool,
+    /// Exclu des scans par l'utilisateur (E1-9) : son contenu n'a pas été
+    /// parcouru ; seul le dossier lui-même est compté.
+    pub exclu: bool,
     /// Les fichiers repères situés directement dans ce dossier
     /// (`package.json`, `Cargo.toml`…, voir `dev::reperes`).
     pub reperes: crate::dev::reperes::Reperes,

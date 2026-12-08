@@ -110,14 +110,56 @@ impl App {
     }
 }
 
-/// La hauteur intérieure de la fenêtre : les réglages, puis le fichier,
-/// son état et le bouton.
-pub const HAUTEUR: u16 = Reglage::TOUS.len() as u16 + 6;
+impl App {
+    /// Retire la `j`-ième exclusion (E1-9) : le dossier sera parcouru au
+    /// prochain scan.
+    pub fn retirer_exclusion(&mut self, j: usize) {
+        if j >= self.exclusions.len() {
+            return;
+        }
+        let mut liste = self.exclusions.clone();
+        let texte = liste.remove(j);
+        self.regler_exclusions(liste);
+        self.message = Some(format!(
+            "{texte} n'est plus exclu : il sera parcouru au prochain scan (r)."
+        ));
+    }
+}
+
+/// Nombre de lignes qu'on peut choisir : les réglages, puis les exclusions.
+pub fn nombre_lignes(app: &App) -> usize {
+    Reglage::TOUS.len() + app.exclusions.len()
+}
+
+/// La hauteur intérieure souhaitée : les réglages, le titre et la liste des
+/// exclusions (au moins une ligne), un avertissement éventuel, puis le
+/// fichier, son état et le bouton.
+pub fn hauteur(app: &App) -> u16 {
+    let refus = usize::from(!app.exclusions_resolues.refusees.is_empty());
+    let lignes = Reglage::TOUS.len() + 2 + app.exclusions.len().max(1) + refus + 6;
+    u16::try_from(lignes).unwrap_or(u16::MAX)
+}
 
 /// Dessine l'intérieur de la fenêtre Réglages.
 pub fn dessiner(frame: &mut Frame, zone: Rect, app: &App, selection: usize, zones: &mut Zones) {
-    let [liste, _, fichier, etat, bas] = Layout::vertical([
+    let refus = u16::from(!app.exclusions_resolues.refusees.is_empty());
+    let nombre_exclusions = u16::try_from(app.exclusions.len().max(1)).unwrap_or(u16::MAX);
+    let [
+        liste,
+        _,
+        titre,
+        exclusions,
+        avertissement,
+        _,
+        fichier,
+        etat,
+        bas,
+    ] = Layout::vertical([
         Constraint::Length(Reglage::TOUS.len() as u16),
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Max(nombre_exclusions),
+        Constraint::Length(refus),
         Constraint::Length(1),
         Constraint::Length(1),
         Constraint::Min(1),
@@ -149,6 +191,25 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &App, selection: usize, zone
         ])
         .style(style);
         frame.render_widget(ligne, rect);
+    }
+
+    dessiner_exclusions(frame, titre, exclusions, app, selection, zones);
+    if let Some(premier) = app.exclusions_resolues.refusees.first() {
+        let autres = app.exclusions_resolues.refusees.len() - 1;
+        frame.render_widget(
+            Line::from(Span::styled(
+                format!(
+                    " ⚠ {premier}{}",
+                    if autres > 0 {
+                        format!(" (+{autres} autres)")
+                    } else {
+                        String::new()
+                    }
+                ),
+                Style::new().fg(app.palette.accent()),
+            )),
+            avertissement,
+        );
     }
 
     let home = app.environnement.as_ref().map(|e| e.home.as_path());
@@ -204,7 +265,7 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &App, selection: usize, zone
             bouton(app, "Fermer", Action::FermerReglages, false),
             (
                 Span::styled(
-                    "  Entrée ou clic : valeur suivante · Échap fermer",
+                    "  Entrée ou clic : valeur suivante · Suppr : retirer une exclusion",
                     Style::new().dim(),
                 ),
                 None,
@@ -212,4 +273,74 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &App, selection: usize, zone
         ],
         zones,
     );
+}
+
+/// La partie « Exclusions » : le titre, puis une ligne par dossier exclu,
+/// avec `✕` pour le retirer. Si la liste dépasse la place, elle défile pour
+/// garder la ligne choisie visible.
+fn dessiner_exclusions(
+    frame: &mut Frame,
+    titre: Rect,
+    zone: Rect,
+    app: &App,
+    selection: usize,
+    zones: &mut Zones,
+) {
+    frame.render_widget(
+        Line::from(vec![
+            Span::styled(" Exclusions des scans", Style::new().bold()),
+            Span::styled(
+                " · dossiers jamais parcourus (e sur un dossier de l'Explorateur)",
+                Style::new().dim(),
+            ),
+        ]),
+        titre,
+    );
+    if app.exclusions.is_empty() {
+        frame.render_widget(
+            Line::from(Span::styled("   aucune", Style::new().dim())),
+            zone,
+        );
+        return;
+    }
+    let hauteur = usize::from(zone.height).max(1);
+    let choisie = selection.checked_sub(Reglage::TOUS.len());
+    let debut = choisie.map_or(0, |j| (j + 1).saturating_sub(hauteur));
+    let largeur = usize::from(zone.width).saturating_sub(8);
+    for (k, texte) in app.exclusions.iter().enumerate().skip(debut).take(hauteur) {
+        let i = Reglage::TOUS.len() + k;
+        let y = zone.y + u16::try_from(k - debut).unwrap_or(u16::MAX);
+        let rect = Rect {
+            y,
+            height: 1,
+            ..zone
+        };
+        zones.ajouter(rect, Cible::LigneReglage(i));
+        let style = if i == selection {
+            app.palette.selection()
+        } else if app.survol == Some(Cible::LigneReglage(i)) {
+            app.palette.survol()
+        } else {
+            Style::new()
+        };
+        frame.render_widget(
+            Line::from(vec![
+                Span::raw("   "),
+                Span::raw(super::colonne::milieu(texte, largeur)),
+                Span::raw(" "),
+            ])
+            .style(style),
+            rect,
+        );
+        // Le bouton ✕, ajouté après la ligne pour passer devant.
+        let x = zone.x + zone.width.saturating_sub(4);
+        let bouton = Rect {
+            x,
+            y,
+            width: 3,
+            height: 1,
+        };
+        zones.ajouter(bouton, Cible::RetirerExclusion(k));
+        frame.render_widget(Span::styled("[✕]", app.palette.touche()), bouton);
+    }
 }

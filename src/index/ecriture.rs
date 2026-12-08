@@ -238,8 +238,8 @@ fn inserer_arbre(tx: &Transaction, racine: &Dossier, prochain_id: &mut i64) -> a
     let mut stmt_dossier = tx.prepare(
         "INSERT INTO dossiers (id, parent_id, nom, fichiers, sous_dossiers, taille_apparente,
              taille_disque, petits_fichiers, petits_taille_apparente, petits_taille_disque,
-             plus_recent, illisible, peripherique, inode, reperes)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+             plus_recent, illisible, peripherique, inode, reperes, exclu)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
     )?;
     let mut stmt_fichier = tx.prepare(
         "INSERT INTO fichiers (dossier_id, nom, taille_apparente, taille_disque, modifie, accede,
@@ -271,6 +271,7 @@ fn inserer_arbre(tx: &Transaction, racine: &Dossier, prochain_id: &mut i64) -> a
             entier(dossier.peripherique),
             entier(dossier.inode),
             entier(dossier.reperes.0),
+            dossier.exclu,
         ])?;
 
         for f in &dossier.gros_fichiers {

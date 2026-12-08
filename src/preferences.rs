@@ -43,7 +43,7 @@ pub fn chemin(config: &Path) -> PathBuf {
 }
 
 /// Les réglages retenus.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Preferences {
     /// `Maj+←/→` et la molette horizontale font défiler les noms coupés (E9-4).
     pub defilement_horizontal: bool,
@@ -58,6 +58,9 @@ pub struct Preferences {
     pub gros_tri: TriGros,
     pub docker_tags_gardes: usize,
     pub docker_retention_jours: i64,
+    /// Dossiers jamais parcourus par le scan (E1-9), tels qu'écrits
+    /// (`~/Archives`) ; vérifiés par `scan::exclusions`.
+    pub exclusions: Vec<String>,
 }
 
 impl Default for Preferences {
@@ -72,6 +75,7 @@ impl Default for Preferences {
             gros_tri: TriGros::Taille,
             docker_tags_gardes: 1,
             docker_retention_jours: 7,
+            exclusions: Vec::new(),
         }
     }
 }
@@ -116,7 +120,7 @@ fn ages_jours() -> Vec<i64> {
 }
 
 /// Les sections et leurs clés connues.
-const CLES: [(&str, &[&str]); 4] = [
+const CLES: [(&str, &[&str]); 5] = [
     ("affichage", &["defilement_horizontal"]),
     ("explorateur", &["detaille", "tri"]),
     (
@@ -124,6 +128,7 @@ const CLES: [(&str, &[&str]); 4] = [
         &["tri", "type", "taille_min_mo", "age_min_jours"],
     ),
     ("docker", &["tags_gardes", "retention_cache_jours"]),
+    ("scan", &["exclusions"]),
 ];
 
 /// Le fichier de préférences tel qu'il a été lu, pour le réécrire.
@@ -288,7 +293,31 @@ fn interpreter(table: &Table) -> (Preferences, Vec<String>) {
             &mut avertissements,
         );
     }
+    if let Some((nom, v)) = lire("scan", "exclusions") {
+        p.exclusions = liste_de_textes(&nom, v, &mut avertissements);
+    }
     (p, avertissements)
+}
+
+/// Une liste de textes ; un élément qui n'en est pas un est ignoré, les
+/// autres sont gardés.
+fn liste_de_textes(nom: &str, v: &Value, avertissements: &mut Vec<String>) -> Vec<String> {
+    let Some(liste) = v.as_array() else {
+        avertissements.push(format!(
+            "« {nom} » : une liste de chemins est attendue ([\"~/Archives\"]), ignorée"
+        ));
+        return Vec::new();
+    };
+    let mut textes = Vec::new();
+    for element in liste {
+        match element.as_str() {
+            Some(t) => textes.push(t.to_string()),
+            None => avertissements.push(format!(
+                "« {nom} » : {element} n'est pas un chemin entre guillemets, ignoré"
+            )),
+        }
+    }
+    textes
 }
 
 fn booleen(nom: &str, v: &Value, defaut: bool, avertissements: &mut Vec<String>) -> bool {
@@ -376,7 +405,7 @@ impl Fichier {
         }
         let mut table = self.table.clone();
         table.insert("version".into(), Value::Integer(VERSION));
-        let valeurs: [(&str, &str, Value); 9] = [
+        let valeurs: [(&str, &str, Value); 10] = [
             (
                 "affichage",
                 "defilement_horizontal",
@@ -413,6 +442,11 @@ impl Fichier {
                 "docker",
                 "retention_cache_jours",
                 Value::Integer(p.docker_retention_jours),
+            ),
+            (
+                "scan",
+                "exclusions",
+                Value::Array(p.exclusions.iter().cloned().map(Value::String).collect()),
             ),
         ];
         for (section, cle, valeur) in valeurs {
@@ -468,7 +502,10 @@ fn entete() -> String {
          #                  taille_min_mo : {}\n\
          #                  age_min_jours : {}\n\
          # [docker]         tags_gardes : {} à {}\n\
-         #                  retention_cache_jours : {} à {}\n",
+         #                  retention_cache_jours : {} à {}\n\
+         # [scan]           exclusions : dossiers jamais parcourus, écrits comme dans les\n\
+         #                  règles : [\"~/Archives\", \"/mnt/sauvegardes\", \"~/VMs/*/disques\"]\n\
+         #                  (refusés : /, le dossier personnel entier, un chemin relatif)\n",
         mots(&TRIS_EXPLORATEUR.map(|(_, m)| m)),
         mots(&TRIS_GROS.map(|(_, m)| m)),
         mots(&TYPES.map(|(_, m)| m)),

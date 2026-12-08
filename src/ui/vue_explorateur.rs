@@ -26,6 +26,7 @@ use crate::panier::admissibilite::Candidat;
 use crate::panier::{Etat, Panier};
 use crate::regles::{Correspondance, Methode, Regles};
 use crate::risque::Risque;
+use crate::scan::exclusions::Exclusions;
 
 const LARGEUR_TAILLE: usize = 10;
 const LARGEUR_BARRE: usize = 16;
@@ -46,6 +47,64 @@ pub(super) enum Case {
     Couverte,
 }
 
+/// Où en est un dossier vis-à-vis des exclusions (E1-9).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum EtatExclusion {
+    /// Exclu au dernier scan, et toujours exclu.
+    Exclu,
+    /// Exclu depuis : son contenu disparaîtra au prochain scan.
+    AExclure,
+    /// Exclu au dernier scan, mais plus maintenant : il sera parcouru.
+    AScanner,
+}
+
+impl EtatExclusion {
+    /// Pour la colonne Risque (11 colonnes au plus).
+    fn etiquette(self) -> &'static str {
+        match self {
+            EtatExclusion::Exclu => "⊘ exclu",
+            EtatExclusion::AExclure => "⊘ à exclure",
+            EtatExclusion::AScanner => "⊘ à scanner",
+        }
+    }
+
+    /// Pour la fiche.
+    fn phrase(self) -> &'static str {
+        match self {
+            EtatExclusion::Exclu => {
+                "⊘ Exclu des scans (Réglages) : son contenu n'est ni lu ni compté. \
+                 Pour le scanner de nouveau : e, ou la fenêtre Réglages (,), puis r."
+            }
+            EtatExclusion::AExclure => {
+                "⊘ Sera exclu au prochain scan : son contenu disparaîtra de l'index (r pour \
+                 scanner maintenant, e pour annuler)."
+            }
+            EtatExclusion::AScanner => {
+                "⊘ N'est plus exclu : son contenu sera lu au prochain scan (r)."
+            }
+        }
+    }
+}
+
+/// L'état d'exclusion d'une ligne : d'après l'index (exclu au dernier scan)
+/// et d'après les exclusions actuelles.
+pub(super) fn etat_exclusion(
+    exclusions: &Exclusions,
+    ex: &Explorateur,
+    ligne: &Ligne,
+) -> Option<EtatExclusion> {
+    if !matches!(ligne, Ligne::Dossier(_) | Ligne::Partition { .. }) {
+        return None;
+    }
+    let maintenant = ex.chemin_de(ligne).is_some_and(|c| exclusions.exclut(&c));
+    match (ligne.est_exclu(), maintenant) {
+        (true, true) => Some(EtatExclusion::Exclu),
+        (false, true) => Some(EtatExclusion::AExclure),
+        (true, false) => Some(EtatExclusion::AScanner),
+        (false, false) => None,
+    }
+}
+
 /// Dessine l'Explorateur dans `zone` : le tableau à gauche, la fiche à droite
 /// (si l'écran est assez large).
 pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones) {
@@ -64,6 +123,10 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
             .map(|l| !matches!(l, Ligne::Fichier(_)))
             .zip(app.explorateur.chemin_selection())
             .and_then(|(dossier, chemin)| app.ligne_paquet(&chemin, dossier));
+        let exclusion = app
+            .explorateur
+            .ligne_selectionnee()
+            .and_then(|l| etat_exclusion(&app.exclusions_resolues, &app.explorateur, l));
         dessiner_fiche(
             frame,
             fiche,
@@ -71,7 +134,7 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
             &app.regles,
             &app.panier,
             app.palette,
-            paquet,
+            Complements { exclusion, paquet },
         );
     }
 }
@@ -88,6 +151,7 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
     let message = &app.message;
     let regles = &app.regles;
     let panier = &app.panier;
+    let exclusions = &app.exclusions_resolues;
     let couleur = app.couleur_treemap;
     let avec_bande = app.bande_treemap;
     let ex = &mut app.explorateur;
@@ -154,7 +218,12 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
         return;
     }
     if ex.lignes.is_empty() {
-        frame.render_widget(Span::styled("   Dossier vide.", Style::new().dim()), corps);
+        let texte = if ex.dossier_courant().is_some_and(|(_, d)| d.exclu) {
+            "   Dossier exclu des scans (Réglages) : son contenu n'a pas été lu."
+        } else {
+            "   Dossier vide."
+        };
+        frame.render_widget(Span::styled(texte, Style::new().dim()), corps);
         return;
     }
 
@@ -182,7 +251,8 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
 
         let risque = risque_de(ex, regles, ligne);
         let case = case_de(ex, regles, panier, ligne);
-        let spans = cellules(ligne, case, risque, &tableau);
+        let exclusion = etat_exclusion(exclusions, ex, ligne);
+        let spans = cellules(ligne, case, risque, exclusion, &tableau);
         let style = if i == ex.selection {
             palette.selection()
         } else if survol == Some(cible) {
@@ -280,6 +350,7 @@ fn cellules(
     ligne: &Ligne,
     case: Case,
     risque: Option<Correspondance>,
+    exclusion: Option<EtatExclusion>,
     tableau: &Tableau,
 ) -> Vec<Span<'static>> {
     // On « déstructure » la structure : chaque champ devient une variable locale.
@@ -318,7 +389,15 @@ fn cellules(
             style_nom,
         ),
         Span::raw(" "),
-        Span::raw(a_droite(&format::taille(ligne.taille()), LARGEUR_TAILLE)),
+        // Un dossier exclu : sa taille est inconnue.
+        Span::raw(a_droite(
+            &if ligne.est_exclu() {
+                "—".to_string()
+            } else {
+                format::taille(ligne.taille())
+            },
+            LARGEUR_TAILLE,
+        )),
     ];
 
     if detaille {
@@ -350,6 +429,11 @@ fn cellules(
     // Colonne Risque : vide quand aucune règle ne connaît l'élément. Un risque
     // hérité du dossier parent est atténué.
     match risque {
+        // L'exclusion passe devant : elle dit ce que vaut la ligne elle-même.
+        _ if exclusion.is_some() => spans.push(Span::styled(
+            exclusion.map(EtatExclusion::etiquette).unwrap_or_default(),
+            Style::new().dim(),
+        )),
         Some(c) => {
             let mut span = palette.span_risque(c.regle.risque);
             if !c.exacte {
@@ -503,6 +587,13 @@ fn dessiner_entete(
 
 // --- Fiche ---------------------------------------------------------------------
 
+/// Ce que la fiche montre en plus de l'élément lui-même : son état
+/// d'exclusion (E1-9) et le paquet qui le possède (S-13).
+struct Complements {
+    exclusion: Option<EtatExclusion>,
+    paquet: Option<String>,
+}
+
 fn dessiner_fiche(
     frame: &mut Frame,
     zone: Rect,
@@ -510,8 +601,9 @@ fn dessiner_fiche(
     regles: &Regles,
     panier: &Panier,
     palette: Palette,
-    paquet: Option<String>,
+    complements: Complements,
 ) {
+    let Complements { exclusion, paquet } = complements;
     let cadre = Block::bordered()
         .title(" Fiche ")
         .padding(Padding::horizontal(1));
@@ -519,6 +611,10 @@ fn dessiner_fiche(
     let lignes = match ex.ligne_selectionnee() {
         Some(ligne) => {
             let mut lignes = lignes_fiche(ex, ligne, largeur, regles, palette);
+            if let Some(exclusion) = exclusion {
+                lignes.push(Line::default());
+                lignes.push(Line::from(exclusion.phrase()));
+            }
             if let Some(paquet) = paquet {
                 lignes.push(Line::default());
                 lignes.push(Line::from(Span::styled(
@@ -578,6 +674,21 @@ pub fn lignes_fiche(
         format::nom_affichable(&ligne.nom()),
         Style::new().bold(),
     ))];
+
+    // Un dossier exclu (E1-9) : rien n'a été lu, pas de taille ni de
+    // nombre de fichiers à montrer, qui seraient faux.
+    if ligne.est_exclu() {
+        if ex.detaille
+            && let Some(chemin) = ex.chemin_selection()
+        {
+            lignes.push(Line::from(vec![
+                Span::styled(format!("{:<13}", "Chemin"), Style::new().dim()),
+                Span::raw(format::nom_affichable(&chemin.display().to_string())),
+            ]));
+        }
+        lignes.push(Line::from("Taille inconnue : contenu non parcouru."));
+        return lignes;
+    }
 
     if ex.detaille {
         lignes.push(Line::from(Span::styled(

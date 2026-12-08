@@ -43,8 +43,10 @@ pub enum Cible {
     /// Un sous-onglet de l'onglet Docker.
     SousOngletDocker(SousOngletDocker),
     SousOngletApplis(SousOngletApplis),
-    /// Une ligne de la fenêtre Réglages.
+    /// Une ligne de la fenêtre Réglages (les réglages, puis les exclusions).
     LigneReglage(usize),
+    /// Le bouton `✕` d'une exclusion, dans la fenêtre Réglages.
+    RetirerExclusion(usize),
 }
 
 /// Les actions déclenchables depuis la barre du bas.
