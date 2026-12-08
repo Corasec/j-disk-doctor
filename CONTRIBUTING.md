@@ -138,6 +138,12 @@ cargo clippy --all-targets -- -D warnings   # analyse, tests compris ; aucun ave
 cargo test                      # tests
 ```
 
+GitHub refait ces vérifications à chaque push et à chaque pull request
+(`.github/workflows/ci.yml`, E0-8), et vérifie en plus que le projet compile avec
+la version minimale de Rust annoncée dans `Cargo.toml` (`rust-version`). Le
+résultat est dans l'onglet *Actions* du dépôt et sur le badge du README ; une
+branche n'est fusionnée dans `main` que si son passage est vert.
+
 ## Tests
 
 Les tests doivent être **clairs** : on doit comprendre ce qui est vérifié rien qu'en lisant leur nom.
