@@ -9,6 +9,7 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Padding, Paragraph, Wrap};
+use unicode_width::UnicodeWidthStr;
 
 use super::app::App;
 use super::colonne;
@@ -165,46 +166,67 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
         0 => String::new(),
         n => format!(" · {n} presque identique{}", if n > 1 { "s" } else { "" }),
     };
-    let titre = format!(
-        " {} groupe{} · {} récupérables{paires}{partiel}",
+    let groupes = format!(
+        " {} groupe{}",
         format::nombre(nombre as u64),
-        if nombre > 1 { "s" } else { "" },
+        if nombre > 1 { "s" } else { "" }
+    );
+    let titre_long = format!(
+        "{groupes} · {} récupérables{paires}{partiel}",
         format::taille(onglet.total())
     );
-    let largeur_titre = u16::try_from(titre.chars().count()).unwrap_or(0);
+    let titre_court = format!("{groupes} · {}{partiel}", format::taille(onglet.total()));
+    // Libellé selon l'état : tout est-il déjà au panier ?
+    let tout_au_panier = (!onglet.groupes.is_empty()).then(|| {
+        let tout = onglet.groupes.iter().all(|g| {
+            g.copies_supprimables()
+                .all(|c| app.panier.etat(&c.chemin) != Etat::Absent)
+        });
+        // (libellé, libellé court)
+        if tout {
+            ("Tout retirer du panier", "Tout retirer")
+        } else {
+            ("Tout au panier", "Tout au panier")
+        }
+    });
+    let boutons = |espace: &'static str, touche: bool, court: bool| {
+        let mut boutons = vec![
+            (Span::raw(espace), None),
+            bouton(app, "Relancer", Action::ChercherDoublons, false),
+        ];
+        if let Some((long, abrege)) = tout_au_panier {
+            let libelle = if court { abrege } else { long };
+            boutons.push((Span::raw(espace), None));
+            boutons.push(bouton(app, libelle, Action::ToutAuPanier, false));
+            if touche {
+                boutons.push((Span::styled(" (A)", Style::new().dim()), None));
+            }
+        }
+        boutons
+    };
+    // Du plus complet au plus court, jusqu'à ce que la ligne tienne : titre
+    // abrégé, puis sans le rappel de la touche, puis boutons plus serrés.
+    let essais = [
+        (&titre_long, "  ", true, false),
+        (&titre_court, "  ", true, false),
+        (&titre_court, "  ", false, false),
+        (&titre_court, " ", false, false),
+        (&titre_court, " ", false, true),
+    ];
+    let place = usize::from(resume.width);
+    let (titre, morceaux) = essais
+        .iter()
+        .map(|&(t, e, a, c)| (t.clone(), boutons(e, a, c)))
+        .find(|(t, b)| t.width() + b.iter().map(|(s, _)| s.width()).sum::<usize>() <= place)
+        .unwrap_or_else(|| (titre_court.clone(), boutons(" ", false, true)));
+    let largeur_titre = u16::try_from(titre.width()).unwrap_or(0);
     let [rect_titre, rect_bouton] =
         Layout::horizontal([Constraint::Length(largeur_titre), Constraint::Min(0)]).areas(resume);
     frame.render_widget(
         Line::from(Span::styled(titre, Style::new().bold())),
         rect_titre,
     );
-    ligne_cliquable(
-        frame,
-        rect_bouton,
-        {
-            let mut boutons = vec![
-                (Span::raw("  "), None),
-                bouton(app, "Relancer", Action::ChercherDoublons, false),
-            ];
-            if !onglet.groupes.is_empty() {
-                // Libellé selon l'état : tout est-il déjà au panier ?
-                let tout = onglet.groupes.iter().all(|g| {
-                    g.copies_supprimables()
-                        .all(|c| app.panier.etat(&c.chemin) != Etat::Absent)
-                });
-                let libelle = if tout {
-                    "Tout retirer du panier"
-                } else {
-                    "Tout au panier"
-                };
-                boutons.push((Span::raw("  "), None));
-                boutons.push(bouton(app, libelle, Action::ToutAuPanier, false));
-                boutons.push((Span::styled(" (A)", Style::new().dim()), None));
-            }
-            boutons
-        },
-        zones,
-    );
+    ligne_cliquable(frame, rect_bouton, morceaux, zones);
 
     if onglet.groupes.is_empty() && onglet.presque.is_empty() {
         frame.render_widget(

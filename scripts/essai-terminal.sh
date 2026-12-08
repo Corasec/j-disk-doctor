@@ -6,8 +6,8 @@
 #   dossier jetable ; rien de la vraie machine n'est lu en dehors du binaire,
 #   rien n'est écrit ailleurs.
 # - JDD_RACINE_SCAN : l'interface ne scanne que le dossier factice.
-# - Aucune exécution du panier ; onglets Docker et Applis jamais ouverts
-#   (ils interrogent la vraie machine).
+# - Aucune exécution du panier ni de commande (x) ; les onglets Docker et
+#   Applis sont seulement affichés (lecture des paquets du système).
 # - Le dossier d'essai et la session tmux sont supprimés quoi qu'il arrive.
 #
 # Usage : scripts/essai-terminal.sh [chemin/vers/jdd]
@@ -86,6 +86,10 @@ for taille in "80 24" "120 32" "200 50"; do
   ligne_bas | grep -qF "q quitter" || { echo "!!! ÉCHEC ($taille) : q quitter absent"; ecran "état"; exit 1; }
   touches 3;  attendre "sauvegarde.tar "     # nom entier dans Gros fichiers
   touches 8;  ligne_bas | grep -qF "? aide · q quitter" || { echo "!!! ÉCHEC ($taille) : barre du Journal"; ecran "état"; exit 1; }
+  # Docker et Applis : sans moteur Docker dans cet environnement vide ; les
+  # paquets du système sont lus (lecture seule), rien n'en est gardé.
+  touches 6;  attendre "Docker"
+  touches 9;  attendre "Paquets ("
   touches ?;  attendre "Navigation"
   ecran "tailles ${taille/ /×}"
   arreter_jdd

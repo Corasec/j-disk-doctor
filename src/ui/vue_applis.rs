@@ -9,11 +9,12 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Padding, Paragraph, Wrap};
+use unicode_width::UnicodeWidthStr;
 
 use super::app::App;
 use super::colonne;
 use super::onglet_applis::{LectureApplis, LigneApplis, SousOngletApplis};
-use super::vue_explorateur::{Case, largeur_fiche, span_case};
+use super::vue_explorateur::{Case, ajuster, largeur_fiche, span_case};
 use super::zones::{Cible, Zones};
 use crate::applis::{self, Appli, Methode, Origine};
 use crate::format;
@@ -57,16 +58,35 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
         SousOngletApplis::Jeux => "Dernière partie",
         _ => "Traces",
     };
-    let place = largeur
-        .saturating_sub(DEBUT_APPLI + 2 + LARGEUR_ORIGINE + LARGEUR_TAILLE + LARGEUR_DERNIERE + 2)
-        .min(super::vue_explorateur::NOM_MAX);
+    // Sur un petit écran, le nom garde 14 colonnes : la dernière colonne
+    // (Traces ou Dernière partie), puis Origine s'effacent (redites dans la
+    // fiche). Sur un grand, le nom est borné.
+    let dispo = largeur.saturating_sub(DEBUT_APPLI + 2 + LARGEUR_TAILLE);
+    let derniere = if dispo >= 14 + LARGEUR_ORIGINE + 2 + LARGEUR_DERNIERE {
+        LARGEUR_DERNIERE
+    } else {
+        0
+    };
+    let espace_derniere = if derniere > 0 { 2 } else { 0 };
+    let reste = dispo - derniere - espace_derniere;
+    let origine = if reste >= 14 + LARGEUR_ORIGINE {
+        LARGEUR_ORIGINE
+    } else {
+        0
+    };
+    let place = (reste - origine).min(super::vue_explorateur::NOM_MAX);
     // Une trace occupe le nom et la colonne Origine.
-    let place_trace = (DEBUT_APPLI + place + 2 + LARGEUR_ORIGINE).saturating_sub(DEBUT_TRACE);
+    let place_trace = (DEBUT_APPLI + place + 2 + origine).saturating_sub(DEBUT_TRACE);
     frame.render_widget(
         Line::from(Span::styled(
             format!(
-                "{:DEBUT_APPLI$}{:<place$}  {:<LARGEUR_ORIGINE$}{:>LARGEUR_TAILLE$}  {:<LARGEUR_DERNIERE$}",
-                "", "Nom", "Origine", "Taille", derniere_colonne
+                "{:DEBUT_APPLI$}{}  {}{:>LARGEUR_TAILLE$}{:espace_derniere$}{}",
+                "",
+                ajuster("Nom", place),
+                ajuster("Origine", origine),
+                "Taille",
+                "",
+                ajuster(derniere_colonne, derniere)
             ),
             Style::new().dim(),
         )),
@@ -92,7 +112,7 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
                 } else {
                     "▸"
                 };
-                let derniere = match sous_onglet {
+                let derniere_valeur = match sous_onglet {
                     SousOngletApplis::Jeux => a
                         .derniere_partie
                         .map(|t| format!("il y a {}", format::age_court(t, maintenant)))
@@ -118,13 +138,10 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
                         },
                     ),
                     Span::raw("  "),
-                    Span::styled(
-                        format!("{:<LARGEUR_ORIGINE$}", a.origine.nom()),
-                        Style::new().dim(),
-                    ),
+                    Span::styled(ajuster(a.origine.nom(), origine), Style::new().dim()),
                     Span::raw(format!("{:>LARGEUR_TAILLE$}", format::taille(a.taille))),
-                    Span::raw("  "),
-                    Span::styled(format!("{derniere:<LARGEUR_DERNIERE$}"), Style::new().dim()),
+                    Span::raw(" ".repeat(espace_derniere)),
+                    Span::styled(ajuster(&derniere_valeur, derniere), Style::new().dim()),
                 ])
             }
             LigneApplis::Trace(i, t) => {
@@ -231,15 +248,17 @@ fn dessiner_sous_onglets(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Z
         });
         spans.push(Span::raw(" "));
     }
-    if app.applis.sous_onglet == SousOngletApplis::Paquets {
-        spans.push(Span::styled(
-            if app.applis.tous_les_paquets {
-                " · tous ceux installés à la demande (t)"
-            } else {
-                " · ceux du menu (t : tous)"
-            },
-            Style::new().dim(),
-        ));
+    // Le filtre des paquets, s'il reste la place (la barre du bas a `t`).
+    let occupe = usize::from(x.saturating_sub(zone.x));
+    let filtre = if app.applis.tous_les_paquets {
+        " · tous ceux installés à la demande (t)"
+    } else {
+        " · ceux du menu (t : tous)"
+    };
+    if app.applis.sous_onglet == SousOngletApplis::Paquets
+        && occupe + filtre.width() <= usize::from(zone.width)
+    {
+        spans.push(Span::styled(filtre, Style::new().dim()));
     }
     frame.render_widget(Line::from(spans), zone);
 }
@@ -379,19 +398,17 @@ fn fiche(app: &App, appli: &Appli) -> Vec<Line<'static>> {
             "Traces ({}) :",
             format::taille(appli.taille_traces())
         )));
+        // Le symbole, la taille et la nature, puis le chemin en retrait :
+        // un long chemin passe ainsi à la ligne sans laisser le symbole seul.
         for t in &appli.traces {
             lignes.push(Line::from(vec![
                 Span::styled(
                     format!("{} ", t.risque.symbole()),
                     Style::new().fg(app.palette.couleur_risque(t.risque)),
                 ),
-                Span::raw(format!(
-                    "{} {} ({})",
-                    court(app, &t.chemin),
-                    format::taille(t.taille),
-                    t.nature
-                )),
+                Span::raw(format!("{} ({})", format::taille(t.taille), t.nature)),
             ]));
+            lignes.push(Line::from(format!("  {}", court(app, &t.chemin))));
         }
     }
     lignes.push(Line::default());

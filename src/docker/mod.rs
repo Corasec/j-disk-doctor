@@ -631,7 +631,12 @@ pub fn evaluer(
         let liens = v
             .liens
             .max(u32::try_from(montes.iter().filter(|m| ***m == v.nom).count()).unwrap_or(0));
-        v.gardee = (liens > 0).then(|| format!("monté par {liens} conteneur(s)"));
+        v.gardee = (liens > 0).then(|| {
+            format!(
+                "monté par {liens} conteneur{}",
+                if liens > 1 { "s" } else { "" }
+            )
+        });
     }
 }
 

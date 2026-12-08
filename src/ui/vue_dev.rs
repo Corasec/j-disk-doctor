@@ -6,6 +6,7 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Padding, Paragraph, Wrap};
+use unicode_width::UnicodeWidthStr;
 
 use super::app::App;
 use super::colonne;
@@ -55,38 +56,66 @@ fn dessiner_sous_onglets(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Z
         .iter()
         .map(|&(g, v)| app.dev.outils[g].versions[v].taille_disque)
         .sum();
-    let titres = [
-        (
-            SousOnglet::Outils,
-            format!("Outils installés ({})", format::taille(taille_outils)),
-        ),
-        (
-            SousOnglet::Projets,
-            format!(
-                "Projets ({} · {} régén.)",
-                format::nombre(app.dev.projets.len() as u64),
+    let n_projets = format::nombre(app.dev.projets.len() as u64);
+    let n_inutilises = app.dev.inutilises.len();
+    // Trois façons d'écrire chaque titre, de la plus longue à la plus courte.
+    let titre = |sous_onglet: SousOnglet, niveau: usize| -> String {
+        match (sous_onglet, niveau) {
+            (SousOnglet::Outils, 0) => {
+                format!("Outils installés ({})", format::taille(taille_outils))
+            }
+            (SousOnglet::Outils, 1) => format!("Outils ({})", format::taille(taille_outils)),
+            (SousOnglet::Outils, _) => "Outils".into(),
+            (SousOnglet::Projets, 0) => format!(
+                "Projets ({n_projets} · {} régén.)",
                 format::taille(taille_projets)
             ),
-        ),
-        (
-            SousOnglet::Inutilises,
-            format!(
-                "Inutilisés ({} · {})",
-                app.dev.inutilises.len(),
+            (SousOnglet::Projets, 1) => {
+                format!("Projets ({n_projets} · {})", format::taille(taille_projets))
+            }
+            (SousOnglet::Projets, _) => "Projets".into(),
+            (SousOnglet::Inutilises, 0 | 1) => format!(
+                "Inutilisés ({n_inutilises} · {})",
                 format::taille(taille_inutilises)
             ),
-        ),
+            (SousOnglet::Inutilises, _) => "Inutilisés".into(),
+        }
+    };
+    let ordre = [
+        SousOnglet::Outils,
+        SousOnglet::Projets,
+        SousOnglet::Inutilises,
     ];
+    // Les niveaux essayés : (niveau des autres, niveau du choisi). Sur un
+    // petit écran, le sous-onglet choisi garde ses chiffres le plus longtemps.
+    let niveaux = [(0, 0), (1, 1), (2, 1), (2, 2)];
+    let textes = |(autres, choisi): (usize, usize)| -> Vec<(SousOnglet, String)> {
+        ordre
+            .iter()
+            .map(|&o| {
+                if o == app.dev.sous_onglet {
+                    (o, format!("[{}]", titre(o, choisi)))
+                } else {
+                    (o, format!(" {} ", titre(o, autres)))
+                }
+            })
+            .collect()
+    };
+    let largeur_de = |t: &[(SousOnglet, String)]| -> usize {
+        1 + t.iter().map(|(_, s)| s.width() + 1).sum::<usize>()
+    };
+    let place = usize::from(zone.width);
+    let titres = niveaux
+        .iter()
+        .map(|&n| textes(n))
+        .find(|t| largeur_de(t) <= place)
+        .unwrap_or_else(|| textes((2, 2)));
+    let occupe = largeur_de(&titres);
     let mut spans = Vec::new();
     let mut x = zone.x + 1;
     spans.push(Span::raw(" "));
-    for (sous_onglet, titre) in titres {
-        let texte = if sous_onglet == app.dev.sous_onglet {
-            format!("[{titre}]")
-        } else {
-            format!(" {titre} ")
-        };
-        let largeur = u16::try_from(texte.chars().count()).unwrap_or(0);
+    for (sous_onglet, texte) in titres {
+        let largeur = u16::try_from(texte.width()).unwrap_or(0);
         if x + largeur <= zone.right() {
             zones.ajouter(
                 Rect::new(x, zone.y, largeur, 1),
@@ -101,11 +130,10 @@ fn dessiner_sous_onglets(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Z
         });
         spans.push(Span::raw(" "));
     }
-    if app.dev.sous_onglet == SousOnglet::Projets {
-        spans.push(Span::styled(
-            format!(" · tri : {}", app.dev.tri.libelle()),
-            Style::new().dim(),
-        ));
+    // Le tri, s'il reste la place (la barre du bas le dit aussi : `s`).
+    let tri = format!(" · tri : {}", app.dev.tri.libelle());
+    if app.dev.sous_onglet == SousOnglet::Projets && occupe + tri.width() <= place {
+        spans.push(Span::styled(tri, Style::new().dim()));
     }
     if app.dev.analyse_en_cours() {
         spans.push(Span::styled(" · git…", Style::new().dim()));

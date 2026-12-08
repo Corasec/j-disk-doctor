@@ -116,7 +116,11 @@ fn touche(app: &mut App, code: KeyCode) {
 }
 
 fn rendu(app: &mut App) -> String {
-    let mut terminal = Terminal::new(TestBackend::new(120, 30)).unwrap();
+    rendu_de_taille(app, 120, 30)
+}
+
+fn rendu_de_taille(app: &mut App, largeur: u16, hauteur: u16) -> String {
+    let mut terminal = Terminal::new(TestBackend::new(largeur, hauteur)).unwrap();
     terminal.draw(|frame| dessiner(frame, app)).unwrap();
     let buffer = terminal.backend().buffer();
     (0..buffer.area.height)
@@ -182,6 +186,20 @@ fn l_onglet_liste_les_projets_avec_git_et_regenerables() {
     };
     assert!(ligne("site").contains('—'), "pas de git : {texte}");
     assert!(ligne("appli").contains("⚠ non poussé"), "{texte}");
+}
+
+#[test]
+fn a_80_colonnes_les_sous_onglets_tiennent_sur_la_ligne() {
+    let Some(mut banc) = banc(depot_non_pousse) else {
+        return;
+    };
+
+    let texte = rendu_de_taille(&mut banc.app, 80, 24);
+
+    // Les trois sous-onglets sont là ; le choisi garde ses chiffres.
+    let ligne = texte.lines().find(|l| l.contains("Outils")).unwrap();
+    assert!(ligne.contains("[Projets (2 · "), "{ligne}");
+    assert!(ligne.contains(" Inutilisés "), "{ligne}");
 }
 
 #[test]
@@ -321,7 +339,7 @@ fn le_sous_onglet_outils_montre_les_versions_et_la_commande_officielle() {
 
     // Vérifier
     assert_eq!(banc.app.onglet_actif, Onglet::Dev, "on reste dans l'onglet");
-    assert!(texte.contains("[Outils installés"), "{texte}");
+    assert!(texte.contains("[Outils"), "{texte}");
     assert!(texte.contains("▾ Node (nvm) · 2 versions"), "{texte}");
     assert!(texte.contains("v22.1.0"), "{texte}");
     assert!(texte.contains("nvm uninstall v16.20.2"), "fiche : {texte}");
