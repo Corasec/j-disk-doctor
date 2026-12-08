@@ -2,23 +2,22 @@
 
 ## Contexte
 
-Machine de développeur dont le disque est presque plein au moment du cadrage (2026-12-04).
-L'utilisateur est développeur (web, mobile, conteneurs).
+Cible : une machine de développeur (web, mobile, conteneurs…) dont le disque est presque plein.
 
-Photographie initiale (dossier personnel uniquement, hors `/var`) :
+Ordres de grandeur typiques relevés au cadrage (2026-12-04), avec des noms de dossiers d'exemple :
 
 | Zone | Taille | Nature |
 |---|---|---|
 | Docker build cache (`/var/lib/docker`) | ~45 Go | régénérable |
-| `~/Archives` | 30 Go | données perso |
+| `~/Archives` (sauvegardes de téléphone, photos) | 30 Go | données perso |
 | `~/Downloads` | 26 Go | données perso, doublons probables |
 | `~/Android` + `~/.android` + `~/.gradle` | ~37 Go | SDK, AVD, caches : en partie régénérable |
 | `~/.config` | 13 Go | configs + caches d'applis mêlés |
 | `~/.cache` | 8,4 Go | régénérable (Chrome, yarn, pip, playwright, typescript…) |
 | `~/.npm`, `~/.nvm`, `~/.expo` | ~7 Go | caches et toolchains dev |
-| `~/projets-dev` (`node_modules`, `venv`) | ~5,5 Go | régénérable, surtout projets inactifs |
+| `~/projets` (`node_modules`, `venv`) | ~5,5 Go | régénérable, surtout projets inactifs |
 
-Ces chiffres servent de cas de test réel pour valider l'outil.
+Ces ordres de grandeur servent de cas d'usage pour valider l'outil.
 
 ## Principes non négociables
 
@@ -30,7 +29,7 @@ Ces chiffres servent de cas de test réel pour valider l'outil.
 6. **Journal** de toutes les actions (quoi, quand, taille, destination).
 7. **Lecture seule par défaut** : scanner ne modifie rien. Les actions système (sudo) sont d'abord proposées sous forme de commandes.
 8. **100 % local** : aucune donnée ne sort de la machine ; interface terminal, sans serveur réseau.
-9. **Autonome** : l'outil fait le travail comme si aucun script externe n'existait (ex. il gère Docker lui-même, indépendamment de `~/nettoyage-docker.sh`).
+9. **Autonome** : l'outil fait le travail comme si aucun script externe n'existait (ex. il gère Docker lui-même, indépendamment des scripts de nettoyage que l'utilisateur aurait déjà).
 10. **Portable** : fonctionne sur toute distribution Linux, quels que soient le matériel, les systèmes de fichiers et l'environnement (D-23). La machine de développement n'est qu'un cas de test parmi d'autres.
 
 ## Règles de sécurité techniques
@@ -92,7 +91,7 @@ Deux volets :
 - Autres gestionnaires détectés (cargo, go, composer…)
 
 **b. Cartographie projets → dépendances**
-Parcourir les projets (`~/projets-dev` et autres dossiers configurables) et extraire ce que chacun utilise :
+Parcourir les projets (où qu'ils soient, voir D-15) et extraire ce que chacun utilise :
 - version Node (`.nvmrc`, `.node-version`, `engines` dans `package.json`)
 - version Gradle (`gradle-wrapper.properties`), `compileSdk`, `buildToolsVersion`, NDK (`build.gradle`)
 - version Python (`pyvenv.cfg`, `.python-version`, `pyproject.toml`)
