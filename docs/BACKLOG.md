@@ -110,7 +110,7 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 | E5-8 | Extraction des besoins par projet : Node, Gradle, compileSdk/buildTools/NDK, Python, images Docker | P0 | ⬜ |
 | E5-9 | Vue croisée « outil/version → projets utilisateurs » | P0 | ⬜ |
 | E5-10 | Vue « installé mais utilisé par aucun projet » | P0 | ⬜ |
-| E5-11 | Projets inactifs : proposer de supprimer `node_modules`, `venv`, `build`… | P0 | 🔄 dossiers régénérables au panier (un ou tous ceux d'un projet), jamais si le travail git n'est pas poussé ni si le dossier est suivi par git ; reste à mettre en avant les projets inactifs (tri ou filtre par activité) |
+| E5-11 | Projets inactifs : proposer de supprimer `node_modules`, `venv`, `build`… | P0 | ✅ dossiers régénérables au panier (un ou tous ceux d'un projet), jamais si le travail git n'est pas poussé ni si le dossier est suivi par git ; projets inactifs (6 mois sans activité) mis en avant, tri `s` « inactifs d'abord » |
 | E5-12 | Commande de réinstallation affichée pour chaque élément supprimé | P1 | ⬜ |
 
 ## E6 · Docker

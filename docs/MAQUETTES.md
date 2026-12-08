@@ -299,7 +299,7 @@ Trois sous-onglets : **Outils installés**, **Projets**, **Inutilisés**.
 
 Un projet avec du travail **non commité ou non poussé** est signalé par `⚠`. Ses dossiers ne sont pas proposés tant que ce travail n'est pas réglé (principe 5, E4-4).
 
-Réalisé (2026-12-08) : les dossiers régénérables se cochent **dans la liste**, en dépliant le projet (→), comme les copies dans l'onglet Doublons ; la fiche les détaille avec la façon de les recréer. Un dossier suivi par git (un `vendor/` commité) n'est jamais pris.
+Réalisé (2026-12-08) : les dossiers régénérables se cochent **dans la liste**, en dépliant le projet (→), comme les copies dans l'onglet Doublons ; la fiche les détaille avec la façon de les recréer. Un dossier suivi par git (un `vendor/` commité) n'est jamais pris. Un projet sans activité depuis 6 mois ressort (colonne Activité en couleur, phrase dans la fiche) ; `s` trie les inactifs d'abord.
 
 ### 6c. Inutilisés
 

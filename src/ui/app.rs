@@ -874,6 +874,7 @@ impl App {
             KeyCode::End => self.dev.aller(usize::MAX),
             KeyCode::Right | KeyCode::Left | KeyCode::Enter => self.dev.basculer_depli(),
             KeyCode::Char(' ') => self.basculer_dev(),
+            KeyCode::Char('s') => self.dev.trier(),
             KeyCode::Char('o') => self.ouvrir_element(crate::ouvrir::Mode::Ouvrir),
             KeyCode::Char('O') => self.ouvrir_element(crate::ouvrir::Mode::MontrerDansLeDossier),
             _ => return false,
@@ -2049,6 +2050,7 @@ impl App {
             Cible::Action(Action::FiltreTaille) => self.gros.taille_suivante(),
             Cible::Action(Action::FiltreAge) => self.gros.age_suivant(),
             Cible::Action(Action::TriGros) => self.gros.tri_suivant(),
+            Cible::Action(Action::TriDev) => self.dev.trier(),
             Cible::Action(Action::OuvrirPanier) => self.ouvrir_panier(),
             Cible::Action(Action::ChercherDoublons) => self.chercher_doublons(),
             Cible::Action(Action::AnnulerDoublons) => {

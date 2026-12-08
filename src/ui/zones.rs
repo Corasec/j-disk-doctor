@@ -93,6 +93,8 @@ pub enum Action {
     FermerCompteRendu,
     /// Fermer la liste des fichiers qu'une version perdrait (E7-9).
     FermerPerdus,
+    /// Changer le tri des projets (onglet Dev).
+    TriDev,
     /// Depuis le compte rendu : « Libérer l'espace maintenant… » (D-12).
     Liberer,
     ConfirmerLiberation,

@@ -38,17 +38,6 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
     }
 }
 
-/// L'activité d'un projet : le dernier commit s'il est connu, sinon la date
-/// la plus récente de ses fichiers.
-pub(super) fn activite(app: &App, p: usize) -> i64 {
-    match &app.dev.git[p] {
-        Git::Connu(etat) => etat
-            .dernier_commit
-            .unwrap_or(app.dev.projets[p].plus_recent),
-        _ => app.dev.projets[p].plus_recent,
-    }
-}
-
 /// La colonne Git : propre, travail en danger, pas de git, ou en cours.
 fn colonne_git(git: &Git) -> (String, bool) {
     match git {
@@ -96,6 +85,10 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
             format::taille(total)
         )),
     ];
+    titre.push(Span::styled(
+        format!(" · tri : {}", app.dev.tri.libelle()),
+        Style::new().dim(),
+    ));
     if app.dev.analyse_en_cours() {
         titre.push(Span::styled(" · git…", Style::new().dim()));
     }
@@ -171,10 +164,19 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
                             ajuster(&format::nom_affichable(&projet.nom()), place_nom),
                             Style::new().bold(),
                         ),
-                        Span::raw(format!(
-                            "{:<LARGEUR_ACTIVITE$}",
-                            format::age_court(activite(app, p), maintenant)
-                        )),
+                        // Un projet inactif ressort : ses dossiers sont les
+                        // premiers candidats (E5-11).
+                        Span::styled(
+                            format!(
+                                "{:<LARGEUR_ACTIVITE$}",
+                                format::age_court(app.dev.activite(p), maintenant)
+                            ),
+                            if app.dev.inactif(p, maintenant) {
+                                Style::new().fg(app.palette.accent())
+                            } else {
+                                Style::new()
+                            },
+                        ),
                         Span::styled(
                             format!("{:<LARGEUR_GIT$}", git),
                             if danger { attention } else { Style::new() },
@@ -298,6 +300,12 @@ pub(super) fn lignes_fiche(app: &App, p: usize) -> Vec<Line<'static>> {
                 Some(probleme) => Line::from(Span::styled(format!("⚠ {probleme}"), attention)),
             });
         }
+    }
+    if app.dev.inactif(p, format::maintenant()) && !projet.regenerables.is_empty() {
+        lignes.push(Line::from(Span::styled(
+            "Inactif depuis plus de 6 mois : ses dossiers régénérables sont de bons candidats.",
+            Style::new().fg(app.palette.accent()),
+        )));
     }
     lignes.push(Line::default());
     if projet.regenerables.is_empty() {

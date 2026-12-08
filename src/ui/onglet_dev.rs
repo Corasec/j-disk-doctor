@@ -19,6 +19,36 @@ pub enum LigneDev {
     Regenerable(usize, usize),
 }
 
+/// Un projet sans activité depuis ce temps est dit **inactif** : ses
+/// dossiers régénérables sont les premiers candidats (E5-11).
+pub const INACTIF_APRES: i64 = 180 * 24 * 60 * 60;
+
+/// L'ordre des projets.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Tri {
+    /// Le plus gros régénérable d'abord.
+    #[default]
+    Regenerable,
+    /// Les plus anciens d'abord (dernière activité).
+    Inactifs,
+}
+
+impl Tri {
+    pub fn suivant(self) -> Self {
+        match self {
+            Tri::Regenerable => Tri::Inactifs,
+            Tri::Inactifs => Tri::Regenerable,
+        }
+    }
+
+    pub fn libelle(self) -> &'static str {
+        match self {
+            Tri::Regenerable => "régénérable",
+            Tri::Inactifs => "inactifs d'abord",
+        }
+    }
+}
+
 /// Ce que l'on sait de git pour un projet.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Git {
@@ -35,6 +65,7 @@ pub struct OngletDev {
     /// L'état git de chaque projet (même ordre que `projets`).
     pub git: Vec<Git>,
     pub deplies: HashSet<usize>,
+    pub tri: Tri,
     pub curseur: Curseur,
     pub erreur: Option<String>,
     /// Les réponses de git, envoyées par le fil d'analyse.
@@ -102,9 +133,48 @@ impl OngletDev {
         self.reponses.is_some()
     }
 
+    /// La dernière activité d'un projet : son dernier commit s'il est connu,
+    /// sinon la date la plus récente de ses fichiers.
+    pub fn activite(&self, p: usize) -> i64 {
+        let projet = &self.projets[p];
+        match self.git.get(p) {
+            Some(Git::Connu(etat)) => etat.dernier_commit.unwrap_or(projet.plus_recent),
+            _ => projet.plus_recent,
+        }
+    }
+
+    /// Le projet est-il inactif (rien depuis [`INACTIF_APRES`]) ?
+    pub fn inactif(&self, p: usize, maintenant: i64) -> bool {
+        let activite = self.activite(p);
+        activite > 0 && maintenant - activite > INACTIF_APRES
+    }
+
+    /// Les projets dans l'ordre du tri choisi.
+    fn ordre(&self) -> Vec<usize> {
+        let mut ordre: Vec<usize> = (0..self.projets.len()).collect();
+        if self.tri == Tri::Inactifs {
+            // `sort_by_key` est stable : à activité égale, l'ordre par
+            // régénérable (celui de `projets`) est gardé.
+            ordre.sort_by_key(|&p| self.activite(p));
+        }
+        ordre
+    }
+
+    /// Change de tri ; la sélection reste sur le même projet.
+    pub fn trier(&mut self) {
+        let choisi = self.projet_choisi();
+        self.tri = self.tri.suivant();
+        if let Some(p) = choisi
+            && let Some(i) = self.lignes().iter().position(|l| *l == LigneDev::Projet(p))
+        {
+            self.aller(i);
+        }
+    }
+
     pub fn lignes(&self) -> Vec<LigneDev> {
         let mut lignes = Vec::new();
-        for (p, projet) in self.projets.iter().enumerate() {
+        for p in self.ordre() {
+            let projet = &self.projets[p];
             lignes.push(LigneDev::Projet(p));
             if self.deplies.contains(&p) {
                 lignes.extend((0..projet.regenerables.len()).map(|r| LigneDev::Regenerable(p, r)));
@@ -240,6 +310,24 @@ mod tests {
         });
         assert!(o.blocage(0).unwrap().contains("jamais poussée"));
         assert_eq!(o.blocage(1), None, "sans git, rien à protéger");
+    }
+
+    #[test]
+    fn le_tri_inactifs_met_les_plus_anciens_en_tete_et_garde_la_selection() {
+        // Préparer : « site » (sans git) n'a rien bougé depuis un an.
+        let mut o = onglet();
+        let maintenant = 400 * 24 * 3600;
+        o.projets[0].plus_recent = maintenant - 3600;
+        o.projets[1].plus_recent = maintenant - 365 * 24 * 3600;
+
+        // Agir
+        o.trier();
+
+        // Vérifier
+        assert_eq!(o.lignes()[0], LigneDev::Projet(1));
+        assert_eq!(o.projet_choisi(), Some(0), "la sélection suit le projet");
+        assert!(o.inactif(1, maintenant));
+        assert!(!o.inactif(0, maintenant));
     }
 
     #[test]
