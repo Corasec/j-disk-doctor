@@ -161,7 +161,7 @@ Reconnaître les logiciels et jeux installés, et la bonne méthode pour les enl
 | E10-2 | Jeux : Steam (manifestes), Lutris, Heroic, Bottles, préfixes Wine, itch, Minecraft | P1 | ✅ lecture (Steam : toutes les bibliothèques, dernière partie ; versions flatpak et snap des lanceurs) ; préfixes Proton orphelins : avec E10-5 |
 | E10-3 | Applications installées à la main : exécutable ELF `+x` + ressources, lanceurs `.desktop`, AppImage | P1 | ✅ `/opt`, `~/Applications`, `~/.local/opt`, `~/opt` (dossier contenant un programme), AppImage (nom ou signature), programmes visés par un lanceur sans paquet ; jamais ce qu'un paquet possède |
 | E10-4 | Traces liées à une appli : lanceur, `~/.config/<appli>`, `~/.cache/<appli>`, proposées avec elle | P1 | 🔄 trouvées et affichées (nom réduit ou nom + version, dossiers d'éditeur, données snap et flatpak) ; « proposées avec elle » : E10-5 |
-| E10-5 | Méthode de suppression affichée : désinstaller (commande officielle ou lanceur) ou corbeille ; raison de l'identification | P1 | 🔄 raison et méthode affichées ; lancement (commande, `steam://uninstall`, panier avec traces) : `feat/applis-desinstaller` |
+| E10-5 | Méthode de suppression affichée : désinstaller (commande officielle ou lanceur) ou corbeille ; raison de l'identification | P1 | 🔄 raison et méthode affichées ; lancement (commande, `steam://uninstall`, panier avec traces) : `feat/applis-desinstaller`, règles validées dans D-35 |
 
 ## E9 · Confort
 
