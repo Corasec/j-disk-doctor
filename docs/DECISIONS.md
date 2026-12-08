@@ -26,6 +26,8 @@ Format : chaque décision a un statut **🟡 ouverte** ou **✅ prise**, les opt
 | D-29 | Panier, corbeille et libération en **trois branches** : `feat/panier`, `feat/corbeille`, `feat/liberer` ; protection des dépôts git (E4-4) dès le panier (✅ les trois sont faites) | 2026-12-07 |
 | D-14 | Doublons : **xxh3 (128 bits)** pour la recherche, puis **comparaison octet par octet** juste avant d'agir ; recherche à partir de 1 Mo, petits fichiers en option pour un dossier choisi (voir détail) | 2026-12-07 |
 | D-25 | Nouveau module **Applications** : logiciels et jeux installés, avec la bonne méthode de suppression (SCOPE module 9, E10) | 2026-12-07 |
+| D-26 | Où afficher les Applications : onglet dédié « 9 Applis » (voir D-34) | 2026-12-08 |
+| D-34 | Applications (E10), validé par l'utilisateur : **onglet dédié « 9 Applis »** (tranche D-26) ; la barre raccourcit « Gros fichiers » en « Gros » sous 108 colonnes, puis réduit les onglets non actifs à leur touche ; par défaut, les **paquets installés à la demande qui apportent un lanceur au menu** (`t` : tous ceux demandés ; les dépendances jamais listées) ; apt : **`remove`**, pas `purge` (traces personnelles proposées à part) ; **pas de « dernière utilisation »** sauf quand le lanceur la note (Steam, Lutris). Lecture : dpkg, pacman, apk, snap, flatpak par leurs fichiers ; rpm et nix-env par leur commande. Traces : nom égal (réduit à lettres et chiffres) ou suivi d'une version, au premier niveau de `~/.config`, `~/.cache`, `~/.local/share` et un niveau dessous (dossiers d'éditeur) pour les noms d'au moins 6 caractères | 2026-12-08 |
 | D-33 | Docker : interrogé par sa ligne de commande (`docker`, sinon `podman`), **jamais par ses fichiers** (règle protégée) ; l'interface ne passe pas root (groupe `docker` ou Podman sans root) ; **sélection Docker séparée du panier** (suppressions sans corbeille), **1 tag gardé par dépôt**, rétention du build cache **7 jours** par défaut, conteneurs arrêtés et volumes orphelins **jamais cochés d'office**, seconde confirmation nommant chaque volume ; dépendance `serde_json` pour lire les réponses | 2026-12-08 |
 | D-32 | Inutilisés (E5-10) : proposé seulement si aucun projet ne peut l'utiliser, **ni version par défaut, ni système**, outil (sorte de paquet pour le SDK Android) demandé par au moins un projet, et aucune demande de cet outil sans version installée ; image système Android : proposée si aucun émulateur ne l'utilise (un `config.ini` illisible bloque toutes les images) ; venv isolés et AVD exclus ; commande officielle d'abord (`x`, programme du PATH, pas de shell, nom de version en `-…` refusé), sinon corbeille | 2026-12-08 |
 | D-31 | Croisement besoins ↔ outils **prudent** : une version qui pourrait servir compte comme utilisée (`>=18` : toutes les 18 et plus ; borne haute ignorée ; `1.8` = Java 8) ; une demande non comprise (`lts/*`, `*`) ne conclut rien | 2026-12-08 |
@@ -133,9 +135,6 @@ Compatible avec la corbeille du bureau (fichiers `.trashinfo`), donc restaurable
 - Écartées : BLAKE3 partout (bon choix aussi, mais la comparaison octet par octet rend déjà la recherche sûre), sha256 (plus lent sans gain).
 
 ## 🟡 Ouvertes
-
-### D-26 · Où afficher les Applications
-La barre des 9 onglets occupe déjà 98 colonnes sur 100. Onglet dédié (en raccourcissant les libellés), sous-vue de l'onglet Dev, ou colonne « Appli » dans l'Explorateur ? À trancher en attaquant E10.
 
 ### D-16 · Stockage du snapshot (module 8)
 Où stocker la sauvegarde des configs et comment protéger les secrets (clés SSH/GPG, tokens) ?

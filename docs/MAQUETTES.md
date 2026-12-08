@@ -459,6 +459,27 @@ Avant chaque action, l'élément est **revérifié** : s'il a changé depuis le 
 
 ---
 
+## 10b. Applications (onglet `9`, D-26, D-34)
+
+```
+┌ Applications ──────────────────────────────────────────┐┌ Fiche ─────────────────────┐
+│ [Paquets (16)]  Jeux (0)   À la main (1)   · ceux du menu (t : tous)                 │
+│  Nom                         Origine     Taille  Traces ││ Google Chrome              │
+│  Visual Studio Code          apt         1,0 Go 705,7 Mo││ apt · 158.0 · 460,1 Mo     │
+│  Google Chrome               apt       460,1 Mo   6,9 Go││ Reconnue : paquet de la    │
+│  Firefox                     snap      573,0 Mo   2,2 Go││ base dpkg, installé à la   │
+│  …                                                      ││ demande ; fournit le       │
+│                                                         ││ lanceur « Google Chrome ». │
+│                                                         ││ Traces (6,9 Go) :          │
+│                                                         ││ ▲ ~/.config/google-chrome  │
+│                                                         ││ ● ~/.cache/google-chrome   │
+│                                                         ││ Pour l'enlever :           │
+│                                                         ││ sudo apt remove google-…   │
+└─────────────────────────────────────────────────────────┘└────────────────────────────┘
+```
+
+Réalisé (2026-12-08, lecture seule) : trois sous-onglets, Jeux avec la colonne « Dernière partie », À la main avec la raison (« rangé dans /opt ; le lanceur « … » pointe dessus ; n'appartient à aucun paquet »). Méthodes : commande officielle, lanceur du jeu, ou corbeille. Désinstallation : branche suivante.
+
 ## 11. Aide (onglet `?`)
 
 Un onglet de référence qui rappelle les commandes et raccourcis, la légende et les règles de sécurité. Il s'ouvre depuis n'importe quel écran avec `?`.

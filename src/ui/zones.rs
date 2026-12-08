@@ -9,6 +9,7 @@ use ratatui::layout::Rect;
 
 use super::explorateur::Tri;
 use super::onglet::Onglet;
+use super::onglet_applis::SousOngletApplis;
 use super::onglet_dev::SousOnglet;
 use super::onglet_docker::SousOngletDocker;
 
@@ -41,6 +42,7 @@ pub enum Cible {
     SousOngletDev(SousOnglet),
     /// Un sous-onglet de l'onglet Docker.
     SousOngletDocker(SousOngletDocker),
+    SousOngletApplis(SousOngletApplis),
 }
 
 /// Les actions déclenchables depuis la barre du bas.
@@ -105,6 +107,10 @@ pub enum Action {
     ActualiserDocker,
     /// Durée de rétention suivante du cache de construction.
     RetentionCache,
+    /// Applications : réinterroger les gestionnaires.
+    ActualiserApplis,
+    /// Applications : tous les paquets demandés, ou ceux du menu.
+    TousPaquets,
     /// Nombre suivant de tags gardés par dépôt (Docker, E6-2).
     TagsGardes,
     /// Depuis le compte rendu : « Libérer l'espace maintenant… » (D-12).
