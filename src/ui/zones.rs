@@ -9,6 +9,7 @@ use ratatui::layout::Rect;
 
 use super::explorateur::Tri;
 use super::onglet::Onglet;
+use super::onglet_dev::SousOnglet;
 
 /// Ce qu'il y a sous la souris.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,6 +36,8 @@ pub enum Cible {
     LigneCorbeille(usize),
     /// Le fond derrière une fenêtre : un clic dessus ne fait rien.
     Fond,
+    /// Un sous-onglet de l'onglet Dev.
+    SousOngletDev(SousOnglet),
 }
 
 /// Les actions déclenchables depuis la barre du bas.

@@ -518,14 +518,20 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
         actions.push(("Espace", "panier".to_string(), Action::BasculerPanier));
     }
     if app.dev_actif() {
-        actions.extend([
-            ("Espace", "panier".to_string(), Action::BasculerPanier),
-            ("→", "déplier".to_string(), Action::Ouvrir),
-            (
+        let projets = app.dev.sous_onglet == super::onglet_dev::SousOnglet::Projets;
+        actions.push(("Tab", "sous-onglet".to_string(), Action::OngletSuivant));
+        if projets {
+            actions.push(("Espace", "panier".to_string(), Action::BasculerPanier));
+        }
+        actions.push(("→", "déplier".to_string(), Action::Ouvrir));
+        if projets {
+            actions.push((
                 "s",
                 format!("tri : {}", app.dev.tri.libelle()),
                 Action::TriDev,
-            ),
+            ));
+        }
+        actions.extend([
             ("o", "ouvrir".to_string(), Action::OuvrirAppli),
             ("O", "dossier".to_string(), Action::OuvrirDossier),
         ]);

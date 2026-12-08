@@ -7,8 +7,10 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+use j_disk_doctor::dev::outils::{self, Groupe};
 use j_disk_doctor::dev::projets::{self, Projet, Sorte};
 use j_disk_doctor::index::{Index, Scan, enregistrer};
+use j_disk_doctor::regles::Environnement;
 use j_disk_doctor::scan::parcours::{Options, SEUIL_GROS_FICHIER, scanner};
 use j_disk_doctor::scan::progression::Progression;
 use tempfile::TempDir;
@@ -27,8 +29,8 @@ fn maison() -> TempDir {
         .unwrap()
 }
 
-/// Scanne `h` et liste ses projets (avec `h` pour dossier personnel).
-fn projets_de(h: &Path) -> Vec<Projet> {
+/// Scanne `h` et ouvre l'index (gardé dans le `TempDir` renvoyé).
+fn indexer(h: &Path) -> (Index, TempDir) {
     let rapport = scanner(h, &Options::default(), &Progression::default()).unwrap();
     let donnees = TempDir::new().unwrap();
     let fichier = donnees.path().join("index.sqlite");
@@ -40,8 +42,34 @@ fn projets_de(h: &Path) -> Vec<Projet> {
         seuil_gros_fichier: SEUIL_GROS_FICHIER,
     };
     enregistrer(&fichier, &scan, None).unwrap();
-    let index = Index::ouvrir(&fichier).unwrap();
+    (Index::ouvrir(&fichier).unwrap(), donnees)
+}
+
+/// Scanne `h` et liste ses projets (avec `h` pour dossier personnel).
+fn projets_de(h: &Path) -> Vec<Projet> {
+    let (index, _donnees) = indexer(h);
     projets::lister(&index, Some(h)).unwrap()
+}
+
+/// Scanne `h` et fait l'inventaire des outils (sans variable d'environnement).
+fn outils_de(h: &Path) -> Vec<Groupe> {
+    let (index, _donnees) = indexer(h);
+    let env = Environnement::depuis(h, |_| None);
+    let projets = projets::lister(&index, Some(h)).unwrap();
+    let android = outils::racines_android(&env, |_| None);
+    outils::inventorier(&index, &env, &android, &projets).unwrap()
+}
+
+/// Les versions d'un groupe « outil (gestionnaire) », dans l'ordre.
+fn versions(groupes: &[Groupe], titre: &str) -> Vec<String> {
+    groupes
+        .iter()
+        .find(|g| g.titre() == titre)
+        .unwrap_or_else(|| panic!("pas de groupe {titre} : {groupes:#?}"))
+        .versions
+        .iter()
+        .map(|v| v.libelle.clone())
+        .collect()
 }
 
 fn noms(projets: &[Projet]) -> Vec<String> {
@@ -265,4 +293,218 @@ fn un_dossier_suivi_par_git_est_reconnu() {
     // Agir / vérifier
     assert!(projets::suivi_par_git(&depot, &depot.join("vendor")));
     assert!(!projets::suivi_par_git(&depot, &depot.join("node_modules")));
+}
+
+// --- Outils installés (E5-3 à E5-7) ----------------------------------------------------
+
+#[test]
+fn les_versions_de_node_sont_inventoriees_avec_le_defaut_et_les_paquets_globaux() {
+    // Préparer : trois versions nvm (alias par défaut « 18 »), une fnm.
+    let home = maison();
+    let h = home.path();
+    for v in ["v9.11.2", "v18.3.0", "v18.20.5"] {
+        ecrire(&h.join(format!(".nvm/versions/node/{v}/bin/node")), "elf");
+    }
+    ecrire(
+        &h.join(".nvm/versions/node/v18.20.5/lib/node_modules/npm/package.json"),
+        "{}",
+    );
+    ecrire(
+        &h.join(".nvm/versions/node/v18.20.5/lib/node_modules/typescript/package.json"),
+        "{}",
+    );
+    ecrire(
+        &h.join(".nvm/versions/node/v18.20.5/lib/node_modules/@vue/cli/package.json"),
+        "{}",
+    );
+    ecrire(&h.join(".nvm/alias/default"), "18\n");
+    ecrire(
+        &h.join(".local/share/fnm/node-versions/v20.1.0/installation/bin/node"),
+        "elf",
+    );
+
+    // Agir
+    let groupes = outils_de(h);
+
+    // Vérifier
+    assert_eq!(
+        versions(&groupes, "Node (nvm)"),
+        ["v9.11.2", "v18.3.0", "v18.20.5"]
+    );
+    assert_eq!(versions(&groupes, "Node (fnm)"), ["v20.1.0"]);
+    let nvm = groupes.iter().find(|g| g.titre() == "Node (nvm)").unwrap();
+    let defauts: Vec<&str> = nvm
+        .versions
+        .iter()
+        .filter(|v| v.defaut)
+        .map(|v| v.version.as_str())
+        .collect();
+    assert_eq!(
+        defauts,
+        ["v18.20.5"],
+        "« 18 » désigne la plus récente des 18"
+    );
+    assert_eq!(
+        nvm.versions[2].globaux,
+        ["@vue/cli", "typescript"],
+        "npm, livré avec Node, n'est pas compté"
+    );
+    assert_eq!(
+        nvm.versions[0].desinstaller,
+        ["nvm", "uninstall", "v9.11.2"]
+    );
+}
+
+#[test]
+fn le_sdk_android_est_inventorie_avec_les_noms_de_sdkmanager() {
+    // Préparer
+    let home = maison();
+    let h = home.path();
+    ecrire(
+        &h.join("Android/Sdk/platforms/android-34/android.jar"),
+        "jar",
+    );
+    ecrire(
+        &h.join("Android/Sdk/platforms/android-9/android.jar"),
+        "jar",
+    );
+    ecrire(&h.join("Android/Sdk/build-tools/34.0.0/aapt"), "elf");
+    ecrire(
+        &h.join("Android/Sdk/system-images/android-34/google_apis/x86_64/system.img"),
+        "img",
+    );
+    ecrire(
+        &h.join("Android/Sdk/ndk/26.1.10909125/source.properties"),
+        "",
+    );
+    ecrire(&h.join(".android/avd/Pixel_7.avd/config.ini"), "");
+    ecrire(&h.join(".android/avd/Pixel_7.ini"), "");
+
+    // Agir
+    let groupes = outils_de(h);
+
+    // Vérifier
+    assert_eq!(
+        versions(&groupes, "Android SDK (sdkmanager)"),
+        [
+            "build-tools;34.0.0",
+            "ndk;26.1.10909125",
+            "platforms;android-9",
+            "platforms;android-34",
+            "system-images;android-34;google_apis;x86_64",
+        ]
+    );
+    let image = groupes
+        .iter()
+        .flat_map(|g| &g.versions)
+        .find(|v| v.libelle.starts_with("system-images"))
+        .unwrap();
+    assert_eq!(
+        image.desinstaller,
+        [
+            "sdkmanager",
+            "--uninstall",
+            "system-images;android-34;google_apis;x86_64"
+        ]
+    );
+    let avd = groupes
+        .iter()
+        .find(|g| g.titre() == "Android (AVD)")
+        .unwrap();
+    assert_eq!(avd.versions[0].version, "Pixel_7");
+    assert_eq!(
+        avd.versions[0].desinstaller,
+        ["avdmanager", "delete", "avd", "-n", "Pixel_7"]
+    );
+}
+
+#[test]
+fn gradle_python_rust_et_les_gestionnaires_multi_langages_sont_inventories() {
+    // Préparer
+    let home = maison();
+    let h = home.path();
+    ecrire(
+        &h.join(".gradle/wrapper/dists/gradle-8.5-bin/abc/gradle-8.5/lib/a.jar"),
+        "jar",
+    );
+    ecrire(&h.join(".gradle/caches/8.5/fichier"), "x");
+    ecrire(
+        &h.join(".gradle/caches/modules-2/fichier"),
+        "pas une version",
+    );
+    ecrire(&h.join(".pyenv/versions/3.11.4/bin/python"), "elf");
+    ecrire(&h.join(".pyenv/version"), "3.11.4\n");
+    ecrire(
+        &h.join(".rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc"),
+        "elf",
+    );
+    ecrire(&h.join(".asdf/installs/nodejs/20.11.0/bin/node"), "elf");
+    ecrire(&h.join(".asdf/installs/golang/1.22.0/go/bin/go"), "elf");
+    ecrire(
+        &h.join(".sdkman/candidates/java/21.0.2-tem/bin/java"),
+        "elf",
+    );
+
+    // Agir
+    let groupes = outils_de(h);
+
+    // Vérifier
+    assert_eq!(versions(&groupes, "Gradle (wrapper)"), ["gradle-8.5-bin"]);
+    assert_eq!(
+        versions(&groupes, "Gradle (caches)"),
+        ["8.5"],
+        "modules-2 n'est pas une version"
+    );
+    let pyenv = groupes
+        .iter()
+        .find(|g| g.titre() == "Python (pyenv)")
+        .unwrap();
+    assert!(pyenv.versions[0].defaut);
+    assert_eq!(
+        versions(&groupes, "Rust (rustup)"),
+        ["stable-x86_64-unknown-linux-gnu"]
+    );
+    assert_eq!(versions(&groupes, "Node (asdf)"), ["20.11.0"]);
+    assert_eq!(versions(&groupes, "Go (asdf)"), ["1.22.0"]);
+    let go = groupes.iter().find(|g| g.titre() == "Go (asdf)").unwrap();
+    assert_eq!(
+        go.versions[0].desinstaller,
+        ["asdf", "uninstall", "golang", "1.22.0"]
+    );
+    let java = groupes
+        .iter()
+        .find(|g| g.titre() == "Java (SDKMAN)")
+        .unwrap();
+    assert_eq!(
+        java.versions[0].desinstaller,
+        ["sdk", "uninstall", "java", "21.0.2-tem"]
+    );
+}
+
+#[test]
+fn seuls_les_venv_hors_projet_et_hors_gestionnaire_sont_isoles() {
+    // Préparer : un venv perdu, un dans un projet, un de pipx, un en cache.
+    let home = maison();
+    let h = home.path();
+    ecrire(&h.join("essais/env-ml/pyvenv.cfg"), "home = /usr/bin");
+    ecrire(&h.join("api/requirements.txt"), "django");
+    ecrire(&h.join("api/.venv/pyvenv.cfg"), "home = /usr/bin");
+    ecrire(
+        &h.join(".local/share/pipx/venvs/black/pyvenv.cfg"),
+        "home = /usr/bin",
+    );
+    ecrire(
+        &h.join(".cache/pre-commit/repo1/py_env-python3/pyvenv.cfg"),
+        "home = /usr/bin",
+    );
+
+    // Agir
+    let groupes = outils_de(h);
+
+    // Vérifier
+    assert_eq!(
+        versions(&groupes, "Python (venv isolés)"),
+        ["~/essais/env-ml"]
+    );
+    assert_eq!(versions(&groupes, "Python (pipx)"), ["black"]);
 }

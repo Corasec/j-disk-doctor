@@ -102,8 +102,12 @@ const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
         "Dev",
         &[
             (
+                "Tab",
+                "sous-onglet suivant : Outils installés, Projets (puis onglet suivant)",
+            ),
+            (
                 "→ Entrée",
-                "déplier un projet : ses dossiers régénérables (node_modules, target, venv…)",
+                "déplier un projet (ses dossiers régénérables) ou un outil (ses versions)",
             ),
             (
                 "Espace",

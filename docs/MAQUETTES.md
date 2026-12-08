@@ -283,6 +283,8 @@ Trois sous-onglets : **Outils installés**, **Projets**, **Inutilisés**.
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
+Réalisé (2026-12-08) : colonnes Taille et Modifié ; la colonne Projets et les cases du panier arrivent avec E5-8 à E5-10. La fiche d'une version donne son emplacement, sa taille, si elle est la version par défaut, ses paquets globaux (Node) et la commande officielle de désinstallation. Une installation du système (JDK de `/usr/lib/jvm`) renvoie au gestionnaire de paquets.
+
 ### 6b. Projets
 
 ```

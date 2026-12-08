@@ -26,6 +26,7 @@ Format : chaque décision a un statut **🟡 ouverte** ou **✅ prise**, les opt
 | D-29 | Panier, corbeille et libération en **trois branches** : `feat/panier`, `feat/corbeille`, `feat/liberer` ; protection des dépôts git (E4-4) dès le panier (✅ les trois sont faites) | 2026-12-07 |
 | D-14 | Doublons : **xxh3 (128 bits)** pour la recherche, puis **comparaison octet par octet** juste avant d'agir ; recherche à partir de 1 Mo, petits fichiers en option pour un dossier choisi (voir détail) | 2026-12-07 |
 | D-25 | Nouveau module **Applications** : logiciels et jeux installés, avec la bonne méthode de suppression (SCOPE module 9, E10) | 2026-12-07 |
+| D-30 | Outils installés : **table de gestionnaires large** (D-23) dans `dev/outils.rs`, tailles lues dans l'index, version par défaut lue dans les petits fichiers des gestionnaires, rien n'est lancé ; **lecture seule** jusqu'à E5-10 (la fiche affiche la commande officielle de désinstallation) ; `Tab` passe d'un sous-onglet à l'autre, puis à l'onglet suivant | 2026-12-08 |
 | D-15 | Projets : **tous ceux de l'index, sans configuration** : un dossier contenant `.git` ou un fichier repère de projet (noté au scan, index v3), où qu'il soit ; le plus haut l'emporte en cas d'imbrication ; ni le dossier personnel ni les zones exclues (exclusions personnelles : E1-9) | 2026-12-08 |
 
 ### D-10 · Stack technique — détail
