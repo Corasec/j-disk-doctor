@@ -317,3 +317,38 @@ fn un_dossier_dans_un_projet_n_est_jamais_propose() {
         resultats.presque
     );
 }
+
+#[test]
+fn un_album_copie_dans_un_fourre_tout_n_est_propose_qu_une_fois_comme_identique() {
+    // Préparer : l'album est copié dans Téléchargements, qui contient bien
+    // d'autres choses.
+    let home = tempfile::Builder::new()
+        .prefix("jdd-test")
+        .tempdir()
+        .unwrap();
+    let h = home.path();
+    remplir(&h.join("Photos/album"), 10);
+    remplir(&h.join("Downloads/album"), 10);
+    for i in 0..10 {
+        ecrire(
+            &h.join(format!("Downloads/divers/f{i}.bin")),
+            &contenu(200 + i),
+        );
+    }
+
+    // Agir
+    let resultats = rechercher_tout(h);
+
+    // Vérifier : le groupe identique (E7-4), et ni `Photos ↔ Downloads` ni
+    // `album ↔ album` en double parmi les presque identiques.
+    assert!(resultats.groupes.iter().any(|g| g.est_dossier()));
+    assert!(
+        resultats.presque.is_empty(),
+        "{:#?}",
+        resultats
+            .presque
+            .iter()
+            .map(|r| (&r.a.chemin, &r.b.chemin))
+            .collect::<Vec<_>>()
+    );
+}

@@ -34,8 +34,8 @@ use crate::panier::Identite;
 use crate::regles::Regles;
 use crate::risque::Risque;
 
-/// Part minimale du contenu commune aux deux dossiers, en pour cent, mesurée
-/// sur le plus petit des deux (validé par l'utilisateur le 2026-12-08).
+/// Part minimale du contenu commune aux deux dossiers, en pour cent, exigée
+/// **de chaque côté** (validé par l'utilisateur le 2026-12-08).
 pub const RECOUVREMENT_MIN: u64 = 60;
 
 /// Au-delà de ce nombre d'exemplaires d'un même fichier (même nom, même
@@ -249,15 +249,14 @@ pub struct Rapprochement {
 }
 
 impl Rapprochement {
-    /// Part du contenu commune, en pour cent, mesurée sur le plus petit des
-    /// deux dossiers.
+    /// Part du contenu commune, en pour cent, du **moins couvert** des deux
+    /// dossiers : chacun doit se retrouver en bonne partie dans l'autre. Un
+    /// dossier fourre-tout (Téléchargements, disque de sauvegarde) qui
+    /// contient tout un autre dossier parmi bien d'autres choses ne forme
+    /// donc pas une paire avec lui.
     pub fn recouvrement(&self) -> u64 {
-        let petit = if self.a.total() <= self.b.total() {
-            &self.a
-        } else {
-            &self.b
-        };
-        pourcentage(petit.commun(), petit.total())
+        pourcentage(self.a.commun(), self.a.total())
+            .min(pourcentage(self.b.commun(), self.b.total()))
     }
 }
 
@@ -420,11 +419,7 @@ pub fn mesurer(
     if tx.min(ty) < taille_min {
         return Ok(None);
     }
-    let plafond = if tx <= ty {
-        pourcentage(x.plafond(&y), tx)
-    } else {
-        pourcentage(y.plafond(&x), ty)
-    };
+    let plafond = pourcentage(x.plafond(&y), tx).min(pourcentage(y.plafond(&x), ty));
     if plafond < RECOUVREMENT_MIN {
         return Ok(None);
     }
@@ -795,17 +790,31 @@ mod tests {
     }
 
     #[test]
-    fn le_recouvrement_se_mesure_sur_le_plus_petit_dossier() {
-        // Préparer : le nouveau contient tout l'ancien et autant en plus.
+    fn le_recouvrement_est_celui_du_dossier_le_moins_couvert() {
+        // Préparer : le nouveau contient tout l'ancien, plus 500 octets.
         let tmp = TempDir::new().unwrap();
         let (a, b) = deux_versions(&tmp);
-        ecrire(&b.join("nouveautes.bin"), &contenu(1000, 6));
+        ecrire(&b.join("nouveautes.bin"), &contenu(500, 6));
 
         // Agir
         let r = mesurer_sans_seuil(&a, &b).unwrap();
 
-        // Vérifier : l'ancien (le plus petit) est entièrement dans le nouveau.
-        assert_eq!(r.recouvrement(), 100);
+        // Vérifier : l'ancien est couvert à 100 %, le nouveau à 66 %.
+        assert_eq!(r.recouvrement(), 66);
+    }
+
+    #[test]
+    fn un_dossier_fourre_tout_ne_forme_pas_de_paire_avec_ce_qu_il_contient() {
+        // Préparer : tout `a` est dans `b`, mais ce n'est qu'un tiers de `b`.
+        let tmp = TempDir::new().unwrap();
+        let (a, b) = deux_versions(&tmp);
+        ecrire(&b.join("divers/film.mkv"), &contenu(2000, 6));
+
+        // Agir
+        let r = mesurer_sans_seuil(&a, &b);
+
+        // Vérifier
+        assert!(r.is_none(), "paire proposée avec un fourre-tout : {r:#?}");
     }
 
     #[test]
@@ -817,7 +826,6 @@ mod tests {
             let tmp = TempDir::new().unwrap();
             let (a, b) = deux_versions(&tmp);
             ecrire(&a.join("propre.bin"), &contenu(propres, 7));
-            ecrire(&b.join("autre.bin"), &contenu(5000, 8));
 
             // Agir
             let r = mesurer_sans_seuil(&a, &b);
@@ -952,15 +960,8 @@ mod tests {
         ];
         let alignements = aligner(&fichiers);
 
-        // Agir : `Photos ↔ Downloads` passe (Photos est entièrement dans
-        // Downloads) sauf si on l'écarte ; on l'écarte comme le ferait le
-        // filtre (dossier refusé), pour forcer la descente.
-        let r = rechercher(
-            alignements,
-            0,
-            &mut |d: &Path| d != a.as_path(),
-            &Avancement::default(),
-        );
+        // Agir
+        let r = rechercher(alignements, 0, &mut |_| true, &Avancement::default());
 
         // Vérifier
         assert_eq!(r.len(), 1, "{r:#?}");
