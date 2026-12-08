@@ -1,0 +1,55 @@
+# Vérifications automatiques (E0-8) : à chaque push et à chaque pull request,
+# GitHub vérifie le formatage, clippy et tous les tests. Une étape qui échoue
+# rend le passage rouge dans l'onglet Actions et sur le commit.
+name: CI
+
+on:
+  push:
+  pull_request:
+  # Bouton « Run workflow » dans l'onglet Actions.
+  workflow_dispatch:
+
+# Un nouveau push sur la même branche annule le passage en cours, devenu inutile.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # Les avertissements du compilateur comptent comme des erreurs.
+  RUSTFLAGS: -D warnings
+
+jobs:
+  verifications:
+    name: Formatage, clippy et tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      # Garde les dépendances compilées d'un passage à l'autre.
+      - uses: Swatinem/rust-cache@v2
+      - name: Formatage
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy --all-targets --locked
+      - name: Tests
+        run: cargo test --locked
+
+  version-minimale:
+    # Cargo.toml promet `rust-version = "1.89"` : on vérifie que c'est vrai,
+    # pour ceux qui compilent avec le Rust de leur distribution (D-23).
+    name: Compile avec Rust 1.89
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.89
+      - uses: Swatinem/rust-cache@v2
+      - name: Compilation
+        run: cargo check --all-targets --locked
