@@ -37,7 +37,7 @@ pub const SEUIL: u64 = 10 * 1000 * 1000;
 
 /// Un élément de l'arborescence d'un dossier.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Genre {
+pub(super) enum Genre {
     Dossier,
     Fichier {
         taille: u64,
@@ -47,19 +47,19 @@ enum Genre {
 }
 
 #[derive(Debug, Clone)]
-struct Entree {
+pub(super) struct Entree {
     /// Chemin relatif au dossier examiné.
-    relatif: PathBuf,
-    genre: Genre,
-    identite: Identite,
+    pub(super) relatif: PathBuf,
+    pub(super) genre: Genre,
+    pub(super) identite: Identite,
     /// Place occupée sur le disque.
-    disque: u64,
+    pub(super) disque: u64,
 }
 
 /// Relève l'arborescence de `racine`, triée par chemin. Échoue sur un
 /// fichier spécial (tube, périphérique…) ou un élément illisible : le dossier
 /// n'est alors pas proposé.
-fn inventaire(racine: &Path) -> io::Result<Vec<Entree>> {
+pub(super) fn inventaire(racine: &Path) -> io::Result<Vec<Entree>> {
     let mut entrees = Vec::new();
     let mut a_voir = vec![PathBuf::new()];
     while let Some(relatif) = a_voir.pop() {

@@ -621,7 +621,18 @@ fn empreinte_partielle(copie: &Copie, avancement: &Avancement) -> io::Result<u12
 /// Empreinte de tout le contenu, lu par blocs. S'interrompt si la recherche
 /// est annulée (l'erreur écarte simplement le fichier).
 fn empreinte_complete(copie: &Copie, avancement: &Avancement) -> io::Result<u128> {
-    let mut fichier = ouvrir_verifie(&copie.chemin, copie.identite, copie.taille)?;
+    empreinte_fichier(&copie.chemin, copie.identite, copie.taille, avancement)
+}
+
+/// Empreinte de tout le contenu d'un fichier, vérifié comme au scan
+/// (même identité, même taille).
+fn empreinte_fichier(
+    chemin: &Path,
+    identite: Identite,
+    taille: u64,
+    avancement: &Avancement,
+) -> io::Result<u128> {
+    let mut fichier = ouvrir_verifie(chemin, identite, taille)?;
     let mut calcul = Xxh3::new();
     let mut tampon = vec![0u8; TAMPON];
     loop {
