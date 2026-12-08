@@ -11,6 +11,7 @@ pub mod jeux;
 pub mod lanceurs;
 pub mod manuelles;
 pub mod paquets;
+pub mod proprietaires;
 pub mod vdf;
 
 use std::ffi::OsString;

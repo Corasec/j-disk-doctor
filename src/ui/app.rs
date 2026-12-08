@@ -8,7 +8,9 @@ use ratatui::crossterm::event::{
 };
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
 use super::explorateur::Explorateur;
@@ -23,6 +25,7 @@ use super::tache_scan::TacheScan;
 use super::theme::Palette;
 use super::treemap::{self, Coloration};
 use super::zones::{Action, Cible, Zones};
+use crate::applis::proprietaires::Proprietaires;
 use crate::commande::{self, Demande};
 use crate::corbeille::Contexte;
 use crate::corbeille::contenu::{self, EntreeCorbeille};
@@ -113,6 +116,10 @@ pub struct App {
     /// identifiant et la commande. Au retour de cette commande (réussie),
     /// le paquet reste affiché pour proposer ses traces (D-35).
     pub appli_en_desinstallation: Option<(String, Vec<String>)>,
+    /// Les fichiers déclarés par les paquets installés (S-13), lus au
+    /// premier besoin : fiche de l'Explorateur, ajout au panier hors du
+    /// dossier personnel.
+    pub paquets: LecturePaquets,
     /// Où chercher les programmes des commandes ; `None` : la variable `PATH`.
     /// Les tests y mettent un dossier jetable.
     pub chemins_programmes: Option<OsString>,
@@ -182,6 +189,17 @@ pub enum Fenetre {
     },
 }
 
+/// Où en est la lecture des fichiers des paquets (S-13).
+#[derive(Debug, Default)]
+pub enum LecturePaquets {
+    #[default]
+    AFaire,
+    EnCours(Receiver<Arc<Proprietaires>>),
+    /// `Arc` : un pointeur partagé, pour passer la liste d'un fil à
+    /// l'autre sans la recopier.
+    Prete(Arc<Proprietaires>),
+}
+
 /// La vue corbeille : son contenu, lu à l'ouverture, et la ligne choisie.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct VueCorbeille {
@@ -238,6 +256,7 @@ impl Default for App {
             commande_a_lancer: None,
             lot_a_lancer: None,
             appli_en_desinstallation: None,
+            paquets: LecturePaquets::default(),
             chemins_programmes: None,
             session_graphique: crate::ouvrir::session_graphique(),
             journal: Vec::new(),
@@ -1677,6 +1696,14 @@ impl App {
         candidat: Candidat,
         doublon: Option<ExemplaireGarde>,
     ) -> Result<Ajout, Refus> {
+        // Les règles d'abord (leur message est le plus précis), puis les
+        // paquets (S-13), puis les droits et les dépôts git.
+        if let Some(refus) = candidat.refus_immediat(&self.regles) {
+            return Err(refus);
+        }
+        if let Some(refus) = self.refus_paquet(&candidat.chemin, candidat.est_dossier) {
+            return Err(refus);
+        }
         let depots = self.verifier_ajout(&candidat)?;
         let identite = candidat.identite.ok_or(Refus::PetitsFichiers)?;
         let correspondance = self.regles.pour(&candidat.chemin);
@@ -1694,6 +1721,112 @@ impl App {
             chemin: candidat.chemin,
         };
         Ok(self.panier.ajouter(element))
+    }
+
+    // --- Fichiers des paquets (S-13) ---------------------------------------------
+
+    /// Le chemin tel que le connaissent les bases de paquets, ou `None` s'il
+    /// n'y a pas lieu de demander : dans le dossier personnel (aucun paquet
+    /// n'y installe rien), ou hors de la racine du système (tests).
+    fn chemin_systeme(&self, chemin: &Path) -> Option<PathBuf> {
+        if let Some(env) = &self.environnement
+            && chemin.starts_with(&env.home)
+        {
+            return None;
+        }
+        if self.racine_systeme == Path::new("/") {
+            return Some(chemin.to_path_buf());
+        }
+        chemin
+            .strip_prefix(&self.racine_systeme)
+            .ok()
+            .map(|reste| Path::new("/").join(reste))
+    }
+
+    fn sources_systeme(&self) -> crate::applis::Sources {
+        crate::applis::Sources {
+            racine: self.racine_systeme.clone(),
+            env: self
+                .environnement
+                .clone()
+                .unwrap_or_else(|| Environnement::depuis(Path::new("/"), |_| None)),
+            path: self
+                .chemins_programmes
+                .clone()
+                .or_else(|| std::env::var_os("PATH"))
+                .unwrap_or_default(),
+        }
+    }
+
+    /// Lance la lecture des fichiers des paquets en arrière-plan, si elle
+    /// n'est pas faite.
+    pub fn lancer_lecture_paquets(&mut self) {
+        if matches!(self.paquets, LecturePaquets::AFaire) {
+            let sources = self.sources_systeme();
+            let (envoi, reception) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let _ = envoi.send(Arc::new(Proprietaires::lire(&sources)));
+            });
+            self.paquets = LecturePaquets::EnCours(reception);
+        }
+    }
+
+    /// Relève la lecture des paquets si elle est finie (sans attendre).
+    pub fn relever_paquets(&mut self) {
+        if let LecturePaquets::EnCours(reception) = &self.paquets {
+            match reception.try_recv() {
+                Ok(liste) => self.paquets = LecturePaquets::Prete(liste),
+                Err(TryRecvError::Empty) => {}
+                // Le fil s'est arrêté sans répondre : une liste vide, pour
+                // ne pas relancer la lecture en boucle.
+                Err(TryRecvError::Disconnected) => {
+                    self.paquets = LecturePaquets::Prete(Arc::default())
+                }
+            }
+        }
+    }
+
+    /// La liste des fichiers des paquets, en l'attendant s'il le faut (au
+    /// plus quelques secondes, une seule fois par session).
+    fn paquets_attendus(&mut self) -> Arc<Proprietaires> {
+        self.lancer_lecture_paquets();
+        if let LecturePaquets::EnCours(reception) = &self.paquets {
+            let liste = reception.recv().unwrap_or_default();
+            self.paquets = LecturePaquets::Prete(liste);
+        }
+        match &self.paquets {
+            LecturePaquets::Prete(liste) => Arc::clone(liste),
+            _ => Arc::default(),
+        }
+    }
+
+    /// S-13 : un fichier d'un paquet, ou un dossier qui en contient (même
+    /// un seul, par prudence), ne va pas au panier.
+    fn refus_paquet(&mut self, chemin: &Path, est_dossier: bool) -> Option<Refus> {
+        let reel = self.chemin_systeme(chemin)?;
+        let liste = self.paquets_attendus();
+        let possession = liste.possession(&reel)?;
+        Some(Refus::Paquet {
+            paquets: possession.texte(),
+            dossier: est_dossier,
+        })
+    }
+
+    /// La ligne « paquet » de la fiche de l'Explorateur, sans jamais faire
+    /// attendre l'affichage : la liste se lit en arrière-plan la première
+    /// fois.
+    pub fn ligne_paquet(&mut self, chemin: &Path, est_dossier: bool) -> Option<String> {
+        let reel = self.chemin_systeme(chemin)?;
+        self.lancer_lecture_paquets();
+        let LecturePaquets::Prete(liste) = &self.paquets else {
+            return Some("Paquets : lecture des bases…".into());
+        };
+        let possession = liste.possession(&reel)?;
+        Some(if est_dossier {
+            format!("Contient des fichiers de : {}", possession.texte())
+        } else {
+            format!("Paquet : {}", possession.texte())
+        })
     }
 
     /// Toutes les vérifications avant l'ajout : règles, droits, dépôts git.
