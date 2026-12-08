@@ -16,12 +16,43 @@ Lire dans cet ordre :
 
 | Outil | Pourquoi | Installation |
 |---|---|---|
-| Linux (testé sur Ubuntu 24.04) | Seule plateforme visée | — |
-| Rust stable (≥ 1.100) avec `clippy` et `rustfmt` | Langage du projet | voir ci-dessous |
-| Compilateur C (`cc`) et `pkg-config` | Certaines dépendances compilent du code C (ex. SQLite intégré) | `sudo apt install build-essential pkg-config` |
-| git | Gestion des versions | `sudo apt install git` |
+| Linux (n'importe quelle distribution) | Seule plateforme visée | — |
+| Rust stable (≥ 1.89, voir `rust-version` dans `Cargo.toml`) avec `clippy` et `rustfmt` | Langage du projet | `rustup`, sans `sudo` : voir ci-dessous |
+| Compilateur C (`cc`), `make` et `pkg-config` | Certaines dépendances compilent du code C (ex. SQLite intégré) | paquets système, voir ci-dessous |
+| git | Gestion des versions | paquets système |
+| `gh` (GitHub CLI) | Suivre la CI depuis le terminal (`gh run list`, `gh run view --log`) | paquets système |
+| `tmux` | Essayer l'interface dans un vrai terminal piloté par script (essais de bout en bout) | paquets système |
 | Un terminal moderne | Couleurs 24 bits et souris (clic, molette) | GNOME Terminal, Kitty, Alacritty, WezTerm… |
-| Docker *(facultatif)* | Seulement pour le module Docker | — |
+| Docker ou Podman *(facultatif)* | Seulement pour essayer l'onglet Docker | — |
+
+### Installer les outils système (avec `sudo`)
+
+Une seule commande selon la famille de la distribution :
+
+```bash
+# Debian, Ubuntu, Mint, Pop!_OS…
+sudo apt install build-essential pkg-config git gh tmux
+# Fedora, RHEL, Rocky, Alma…
+sudo dnf install gcc make pkgconf-pkg-config git gh tmux
+# Arch, Manjaro, EndeavourOS…
+sudo pacman -S --needed base-devel git github-cli tmux
+# openSUSE
+sudo zypper install gcc make pkg-config git gh tmux
+# Alpine
+sudo apk add build-base pkgconf git github-cli tmux
+```
+
+Si `gh` n'est pas dans les dépôts de la distribution (anciennes versions), voir les instructions officielles : <https://github.com/cli/cli#installation>.
+
+### Connecter `gh` avec un jeton limité
+
+Pour suivre la CI, un jeton en **lecture seule**, limité à ce dépôt, suffit :
+
+1. GitHub › *Settings* › *Developer settings* › *Personal access tokens* › *Fine-grained tokens* › *Generate new token* ;
+2. dépôt : celui du projet uniquement ; permissions : **Actions : Read-only** et **Contents : Read-only** ; expiration courte ;
+3. dans un terminal : `gh auth login --with-token`, puis coller le jeton sur la ligne vide, Entrée, et **Ctrl+D** (fin de saisie). Ne jamais mettre le jeton sur la ligne de commande : il resterait dans l'historique du shell.
+
+Vérifier avec `gh auth status`. Ce jeton n'a pas la permission *Checks* (introuvable pour ce type de jeton) : `gh run view <id>` et `gh run watch` échouent sur les « annotations » (HTTP 403). On attend la fin d'un passage avec `gh run view <id> --json status,conclusion` et on lit l'état des tâches avec `gh api repos/<propriétaire>/<dépôt>/actions/runs/<id>/jobs` ; `gh run view <id> --log` donne le journal complet.
 
 ### Installer Rust
 
