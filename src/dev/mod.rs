@@ -6,6 +6,7 @@
 //! - `projets` : les projets, leurs dossiers régénérables et leur état git.
 
 pub mod besoins;
+pub mod inutilises;
 pub mod outils;
 pub mod projets;
 pub mod reperes;

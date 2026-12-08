@@ -307,6 +307,8 @@ Réalisé (2026-12-08) : les dossiers régénérables se cochent **dans la liste
 
 C'est la liste à plat de tout ce qui est installé mais n'est utilisé par aucun projet, triée par taille. C'est la vue « gain rapide » du module : versions Node, system-images Android, distributions Gradle, venvs orphelins, images Docker.
 
+Réalisé (2026-12-08) : colonnes Version, Outil, Taille, avec la case du panier. La fiche dit pourquoi la version est proposée (ce que demandent les projets de cet outil, ou « aucun émulateur ne l'utilise ») et comment s'en défaire : `x` lance la commande officielle quand son programme est installé, sinon `Espace` la met au panier. Les venv isolés restent dans Outils installés (pas des versions d'outil) ; les images Docker viendront avec l'onglet Docker.
+
 ---
 
 ## 7. Docker

@@ -523,7 +523,17 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
         if projets {
             actions.push(("Espace", "panier".to_string(), Action::BasculerPanier));
         }
-        actions.push(("→", "déplier".to_string(), Action::Ouvrir));
+        let inutilises = app.dev.sous_onglet == super::onglet_dev::SousOnglet::Inutilises;
+        if inutilises {
+            actions.push(("Espace", "panier".to_string(), Action::BasculerPanier));
+            actions.push((
+                "x",
+                "commande officielle…".to_string(),
+                Action::LancerCommande,
+            ));
+        } else {
+            actions.push(("→", "déplier".to_string(), Action::Ouvrir));
+        }
         if projets {
             actions.push((
                 "s",

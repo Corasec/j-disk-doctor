@@ -690,3 +690,39 @@ fn les_besoins_python_rust_java_et_asdf_sont_lus() {
         ["multi"]
     );
 }
+
+#[test]
+fn une_image_systeme_connait_les_emulateurs_qui_l_utilisent() {
+    // Préparer : deux images, un émulateur sur la 34.
+    let home = maison();
+    let h = home.path();
+    for image in ["android-34/google_apis/x86_64", "android-30/default/x86_64"] {
+        ecrire(
+            &h.join(format!("Android/Sdk/system-images/{image}/system.img")),
+            "img",
+        );
+    }
+    ecrire(
+        &h.join(".android/avd/Pixel_7.avd/config.ini"),
+        "hw.ramSize=2048\nimage.sysdir.1=system-images/android-34/google_apis/x86_64/\n",
+    );
+
+    // Agir
+    let groupes = outils_de(h);
+
+    // Vérifier
+    let sdk = groupes.iter().find(|g| g.outil == "Android SDK").unwrap();
+    let emulateurs = |libelle: &str| {
+        sdk.versions
+            .iter()
+            .find(|v| v.libelle == libelle)
+            .unwrap()
+            .emulateurs
+            .clone()
+    };
+    assert_eq!(
+        emulateurs("system-images;android-34;google_apis;x86_64"),
+        ["Pixel_7"]
+    );
+    assert!(emulateurs("system-images;android-30;default;x86_64").is_empty());
+}

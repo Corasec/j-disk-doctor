@@ -626,6 +626,8 @@ pub struct Installe {
     /// Les projets (indices dans la liste des projets) qu'elle peut servir
     /// (E5-9, [`super::besoins::croiser`]).
     pub utilisateurs: Vec<usize>,
+    /// Image système Android : les émulateurs (AVD) qui l'utilisent.
+    pub emulateurs: Vec<String>,
 }
 
 /// Un outil vu par un gestionnaire : « Node (nvm) » et ses versions.
@@ -699,6 +701,7 @@ pub fn inventorier(
                     },
                     defaut: false,
                     utilisateurs: Vec::new(),
+                    emulateurs: Vec::new(),
                     version: version.clone(),
                     chemin,
                     id: ligne.id,
@@ -738,6 +741,7 @@ pub fn inventorier(
     if let Some(venvs) = venvs_isoles(index, env, projets, &vus)? {
         groupes.push(venvs);
     }
+    relier_emulateurs(&mut groupes);
     for g in &mut groupes {
         g.versions
             .sort_by(|a, b| comparer_versions(&a.libelle, &b.libelle));
@@ -748,6 +752,56 @@ pub fn inventorier(
             .then_with(|| a.titre().cmp(&b.titre()))
     });
     Ok(groupes)
+}
+
+/// L'image système d'un émulateur, d'après son `config.ini`
+/// (`image.sysdir.1=system-images/android-34/google_apis/x86_64/`), au
+/// format de sdkmanager (`system-images;android-34;google_apis;x86_64`).
+pub fn image_d_emulateur(config: &str) -> Option<String> {
+    let valeur = config
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("image.sysdir.1"))?
+        .trim_start()
+        .strip_prefix('=')?
+        .trim()
+        .trim_matches('/');
+    valeur
+        .starts_with("system-images/")
+        .then(|| valeur.replace('/', ";"))
+}
+
+/// Note sur chaque image système les émulateurs qui l'utilisent. Un
+/// émulateur dont on ne peut pas lire l'image compte pour toutes : sans
+/// savoir, aucune n'est libre (E5-10).
+fn relier_emulateurs(groupes: &mut [Groupe]) {
+    let mut liens: Vec<(String, Option<String>)> = Vec::new();
+    for g in groupes
+        .iter()
+        .filter(|g| g.outil == "Android" && g.gestionnaire == "AVD")
+    {
+        for avd in &g.versions {
+            let image = std::fs::read_to_string(avd.chemin.join("config.ini"))
+                .ok()
+                .and_then(|c| image_d_emulateur(&c));
+            liens.push((avd.version.clone(), image));
+        }
+    }
+    for g in groupes.iter_mut().filter(|g| g.outil == "Android SDK") {
+        for v in g
+            .versions
+            .iter_mut()
+            .filter(|v| v.libelle.starts_with("system-images;"))
+        {
+            v.emulateurs = liens
+                .iter()
+                .filter(|(_, image)| image.as_ref().is_none_or(|i| *i == v.libelle))
+                .map(|(nom, image)| match image {
+                    Some(_) => nom.clone(),
+                    None => format!("{nom} (image illisible)"),
+                })
+                .collect();
+        }
+    }
 }
 
 /// Les motifs d'un gestionnaire, `@sdk/` remplacé par chaque racine Android.
@@ -875,6 +929,7 @@ fn venvs_isoles(
             desinstaller: Vec::new(),
             globaux: Vec::new(),
             utilisateurs: Vec::new(),
+            emulateurs: Vec::new(),
         });
     }
     Ok((!versions.is_empty()).then(|| Groupe {
@@ -918,6 +973,16 @@ pub fn comparer_versions(a: &str, b: &str) -> std::cmp::Ordering {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn l_image_d_un_emulateur_se_lit_dans_son_config_ini() {
+        assert_eq!(
+            image_d_emulateur("avd.ini.encoding=UTF-8\nimage.sysdir.1=system-images/android-34/google_apis/x86_64/\n")
+                .as_deref(),
+            Some("system-images;android-34;google_apis;x86_64")
+        );
+        assert_eq!(image_d_emulateur("hw.ramSize=2048"), None);
+    }
 
     #[test]
     fn les_versions_se_comparent_naturellement() {

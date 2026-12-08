@@ -879,6 +879,9 @@ impl App {
             KeyCode::Tab => return self.dev.sous_onglet_suivant(),
             KeyCode::BackTab => return self.dev.sous_onglet_precedent(),
             KeyCode::Char(' ') => self.basculer_dev(),
+            KeyCode::Char('x') if self.dev.sous_onglet == SousOnglet::Inutilises => {
+                self.demander_desinstallation()
+            }
             KeyCode::Char('s') if self.dev.sous_onglet == SousOnglet::Projets => self.dev.trier(),
             KeyCode::Char('o') => self.ouvrir_element(crate::ouvrir::Mode::Ouvrir),
             KeyCode::Char('O') => self.ouvrir_element(crate::ouvrir::Mode::MontrerDansLeDossier),
@@ -892,14 +895,20 @@ impl App {
     /// projet a du travail git en danger (principe 5), ni un dossier suivi
     /// par git (le retirer modifierait le dépôt).
     pub fn basculer_dev(&mut self) {
-        if self.dev.sous_onglet == SousOnglet::Outils {
-            self.message = Some(
-                "Outils installés : lecture seule pour l'instant. La fiche donne la commande \
-                 officielle de désinstallation ; le panier viendra quand on saura quels projets \
-                 les utilisent (E5-8 à E5-10)."
-                    .into(),
-            );
-            return;
+        match self.dev.sous_onglet {
+            SousOnglet::Outils => {
+                self.message = Some(
+                    "Outils installés : lecture seule. Les versions qu'aucun projet n'utilise \
+                     sont dans le sous-onglet Inutilisés."
+                        .into(),
+                );
+                return;
+            }
+            SousOnglet::Inutilises => {
+                self.basculer_inutilise();
+                return;
+            }
+            SousOnglet::Projets => {}
         }
         let Some(ligne) = self.dev.selection() else {
             return;
@@ -973,6 +982,113 @@ impl App {
             texte.push_str(&format!(" Refusé : {r}."));
         }
         self.message = Some(texte);
+    }
+
+    /// La commande officielle qui désinstalle la version `v` du groupe `g`,
+    /// prête à lancer (E5-10, règle 7), ou pourquoi elle ne l'est pas.
+    /// Mêmes garde-fous que pour les règles (S-10) : pas de shell, un
+    /// programme trouvé dans le `PATH` ; et un nom de version qui pourrait
+    /// passer pour une option (`-…`) ou contient un caractère de contrôle
+    /// n'est pas lancé.
+    pub fn preparer_desinstallation(
+        &self,
+        g: usize,
+        v: usize,
+    ) -> Result<commande::Demande, String> {
+        let groupe = &self.dev.outils[g];
+        let version = &groupe.versions[v];
+        let Some(programme) = version.desinstaller.first() else {
+            return Err("Pas de commande officielle.".into());
+        };
+        if version.version.starts_with('-')
+            || version
+                .desinstaller
+                .iter()
+                .any(|a| commande::caractere_interdit(a).is_some())
+        {
+            return Err("Nom de version inhabituel : la commande n'est pas lancée.".into());
+        }
+        let path = self
+            .chemins_programmes
+            .clone()
+            .or_else(|| std::env::var_os("PATH"));
+        let Some(lance) = commande::trouver(programme, path.as_deref().unwrap_or_default()) else {
+            return Err(format!(
+                "« {programme} » n'est pas un programme du PATH (fonction du shell, ou outil \
+                 absent) : sa commande n'est pas lancée."
+            ));
+        };
+        Ok(commande::Demande {
+            nom: format!("{} {}", groupe.outil, version.libelle),
+            programme: lance,
+            arguments: version.desinstaller.clone(),
+            on_perd: format!(
+                "Cette version de {} ; réinstallable avec {}.",
+                groupe.outil, groupe.gestionnaire
+            ),
+            chemin: version.chemin.clone(),
+            taille_estimee: version.taille_disque,
+        })
+    }
+
+    /// `x` dans Inutilisés : confirmer puis lancer la commande officielle.
+    pub fn demander_desinstallation(&mut self) {
+        let Some((g, v)) = self.dev.selection_inutilise() else {
+            return;
+        };
+        match self.preparer_desinstallation(g, v) {
+            Ok(demande) => {
+                self.fenetre = Some(Fenetre::ConfirmerCommande {
+                    demande,
+                    confirmer_choisi: false,
+                });
+            }
+            Err(raison) => {
+                self.message = Some(format!("{raison} Espace : le dossier au panier."));
+            }
+        }
+    }
+
+    /// `Espace` dans Inutilisés : la version au panier (ou retirée). Si sa
+    /// commande officielle peut être lancée, c'est elle qui est proposée.
+    pub fn basculer_inutilise(&mut self) {
+        let Some((g, v)) = self.dev.selection_inutilise() else {
+            return;
+        };
+        let version = self.dev.outils[g].versions[v].clone();
+        let nom = format::nom_affichable(&version.libelle);
+        if self.panier.etat(&version.chemin) != Etat::Absent {
+            self.panier.retirer(&version.chemin);
+            self.message = Some(format!("« {nom} » retiré du panier."));
+            return;
+        }
+        if let Ok(demande) = self.preparer_desinstallation(g, v) {
+            self.message = Some(format!(
+                "« {nom} » se désinstalle avec sa commande officielle : x pour lancer « {} ».",
+                demande.texte()
+            ));
+            return;
+        }
+        let candidat = Candidat {
+            chemin: version.chemin.clone(),
+            identite: Some(version.identite),
+            taille: version.taille_disque,
+            est_dossier: true,
+            id_dossier: Some(version.id),
+            est_partition: false,
+            est_petits_fichiers: false,
+        };
+        self.message = Some(match self.ajouter_candidat(candidat) {
+            Ok(Ajout::Ajoute { .. }) => format!(
+                "« {nom} » ajouté au panier ({}).",
+                format::taille(version.taille_disque)
+            ),
+            Ok(_) => format!("« {nom} » est déjà couvert par le panier."),
+            Err(r) => format!(
+                "« {nom} » ne peut pas aller au panier : {}.",
+                r.explication()
+            ),
+        });
     }
 
     /// Les touches de l'onglet Gros fichiers. Renvoie `true` si la touche a servi.
@@ -1799,6 +1915,11 @@ impl App {
                 self.message = Some(format!("Journal inaccessible : {erreur:#}"));
             }
         }
+        // Une version désinstallée par sa commande quitte l'onglet Dev.
+        if !bilan.demande.chemin.exists() {
+            self.dev
+                .masquer(std::slice::from_ref(&bilan.demande.chemin));
+        }
         self.fenetre = Some(Fenetre::BilanCommande(bilan));
     }
 
@@ -1997,6 +2118,11 @@ impl App {
                 // Depuis le bilan d'une commande : on le ferme d'abord.
                 self.fenetre = None;
                 self.lancer_scan();
+            }
+            Cible::Action(Action::LancerCommande)
+                if self.dev_actif() && self.dev.sous_onglet == SousOnglet::Inutilises =>
+            {
+                self.demander_desinstallation()
             }
             Cible::Action(Action::LancerCommande) => self.demander_commande(),
             Cible::Action(Action::ConfirmerCommande) => self.confirmer_commande(),
