@@ -13,7 +13,10 @@
 //! - l'interface **ne devient jamais root** (D-11) : si la commande commence
 //!   par `sudo`, c'est `sudo` qui demande le mot de passe, dans le terminal ;
 //!   l'outil ne le voit pas ;
-//! - l'espace gagné est **mesuré** sur la partition, avant et après.
+//! - l'espace gagné est **mesuré** sur la partition, avant et après ;
+//! - une commande **affichée** (à copier, ou avant de la lancer) est
+//!   échappée comme pour un shell ([`texte_shell`], règle S-11) : collée dans
+//!   un terminal, elle fait exactement ce qui est écrit dans la règle.
 //!
 //! Ce module ne touche pas à l'écran : `ui` met l'interface en pause autour
 //! de [`executer`].
@@ -51,9 +54,9 @@ pub struct Demande {
 }
 
 impl Demande {
-    /// La commande telle qu'on la taperait (pour l'affichage seulement).
+    /// La commande telle qu'on la taperait, échappée (S-11).
     pub fn texte(&self) -> String {
-        self.arguments.join(" ")
+        texte_shell(&self.arguments)
     }
 
     /// La commande passe-t-elle par `sudo` (mot de passe demandé) ?
@@ -76,7 +79,7 @@ pub fn preparer(
     if !regle.integree {
         return Err(format!(
             "Commande d'une règle personnelle : à lancer vous-même ({}).",
-            regle.commande.join(" ")
+            texte_shell(&regle.commande)
         ));
     }
     // Le programme lancé : `sudo` pour une commande `sudo …`, sinon le premier mot.
@@ -116,6 +119,42 @@ pub fn preparer(
         chemin: chemin.to_path_buf(),
         taille_estimee,
     })
+}
+
+/// Une commande écrite comme on la taperait dans un terminal (S-11) : chaque
+/// argument qui n'est pas fait que de caractères sans danger est mis entre
+/// apostrophes, une apostrophe intérieure devenant `'\''`. Ce style marche
+/// dans tous les shells courants (sh/dash, bash, zsh, fish) : collée, la
+/// commande donne exactement la liste d'arguments de la règle, et un nom comme
+/// `x; rm -rf ~` reste un seul argument, jamais une seconde commande.
+///
+/// Les caractères de contrôle (séquences d'échappement du terminal, retour à
+/// la ligne…) sont refusés dès la lecture des règles ([`caractere_interdit`]) :
+/// ils pourraient masquer une partie de la commande affichée.
+pub fn texte_shell(arguments: &[String]) -> String {
+    arguments
+        .iter()
+        .map(|a| argument_shell(a))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn argument_shell(argument: &str) -> String {
+    // Caractères qui ne veulent rien dire pour aucun shell courant. `~` n'y
+    // est pas : en tête d'argument, il serait remplacé par le dossier personnel.
+    let sans_danger = |c: char| c.is_ascii_alphanumeric() || "_-./=:,+@%".contains(c);
+    if !argument.is_empty() && argument.chars().all(sans_danger) {
+        argument.to_string()
+    } else {
+        format!("'{}'", argument.replace('\'', "'\\''"))
+    }
+}
+
+/// Le premier caractère de contrôle d'un texte (C0, DEL ou C1), s'il y en a :
+/// un tel caractère n'a rien à faire dans une commande et pourrait tromper
+/// l'affichage du terminal.
+pub fn caractere_interdit(texte: &str) -> Option<char> {
+    texte.chars().find(|c| c.is_control())
 }
 
 /// Le chemin d'un programme exécutable dans une liste de dossiers séparés
@@ -467,5 +506,83 @@ commande = {commande}
         let tmp = TempDir::new().unwrap();
 
         assert!(espace_libre(&tmp.path().join("parti/sous-dossier")).is_some());
+    }
+    // --- Échappement (S-11) -------------------------------------------------------
+
+    fn args(liste: &[&str]) -> Vec<String> {
+        liste.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn une_commande_simple_s_affiche_telle_quelle() {
+        // Préparer
+        let commande = args(&["sudo", "apt-get", "clean"]);
+
+        // Agir
+        let texte = texte_shell(&commande);
+
+        // Vérifier
+        assert_eq!(texte, "sudo apt-get clean");
+    }
+
+    #[test]
+    fn un_nom_dangereux_reste_un_seul_argument() {
+        // Préparer
+        let commande = args(&["rm", "x; rm -rf ~"]);
+
+        // Agir
+        let texte = texte_shell(&commande);
+
+        // Vérifier
+        assert_eq!(texte, "rm 'x; rm -rf ~'");
+    }
+
+    #[test]
+    fn espaces_apostrophes_tilde_et_vide_sont_echappes() {
+        // Préparer / agir / vérifier, cas par cas.
+        let cas = [
+            ("mon dossier", "'mon dossier'"),
+            ("l'été", r"'l'\''été'"),
+            ("~/.cache", "'~/.cache'"),
+            ("$HOME", "'$HOME'"),
+            ("`id`", "'`id`'"),
+            ("*", "'*'"),
+            ("--max-age=7d", "--max-age=7d"),
+        ];
+        for (argument, attendu) in cas {
+            assert_eq!(texte_shell(&args(&[argument])), attendu, "{argument}");
+        }
+    }
+
+    #[test]
+    fn la_commande_collee_dans_un_shell_redonne_exactement_les_arguments() {
+        // Préparer : des arguments piégeux ; `printf '%s\0'` les réaffiche un
+        // par un, séparés par un octet nul.
+        let pieges = args(&["a b", "l'été", "x; echo PIRATE", "$(id)", "~", "\\n", "é"]);
+        let mut commande = args(&["printf", "%s\\0"]);
+        commande.extend(pieges.iter().cloned());
+
+        // Agir : le texte affiché, passé tel quel à `sh -c`.
+        let sortie = Command::new("sh")
+            .arg("-c")
+            .arg(texte_shell(&commande))
+            .output()
+            .expect("sh est présent sur tout système Linux");
+
+        // Vérifier
+        let relus: Vec<String> = String::from_utf8(sortie.stdout)
+            .unwrap()
+            .split_terminator('\0')
+            .map(str::to_string)
+            .collect();
+        assert_eq!(relus, pieges);
+    }
+
+    #[test]
+    fn un_caractere_de_controle_est_repere() {
+        assert_eq!(caractere_interdit("rm\u{1b}[2K"), Some('\u{1b}'));
+        assert_eq!(caractere_interdit("a\nb"), Some('\n'));
+        assert_eq!(caractere_interdit("\u{9b}"), Some('\u{9b}'), "C1 aussi");
+        assert_eq!(caractere_interdit("nettoyage-été"), None);
     }
 }

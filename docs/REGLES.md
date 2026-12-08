@@ -70,7 +70,7 @@ Une règle couvre son chemin et tout ce qu'il contient. Le contenu affiche le ri
 
 ## Sécurité
 
-- **Commandes** : toujours une liste d'arguments, jamais une ligne de shell. `commande = "npm cache clean; rm -rf ~"` est refusé par le format. La commande est affichée avant d'être exécutée, et jamais lancée en root (S-10).
+- **Commandes** : toujours une liste d'arguments, jamais une ligne de shell. `commande = "npm cache clean; rm -rf ~"` est refusé par le format. La commande est affichée avant d'être exécutée, et jamais lancée en root (S-10). Elle est affichée échappée comme pour un shell : copiée, elle fait exactement ce que dit la liste (S-11). Un caractère de contrôle dans la commande fait refuser la règle.
 - **Fichiers de règles** : un fichier ou un dossier de règles qui ne vous appartient pas, ou que d'autres peuvent modifier, est ignoré (S-12). Sinon, quelqu'un d'autre pourrait faire passer vos données pour un cache. Un fichier modifiable par votre propre groupe principal est accepté, car c'est le réglage par défaut de nombreuses distributions (umask 002). Corriger avec `chmod go-w <fichier>`.
 - Les liens symboliques sont suivis (gestionnaires de dotfiles comme `stow`) ; c'est leur cible qui est vérifiée.
 
