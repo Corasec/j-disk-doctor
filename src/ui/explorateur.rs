@@ -118,7 +118,7 @@ impl Ligne {
 }
 
 fn pluriel(n: u64) -> &'static str {
-    if n > 1 { "s" } else { "" }
+    crate::format::pluriel(n)
 }
 
 /// L'ordre des lignes.

@@ -68,7 +68,7 @@ pub fn depuis(secondes: i64) -> String {
         s if s < AN => format!("il y a {} mois", s / MOIS),
         s => {
             let ans = s / AN;
-            format!("il y a {ans} an{}", if ans > 1 { "s" } else { "" })
+            format!("il y a {ans} an{}", pluriel(ans))
         }
     }
 }
@@ -149,6 +149,18 @@ pub fn abreger(chemin: &std::path::Path, home: Option<&std::path::Path>) -> Stri
         Some(reste) if reste.as_os_str().is_empty() => "~".into(),
         Some(reste) => format!("~/{}", reste.display()),
         None => chemin.display().to_string(),
+    }
+}
+
+/// La marque du pluriel : `"s"` au-delà de 1 (en français, 0 et 1 sont au
+/// singulier). `format!("{n} fichier{}", pluriel(n))`.
+pub fn pluriel(n: impl TryInto<u64>) -> &'static str {
+    // `TryInto` : accepte `usize`, `u32`, `u64`… ; une valeur négative ou
+    // impossible à convertir compte comme un singulier.
+    if n.try_into().unwrap_or(0) > 1 {
+        "s"
+    } else {
+        ""
     }
 }
 

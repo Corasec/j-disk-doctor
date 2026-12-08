@@ -379,8 +379,9 @@ fn snaps(sources: &Sources, lanceurs: &[Lanceur]) -> Vec<Appli> {
             .filter(|(r, _)| Some(r) != courante.as_ref())
             .collect();
         if !anciennes.is_empty() && courante.is_some() {
+            let s = crate::format::pluriel(anciennes.len());
             appli.note = Some(format!(
-                "dont {} ancienne(s) révision(s) gardée(s) par snapd : {}",
+                "dont {} ancienne{s} révision{s} gardée{s} par snapd : {}",
                 anciennes.len(),
                 crate::format::taille(anciennes.iter().map(|(_, t)| t).sum())
             ));

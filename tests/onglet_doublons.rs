@@ -527,7 +527,7 @@ fn tout_au_panier_prend_les_copies_de_tous_les_groupes_puis_libere_en_gardant_le
             .message
             .as_deref()
             .unwrap()
-            .contains("3 copie(s) ajoutée(s)")
+            .contains("3 copies ajoutées")
     );
     assert!(rendu(&mut banc.app).contains("[Tout retirer du panier]"));
 

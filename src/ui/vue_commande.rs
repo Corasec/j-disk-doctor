@@ -160,7 +160,11 @@ pub fn dessiner_confirmation_docker(
     let mut lignes = Vec::new();
     if etape_volumes {
         lignes.push(Line::from(Span::styled(
-            format!(" Supprimer définitivement {} volume(s) ?", volumes.len()),
+            format!(
+                " Supprimer définitivement {} volume{} ?",
+                volumes.len(),
+                format::pluriel(volumes.len())
+            ),
             attention.bold(),
         )));
         lignes.push(Line::default());
@@ -245,10 +249,13 @@ pub fn dessiner_bilan_docker(
     let reussies = bilans.iter().filter(|b| b.issue == Issue::Reussie).count();
     let mut lignes = vec![
         Line::from(Span::styled(
-            format!(
-                " Nettoyage terminé : {reussies}/{} commande(s) réussie(s).",
-                bilans.len()
-            ),
+            {
+                let s = format::pluriel(reussies);
+                format!(
+                    " Nettoyage terminé : {reussies} commande{s} réussie{s} sur {}.",
+                    bilans.len()
+                )
+            },
             Style::new().bold(),
         )),
         Line::default(),

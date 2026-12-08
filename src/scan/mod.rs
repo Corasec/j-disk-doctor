@@ -302,8 +302,9 @@ fn afficher_progression(progression: &Progression, fini: &AtomicBool) {
         // `\r` revient en début de ligne, `\x1b[2K` efface la ligne.
         let _ = write!(
             sortie,
-            "\r\x1b[2K  {} fichiers · {} · {courant}",
+            "\r\x1b[2K  {} fichier{} · {} · {courant}",
             format::nombre(etat.fichiers),
+            format::pluriel(etat.fichiers),
             format::taille(etat.taille_disque),
         );
         let _ = sortie.flush();

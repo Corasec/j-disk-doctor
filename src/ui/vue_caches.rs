@@ -79,8 +79,8 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
             format!(
                 " {} cache{} régénérable{} · {} récupérables",
                 onglet.caches.len(),
-                if onglet.caches.len() > 1 { "s" } else { "" },
-                if onglet.caches.len() > 1 { "s" } else { "" },
+                crate::format::pluriel(onglet.caches.len()),
+                crate::format::pluriel(onglet.caches.len()),
                 format::taille(onglet.total())
             ),
             Style::new().bold(),
@@ -223,7 +223,7 @@ fn lignes_fiche(cache: &Cache, app: &App, largeur: usize) -> Vec<Line<'static>> 
             "{} · {} dossier{}",
             format::taille(cache.taille()),
             nombre,
-            if nombre > 1 { "s" } else { "" }
+            crate::format::pluriel(nombre)
         )),
         Line::default(),
     ];

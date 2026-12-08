@@ -249,7 +249,7 @@ fn un_volume_demande_une_seconde_confirmation_qui_le_nomme() {
 
     // Vérifier : rien n'est lancé.
     assert!(
-        seconde.contains("Supprimer définitivement 1 volume(s)"),
+        seconde.contains("Supprimer définitivement 1 volume ?"),
         "{seconde}"
     );
     assert!(seconde.contains("• 0f3c9e · 73,4 Mo"), "{seconde}");

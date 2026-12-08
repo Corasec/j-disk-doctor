@@ -203,8 +203,9 @@ fn lancer_lot_hors_interface(
     execute!(stdout(), DisableMouseCapture, LeaveAlternateScreen)?;
     disable_raw_mode()?;
     println!(
-        "\nJ Disk Doctor · nettoyage Docker ({} commande(s))",
-        lot.len()
+        "\nJ Disk Doctor · nettoyage Docker ({} commande{})",
+        lot.len(),
+        crate::format::pluriel(lot.len())
     );
     let mut bilans = Vec::new();
     for demande in lot {

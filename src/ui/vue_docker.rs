@@ -270,7 +270,7 @@ fn dessiner_images(
     let garder = app.docker.garder;
     let rappel = format!(
         "Image · ★ : {garder} plus récente{} par dépôt (g)",
-        if garder > 1 { "s" } else { "" }
+        crate::format::pluriel(garder)
     );
     let titre = if rappel.width() <= place {
         rappel.as_str()
@@ -447,8 +447,9 @@ fn lignes_cache(app: &App) -> Vec<Line<'static>> {
     let jours = app.docker.jours_cache;
     let mut lignes = vec![
         Line::from(format!(
-            " {} éléments · {} au total · {} en cours d'usage",
+            " {} élément{} · {} au total · {} en cours d'usage",
             format::nombre(inv.cache.len() as u64),
+            format::pluriel(inv.cache.len()),
             format::taille(inv.taille_cache()),
             format::taille(en_usage)
         )),
@@ -456,7 +457,7 @@ fn lignes_cache(app: &App) -> Vec<Line<'static>> {
         Line::from(vec![
             Span::raw(" Garder ce qui a servi depuis moins de "),
             Span::styled(
-                format!("{jours} jour{}", if jours > 1 { "s" } else { "" }),
+                format!("{jours} jour{}", crate::format::pluriel(jours)),
                 Style::new().bold(),
             ),
             Span::raw(" (j pour changer) :"),
@@ -509,7 +510,7 @@ fn lignes_fiche(app: &App) -> Vec<Line<'static>> {
                     Line::from(format!(
                         "{} image{}",
                         images.len(),
-                        if images.len() > 1 { "s" } else { "" }
+                        crate::format::pluriel(images.len())
                     )),
                     Line::default(),
                     Line::from(Span::styled(

@@ -490,9 +490,11 @@ impl App {
                     "Recherche de doublons annulée : résultats partiels.".into()
                 } else {
                     format!(
-                        "Recherche terminée : {} groupe(s) de doublons, {} paire(s) de dossiers presque identiques.",
+                        "Recherche terminée : {} groupe{} de doublons, {} paire{} de dossiers presque identiques.",
                         resultats.groupes.len(),
-                        resultats.presque.len()
+                        format::pluriel(resultats.groupes.len()),
+                        resultats.presque.len(),
+                        format::pluriel(resultats.presque.len())
                     )
                 });
                 self.doublons.recevoir(resultats, interrompue);
@@ -607,11 +609,12 @@ impl App {
                         Err(r) => refus = Some(r.explication()),
                     }
                 }
+                let s = format::pluriel(ajoutees);
                 self.message = Some(match refus {
                     None => {
-                        format!("{ajoutees} copie(s) ajoutée(s) au panier ; l'exemplaire ★ reste.")
+                        format!("{ajoutees} copie{s} ajoutée{s} au panier ; l'exemplaire ★ reste.")
                     }
-                    Some(r) => format!("{ajoutees} copie(s) ajoutée(s) ; les autres : {r}."),
+                    Some(r) => format!("{ajoutees} copie{s} ajoutée{s} ; les autres : {r}."),
                 });
             }
         }
@@ -646,8 +649,13 @@ impl App {
         let garde = rapprochement.pour_le_panier(part_a);
         let autre = format::nom_affichable(&reste.chemin.to_string_lossy());
         self.message = Some(match self.ajouter_avec(candidat, Some(garde)) {
+            Ok(Ajout::Ajoute { .. }) if perdus > 1 => format!(
+                "« {nom} » ajouté au panier : {} fichiers ({}) n'existent pas dans « {autre} » ou y sont dans une autre version.",
+                format::nombre(perdus as u64),
+                format::taille(octets)
+            ),
             Ok(Ajout::Ajoute { .. }) => format!(
-                "« {nom} » ajouté au panier : {} fichier(s) ({}) n'existent pas dans « {autre} » ou y sont dans une autre version.",
+                "« {nom} » ajouté au panier : {} fichier ({}) n'existe pas dans « {autre} » ou y est dans une autre version.",
                 format::nombre(perdus as u64),
                 format::taille(octets)
             ),
@@ -724,13 +732,15 @@ impl App {
                 Ok(_) => {}
             }
         }
+        let s = format::pluriel(ajoutees);
         let mut texte = format!(
-            "{ajoutees} copie(s) ajoutée(s) au panier ({}) ; les exemplaires ★ restent.",
+            "{ajoutees} copie{s} ajoutée{s} au panier ({}) ; les exemplaires ★ restent.",
             format::taille(octets)
         );
         if refusees > 0 {
             texte.push_str(&format!(
-                " {refusees} refusée(s) (Espace sur une copie pour savoir pourquoi)."
+                " {refusees} refusée{} (Espace sur une copie pour savoir pourquoi).",
+                format::pluriel(refusees)
             ));
         }
         texte.push_str(" p : ouvrir le panier, puis Libérer.");
@@ -828,7 +838,10 @@ impl App {
                         }
                     )),
                     (None, 0) => None,
-                    (None, n) => Some(format!("{n} partition(s) exclue(s) par les Réglages.")),
+                    (None, n) => {
+                        let s = format::pluriel(n);
+                        Some(format!("{n} partition{s} exclue{s} par les Réglages."))
+                    }
                 };
             }
             Err(erreur) => self.message = Some(format!("Scan impossible : {erreur:#}")),
@@ -855,9 +868,10 @@ impl App {
                 "Scan annulé : l'index précédent est conservé.".to_string()
             }
             Ok(bilan) => format!(
-                "Scan terminé en {} : {} fichiers, {} sur disque.{}",
+                "Scan terminé en {} : {} fichier{}, {} sur disque.{}",
                 format::duree(bilan.duree),
                 format::nombre(bilan.total.fichiers),
+                format::pluriel(bilan.total.fichiers),
                 format::taille(bilan.total.taille_disque),
                 match bilan.exclus {
                     0 => String::new(),
@@ -1198,13 +1212,16 @@ impl App {
             .filter(|t| !crate::applis::part_d_office(t))
             .count();
         let mut texte = format!(
-            "« {nom} » : {ajoutes} élément(s) au panier ({}).",
+            "« {nom} » : {ajoutes} élément{} au panier ({}).",
+            format::pluriel(ajoutes),
             format::taille(octets)
         );
         if a_cocher > 0 {
-            texte.push_str(&format!(
-                " {a_cocher} trace(s) de configuration ou de données : à cocher une à une."
-            ));
+            texte.push_str(&if a_cocher > 1 {
+                format!(" {a_cocher} traces de configuration ou de données : à cocher une à une.")
+            } else {
+                " 1 trace de configuration ou de données : à cocher à part.".to_string()
+            });
         }
         if let Some(r) = refus {
             texte.push_str(&format!(" Refusé : {r}."));
@@ -1377,8 +1394,9 @@ impl App {
                 Err(r) => refus = Some(r.explication()),
             }
         }
+        let s = format::pluriel(ajoutes);
         let mut texte = format!(
-            "{ajoutes} dossier(s) de « {nom} » ajouté(s) au panier ({}).",
+            "{ajoutes} dossier{s} de « {nom} » ajouté{s} au panier ({}).",
             format::taille(octets)
         );
         if let Some(r) = refus {
@@ -1767,7 +1785,9 @@ impl App {
                 )
             }
             Some(r) => format!(
-                "« {nom} » : {ajoutes} dossier(s) sur {nombre} ajoutés ; les autres : {}.",
+                "« {nom} » : {ajoutes} dossier{} sur {nombre} ajouté{} ; les autres : {}.",
+                format::pluriel(ajoutes),
+                format::pluriel(ajoutes),
                 r.explication()
             ),
         });
@@ -1791,7 +1811,8 @@ impl App {
                 self.message = Some(match self.ajouter_candidat(candidat) {
                     Ok(Ajout::Ajoute { remplaces: 0 }) => format!("« {nom} » ajouté au panier."),
                     Ok(Ajout::Ajoute { remplaces }) => format!(
-                        "« {nom} » ajouté au panier ; il remplace {remplaces} élément(s) qu'il contient."
+                        "« {nom} » ajouté au panier ; il remplace {remplaces} élément{} qu'il contient.",
+                        format::pluriel(remplaces)
                     ),
                     Ok(Ajout::DejaPresent | Ajout::DejaCouvert(_)) => {
                         format!("« {nom} » est déjà dans le panier.")
@@ -2307,9 +2328,10 @@ impl App {
         self.dev.masquer(&partis);
         self.explorateur.masquer(partis);
         self.selection_panier = 0;
+        let reussis = compte_rendu.reussis().count();
         self.message = Some(format!(
-            "{} élément(s) mis à la corbeille ({}). Tailles à jour au prochain scan.",
-            compte_rendu.reussis().count(),
+            "{reussis} élément{} mis à la corbeille ({}). Tailles à jour au prochain scan.",
+            format::pluriel(reussis),
             format::taille(compte_rendu.taille_deplacee())
         ));
         self.fenetre = Some(Fenetre::CompteRendu(compte_rendu));
@@ -2508,9 +2530,11 @@ impl App {
             message.push_str(" btrfs/ZFS : un instantané peut encore garder ces données.");
         }
         if echecs > 0 {
-            message.push_str(&format!(
-                " {echecs} élément(s) n'ont pas pu être supprimés."
-            ));
+            message.push_str(&if echecs > 1 {
+                format!(" {echecs} éléments n'ont pas pu être supprimés.")
+            } else {
+                " 1 élément n'a pas pu être supprimé.".to_string()
+            });
         }
         self.message = Some(message);
         self.fenetre = Some(Fenetre::Corbeille(vue));
@@ -2879,10 +2903,17 @@ impl App {
             self.message = Some(if traces == 0 {
                 format!("« {nom} » désinstallé ; aucune trace personnelle trouvée.")
             } else {
-                format!(
-                    "« {nom} » désinstallé. Ses {traces} trace(s) restent, proposées sans être \
-                     cochées : Espace pour en mettre au panier."
-                )
+                if traces > 1 {
+                    format!(
+                        "« {nom} » désinstallé. Ses {traces} traces restent, proposées sans être \
+                         cochées : Espace pour en mettre au panier."
+                    )
+                } else {
+                    format!(
+                        "« {nom} » désinstallé. Sa trace reste, proposée sans être cochée : \
+                         Espace pour la mettre au panier."
+                    )
+                }
             });
         }
         self.fenetre = Some(Fenetre::BilanCommande(bilan));

@@ -237,7 +237,7 @@ fn dessiner_panier(frame: &mut Frame, interieur: Rect, app: &App, zones: &mut Zo
             format!(
                 " {} élément{} · {}",
                 panier.len(),
-                if panier.len() > 1 { "s" } else { "" },
+                crate::format::pluriel(panier.len()),
                 format::taille(panier.total())
             ),
             Style::new().bold(),
@@ -346,7 +346,7 @@ fn dessiner_confirmation(
             format!(
                 " Mettre à la corbeille {} élément{} ({}) ?",
                 panier.len(),
-                if panier.len() > 1 { "s" } else { "" },
+                crate::format::pluriel(panier.len()),
                 format::taille(panier.total())
             ),
             Style::new().bold(),
@@ -362,7 +362,7 @@ fn dessiner_confirmation(
         lignes.push(Line::from(Span::styled(
             format!(
                 " ⚠ Dont {a_verifier} élément{} « à vérifier » : relisez-les avant de confirmer.",
-                if a_verifier > 1 { "s" } else { "" }
+                crate::format::pluriel(a_verifier)
             ),
             Style::new().fg(app.palette.couleur_risque(crate::risque::Risque::AVerifier)),
         )));
@@ -422,7 +422,7 @@ fn avertissements_presque(app: &App) -> Vec<Line<'static>> {
         let (n, octets) = verification.perdus();
         // Trois lignes courtes plutôt qu'une phrase coupée par le renvoi à
         // la ligne au milieu d'un chemin.
-        let pluriel = if n > 1 { "s" } else { "" };
+        let pluriel = crate::format::pluriel(n);
         for texte in [
             format!(
                 " ⚠ {} fichier{pluriel} ({}) perdu{pluriel} en retirant",
@@ -443,10 +443,11 @@ fn avertissements_presque(app: &App) -> Vec<Line<'static>> {
     }
     if presque.len() > 3 {
         lignes.push(Line::from(Span::styled(
-            format!(
-                " ⚠ … et {} autre(s) dossier(s) presque identique(s).",
-                presque.len() - 3
-            ),
+            {
+                let n = presque.len() - 3;
+                let s = format::pluriel(n);
+                format!(" ⚠ … et {n} autre{s} dossier{s} presque identique{s}.")
+            },
             attention,
         )));
     }
@@ -469,7 +470,7 @@ fn dessiner_compte_rendu(
             format!(
                 " {reussis} mis à la corbeille ({}) · {bloques} laissé{} en place",
                 format::taille(compte_rendu.taille_deplacee()),
-                if bloques > 1 { "s" } else { "" }
+                crate::format::pluriel(bloques)
             ),
             Style::new().bold(),
         )),
@@ -544,7 +545,7 @@ fn dessiner_confirmer_liberation(
         Line::from(Span::styled(
             format!(
                 " Supprimer définitivement {nombre} élément{} ({}) de la corbeille ?",
-                if nombre > 1 { "s" } else { "" },
+                crate::format::pluriel(nombre),
                 format::taille(compte_rendu.taille_deplacee())
             ),
             Style::new().bold(),

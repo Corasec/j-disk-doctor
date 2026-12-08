@@ -255,7 +255,7 @@ pub fn probleme_depot(depot: &Path) -> Option<Refus> {
 /// Interroge git sur le dépôt. L'opérateur `?` arrête la fonction à la
 /// première commande qui échoue.
 fn examiner(depot: &Path) -> Result<Option<String>, Refus> {
-    let pluriel = |n: usize| if n > 1 { "s" } else { "" };
+    let pluriel = |n: usize| crate::format::pluriel(n);
 
     let modifies = git(depot, &["status", "--porcelain"])?.lines().count();
     if modifies > 0 {

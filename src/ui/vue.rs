@@ -240,9 +240,11 @@ fn panneau_scan(app: &App) -> Vec<LignePanneau> {
         LignePanneau::Jauge(proportion, libelle),
         LignePanneau::Texte(Line::default()),
         LignePanneau::Texte(Line::from(format!(
-            "{} fichiers · {} dossiers · {} · {}",
+            "{} fichier{} · {} dossier{} · {} · {}",
             format::nombre(etat.fichiers),
+            format::pluriel(etat.fichiers),
             format::nombre(etat.dossiers),
+            format::pluriel(etat.dossiers),
             format::taille(etat.taille_disque),
             format::duree(scan.debut.elapsed())
         ))),
@@ -601,7 +603,7 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
                 format!(
                     "garder {} tag{}/dépôt",
                     app.docker.garder,
-                    if app.docker.garder > 1 { "s" } else { "" }
+                    crate::format::pluriel(app.docker.garder)
                 ),
                 Action::TagsGardes,
             ));
