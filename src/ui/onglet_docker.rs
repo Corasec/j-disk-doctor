@@ -52,10 +52,10 @@ pub enum LigneImage {
     Image(usize),
 }
 
-/// Les durées de rétention proposées pour le cache (`j` pour changer).
 /// Les nombres de tags gardés par dépôt que propose `g` (E6-2).
 pub const TAGS_GARDES: [usize; 4] = [1, 2, 3, 5];
 
+/// Les durées de rétention proposées pour le cache (`j` pour changer).
 pub const RETENTIONS: [i64; 4] = [1, 7, 30, 90];
 
 #[derive(Debug)]

@@ -14,6 +14,7 @@ use super::aide;
 use super::app::{App, Fenetre};
 use super::onglet::Onglet;
 use super::onglet_doublons::LigneDoublons;
+use super::vue_applis;
 use super::vue_caches;
 use super::vue_dev;
 use super::vue_docker;
@@ -273,6 +274,22 @@ fn panneau_accueil(app: &App) -> Vec<LignePanneau> {
 fn dessiner_onglets(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
     // `map` transforme chaque onglet en un morceau de ligne cliquable ;
     // `collect` rassemble le tout dans un `Vec`.
+    // Les 10 onglets demandent 108 colonnes. Plus étroit (D-26) : les noms
+    // raccourcis (« Gros »), 99 colonnes ; plus étroit encore, les onglets
+    // non actifs se réduisent à leur touche, l'actif garde son nom.
+    let largeur = |titre: fn(Onglet) -> &'static str| -> usize {
+        Onglet::TOUS
+            .iter()
+            .map(|&o| titre(o).chars().count() + 4)
+            .sum()
+    };
+    let place = usize::from(zone.width);
+    let titre: fn(Onglet) -> &'static str = if largeur(Onglet::titre) <= place {
+        Onglet::titre
+    } else {
+        Onglet::titre_court
+    };
+    let reduire = largeur(titre) > place;
     let morceaux = Onglet::TOUS
         .iter()
         .map(|&onglet| {
@@ -284,9 +301,11 @@ fn dessiner_onglets(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones)
             } else {
                 Style::new()
             };
-            // Une espace de chaque côté du libellé : les 9 onglets tiennent en
-            // 98 colonnes, la largeur de référence des maquettes étant 100.
-            let libelle = format!(" {} {} ", onglet.touche(), onglet.titre());
+            let libelle = if reduire && onglet != app.onglet_actif {
+                format!(" {} ", onglet.touche())
+            } else {
+                format!(" {} {} ", onglet.touche(), titre(onglet))
+            };
             (Span::styled(libelle, style), Some(cible))
         })
         .collect();
@@ -327,6 +346,11 @@ fn dessiner_contenu(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zo
     if actif == Onglet::Caches && app.explorateur.est_charge() {
         app.defilement_max = 0;
         vue_caches::dessiner(frame, zone, app, zones);
+        return;
+    }
+    if actif == Onglet::Applis {
+        app.defilement_max = 0;
+        vue_applis::dessiner(frame, zone, app, zones);
         return;
     }
     if actif == Onglet::Docker {
@@ -553,6 +577,23 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
             ));
         }
     }
+    if app.applis_actif() {
+        actions.push(("Tab", "sous-onglet".to_string(), Action::OngletSuivant));
+        if app.applis.sous_onglet == super::onglet_applis::SousOngletApplis::Paquets {
+            actions.push((
+                "t",
+                if app.applis.tous_les_paquets {
+                    "ceux du menu"
+                } else {
+                    "tous"
+                }
+                .to_string(),
+                Action::TousPaquets,
+            ));
+        }
+        actions.push(("O", "dossier".to_string(), Action::OuvrirDossier));
+        actions.push(("a", "actualiser".to_string(), Action::ActualiserApplis));
+    }
     if app.dev_actif() {
         let projets = app.dev.sous_onglet == super::onglet_dev::SousOnglet::Projets;
         actions.push(("Tab", "sous-onglet".to_string(), Action::OngletSuivant));
@@ -595,7 +636,8 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
         || app.treemap_actif()
         || app.doublons_actif()
         || app.dev_actif()
-        || app.docker_actif();
+        || app.docker_actif()
+        || app.applis_actif();
     if app.scan.is_some() {
         actions.push(("Échap", "annuler le scan".to_string(), Action::AnnulerScan));
     } else if explorateur {
@@ -690,11 +732,29 @@ mod tests {
 
         for onglet in Onglet::TOUS {
             assert!(
-                texte.contains(onglet.titre()),
+                texte.contains(onglet.titre_court()),
                 "l'onglet {:?} manque dans :\n{texte}",
                 onglet.titre()
             );
         }
+    }
+
+    #[test]
+    fn une_barre_etroite_ne_garde_que_le_nom_de_l_onglet_actif() {
+        // Préparer
+        let mut app = App {
+            onglet_actif: Onglet::Applis,
+            ..App::default()
+        };
+
+        // Agir
+        let texte = rendu_texte(&mut app, 80, 20);
+
+        // Vérifier : « 9 Applis » en entier, les autres par leur touche.
+        let barre = texte.lines().nth(1).unwrap();
+        assert!(barre.contains(" 9 Applis "), "{barre}");
+        assert!(barre.contains(" 1  2  3 "), "{barre}");
+        assert!(!barre.contains("Explorer"), "{barre}");
     }
 
     #[test]

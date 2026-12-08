@@ -17,12 +17,13 @@ pub enum Onglet {
     Docker,
     Doublons,
     Journal,
+    Applis,
     Aide,
 }
 
 impl Onglet {
     /// Tous les onglets, dans l'ordre d'affichage.
-    pub const TOUS: [Onglet; 9] = [
+    pub const TOUS: [Onglet; 10] = [
         Onglet::Explorer,
         Onglet::Treemap,
         Onglet::GrosFichiers,
@@ -31,6 +32,7 @@ impl Onglet {
         Onglet::Docker,
         Onglet::Doublons,
         Onglet::Journal,
+        Onglet::Applis,
         Onglet::Aide,
     ];
 
@@ -48,11 +50,20 @@ impl Onglet {
             Onglet::Docker => "Docker",
             Onglet::Doublons => "Doublons",
             Onglet::Journal => "Journal",
+            Onglet::Applis => "Applis",
             Onglet::Aide => "Aide",
         }
     }
 
-    /// La touche du clavier qui ouvre cet onglet : `1` à `8`, `?` pour l'aide.
+    /// Le nom raccourci, quand la barre manque de place (D-26).
+    pub fn titre_court(self) -> &'static str {
+        match self {
+            Onglet::GrosFichiers => "Gros",
+            autre => autre.titre(),
+        }
+    }
+
+    /// La touche du clavier qui ouvre cet onglet : `1` à `9`, `?` pour l'aide.
     pub fn touche(self) -> char {
         match self {
             Onglet::Explorer => '1',
@@ -63,6 +74,7 @@ impl Onglet {
             Onglet::Docker => '6',
             Onglet::Doublons => '7',
             Onglet::Journal => '8',
+            Onglet::Applis => '9',
             Onglet::Aide => '?',
         }
     }
@@ -117,7 +129,7 @@ mod tests {
     #[test]
     fn une_touche_sans_onglet_ne_donne_rien() {
         assert_eq!(Onglet::depuis_touche('z'), None);
-        assert_eq!(Onglet::depuis_touche('9'), None);
+        assert_eq!(Onglet::depuis_touche('0'), None);
     }
 
     #[test]

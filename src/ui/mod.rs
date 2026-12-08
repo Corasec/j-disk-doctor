@@ -16,6 +16,7 @@ pub mod curseur;
 pub mod explorateur;
 pub mod gros_fichiers;
 mod onglet;
+pub mod onglet_applis;
 pub mod onglet_caches;
 pub mod onglet_dev;
 pub mod onglet_docker;
@@ -24,6 +25,7 @@ mod tache_scan;
 mod theme;
 pub mod treemap;
 mod vue;
+mod vue_applis;
 mod vue_caches;
 mod vue_commande;
 mod vue_corbeille;
@@ -122,6 +124,7 @@ fn boucle(terminal: &mut DefaultTerminal, app: &mut App) -> anyhow::Result<()> {
         app.verifier_doublons();
         app.dev.relever();
         app.docker.relever();
+        app.applis.relever();
         terminal.draw(|frame| dessiner(frame, app))?;
 
         // On attend un événement, mais pas indéfiniment : pendant un scan, on
@@ -130,6 +133,7 @@ fn boucle(terminal: &mut DefaultTerminal, app: &mut App) -> anyhow::Result<()> {
             || app.doublons.recherche.is_some()
             || app.dev.analyse_en_cours()
             || app.docker.en_cours()
+            || app.applis.en_cours()
         {
             Duration::from_millis(100)
         } else {

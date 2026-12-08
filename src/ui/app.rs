@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use super::explorateur::Explorateur;
 use super::gros_fichiers::GrosFichiers;
 use super::onglet::Onglet;
+use super::onglet_applis::{LectureApplis, OngletApplis};
 use super::onglet_caches::{self, OngletCaches};
 use super::onglet_dev::{LigneDev, OngletDev, SousOnglet};
 use super::onglet_docker::{Lecture, OngletDocker, SousOngletDocker};
@@ -80,6 +81,10 @@ pub struct App {
     pub dev: OngletDev,
     /// L'onglet Docker (E6).
     pub docker: OngletDocker,
+    pub applis: OngletApplis,
+    /// La racine du système pour l'onglet Applications (`/` ; un dossier
+    /// jetable dans les tests).
+    pub racine_systeme: PathBuf,
     /// Ce que dit la couleur des blocs de la treemap.
     pub couleur_treemap: Coloration,
     /// La bande de treemap en bas de l'Explorateur est-elle affichée (`t`) ?
@@ -218,6 +223,8 @@ impl Default for App {
             doublons: OngletDoublons::default(),
             dev: OngletDev::default(),
             docker: OngletDocker::default(),
+            applis: OngletApplis::default(),
+            racine_systeme: PathBuf::from("/"),
             environnement: Environnement::actuel(),
             couleur_treemap: Coloration::default(),
             bande_treemap: true,
@@ -334,6 +341,30 @@ impl App {
             .or_else(|| std::env::var_os("PATH"))
             .unwrap_or_default();
         self.docker.charger(&path, &self.dev.projets);
+    }
+
+    /// L'onglet Applications est-il à l'écran et utilisable ?
+    pub fn applis_actif(&self) -> bool {
+        self.onglet_actif == Onglet::Applis && self.scan.is_none() && self.fenetre.is_none()
+    }
+
+    /// Lit les applications installées en arrière-plan (lecture seule).
+    pub fn charger_applis(&mut self) {
+        let path = self
+            .chemins_programmes
+            .clone()
+            .or_else(|| std::env::var_os("PATH"))
+            .unwrap_or_default();
+        let Some(env) = self.environnement.clone() else {
+            self.message =
+                Some("Dossier personnel inconnu ($HOME) : applications non lues.".into());
+            return;
+        };
+        self.applis.charger(crate::applis::Sources {
+            racine: self.racine_systeme.clone(),
+            env,
+            path,
+        });
     }
 
     /// L'onglet Caches est-il à l'écran et utilisable ?
@@ -788,6 +819,9 @@ impl App {
         if self.docker_actif() && !ctrl && self.gerer_touche_docker(touche.code) {
             return;
         }
+        if self.applis_actif() && !ctrl && self.gerer_touche_applis(touche.code) {
+            return;
+        }
 
         match touche.code {
             KeyCode::Char('q') => self.doit_quitter = true,
@@ -924,6 +958,30 @@ impl App {
             KeyCode::Char('g') if self.docker.sous_onglet == SousOngletDocker::Images => {
                 self.docker.tags_suivants()
             }
+            _ => return false,
+        }
+        true
+    }
+
+    /// Les touches de l'onglet Applications. Renvoie `true` si la touche a servi.
+    fn gerer_touche_applis(&mut self, code: KeyCode) -> bool {
+        let page = isize::try_from(self.applis.curseur().hauteur.max(1)).unwrap_or(1);
+        match code {
+            KeyCode::Down => self.applis.deplacer(1),
+            KeyCode::Up => self.applis.deplacer(-1),
+            KeyCode::PageDown => self.applis.deplacer(page),
+            KeyCode::PageUp => self.applis.deplacer(-page),
+            KeyCode::Home => self.applis.aller(0),
+            KeyCode::End => self.applis.aller(usize::MAX),
+            KeyCode::Tab => return self.applis.sous_onglet_suivant(),
+            KeyCode::BackTab => return self.applis.sous_onglet_precedent(),
+            KeyCode::Char('a') => self.charger_applis(),
+            KeyCode::Char('t')
+                if self.applis.sous_onglet == super::onglet_applis::SousOngletApplis::Paquets =>
+            {
+                self.applis.basculer_tous()
+            }
+            KeyCode::Char('O') => self.ouvrir_element(crate::ouvrir::Mode::MontrerDansLeDossier),
             _ => return false,
         }
         true
@@ -1837,6 +1895,7 @@ impl App {
             },
             Onglet::GrosFichiers => self.gros.selection().map(|g| g.chemin.clone()),
             Onglet::Dev => self.dev.chemin_choisi(),
+            Onglet::Applis => self.applis.selection().and_then(|a| a.chemin.clone()),
             Onglet::Explorer | Onglet::Treemap => self.explorateur.chemin_selection(),
             _ => None,
         }
@@ -2323,6 +2382,8 @@ impl App {
                 if self.dev_actif() && self.dev.sous_onglet_suivant() => {}
             Cible::Action(Action::OngletSuivant)
                 if self.docker_actif() && self.docker.sous_onglet_suivant() => {}
+            Cible::Action(Action::OngletSuivant)
+                if self.applis_actif() && self.applis.sous_onglet_suivant() => {}
             Cible::Action(Action::OngletSuivant) => self.ouvrir(self.onglet_actif.suivant()),
             Cible::Action(Action::Aide) => self.ouvrir(Onglet::Aide),
             Cible::Action(Action::Quitter) => self.doit_quitter = true,
@@ -2365,11 +2426,15 @@ impl App {
                 Onglet::Caches => self.caches.aller(ligne),
                 Onglet::Dev => self.dev.aller(ligne),
                 Onglet::Docker => self.docker.aller(ligne),
+                Onglet::Applis => self.applis.aller(ligne),
                 _ => self.explorateur.selectionner(ligne),
             },
             Cible::Fil(profondeur) => self.explorateur.aller_a(profondeur),
             Cible::SousOngletDev(sous_onglet) => self.dev.sous_onglet = sous_onglet,
             Cible::SousOngletDocker(sous_onglet) => self.docker.sous_onglet = sous_onglet,
+            Cible::SousOngletApplis(sous_onglet) => self.applis.sous_onglet = sous_onglet,
+            Cible::Action(Action::ActualiserApplis) => self.charger_applis(),
+            Cible::Action(Action::TousPaquets) => self.applis.basculer_tous(),
             // Un clic sur un bloc entre dans le dossier (maquette 3) ; un
             // fichier est seulement choisi.
             Cible::Bloc(ligne) => {
@@ -2479,6 +2544,10 @@ impl App {
             // Docker est interrogé à la première ouverture de son onglet.
             if onglet == Onglet::Docker && matches!(self.docker.lecture, Lecture::AFaire) {
                 self.charger_docker();
+            }
+            // Les applications aussi, à la première ouverture.
+            if onglet == Onglet::Applis && matches!(self.applis.lecture, LectureApplis::AFaire) {
+                self.charger_applis();
             }
             self.defilement = 0;
             self.defilement_max = 0;

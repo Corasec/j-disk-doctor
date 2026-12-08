@@ -1,0 +1,501 @@
+//! Applications installées (E10, D-25, D-26) : paquets des gestionnaires,
+//! jeux des lanceurs, logiciels installés à la main. Lecture seule : rien
+//! n'est lancé ni modifié ici. Chaque appli dit **comment elle a été
+//! reconnue** et **par quelle méthode** elle s'enlève.
+//!
+//! Les fichiers du système sont lus sous `Sources::racine` (`/` en vrai,
+//! un dossier jetable dans les tests) ; seuls rpm et nix-env sont
+//! interrogés par leur ligne de commande, faute de fichiers lisibles.
+
+pub mod jeux;
+pub mod lanceurs;
+pub mod manuelles;
+pub mod paquets;
+pub mod vdf;
+
+use std::ffi::OsString;
+use std::fs;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+
+use crate::regles::Environnement;
+use crate::risque::Risque;
+
+/// D'où vient une appli : décide de la méthode pour l'enlever.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Origine {
+    Dpkg,
+    Rpm,
+    Pacman,
+    Apk,
+    Snap,
+    /// `systeme` : installation de tout le système (`/var/lib/flatpak`),
+    /// sinon celle de l'utilisateur.
+    Flatpak {
+        systeme: bool,
+    },
+    Nix,
+    Steam,
+    Lutris,
+    Heroic,
+    Bottles,
+    Wine,
+    Itch,
+    Minecraft,
+    /// Installée à la main : dossier, AppImage, exécutable.
+    Manuelle,
+}
+
+impl Origine {
+    /// Le nom court affiché dans la colonne « Origine ».
+    pub fn nom(self) -> &'static str {
+        match self {
+            Origine::Dpkg => "apt",
+            Origine::Rpm => "rpm",
+            Origine::Pacman => "pacman",
+            Origine::Apk => "apk",
+            Origine::Snap => "snap",
+            Origine::Flatpak { .. } => "flatpak",
+            Origine::Nix => "nix",
+            Origine::Steam => "Steam",
+            Origine::Lutris => "Lutris",
+            Origine::Heroic => "Heroic",
+            Origine::Bottles => "Bottles",
+            Origine::Wine => "Wine",
+            Origine::Itch => "itch",
+            Origine::Minecraft => "Minecraft",
+            Origine::Manuelle => "à la main",
+        }
+    }
+}
+
+/// Un fichier ou dossier lié à une appli, hors de son dossier : sa
+/// configuration, son cache, ses données, son lanceur (E10-4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Trace {
+    pub chemin: PathBuf,
+    pub taille: u64,
+    pub risque: Risque,
+    /// Ce que c'est, en clair : « configuration », « cache »…
+    pub nature: &'static str,
+}
+
+/// Une application, un jeu ou un logiciel installé.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Appli {
+    /// Le nom affiché : celui du lanceur s'il y en a un.
+    pub nom: String,
+    /// L'identifiant pour le gestionnaire : nom du paquet, du snap,
+    /// identifiant flatpak, numéro Steam, dossier…
+    pub id: String,
+    pub origine: Origine,
+    pub version: Option<String>,
+    /// Place occupée (déclarée par le gestionnaire, ou mesurée).
+    pub taille: u64,
+    /// Le dossier (ou fichier) installé, s'il est connu.
+    pub chemin: Option<PathBuf>,
+    /// Le nom du lanceur du menu, s'il y en a un.
+    pub lanceur: Option<String>,
+    /// Installée à la demande de l'utilisateur (pas comme dépendance).
+    /// `true` quand le gestionnaire ne le dit pas.
+    pub demande: bool,
+    /// Comment elle a été reconnue.
+    pub raison: String,
+    /// Une précision : anciennes révisions d'un snap, outil de Steam…
+    pub note: Option<String>,
+    /// Dernière partie (date Unix), quand le lanceur la note (Steam, Lutris).
+    pub derniere_partie: Option<i64>,
+    pub traces: Vec<Trace>,
+}
+
+impl Appli {
+    /// Une appli minimale ; les champs optionnels se remplissent ensuite.
+    pub fn nouvelle(nom: &str, id: &str, origine: Origine, raison: String) -> Self {
+        Self {
+            nom: nom.to_string(),
+            id: id.to_string(),
+            origine,
+            version: None,
+            taille: 0,
+            chemin: None,
+            lanceur: None,
+            demande: true,
+            raison,
+            note: None,
+            derniere_partie: None,
+            traces: Vec::new(),
+        }
+    }
+
+    pub fn taille_traces(&self) -> u64 {
+        self.traces.iter().map(|t| t.taille).sum()
+    }
+}
+
+/// Où lire : la racine du système, le dossier personnel (et les dossiers
+/// XDG), le `PATH` pour les rares commandes.
+#[derive(Debug, Clone)]
+pub struct Sources {
+    pub racine: PathBuf,
+    pub env: Environnement,
+    pub path: OsString,
+}
+
+impl Sources {
+    /// Un chemin du système, sous la racine.
+    pub fn sys(&self, chemin: &str) -> PathBuf {
+        self.racine.join(chemin.trim_start_matches('/'))
+    }
+
+    /// Le chemin réel correspondant à un chemin lu sous la racine (pour
+    /// comparer avec ce que disent les bases des gestionnaires).
+    pub fn reel(&self, chemin: &Path) -> PathBuf {
+        match chemin.strip_prefix(&self.racine) {
+            Ok(reste) if self.racine != Path::new("/") => Path::new("/").join(reste),
+            _ => chemin.to_path_buf(),
+        }
+    }
+}
+
+/// Tout l'inventaire, par sous-onglet.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Inventaire {
+    pub paquets: Vec<Appli>,
+    pub jeux: Vec<Appli>,
+    pub manuelles: Vec<Appli>,
+    /// Ce qui n'a pas pu être lu (une base illisible…), en clair.
+    pub avertissements: Vec<String>,
+    /// Les gestionnaires de paquets trouvés sur la machine.
+    pub gestionnaires: Vec<&'static str>,
+}
+
+/// Lit tout. Peut prendre quelques secondes (tailles mesurées) : à lancer
+/// dans un autre fil.
+pub fn inventorier(sources: &Sources) -> Inventaire {
+    let lanceurs = lanceurs::tous(sources);
+    let mut inventaire = Inventaire::default();
+    let bases = paquets::lire(sources, &lanceurs, &mut inventaire);
+    inventaire.jeux = jeux::lire(sources, &mut inventaire.avertissements);
+    inventaire.manuelles = manuelles::lire(sources, &lanceurs, &bases);
+    let repertoire = Repertoire::lire(&sources.env);
+    for appli in inventaire
+        .paquets
+        .iter_mut()
+        .chain(&mut inventaire.jeux)
+        .chain(&mut inventaire.manuelles)
+    {
+        let autres = traces(sources, &repertoire, appli);
+        appli.traces.extend(autres);
+    }
+    for liste in [
+        &mut inventaire.paquets,
+        &mut inventaire.jeux,
+        &mut inventaire.manuelles,
+    ] {
+        liste.sort_by(|a, b| b.taille.cmp(&a.taille).then(a.nom.cmp(&b.nom)));
+    }
+    inventaire
+}
+
+/// Comment enlever une appli (E10-5).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Methode {
+    /// La commande officielle du gestionnaire (avec `sudo` en tête si elle
+    /// demande les droits d'administration).
+    Commande(Vec<String>),
+    /// Depuis le lanceur du jeu : le texte dit comment.
+    Lanceur(String),
+    /// Le dossier (ou fichier) à la corbeille, par le panier.
+    Corbeille,
+}
+
+impl Methode {
+    pub fn texte(&self) -> String {
+        match self {
+            Methode::Commande(arguments) => crate::commande::texte_shell(arguments),
+            Methode::Lanceur(texte) => texte.clone(),
+            Methode::Corbeille => "à la corbeille par le panier, avec les traces choisies".into(),
+        }
+    }
+}
+
+/// La méthode pour enlever cette appli. `path` sert à choisir l'outil
+/// présent (apt ou dpkg, dnf, zypper ou yum…).
+pub fn methode(appli: &Appli, path: &std::ffi::OsStr) -> Methode {
+    let present = |p: &str| crate::commande::trouver(p, path).is_some();
+    let commande = |mots: &[&str]| {
+        let mut arguments: Vec<String> = mots.iter().map(|m| m.to_string()).collect();
+        arguments.push(appli.id.clone());
+        Methode::Commande(arguments)
+    };
+    match appli.origine {
+        Origine::Dpkg if present("apt-get") || present("apt") => {
+            commande(&["sudo", "apt", "remove"])
+        }
+        Origine::Dpkg => commande(&["sudo", "dpkg", "--remove"]),
+        Origine::Rpm => {
+            let outil = ["dnf", "zypper", "yum"].into_iter().find(|o| present(o));
+            match outil {
+                Some(o) => commande(&["sudo", o, "remove"]),
+                None => commande(&["sudo", "rpm", "-e"]),
+            }
+        }
+        Origine::Pacman => commande(&["sudo", "pacman", "-R"]),
+        Origine::Apk => commande(&["sudo", "apk", "del"]),
+        Origine::Snap => commande(&["sudo", "snap", "remove"]),
+        Origine::Flatpak { systeme: true } => commande(&["flatpak", "uninstall", "--system"]),
+        Origine::Flatpak { systeme: false } => commande(&["flatpak", "uninstall", "--user"]),
+        Origine::Nix if appli.raison.contains("nix-env") => commande(&["nix-env", "--uninstall"]),
+        Origine::Nix => commande(&["nix", "profile", "remove"]),
+        Origine::Steam => Methode::Lanceur(format!(
+            "dans Steam : Gérer › Désinstaller (ou steam://uninstall/{})",
+            appli.id
+        )),
+        Origine::Lutris => Methode::Lanceur("dans Lutris : clic droit › Désinstaller".into()),
+        Origine::Heroic => Methode::Lanceur("dans Heroic : page du jeu › Désinstaller".into()),
+        Origine::Bottles => Methode::Lanceur("dans Bottles : la bouteille › Supprimer".into()),
+        Origine::Itch => Methode::Lanceur("dans itch : le jeu › Gérer › Désinstaller".into()),
+        Origine::Wine | Origine::Minecraft | Origine::Manuelle => Methode::Corbeille,
+    }
+}
+
+/// Place occupée par un fichier ou un dossier et tout son contenu, sans
+/// suivre de lien ni changer de disque.
+pub fn taille(chemin: &Path) -> u64 {
+    let Ok(infos) = fs::symlink_metadata(chemin) else {
+        return 0;
+    };
+    let mut total = infos.blocks() * 512;
+    if infos.is_dir() {
+        let disque = infos.dev();
+        let mut pile = vec![chemin.to_path_buf()];
+        while let Some(dossier) = pile.pop() {
+            let Ok(entrees) = fs::read_dir(&dossier) else {
+                continue;
+            };
+            for entree in entrees.flatten() {
+                let Ok(m) = entree.metadata() else { continue };
+                total += m.blocks() * 512;
+                if m.is_dir() && m.dev() == disque {
+                    pile.push(entree.path());
+                }
+            }
+        }
+    }
+    total
+}
+
+/// Un nom réduit à ses lettres et chiffres, en minuscules : `Google
+/// Chrome`, `google-chrome` et `GoogleChrome` se rejoignent.
+fn reduit(nom: &str) -> String {
+    nom.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// Les noms (réduits) sous lesquels une appli range ses traces :
+/// identifiant, nom affiché, lanceur, dernier morceau d'un identifiant
+/// flatpak (`org.gimp.GIMP` → `gimp`). Jamais moins de 3 caractères.
+fn noms_de_traces(appli: &Appli) -> Vec<String> {
+    let mut noms = vec![appli.id.as_str(), appli.nom.as_str()];
+    noms.extend(appli.lanceur.as_deref());
+    noms.extend(appli.id.rsplit('.').next());
+    let mut tous: Vec<String> = Vec::new();
+    for n in noms.into_iter().map(reduit) {
+        if n.chars().count() >= 3 && !tous.contains(&n) {
+            tous.push(n);
+        }
+    }
+    tous
+}
+
+/// Le nom d'un dossier correspond-il à l'un des noms ? Égal (une fois
+/// réduit), ou suivi d'un numéro de version (`AndroidStudio2024.2`).
+fn correspond(dossier: &str, noms: &[String]) -> bool {
+    let d = reduit(dossier);
+    noms.iter().any(|n| {
+        d == *n
+            || dossier
+                .to_lowercase()
+                .replace([' ', '-', '_'], "")
+                .strip_prefix(n.as_str())
+                .is_some_and(|reste| {
+                    reste.starts_with(|c: char| c.is_ascii_digit())
+                        && reste.chars().all(|c| c.is_ascii_digit() || c == '.')
+                })
+    })
+}
+
+/// Les entrées où chercher les traces, lues une fois pour toutes les
+/// applis : premier niveau de la configuration, du cache et des données,
+/// et le niveau dessous (dossiers d'éditeur : `~/.config/Google/…`) ;
+/// dossiers cachés du dossier personnel.
+#[derive(Debug, Default)]
+pub struct Repertoire {
+    /// (chemin, nom, profondeur, risque, nature)
+    entrees: Vec<(PathBuf, String, usize, Risque, &'static str)>,
+}
+
+impl Repertoire {
+    pub fn lire(env: &Environnement) -> Self {
+        let mut entrees = Vec::new();
+        let noms = |d: &Path| -> Vec<(PathBuf, String)> {
+            fs::read_dir(d)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|e| (e.path(), e.file_name().to_string_lossy().into_owned()))
+                .collect()
+        };
+        for (base, risque, nature) in [
+            (&env.config, Risque::AVerifier, "configuration"),
+            (&env.cache, Risque::Regenerable, "cache"),
+            (&env.donnees, Risque::AVerifier, "données"),
+        ] {
+            for (chemin, nom) in noms(base) {
+                // Un niveau plus bas : seulement dans un vrai dossier.
+                if chemin.is_dir() && !chemin.is_symlink() {
+                    for (sous, sous_nom) in noms(&chemin) {
+                        entrees.push((sous, sous_nom, 2, risque, nature));
+                    }
+                }
+                entrees.push((chemin, nom, 1, risque, nature));
+            }
+        }
+        for (chemin, nom) in noms(&env.home) {
+            if let Some(cache) = nom.strip_prefix('.') {
+                entrees.push((
+                    chemin,
+                    cache.to_string(),
+                    1,
+                    Risque::AVerifier,
+                    "dossier caché",
+                ));
+            }
+        }
+        Self { entrees }
+    }
+}
+
+/// Les traces d'une appli : dossiers de configuration, de cache et de
+/// données à son nom ; données propres aux snaps et aux flatpaks. Les
+/// jeux gardent leurs traces dans leur dossier ou leur préfixe : rien ici.
+pub fn traces(sources: &Sources, repertoire: &Repertoire, appli: &Appli) -> Vec<Trace> {
+    let env = &sources.env;
+    let mut traces: Vec<Trace> = Vec::new();
+    let mut ajouter = |chemin: PathBuf, risque: Risque, nature: &'static str| {
+        let deja = traces.iter().any(|t| t.chemin == chemin);
+        let dans_l_appli = appli.chemin.as_ref().is_some_and(|c| chemin.starts_with(c));
+        if !deja && !dans_l_appli && chemin.symlink_metadata().is_ok() {
+            traces.push(Trace {
+                taille: taille(&chemin),
+                chemin,
+                risque,
+                nature,
+            });
+        }
+    };
+    match appli.origine {
+        Origine::Snap => ajouter(
+            env.home.join("snap").join(&appli.id),
+            Risque::AVerifier,
+            "données du snap",
+        ),
+        Origine::Flatpak { .. } => ajouter(
+            env.home.join(".var/app").join(&appli.id),
+            Risque::AVerifier,
+            "données du flatpak",
+        ),
+        _ => {}
+    }
+    let jeu = matches!(
+        appli.origine,
+        Origine::Steam
+            | Origine::Lutris
+            | Origine::Heroic
+            | Origine::Bottles
+            | Origine::Wine
+            | Origine::Itch
+            | Origine::Minecraft
+    );
+    if !jeu {
+        let noms = noms_de_traces(appli);
+        // Plus bas qu'au premier niveau : seulement les noms assez longs
+        // pour ne pas se confondre (« code » ne cherche pas partout).
+        let longs: Vec<String> = noms
+            .iter()
+            .filter(|n| n.chars().count() >= 6)
+            .cloned()
+            .collect();
+        for (chemin, nom, profondeur, risque, nature) in &repertoire.entrees {
+            let candidats = if *profondeur == 1 { &noms } else { &longs };
+            if correspond(nom, candidats) {
+                ajouter(chemin.clone(), *risque, nature);
+            }
+        }
+    }
+    traces
+}
+
+/// Le texte d'un fichier, borné : une base ou un manifeste démesuré n'est
+/// pas lu en entier.
+pub(crate) fn lire_texte(chemin: &Path, maximum: u64) -> Option<String> {
+    use std::io::Read;
+    let mut texte = String::new();
+    fs::File::open(chemin)
+        .ok()?
+        .take(maximum)
+        .read_to_string(&mut texte)
+        .ok()?;
+    Some(texte)
+}
+
+/// Lance un programme sans shell et rend sa sortie, ou `None` s'il échoue
+/// ou dépasse 60 secondes (il est alors arrêté).
+pub(crate) fn executer(programme: &Path, arguments: &[&str]) -> Option<String> {
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+    // « Text file busy » : un programme tout juste écrit (cas des tests).
+    const ETXTBSY: i32 = 26;
+    let mut essais = 0;
+    let mut enfant = loop {
+        match Command::new(programme)
+            .args(arguments)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+        {
+            Ok(enfant) => break enfant,
+            Err(e) if e.raw_os_error() == Some(ETXTBSY) && essais < 10 => {
+                essais += 1;
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(_) => return None,
+        }
+    };
+    let mut sortie = enfant.stdout.take()?;
+    let lecteur = std::thread::spawn(move || {
+        let mut texte = Vec::new();
+        let _ = sortie.read_to_end(&mut texte);
+        texte
+    });
+    let limite = Instant::now() + Duration::from_secs(60);
+    let statut = loop {
+        match enfant.try_wait() {
+            Ok(Some(statut)) => break statut,
+            Ok(None) if Instant::now() < limite => std::thread::sleep(Duration::from_millis(10)),
+            _ => {
+                let _ = enfant.kill();
+                let _ = enfant.wait();
+                return None;
+            }
+        }
+    };
+    let texte = lecteur.join().ok()?;
+    statut
+        .success()
+        .then(|| String::from_utf8_lossy(&texte).into_owned())
+}

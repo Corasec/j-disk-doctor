@@ -129,6 +129,22 @@ const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
+        "Applis",
+        &[
+            (
+                "9",
+                "applications installées : paquets, jeux, installations à la main (lecture seule)",
+            ),
+            ("Tab", "sous-onglet suivant : Paquets, Jeux, À la main"),
+            (
+                "t",
+                "Paquets : tous ceux installés à la demande, ou seulement ceux du menu",
+            ),
+            ("O", "montrer le dossier de l'appli"),
+            ("a", "relire les gestionnaires et les lanceurs"),
+        ],
+    ),
+    (
         "Docker",
         &[
             (
