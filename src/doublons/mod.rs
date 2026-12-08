@@ -502,6 +502,9 @@ pub struct Avancement {
     pub dossiers_faits: AtomicU64,
     pub octets_lus: AtomicU64,
     pub groupes: AtomicU64,
+    /// Paires de dossiers presque identiques mesurées et retenues (E7-9).
+    pub paires_mesurees: AtomicU64,
+    pub paires_trouvees: AtomicU64,
     annule: AtomicBool,
 }
 
@@ -735,15 +738,26 @@ fn comparer(a: &mut File, b: &mut File) -> Result<(), ()> {
     }
 }
 
+/// Ce que trouve la recherche complète.
+#[derive(Debug, Default)]
+pub struct Resultats {
+    /// Fichiers et dossiers identiques, du plus gros gain au plus petit.
+    pub groupes: Vec<Groupe>,
+    /// Dossiers presque identiques (E7-9), des plus gros aux plus petits.
+    pub presque: Vec<presque::Rapprochement>,
+}
+
 /// Toute la recherche : fichiers puis dossiers identiques, du plus gros gain
-/// au plus petit. Un fichier situé dans une copie de dossier proposée n'est
-/// pas proposé à part : il part avec son dossier.
+/// au plus petit, puis dossiers presque identiques. Un fichier situé dans une
+/// copie de dossier proposée n'est pas proposé à part : il part avec son
+/// dossier. Deux dossiers déjà proposés comme identiques ne sont pas
+/// proposés en plus comme presque identiques.
 pub fn tout_rechercher(
     index: &Index,
     regles: &Regles,
     preferences: &Preferences,
     avancement: &Avancement,
-) -> anyhow::Result<Vec<Groupe>> {
+) -> anyhow::Result<Resultats> {
     let candidats_dossiers = dossiers::candidats(index, regles)?;
     avancement.dossiers_total.store(
         candidats_dossiers.iter().map(Vec::len).sum::<usize>() as u64,
@@ -772,9 +786,26 @@ pub fn tout_rechercher(
         }
     }
     groupes.retain(|g| g.copies.len() >= 2 && g.gain() > 0);
+
+    let home = Environnement::actuel().map(|e| e.home);
+    let alignements = presque::candidats(index, regles, home.as_deref())?;
+    let mut filtre = presque::Filtre::nouveau(index, regles, home)?;
+    let mut presque = presque::rechercher(
+        alignements,
+        dossiers::SEUIL,
+        &mut |d| filtre.accepte(d),
+        avancement,
+    );
+    let dans = |g: &Groupe, d: &Path| g.copies.iter().any(|c| c.chemin == d);
+    presque.retain(|r| {
+        !groupes_dossiers
+            .iter()
+            .any(|g| dans(g, &r.a.chemin) && dans(g, &r.b.chemin))
+    });
+
     groupes.extend(groupes_dossiers);
     groupes.sort_by_key(|g| std::cmp::Reverse(g.gain()));
-    Ok(groupes)
+    Ok(Resultats { groupes, presque })
 }
 
 /// Remplit le tampon autant que possible (`read` peut rendre moins que demandé).

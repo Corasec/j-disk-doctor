@@ -8,7 +8,8 @@ use std::thread::JoinHandle;
 use std::time::Instant;
 
 use super::curseur::Curseur;
-use crate::doublons::{self, Avancement, Groupe, Preferences};
+use crate::doublons::presque::Rapprochement;
+use crate::doublons::{self, Avancement, Groupe, Preferences, Resultats};
 use crate::index::Index;
 use crate::regles::Regles;
 
@@ -17,7 +18,7 @@ use crate::regles::Regles;
 pub struct Recherche {
     pub avancement: Arc<Avancement>,
     pub debut: Instant,
-    fil: JoinHandle<anyhow::Result<Vec<Groupe>>>,
+    fil: JoinHandle<anyhow::Result<Resultats>>,
 }
 
 impl Recherche {
@@ -41,7 +42,7 @@ impl Recherche {
         self.fil.is_finished()
     }
 
-    pub fn terminer(self) -> anyhow::Result<Vec<Groupe>> {
+    pub fn terminer(self) -> anyhow::Result<Resultats> {
         match self.fil.join() {
             Ok(resultat) => resultat,
             Err(_) => anyhow::bail!("la recherche s'est arrêtée brutalement"),
@@ -60,6 +61,8 @@ pub enum LigneDoublons {
 #[derive(Debug, Default)]
 pub struct OngletDoublons {
     pub groupes: Vec<Groupe>,
+    /// Dossiers presque identiques (E7-9) : affichage à venir.
+    pub presque: Vec<Rapprochement>,
     /// Les groupes dépliés (leurs copies sont affichées).
     pub deplies: HashSet<usize>,
     pub curseur: Curseur,
@@ -135,8 +138,9 @@ impl OngletDoublons {
     }
 
     /// Prend les résultats d'une recherche terminée.
-    pub fn recevoir(&mut self, groupes: Vec<Groupe>, interrompue: bool) {
-        self.groupes = groupes;
+    pub fn recevoir(&mut self, resultats: Resultats, interrompue: bool) {
+        self.groupes = resultats.groupes;
+        self.presque = resultats.presque;
         self.deplies.clear();
         self.curseur = Curseur::default();
         self.faite = true;
@@ -193,18 +197,21 @@ mod tests {
     fn onglet() -> OngletDoublons {
         let mut o = OngletDoublons::default();
         o.recevoir(
-            vec![
-                Groupe {
-                    copies: vec![copie("/a/1"), copie("/b/1"), copie("/c/1")],
-                    garde: 1,
-                    raison: Raison::Premier,
-                },
-                Groupe {
-                    copies: vec![copie("/a/2"), copie("/b/2")],
-                    garde: 0,
-                    raison: Raison::Premier,
-                },
-            ],
+            Resultats {
+                groupes: vec![
+                    Groupe {
+                        copies: vec![copie("/a/1"), copie("/b/1"), copie("/c/1")],
+                        garde: 1,
+                        raison: Raison::Premier,
+                    },
+                    Groupe {
+                        copies: vec![copie("/a/2"), copie("/b/2")],
+                        garde: 0,
+                        raison: Raison::Premier,
+                    },
+                ],
+                presque: Vec::new(),
+            },
             false,
         );
         o

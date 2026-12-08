@@ -190,7 +190,8 @@ fn les_dossiers_identiques_sont_proposes_entiers_et_seulement_eux() {
         &Preferences::pour(&env),
         &Avancement::default(),
     )
-    .unwrap();
+    .unwrap()
+    .groupes;
 
     let resume: Vec<(bool, Vec<std::path::PathBuf>)> = groupes
         .iter()
@@ -220,4 +221,99 @@ fn les_dossiers_identiques_sont_proposes_entiers_et_seulement_eux() {
     assert_eq!(album.exemplaire_garde().chemin, h.join("Photos/album"));
     assert_eq!(album.raison, Raison::Reference);
     assert!(album.gain() >= 5 * 2 * MO as u64);
+}
+
+// --- Dossiers presque identiques (E7-9) -------------------------------------------------
+
+/// Deux versions d'un site, rangées à des profondeurs différentes : cinq gros
+/// fichiers communs, un modifié, un propre à l'ancienne version.
+fn deux_versions_de_site(h: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
+    let (ancien, nouveau) = (h.join("Downloads/old/site_old"), h.join("Downloads/site"));
+    for (d, graine) in [(&ancien, 50), (&nouveau, 60)] {
+        ecrire(&d.join("wp-settings.php"), b"<?php");
+        for i in 0..5 {
+            ecrire(
+                &d.join(format!("wp-content/uploads/image-{i}.png")),
+                &contenu(20 + i),
+            );
+        }
+        ecrire(&d.join("wp-content/themes/style.css"), &contenu(graine));
+    }
+    ecrire(&ancien.join("sauvegarde/base.sql"), &contenu(70));
+    (ancien, nouveau)
+}
+
+fn rechercher_tout(h: &Path) -> doublons::Resultats {
+    let (_donnees, index) = indexer(h);
+    let env = Environnement::depuis(h, |_| None);
+    doublons::tout_rechercher(
+        &index,
+        &Regles::default(),
+        &Preferences::pour(&env),
+        &Avancement::default(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn deux_versions_d_un_site_sont_proposees_avec_ce_que_chacune_perdrait() {
+    // Préparer
+    let home = tempfile::Builder::new()
+        .prefix("jdd-test")
+        .tempdir()
+        .unwrap();
+    let h = home.path();
+    let (ancien, nouveau) = deux_versions_de_site(h);
+
+    // Agir
+    let resultats = rechercher_tout(h);
+
+    // Vérifier
+    assert_eq!(resultats.presque.len(), 1, "{:#?}", resultats.presque);
+    let r = &resultats.presque[0];
+    let mut paire = [r.a.chemin.clone(), r.b.chemin.clone()];
+    paire.sort();
+    assert_eq!(paire, [ancien.clone(), nouveau]);
+    let cote_ancien = if r.a.chemin == ancien { &r.a } else { &r.b };
+    let mut perdus: Vec<_> = cote_ancien
+        .a_perdre()
+        .map(|f| f.relatif.to_string_lossy().into_owned())
+        .collect();
+    perdus.sort();
+    assert_eq!(
+        perdus,
+        ["sauvegarde/base.sql", "wp-content/themes/style.css"]
+    );
+    assert!(r.recouvrement() >= 60, "{} %", r.recouvrement());
+}
+
+#[test]
+fn un_dossier_dans_un_projet_n_est_jamais_propose() {
+    // Préparer : deux projets différents dont les sous-dossiers `vendor` se
+    // ressemblent ; les projets eux-mêmes diffèrent trop (gros fichiers
+    // propres à chacun).
+    let home = tempfile::Builder::new()
+        .prefix("jdd-test")
+        .tempdir()
+        .unwrap();
+    let h = home.path();
+    for (projet, graine) in [("code/a", 100), ("code/b", 110)] {
+        let p = h.join(projet);
+        ecrire(&p.join("package.json"), projet.as_bytes());
+        for i in 0..5 {
+            ecrire(&p.join(format!("vendor/lib-{i}.js")), &contenu(80 + i));
+            ecrire(&p.join(format!("donnees/d-{i}.bin")), &contenu(graine + i));
+        }
+        ecrire(&p.join("vendor/version.js"), &contenu(graine + 9));
+    }
+
+    // Agir
+    let resultats = rechercher_tout(h);
+
+    // Vérifier
+    assert!(
+        resultats.presque.is_empty(),
+        "un sous-dossier de projet a été proposé : {:#?}",
+        resultats.presque
+    );
 }

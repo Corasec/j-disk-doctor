@@ -28,8 +28,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 
 use super::dossiers::{self, Genre};
-use super::{Avancement, empreinte_fichier};
+use super::{Avancement, Projets, empreinte_fichier, exclu, zone_exclue};
+use crate::index::Index;
 use crate::panier::Identite;
+use crate::regles::Regles;
+use crate::risque::Risque;
 
 /// Part minimale du contenu commune aux deux dossiers, en pour cent, mesurée
 /// sur le plus petit des deux (validé par l'utilisateur le 2026-12-08).
@@ -51,6 +54,45 @@ pub struct Alignement {
     pub octets_votants: u64,
     /// Nombre de paires de fichiers qui ont voté.
     pub votes: usize,
+    /// La fin de chemin commune de chaque paire de fichiers votante, avec sa
+    /// taille, triée : de quoi descendre d'un niveau si la paire ne convient
+    /// pas ([`Alignement::sous_alignements`]).
+    pub suffixes: Vec<(PathBuf, u64)>,
+}
+
+impl Alignement {
+    /// Les paires un niveau plus bas, le long des fins de chemin communes :
+    /// pour `Photos ↔ Downloads` avec des votes `album/x.jpg`, la paire
+    /// `Photos/album ↔ Downloads/album`. Deux dossiers de même nom ne sont
+    /// sinon jamais comparés entre eux : leurs fichiers votent pour leurs
+    /// parents.
+    pub fn sous_alignements(&self) -> Vec<Alignement> {
+        let mut par_dossier: HashMap<OsString, Vec<(PathBuf, u64)>> = HashMap::new();
+        for (suffixe, taille) in &self.suffixes {
+            let mut composants = suffixe.components();
+            if let Some(premier) = composants.next() {
+                let reste = composants.as_path();
+                if !reste.as_os_str().is_empty() {
+                    par_dossier
+                        .entry(premier.as_os_str().to_os_string())
+                        .or_default()
+                        .push((reste.to_path_buf(), *taille));
+                }
+            }
+        }
+        let mut sous: Vec<Alignement> = par_dossier
+            .into_iter()
+            .map(|(nom, suffixes)| Alignement {
+                a: self.a.join(&nom),
+                b: self.b.join(&nom),
+                octets_votants: suffixes.iter().map(|s| s.1).sum(),
+                votes: suffixes.len(),
+                suffixes,
+            })
+            .collect();
+        sous.sort_by(|x, y| (&x.a, &x.b).cmp(&(&y.a, &y.b)));
+        sous
+    }
 }
 
 /// Les paires de racines qui se correspondent, de la plus soutenue à la moins
@@ -72,28 +114,30 @@ pub fn aligner(fichiers: &[(PathBuf, u64)]) -> Vec<Alignement> {
                 .push(chemin);
         }
     }
-    let mut urne: HashMap<(PathBuf, PathBuf), (u64, usize)> = HashMap::new();
+    let mut urne: HashMap<(PathBuf, PathBuf), Vec<(PathBuf, u64)>> = HashMap::new();
     for ((_, taille), chemins) in &par_nom_et_taille {
         if chemins.len() < 2 || chemins.len() > EXEMPLAIRES_MAX {
             continue;
         }
         for (i, a) in chemins.iter().enumerate() {
             for b in &chemins[i + 1..] {
-                if let Some(paire) = racines(a, b) {
-                    let voix = urne.entry(paire).or_default();
-                    voix.0 += taille;
-                    voix.1 += 1;
+                if let Some((ra, rb, suffixe)) = racines(a, b) {
+                    urne.entry((ra, rb)).or_default().push((suffixe, *taille));
                 }
             }
         }
     }
     let mut alignements: Vec<Alignement> = urne
         .into_iter()
-        .map(|((a, b), (octets_votants, votes))| Alignement {
-            a,
-            b,
-            octets_votants,
-            votes,
+        .map(|((a, b), mut suffixes)| {
+            suffixes.sort();
+            Alignement {
+                a,
+                b,
+                octets_votants: suffixes.iter().map(|s| s.1).sum(),
+                votes: suffixes.len(),
+                suffixes,
+            }
         })
         .collect();
     // Tri complet (votes, puis chemins) : le résultat ne dépend pas de l'ordre
@@ -107,9 +151,9 @@ pub fn aligner(fichiers: &[(PathBuf, u64)]) -> Vec<Alignement> {
 }
 
 /// Les racines désignées par deux fichiers : on retire leur fin de chemin
-/// commune. La paire est rangée dans un ordre fixe (`a` < `b`) pour que
-/// `(A, B)` et `(B, A)` comptent comme une seule paire.
-fn racines(a: &Path, b: &Path) -> Option<(PathBuf, PathBuf)> {
+/// commune (renvoyée aussi). La paire est rangée dans un ordre fixe
+/// (`a` < `b`) pour que `(A, B)` et `(B, A)` comptent comme une seule paire.
+fn racines(a: &Path, b: &Path) -> Option<(PathBuf, PathBuf, PathBuf)> {
     let ca: Vec<_> = a.components().collect();
     let cb: Vec<_> = b.components().collect();
     // `zip` sur les deux listes prises à l'envers : on avance tant que les
@@ -128,7 +172,12 @@ fn racines(a: &Path, b: &Path) -> Option<(PathBuf, PathBuf)> {
     if ra.starts_with(&rb) || rb.starts_with(&ra) {
         return None;
     }
-    Some(if ra < rb { (ra, rb) } else { (rb, ra) })
+    let suffixe: PathBuf = ca[ca.len() - commun..].iter().collect();
+    Some(if ra < rb {
+        (ra, rb, suffixe)
+    } else {
+        (rb, ra, suffixe)
+    })
 }
 
 // --- Mesure ---------------------------------------------------------------------
@@ -399,21 +448,29 @@ pub fn mesurer(
 // --- Sélection ------------------------------------------------------------------
 
 /// Les dossiers presque identiques parmi les paires alignées, des plus gros
-/// aux plus petits. Une paire dont les deux dossiers sont contenus dans ceux
-/// d'une paire retenue n'est pas proposée en plus (les deux dossiers
-/// `plugins` de deux versions d'un site déjà proposées, par exemple).
+/// aux plus petits.
+///
+/// Les paires sont examinées de la plus haute à la plus profonde. Une paire
+/// dont les deux dossiers sont contenus dans ceux d'une paire retenue n'est
+/// pas proposée en plus (les deux dossiers `plugins` de deux versions d'un
+/// site déjà proposées, par exemple). Une paire écartée (refusée par
+/// `admissible`, trop petite, pas assez de contenu commun, illisible) laisse
+/// place à ses [sous-alignements](Alignement::sous_alignements).
 pub fn rechercher(
-    alignements: &[Alignement],
+    alignements: Vec<Alignement>,
     taille_min: u64,
+    admissible: &mut dyn FnMut(&Path) -> bool,
     avancement: &Avancement,
 ) -> Vec<Rapprochement> {
-    // Les plus courts chemins d'abord : un dossier passe avant ses
-    // sous-dossiers, donc une paire avant les paires qu'elle contient.
-    let mut ordre: Vec<&Alignement> = alignements.iter().collect();
-    ordre.sort_by_key(|al| al.a.components().count() + al.b.components().count());
+    let profondeur = |al: &Alignement| al.a.components().count() + al.b.components().count();
+    let mut a_examiner = alignements;
     let mut retenus: Vec<Rapprochement> = Vec::new();
-    let mut deja_mesurees = HashSet::new();
-    for al in ordre {
+    let mut deja_vues = HashSet::new();
+    loop {
+        // La moins profonde à la fin, pour la prendre avec `pop`. Trier à
+        // chaque tour reste bon marché : la liste est courte.
+        a_examiner.sort_by_key(|al| std::cmp::Reverse(profondeur(al)));
+        let Some(al) = a_examiner.pop() else { break };
         if avancement.est_annule() {
             break;
         }
@@ -422,16 +479,102 @@ pub fn rechercher(
             (al.a.starts_with(x) && al.b.starts_with(y))
                 || (al.a.starts_with(y) && al.b.starts_with(x))
         });
-        if contenue || !deja_mesurees.insert((al.a.clone(), al.b.clone())) {
+        if contenue || !deja_vues.insert((al.a.clone(), al.b.clone())) {
             continue;
         }
-        if let Ok(Some(r)) = mesurer(&al.a, &al.b, taille_min, avancement) {
-            avancement.groupes.fetch_add(1, Ordering::Relaxed);
-            retenus.push(r);
+        let mesure = if admissible(&al.a) && admissible(&al.b) {
+            avancement.paires_mesurees.fetch_add(1, Ordering::Relaxed);
+            mesurer(&al.a, &al.b, taille_min, avancement).ok().flatten()
+        } else {
+            None
+        };
+        match mesure {
+            Some(r) => {
+                avancement.paires_trouvees.fetch_add(1, Ordering::Relaxed);
+                retenus.push(r);
+            }
+            None => a_examiner.extend(al.sous_alignements()),
         }
     }
     retenus.sort_by_key(|r| std::cmp::Reverse(r.a.total().max(r.b.total())));
     retenus
+}
+
+// --- Depuis l'index -------------------------------------------------------------
+
+/// Les paires alignées d'après les gros fichiers de l'index. Les fichiers des
+/// zones jamais examinées (système, dossiers cachés, caches décrits par une
+/// règle…) ne votent pas ; ceux des projets, si : deux versions d'un site
+/// sont justement deux projets.
+pub fn candidats(
+    index: &Index,
+    regles: &Regles,
+    home: Option<&Path>,
+) -> anyhow::Result<Vec<Alignement>> {
+    let mut chemins_dossiers: HashMap<i64, PathBuf> = HashMap::new();
+    let mut fichiers = Vec::new();
+    for (dossier, f) in index.fichiers_de_meme_taille()? {
+        let parent = match chemins_dossiers.get(&dossier) {
+            Some(p) => p.clone(),
+            None => {
+                let p = index.chemin(dossier)?;
+                chemins_dossiers.insert(dossier, p.clone());
+                p
+            }
+        };
+        let chemin = parent.join(&f.nom);
+        if !exclu(&chemin, regles, home) {
+            fichiers.push((chemin, f.taille_apparente));
+        }
+    }
+    Ok(aligner(&fichiers))
+}
+
+/// Les dossiers qui peuvent faire partie d'une paire proposée.
+pub struct Filtre<'a> {
+    regles: &'a Regles,
+    home: Option<PathBuf>,
+    depots: Vec<PathBuf>,
+    projets: Projets,
+}
+
+impl<'a> Filtre<'a> {
+    pub fn nouveau(
+        index: &Index,
+        regles: &'a Regles,
+        home: Option<PathBuf>,
+    ) -> anyhow::Result<Self> {
+        Ok(Filtre {
+            regles,
+            depots: index.tous_les_depots_git()?,
+            projets: Projets {
+                home: home.clone(),
+                ..Projets::default()
+            },
+            home,
+        })
+    }
+
+    /// Refusés : le dossier personnel et ses parents (jamais à la corbeille
+    /// d'un bloc), les zones jamais examinées, un dossier situé **dans** un
+    /// projet ou un dépôt git (le retirer casserait le projet ; un projet
+    /// entier reste comparable, comme en E7-4), un dossier décrit par une
+    /// règle qui n'est pas « protégé » (il relève de son onglet).
+    pub fn accepte(&mut self, dossier: &Path) -> bool {
+        let personnel_ou_parent = self.home.as_deref().is_some_and(|h| h.starts_with(dossier))
+            || dossier.parent().is_none();
+        !(personnel_ou_parent
+            || zone_exclue(dossier, self.home.as_deref())
+            || self
+                .depots
+                .iter()
+                .any(|d| dossier.starts_with(d) && dossier != d)
+            || self.projets.contient(dossier)
+            || self
+                .regles
+                .pour(dossier)
+                .is_some_and(|c| c.regle.risque != Risque::Protege))
+    }
 }
 
 #[cfg(test)]
@@ -745,6 +888,7 @@ mod tests {
             b: b.to_path_buf(),
             octets_votants: 0,
             votes: 0,
+            suffixes: Vec::new(),
         }
     }
 
@@ -756,7 +900,12 @@ mod tests {
         let alignements = [al(&a.join("images"), &b.join("images")), al(&a, &b)];
 
         // Agir
-        let r = rechercher(&alignements, 0, &Avancement::default());
+        let r = rechercher(
+            alignements.to_vec(),
+            0,
+            &mut |_| true,
+            &Avancement::default(),
+        );
 
         // Vérifier
         assert_eq!(r.len(), 1);
@@ -776,10 +925,66 @@ mod tests {
         let alignements = [al(&a, &b), al(&a.join("images"), &b.join("images"))];
 
         // Agir
-        let r = rechercher(&alignements, 0, &Avancement::default());
+        let r = rechercher(
+            alignements.to_vec(),
+            0,
+            &mut |_| true,
+            &Avancement::default(),
+        );
 
         // Vérifier
         assert_eq!(r.len(), 1, "{r:#?}");
         assert_eq!(r[0].a.chemin, a.join("images"));
+    }
+    #[test]
+    fn deux_dossiers_de_meme_nom_sont_atteints_en_descendant_d_un_niveau() {
+        // Préparer : les deux `album` ont le même nom ; leurs fichiers votent
+        // pour les parents, qui diffèrent trop (gros fichier propre à `b`).
+        let tmp = TempDir::new().unwrap();
+        let (a, b) = (tmp.path().join("Photos"), tmp.path().join("Downloads"));
+        for d in [&a, &b] {
+            ecrire(&d.join("album/ete.jpg"), &contenu(1000, 1));
+        }
+        ecrire(&b.join("film.mkv"), &contenu(9000, 2));
+        let fichiers = [
+            (a.join("album/ete.jpg"), 1000),
+            (b.join("album/ete.jpg"), 1000),
+        ];
+        let alignements = aligner(&fichiers);
+
+        // Agir : `Photos ↔ Downloads` passe (Photos est entièrement dans
+        // Downloads) sauf si on l'écarte ; on l'écarte comme le ferait le
+        // filtre (dossier refusé), pour forcer la descente.
+        let r = rechercher(
+            alignements,
+            0,
+            &mut |d: &Path| d != a.as_path(),
+            &Avancement::default(),
+        );
+
+        // Vérifier
+        assert_eq!(r.len(), 1, "{r:#?}");
+        assert_eq!(r[0].a.chemin.file_name().unwrap(), "album");
+        assert_eq!(r[0].b.chemin.file_name().unwrap(), "album");
+    }
+
+    #[test]
+    fn un_dossier_refuse_n_est_jamais_mesure() {
+        // Préparer
+        let tmp = TempDir::new().unwrap();
+        let (a, b) = deux_versions(&tmp);
+        let avancement = Avancement::default();
+
+        // Agir
+        let r = rechercher(
+            vec![al(&a, &b)],
+            0,
+            &mut |d: &Path| d != b.as_path(),
+            &avancement,
+        );
+
+        // Vérifier
+        assert!(r.is_empty());
+        assert_eq!(avancement.paires_mesurees.load(Ordering::Relaxed), 0);
     }
 }

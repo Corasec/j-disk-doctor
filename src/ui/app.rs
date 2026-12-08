@@ -325,16 +325,17 @@ impl App {
         };
         let interrompue = recherche.avancement.est_annule();
         match recherche.terminer() {
-            Ok(groupes) => {
+            Ok(resultats) => {
                 self.message = Some(if interrompue {
                     "Recherche de doublons annulée : résultats partiels.".into()
                 } else {
                     format!(
-                        "Recherche terminée : {} groupe(s) de doublons.",
-                        groupes.len()
+                        "Recherche terminée : {} groupe(s) de doublons, {} paire(s) de dossiers presque identiques.",
+                        resultats.groupes.len(),
+                        resultats.presque.len()
                     )
                 });
-                self.doublons.recevoir(groupes, interrompue);
+                self.doublons.recevoir(resultats, interrompue);
             }
             Err(erreur) => {
                 self.doublons.erreur = Some(format!("Recherche impossible : {erreur:#}"))
