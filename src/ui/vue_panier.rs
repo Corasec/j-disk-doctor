@@ -13,6 +13,7 @@ use super::app::{App, Fenetre};
 use super::vue::ligne_cliquable;
 use super::vue_commande;
 use super::vue_corbeille;
+use super::vue_doublons;
 use super::vue_explorateur::ajuster;
 use super::zones::{Action, Cible, Zones};
 use crate::corbeille::execution::{CompteRendu, Liberation};
@@ -35,7 +36,22 @@ pub fn dessiner_fenetre(frame: &mut Frame, ecran: Rect, app: &App, zones: &mut Z
             }
         }
         Some(Fenetre::Confirmation { confirmer_choisi }) => {
-            if let Some(interieur) = cadre(frame, centrer_fixe(ecran, 72, 11), " Confirmer ") {
+            // Trois lignes de plus par dossier presque identique (au plus 3) :
+            // ce qu'il perdrait.
+            let presque = app
+                .panier
+                .elements()
+                .iter()
+                .filter(|e| e.doublon.as_ref().is_some_and(|g| g.presque.is_some()))
+                .count()
+                .min(3);
+            let hauteur = 11
+                + if presque > 0 {
+                    2 + 3 * presque as u16
+                } else {
+                    0
+                };
+            if let Some(interieur) = cadre(frame, centrer_fixe(ecran, 72, hauteur), " Confirmer ") {
                 dessiner_confirmation(frame, interieur, app, *confirmer_choisi, zones);
             }
         }
@@ -100,6 +116,29 @@ pub fn dessiner_fenetre(frame: &mut Frame, ecran: Rect, app: &App, zones: &mut Z
                     app,
                     demande,
                     *confirmer_choisi,
+                    zones,
+                );
+            }
+        }
+        Some(Fenetre::Perdus {
+            paire,
+            part_a,
+            defilement,
+        }) => {
+            if let Some(r) = app.doublons.presque.get(*paire)
+                && let Some(interieur) = cadre(
+                    frame,
+                    centrer(ecran, 96, 80),
+                    " Ce que perdrait ce dossier ",
+                )
+            {
+                vue_doublons::dessiner_perdus(
+                    frame,
+                    interieur,
+                    app,
+                    r,
+                    *part_a,
+                    *defilement,
                     zones,
                 );
             }
@@ -272,6 +311,7 @@ fn dessiner_confirmation(
         Line::from(" Récupérables depuis la corbeille du gestionnaire de fichiers."),
         Line::from(" L'espace ne sera libéré qu'une fois la corbeille vidée."),
     ];
+    lignes.extend(avertissements_presque(app));
     let a_verifier = panier.a_verifier();
     if a_verifier > 0 {
         lignes.push(Line::default());
@@ -311,6 +351,62 @@ fn dessiner_confirmation(
         ],
         zones,
     );
+}
+
+/// E7-9 : pour chaque dossier presque identique du panier (3 au plus), ce
+/// qui n'existe pas dans l'autre version et serait donc perdu.
+fn avertissements_presque(app: &App) -> Vec<Line<'static>> {
+    let home = Environnement::actuel().map(|e| e.home);
+    let attention = Style::new().fg(app.palette.couleur_risque(crate::risque::Risque::AVerifier));
+    let mut lignes = Vec::new();
+    let presque: Vec<_> = app
+        .panier
+        .elements()
+        .iter()
+        .filter_map(|e| {
+            let garde = e.doublon.as_ref()?;
+            Some((e, garde, garde.presque.as_ref()?))
+        })
+        .collect();
+    for (rang, (element, garde, verification)) in presque.iter().enumerate() {
+        if rang == 0 {
+            lignes.push(Line::default());
+        }
+        if rang == 3 {
+            break;
+        }
+        let (n, octets) = verification.perdus();
+        // Trois lignes courtes plutôt qu'une phrase coupée par le renvoi à
+        // la ligne au milieu d'un chemin.
+        let pluriel = if n > 1 { "s" } else { "" };
+        for texte in [
+            format!(
+                " ⚠ {} fichier{pluriel} ({}) perdu{pluriel} en retirant",
+                format::nombre(n as u64),
+                format::taille(octets),
+            ),
+            format!(
+                "   {}",
+                format::nom_affichable(&abreger(&element.chemin, home.as_deref()))
+            ),
+            format!(
+                "   absents de {}, ou dans une autre version.",
+                format::nom_affichable(&abreger(&garde.chemin, home.as_deref()))
+            ),
+        ] {
+            lignes.push(Line::from(Span::styled(texte, attention)));
+        }
+    }
+    if presque.len() > 3 {
+        lignes.push(Line::from(Span::styled(
+            format!(
+                " ⚠ … et {} autre(s) dossier(s) presque identique(s).",
+                presque.len() - 3
+            ),
+            attention,
+        )));
+    }
+    lignes
 }
 
 /// Chaque élément : parti (✓) ou resté, avec la raison (✗).

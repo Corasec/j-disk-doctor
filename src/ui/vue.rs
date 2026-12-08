@@ -405,6 +405,7 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
                 ("Échap", "revenir au compte rendu"),
             ],
             Fenetre::Liberation(_) => &[("Entrée", "fermer")],
+            Fenetre::Perdus { .. } => &[("↑↓ Page↑↓", "défiler"), ("Échap", "fermer")],
             Fenetre::Corbeille(_) => &[
                 ("↑↓", "choisir"),
                 ("r", "restaurer"),
@@ -472,10 +473,17 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
         } else {
             "détails"
         };
-        // Sur un groupe, `o` ouvre toutes ses copies.
+        // Sur un groupe, `o` ouvre toutes ses copies ; sur une paire de
+        // dossiers presque identiques, les deux. Là, `d` donne la liste de ce
+        // que perdrait le dossier.
         let ouvrir = match app.doublons.selection() {
-            Some(LigneDoublons::Groupe(_)) => "tout ouvrir",
+            Some(LigneDoublons::Groupe(_) | LigneDoublons::Paire(_)) => "tout ouvrir",
             _ => "ouvrir",
+        };
+        let mode = if app.doublons.paire_choisie().is_some() {
+            "liste des pertes"
+        } else {
+            mode
         };
         actions.extend([
             ("Espace", "panier".to_string(), Action::BasculerPanier),

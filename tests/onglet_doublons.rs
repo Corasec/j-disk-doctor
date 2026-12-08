@@ -95,7 +95,11 @@ fn touche(app: &mut App, code: KeyCode) {
 }
 
 fn rendu(app: &mut App) -> String {
-    let mut terminal = Terminal::new(TestBackend::new(110, 24)).unwrap();
+    rendu_de_taille(app, 110, 24)
+}
+
+fn rendu_de_taille(app: &mut App, largeur: u16, hauteur: u16) -> String {
+    let mut terminal = Terminal::new(TestBackend::new(largeur, hauteur)).unwrap();
     terminal.draw(|frame| dessiner(frame, app)).unwrap();
     let buffer = terminal.backend().buffer();
     (0..buffer.area.height)
@@ -591,4 +595,130 @@ fn un_dossier_copie_s_affiche_et_part_en_entier_par_le_panier() {
 
     assert!(!banc.chemin("Downloads/album").exists());
     assert!(banc.chemin("Pictures/album/légendes.txt").exists());
+}
+
+// --- Dossiers presque identiques (E7-9) ------------------------------------------------
+
+/// 2 Mo de contenu dérivé de `graine`.
+fn contenu(graine: u8) -> Vec<u8> {
+    (0..2 * MO)
+        .map(|i| ((i % 251) as u8).wrapping_add(graine))
+        .collect()
+}
+
+/// Le banc habituel plus deux versions d'un site : cinq gros fichiers
+/// communs, un modifié, et une sauvegarde propre à l'ancienne version.
+fn banc_avec_deux_versions() -> Banc {
+    let mut fichiers = Vec::new();
+    for (d, graine) in [("Downloads/old/site_old", 50), ("Downloads/site", 60)] {
+        for i in 0..5 {
+            fichiers.push((format!("{d}/uploads/image-{i}.png"), contenu(20 + i)));
+        }
+        fichiers.push((format!("{d}/themes/style.css"), contenu(graine)));
+    }
+    fichiers.push((
+        "Downloads/old/site_old/sauvegarde/base.sql".into(),
+        contenu(70),
+    ));
+    let autres: Vec<(&str, Vec<u8>)> = fichiers
+        .iter()
+        .map(|(c, v)| (c.as_str(), v.clone()))
+        .collect();
+    banc_avec(&autres)
+}
+
+/// Cherche, va sur la paire (dernière ligne), la déplie et choisit
+/// l'ancienne version (première des deux).
+fn choisir_ancienne_version(banc: &mut Banc) {
+    chercher(banc);
+    touche(&mut banc.app, KeyCode::End);
+    touche(&mut banc.app, KeyCode::Right);
+    touche(&mut banc.app, KeyCode::Down);
+}
+
+#[test]
+fn la_paire_est_listee_et_la_fiche_dit_ce_que_chaque_dossier_perdrait() {
+    // Préparer
+    let mut banc = banc_avec_deux_versions();
+
+    // Agir
+    choisir_ancienne_version(&mut banc);
+    // Plus haut que d'habitude : la fiche entière doit tenir.
+    let texte = rendu_de_taille(&mut banc.app, 110, 40);
+
+    // Vérifier
+    assert!(texte.contains("Dossiers presque identiques (1)"), "{texte}");
+    assert!(texte.contains("site_old/ ↔ site/"), "{texte}");
+    assert!(texte.contains("% commun"), "{texte}");
+    let fiche = fiche(&texte);
+    assert!(fiche.contains("Seraitperdu"), "{fiche}");
+    assert!(fiche.contains("sauvegarde/base.sql"), "{fiche}");
+    assert!(fiche.contains("themes/style.css(modifié)"), "{fiche}");
+}
+
+#[test]
+fn espace_met_un_dossier_au_panier_et_le_panier_refuse_l_autre_version() {
+    // Préparer
+    let mut banc = banc_avec_deux_versions();
+    choisir_ancienne_version(&mut banc);
+
+    // Agir
+    touche(&mut banc.app, KeyCode::Char(' '));
+    touche(&mut banc.app, KeyCode::Down);
+    touche(&mut banc.app, KeyCode::Char(' '));
+
+    // Vérifier
+    let elements = banc.app.panier.elements();
+    assert_eq!(elements.len(), 1, "{elements:#?}");
+    assert_eq!(elements[0].chemin, banc.chemin("Downloads/old/site_old"));
+    let garde = elements[0].doublon.as_ref().unwrap();
+    assert_eq!(garde.chemin, banc.chemin("Downloads/site"));
+    assert!(
+        garde.presque.is_some(),
+        "de quoi revérifier avant la corbeille"
+    );
+    let message = banc.app.message.clone().unwrap();
+    assert!(message.contains("on ne retire pas les deux"), "{message}");
+}
+
+#[test]
+fn la_confirmation_annonce_la_perte_puis_seul_le_dossier_choisi_part() {
+    // Préparer
+    let mut banc = banc_avec_deux_versions();
+    choisir_ancienne_version(&mut banc);
+    touche(&mut banc.app, KeyCode::Char(' '));
+
+    // Agir : panier, puis Entrée (confirmation).
+    banc.app.ouvrir_panier();
+    touche(&mut banc.app, KeyCode::Enter);
+    let confirmation = rendu_de_taille(&mut banc.app, 110, 32);
+    banc.app.confirmer();
+
+    // Vérifier
+    assert!(confirmation.contains("⚠"), "{confirmation}");
+    assert!(
+        confirmation.contains("⚠ 2 fichiers (4,0 Mo) perdus en retirant"),
+        "{confirmation}"
+    );
+    assert!(!banc.chemin("Downloads/old/site_old").exists());
+    assert!(banc.chemin("Downloads/site/themes/style.css").exists());
+    assert!(banc.app.doublons.presque.is_empty(), "la paire disparaît");
+}
+
+#[test]
+fn d_montre_la_liste_complete_de_ce_que_perdrait_le_dossier() {
+    // Préparer
+    let mut banc = banc_avec_deux_versions();
+    choisir_ancienne_version(&mut banc);
+
+    // Agir
+    touche(&mut banc.app, KeyCode::Char('d'));
+    let texte = rendu(&mut banc.app);
+    touche(&mut banc.app, KeyCode::Esc);
+
+    // Vérifier
+    assert!(texte.contains("Ce que perdrait ce dossier"), "{texte}");
+    assert!(texte.contains("sauvegarde/base.sql"), "{texte}");
+    assert!(texte.contains("lignes 1–2 sur 2"), "{texte}");
+    assert!(banc.app.fenetre.is_none(), "Échap ferme la liste");
 }

@@ -56,15 +56,23 @@ pub enum LigneDoublons {
     Groupe(usize),
     /// Groupe, rang de la copie dans le groupe.
     Copie(usize, usize),
+    /// Le titre de la section des dossiers presque identiques (E7-9).
+    Section,
+    /// Une paire de dossiers presque identiques.
+    Paire(usize),
+    /// Paire, et lequel des deux dossiers : `a` (`true`) ou `b`.
+    Version(usize, bool),
 }
 
 #[derive(Debug, Default)]
 pub struct OngletDoublons {
     pub groupes: Vec<Groupe>,
-    /// Dossiers presque identiques (E7-9) : affichage à venir.
+    /// Dossiers presque identiques (E7-9), affichés après les groupes.
     pub presque: Vec<Rapprochement>,
     /// Les groupes dépliés (leurs copies sont affichées).
     pub deplies: HashSet<usize>,
+    /// Les paires dépliées (leurs deux dossiers sont affichés).
+    pub paires_depliees: HashSet<usize>,
     pub curseur: Curseur,
     pub recherche: Option<Recherche>,
     /// Une recherche est allée au bout (les groupes sont à jour).
@@ -76,7 +84,9 @@ pub struct OngletDoublons {
 
 impl OngletDoublons {
     /// Les lignes affichées, dans l'ordre : chaque groupe, puis ses copies
-    /// s'il est déplié (l'exemplaire gardé en premier).
+    /// s'il est déplié (l'exemplaire gardé en premier) ; puis la section des
+    /// dossiers presque identiques, chaque paire suivie de ses deux dossiers
+    /// si elle est dépliée.
     pub fn lignes(&self) -> Vec<LigneDoublons> {
         let mut lignes = Vec::new();
         for (g, groupe) in self.groupes.iter().enumerate() {
@@ -90,6 +100,16 @@ impl OngletDoublons {
                 );
             }
         }
+        if !self.presque.is_empty() {
+            lignes.push(LigneDoublons::Section);
+            for p in 0..self.presque.len() {
+                lignes.push(LigneDoublons::Paire(p));
+                if self.paires_depliees.contains(&p) {
+                    lignes.push(LigneDoublons::Version(p, true));
+                    lignes.push(LigneDoublons::Version(p, false));
+                }
+            }
+        }
         lignes
     }
 
@@ -101,6 +121,15 @@ impl OngletDoublons {
     pub fn groupe_choisi(&self) -> Option<usize> {
         match self.selection()? {
             LigneDoublons::Groupe(g) | LigneDoublons::Copie(g, _) => Some(g),
+            _ => None,
+        }
+    }
+
+    /// La paire de dossiers presque identiques de la ligne choisie.
+    pub fn paire_choisie(&self) -> Option<usize> {
+        match self.selection()? {
+            LigneDoublons::Paire(p) | LigneDoublons::Version(p, _) => Some(p),
+            _ => None,
         }
     }
 
@@ -117,17 +146,20 @@ impl OngletDoublons {
     /// Déplie ou replie le groupe de la ligne choisie ; la sélection revient
     /// sur la ligne du groupe.
     pub fn basculer_depli(&mut self) {
-        let Some(g) = self.groupe_choisi() else {
+        let tete = if let Some(g) = self.groupe_choisi() {
+            if !self.deplies.remove(&g) {
+                self.deplies.insert(g);
+            }
+            LigneDoublons::Groupe(g)
+        } else if let Some(p) = self.paire_choisie() {
+            if !self.paires_depliees.remove(&p) {
+                self.paires_depliees.insert(p);
+            }
+            LigneDoublons::Paire(p)
+        } else {
             return;
         };
-        if !self.deplies.remove(&g) {
-            self.deplies.insert(g);
-        }
-        if let Some(i) = self
-            .lignes()
-            .iter()
-            .position(|l| *l == LigneDoublons::Groupe(g))
-        {
+        if let Some(i) = self.lignes().iter().position(|l| *l == tete) {
             self.aller(i);
         }
     }
@@ -142,6 +174,7 @@ impl OngletDoublons {
         self.groupes = resultats.groupes;
         self.presque = resultats.presque;
         self.deplies.clear();
+        self.paires_depliees.clear();
         self.curseur = Curseur::default();
         self.faite = true;
         self.interrompue = interrompue;
@@ -157,7 +190,8 @@ impl OngletDoublons {
     }
 
     /// Retire les copies parties à la corbeille ; un groupe qui n'a plus
-    /// rien à proposer disparaît.
+    /// rien à proposer disparaît, de même qu'une paire de dossiers presque
+    /// identiques dont l'un est parti.
     pub fn masquer(&mut self, partis: &[PathBuf]) {
         let parti = |c: &Path| partis.iter().any(|p| c.starts_with(p));
         for groupe in &mut self.groupes {
@@ -171,6 +205,10 @@ impl OngletDoublons {
         }
         self.groupes.retain(|g| g.copies.len() >= 2 && g.gain() > 0);
         self.deplies.clear();
+        // Une paire dont un dossier est parti n'a plus lieu d'être.
+        self.presque
+            .retain(|r| !parti(&r.a.chemin) && !parti(&r.b.chemin));
+        self.paires_depliees.clear();
         let n = self.lignes().len();
         self.curseur.aller(self.curseur.selection, n);
     }
@@ -179,8 +217,21 @@ impl OngletDoublons {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::doublons::presque::Cote;
     use crate::doublons::{Copie, Raison};
     use crate::panier::Identite;
+
+    fn paire(a: &str, b: &str) -> Rapprochement {
+        let cote = |chemin: &str| Cote {
+            chemin: PathBuf::from(chemin),
+            identite: Identite::default(),
+            fichiers: Vec::new(),
+        };
+        Rapprochement {
+            a: cote(a),
+            b: cote(b),
+        }
+    }
 
     fn copie(chemin: &str) -> Copie {
         Copie {
@@ -210,7 +261,7 @@ mod tests {
                         raison: Raison::Premier,
                     },
                 ],
-                presque: Vec::new(),
+                presque: vec![paire("/h/site_old", "/h/site")],
             },
             false,
         );
@@ -231,11 +282,13 @@ mod tests {
                 LigneDoublons::Copie(0, 0),
                 LigneDoublons::Copie(0, 2),
                 LigneDoublons::Groupe(1),
+                LigneDoublons::Section,
+                LigneDoublons::Paire(0),
             ]
         );
         o.deplacer(2);
         o.basculer_depli();
-        assert_eq!(o.lignes().len(), 2, "replié depuis une de ses copies");
+        assert_eq!(o.lignes().len(), 4, "replié depuis une de ses copies");
         assert_eq!(o.curseur.selection, 0, "retour sur la ligne du groupe");
     }
 
@@ -251,5 +304,40 @@ mod tests {
             o.groupes[0].exemplaire_garde().chemin,
             PathBuf::from("/b/1")
         );
+    }
+    #[test]
+    fn les_dossiers_presque_identiques_suivent_les_groupes_sous_leur_titre() {
+        // Préparer
+        let mut o = onglet();
+
+        // Agir : la paire est la 4e ligne (après 2 groupes et le titre).
+        o.aller(3);
+        o.basculer_depli();
+
+        // Vérifier
+        assert_eq!(
+            o.lignes()[2..],
+            [
+                LigneDoublons::Section,
+                LigneDoublons::Paire(0),
+                LigneDoublons::Version(0, true),
+                LigneDoublons::Version(0, false),
+            ]
+        );
+        assert_eq!(o.paire_choisie(), Some(0));
+        assert_eq!(o.groupe_choisi(), None);
+    }
+
+    #[test]
+    fn une_paire_disparait_quand_l_un_de_ses_dossiers_est_parti() {
+        // Préparer
+        let mut o = onglet();
+
+        // Agir
+        o.masquer(&[PathBuf::from("/h/site_old")]);
+
+        // Vérifier
+        assert!(o.presque.is_empty());
+        assert!(!o.lignes().contains(&LigneDoublons::Section));
     }
 }
