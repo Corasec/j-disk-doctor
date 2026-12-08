@@ -5,67 +5,52 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use super::lanceurs::Lanceur;
+use super::proprietaires::Proprietaires;
 use super::{Appli, Inventaire, Origine, Sources, lire_texte, taille};
 
 /// Une base de paquets a au plus cette taille lue (garde-fou).
 const MAXIMUM_BASE: u64 = 256 * 1024 * 1024;
 
-/// Ce que savent les bases : à quel paquet appartient un chemin (seuls
-/// les lanceurs et ce qui est sous `/opt` ou `/usr/local` sont retenus).
+/// Ce que savent les bases : à quel paquet appartient un chemin (tous
+/// les fichiers de tous les gestionnaires, S-13).
 #[derive(Debug, Default)]
 pub struct Bases {
-    proprietaires: HashMap<PathBuf, String>,
-    /// rpm n'a pas de fichiers lisibles : on l'interroge à la demande.
-    rpm: Option<PathBuf>,
+    pub proprietaires: Proprietaires,
 }
 
 impl Bases {
     /// Le paquet qui possède ce chemin (réel), ou l'un de ses fichiers.
     pub fn proprietaire(&self, chemin: &Path) -> Option<String> {
-        if let Some(p) = self.proprietaires.get(chemin) {
-            return Some(p.clone());
-        }
-        if let Some((_, p)) = self
-            .proprietaires
-            .iter()
-            .find(|(c, _)| c.starts_with(chemin))
-        {
-            return Some(p.clone());
-        }
-        let rpm = self.rpm.as_ref()?;
-        let sortie = super::executer(
-            rpm,
-            &["-qf", "--qf", "%{NAME}\\n", "--", &chemin.to_string_lossy()],
-        )?;
-        let nom = sortie.lines().next()?.trim();
-        (!nom.is_empty() && !nom.contains(' ')).then(|| nom.to_string())
+        self.proprietaires
+            .possession(chemin)
+            .and_then(|p| p.paquets.first().map(|p| p.nom.clone()))
     }
-}
-
-/// Un chemin de base mérite-t-il d'être retenu ?
-fn interessant(chemin: &str) -> bool {
-    chemin.starts_with("/opt/") || chemin.starts_with("/usr/local/") || chemin.ends_with(".desktop")
 }
 
 /// Lit tous les gestionnaires présents ; remplit `inventaire.paquets` et
 /// renvoie ce que savent les bases.
 pub fn lire(sources: &Sources, lanceurs: &[Lanceur], inventaire: &mut Inventaire) -> Bases {
-    let mut bases = Bases::default();
+    let bases = Bases {
+        proprietaires: Proprietaires::lire(sources),
+    };
+    inventaire
+        .avertissements
+        .extend(bases.proprietaires.avertissements.iter().cloned());
     let mut paquets = Vec::new();
     if sources.sys("/var/lib/dpkg/status").is_file() {
         inventaire.gestionnaires.push("dpkg");
-        paquets.extend(dpkg(sources, &mut bases));
+        paquets.extend(dpkg(sources));
     }
     if sources.sys("/var/lib/pacman/local").is_dir() {
         inventaire.gestionnaires.push("pacman");
-        paquets.extend(pacman(sources, &mut bases));
+        paquets.extend(pacman(sources));
     }
     if sources.sys("/lib/apk/db/installed").is_file() {
         inventaire.gestionnaires.push("apk");
-        paquets.extend(apk(sources, &mut bases));
+        paquets.extend(apk(sources));
     }
     let base_rpm = ["/var/lib/rpm", "/usr/lib/sysimage/rpm"]
         .iter()
@@ -78,7 +63,6 @@ pub fn lire(sources: &Sources, lanceurs: &[Lanceur], inventaire: &mut Inventaire
                 .avertissements
                 .push("rpm n'a pas répondu.".into()),
         }
-        bases.rpm = Some(rpm);
     }
     // Les lanceurs des paquets : par les bases, ou par rpm.
     relier_lanceurs(sources, &mut paquets, lanceurs, &bases);
@@ -118,7 +102,7 @@ fn blocs(texte: &str) -> Vec<HashMap<&str, &str>> {
         .collect()
 }
 
-fn dpkg(sources: &Sources, bases: &mut Bases) -> Vec<Appli> {
+fn dpkg(sources: &Sources) -> Vec<Appli> {
     let Some(statut) = lire_texte(&sources.sys("/var/lib/dpkg/status"), MAXIMUM_BASE) else {
         return Vec::new();
     };
@@ -132,25 +116,6 @@ fn dpkg(sources: &Sources, bases: &mut Bases) -> Vec<Appli> {
                     .collect()
             })
             .unwrap_or_default();
-    // Les fichiers installés : /var/lib/dpkg/info/<paquet>[:<arch>].list
-    if let Ok(entrees) = fs::read_dir(sources.sys("/var/lib/dpkg/info")) {
-        for entree in entrees.flatten() {
-            let chemin = entree.path();
-            if chemin.extension().is_none_or(|e| e != "list") {
-                continue;
-            }
-            let nom = chemin.file_stem().unwrap_or_default().to_string_lossy();
-            let paquet = nom.split(':').next().unwrap_or_default().to_string();
-            let Some(liste) = lire_texte(&chemin, MAXIMUM_BASE) else {
-                continue;
-            };
-            for ligne in liste.lines().filter(|l| interessant(l)) {
-                bases
-                    .proprietaires
-                    .insert(PathBuf::from(ligne), paquet.clone());
-            }
-        }
-    }
     let mut vus = HashSet::new();
     blocs(&statut)
         .into_iter()
@@ -205,7 +170,7 @@ fn sections(texte: &str) -> HashMap<&str, Vec<&str>> {
     sections
 }
 
-fn pacman(sources: &Sources, bases: &mut Bases) -> Vec<Appli> {
+fn pacman(sources: &Sources) -> Vec<Appli> {
     let Ok(entrees) = fs::read_dir(sources.sys("/var/lib/pacman/local")) else {
         return Vec::new();
     };
@@ -243,22 +208,12 @@ fn pacman(sources: &Sources, bases: &mut Bases) -> Vec<Appli> {
             .and_then(|t| t.parse().ok())
             .unwrap_or(0);
         appli.demande = demande;
-        if let Some(fichiers) = lire_texte(&entree.path().join("files"), MAXIMUM_BASE) {
-            for f in sections(&fichiers).get("FILES").into_iter().flatten() {
-                let chemin = format!("/{}", f.trim_end_matches('/'));
-                if interessant(&chemin) {
-                    bases
-                        .proprietaires
-                        .insert(PathBuf::from(chemin), nom.to_string());
-                }
-            }
-        }
         paquets.push(appli);
     }
     paquets
 }
 
-fn apk(sources: &Sources, bases: &mut Bases) -> Vec<Appli> {
+fn apk(sources: &Sources) -> Vec<Appli> {
     let Some(base) = lire_texte(&sources.sys("/lib/apk/db/installed"), MAXIMUM_BASE) else {
         return Vec::new();
     };
@@ -277,7 +232,6 @@ fn apk(sources: &Sources, bases: &mut Bases) -> Vec<Appli> {
     let mut paquets = Vec::new();
     for bloc in base.split("\n\n") {
         let (mut nom, mut version, mut taille_installee) = (None, None, 0);
-        let mut dossier = String::new();
         for ligne in bloc.lines() {
             let Some((cle, valeur)) = ligne.split_once(':') else {
                 continue;
@@ -286,24 +240,7 @@ fn apk(sources: &Sources, bases: &mut Bases) -> Vec<Appli> {
                 "P" => nom = Some(valeur.to_string()),
                 "V" => version = Some(valeur.to_string()),
                 "I" => taille_installee = valeur.parse().unwrap_or(0),
-                "F" => dossier = valeur.to_string(),
-                "R" => {
-                    let chemin = format!("/{dossier}/{valeur}");
-                    if interessant(&chemin)
-                        && let Some(n) = &nom
-                    {
-                        bases.proprietaires.insert(PathBuf::from(chemin), n.clone());
-                    }
-                }
                 _ => {}
-            }
-            if cle == "F"
-                && interessant(&format!("/{dossier}/"))
-                && let Some(n) = &nom
-            {
-                bases
-                    .proprietaires
-                    .insert(PathBuf::from(format!("/{dossier}")), n.clone());
             }
         }
         let Some(nom) = nom else { continue };
@@ -369,14 +306,7 @@ fn relier_lanceurs(sources: &Sources, paquets: &mut [Appli], lanceurs: &[Lanceur
         .collect();
     for l in lanceurs.iter().filter(|l| !l.cache) {
         let reel = sources.reel(&l.fichier);
-        let proprietaire = match bases.proprietaires.get(&reel) {
-            Some(p) => Some(p.clone()),
-            None if bases.rpm.is_some() && reel.starts_with("/usr/share/applications") => {
-                bases.proprietaire(&reel)
-            }
-            None => None,
-        };
-        if let Some(p) = proprietaire
+        if let Some(p) = bases.proprietaire(&reel)
             && let Some(&i) = index.get(&p)
             && paquets[i].lanceur.is_none()
         {

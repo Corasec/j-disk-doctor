@@ -795,6 +795,67 @@ commande = ["sudo", "autre-chose"]
     }
 
     #[test]
+    fn les_zones_des_gestionnaires_de_logiciels_se_desinstallent_et_bloquent_leur_dossier() {
+        // Préparer
+        let r = Regles::integrees(&env());
+
+        // Vérifier : chaque zone est protégée, à désinstaller.
+        for chemin in [
+            "/var/lib/flatpak/app/org.gimp.GIMP",
+            "/home/ana/.local/share/flatpak/runtime",
+            "/nix/store/abc-hello",
+            "/home/ana/.nix-profile",
+            "/gnu/store/abc-hello",
+            "/home/linuxbrew/.linuxbrew/Cellar",
+            "/home/ana/.linuxbrew",
+        ] {
+            let c = r.pour(Path::new(chemin)).unwrap();
+            assert_eq!(c.regle.risque, Risque::Protege, "{chemin}");
+            assert_eq!(c.regle.methode, Methode::Desinstaller, "{chemin}");
+        }
+        // Le dossier flatpak garde sa commande (flatpak uninstall --unused),
+        // et son parent ne part pas en entier.
+        let flatpak = r.pour(Path::new("/home/ana/.local/share/flatpak")).unwrap();
+        assert_eq!(flatpak.regle.methode, Methode::Commande);
+        assert!(
+            r.protege_a_l_interieur(Path::new("/home/ana/.local/share"))
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn les_bases_de_paquets_de_toutes_les_familles_sont_protegees() {
+        let r = Regles::integrees(&env());
+        for chemin in [
+            "/var/lib/dpkg/status",
+            "/usr/lib/sysimage/rpm/rpmdb.sqlite",
+            "/var/lib/pacman/local",
+            "/lib/apk/db/installed",
+            "/var/db/pkg/app-editors/vim-9.0/CONTENTS",
+            "/var/lib/portage/world",
+            "/var/db/xbps/pkgdb-0.38.plist",
+            "/var/lib/pkgtools/packages/vim-9.0-x86_64-1",
+            "/var/log/packages/vim-9.0-x86_64-1",
+            "/var/lib/eopkg/package/vim",
+            "/ostree/repo",
+        ] {
+            assert_eq!(
+                r.pour(Path::new(chemin)).unwrap().regle.risque,
+                Risque::Protege,
+                "{chemin}"
+            );
+        }
+        // Les paquets snap gardent leur commande (révisions).
+        assert_eq!(
+            r.pour(Path::new("/var/lib/snapd/snaps"))
+                .unwrap()
+                .regle
+                .methode,
+            Methode::Commande
+        );
+    }
+
+    #[test]
     fn le_fichier_d_echange_est_protege() {
         let r = Regles::integrees(&env());
         for chemin in ["/swapfile", "/swap.img"] {

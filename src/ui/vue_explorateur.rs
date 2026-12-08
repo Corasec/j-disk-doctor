@@ -54,6 +54,15 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
 
     dessiner_liste(frame, liste, app, zones);
     if largeur_fiche > 0 {
+        // S-13 : à quel paquet appartient l'élément choisi (hors du dossier
+        // personnel).
+        let paquet = app
+            .explorateur
+            .ligne_selectionnee()
+            .filter(|l| !matches!(l, Ligne::PetitsFichiers(_) | Ligne::Partition { .. }))
+            .map(|l| !matches!(l, Ligne::Fichier(_)))
+            .zip(app.explorateur.chemin_selection())
+            .and_then(|(dossier, chemin)| app.ligne_paquet(&chemin, dossier));
         dessiner_fiche(
             frame,
             fiche,
@@ -61,6 +70,7 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
             &app.regles,
             &app.panier,
             app.palette,
+            paquet,
         );
     }
 }
@@ -494,6 +504,7 @@ fn dessiner_fiche(
     regles: &Regles,
     panier: &Panier,
     palette: Palette,
+    paquet: Option<String>,
 ) {
     let cadre = Block::bordered()
         .title(" Fiche ")
@@ -502,6 +513,19 @@ fn dessiner_fiche(
     let lignes = match ex.ligne_selectionnee() {
         Some(ligne) => {
             let mut lignes = lignes_fiche(ex, ligne, largeur, regles, palette);
+            if let Some(paquet) = paquet {
+                lignes.push(Line::default());
+                lignes.push(Line::from(Span::styled(
+                    format!("■ {paquet}"),
+                    Style::new().fg(palette.couleur_risque(Risque::Protege)),
+                )));
+                if !paquet.ends_with('…') {
+                    lignes.push(Line::from(Span::styled(
+                        "Se désinstalle par l'onglet 9 Applis, jamais à la main (S-13).",
+                        Style::new().dim(),
+                    )));
+                }
+            }
             lignes.push(Line::default());
             lignes.push(etat_panier(ex, ligne, regles, panier, palette));
             lignes

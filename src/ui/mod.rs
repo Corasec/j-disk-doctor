@@ -39,7 +39,7 @@ mod vue_panier;
 mod vue_treemap;
 mod zones;
 
-pub use app::{App, Config, Fenetre, VueCorbeille};
+pub use app::{App, Config, Fenetre, LecturePaquets, VueCorbeille};
 pub use onglet::Onglet;
 pub use theme::Palette;
 pub use vue::dessiner;
@@ -125,6 +125,7 @@ fn boucle(terminal: &mut DefaultTerminal, app: &mut App) -> anyhow::Result<()> {
         app.dev.relever();
         app.docker.relever();
         app.applis.relever();
+        app.relever_paquets();
         terminal.draw(|frame| dessiner(frame, app))?;
 
         // On attend un événement, mais pas indéfiniment : pendant un scan, on

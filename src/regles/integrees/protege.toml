@@ -82,9 +82,18 @@ on_perd = "Le système peut se bloquer ou planter. Se règle dans /etc/fstab, pa
 id = "bases-paquets"
 nom = "Bases des gestionnaires de paquets"
 famille = "Système"
-chemins = ["/var/lib/dpkg", "/var/lib/rpm", "/var/lib/pacman", "/var/lib/apk", "/snap"]
+chemins = [
+    "/var/lib/dpkg", "/var/lib/apt/extended_states",
+    "/var/lib/rpm", "/usr/lib/sysimage/rpm", "/var/lib/dnf", "/var/lib/yum", "/var/lib/zypp", "/var/lib/alternatives",
+    "/var/lib/pacman", "/var/lib/apk", "/lib/apk/db",
+    "/var/db/pkg", "/var/lib/portage",
+    "/var/db/xbps",
+    "/var/lib/pkgtools", "/var/log/packages", "/var/log/scripts",
+    "/var/lib/eopkg", "/var/lib/swupd",
+    "/snap", "/var/lib/snapd/state.json",
+]
 risque = "protege"
-c_est_quoi = "Ce que le système sait des logiciels installés (apt, dnf, pacman, apk, snap)."
+c_est_quoi = "Ce que le système sait des logiciels installés : apt et dpkg, rpm, dnf, yum, zypper, pacman, apk, portage (Gentoo), xbps (Void), Slackware, eopkg (Solus), swupd (Clear Linux), snap."
 on_perd = "Le gestionnaire de paquets ne sait plus ce qui est installé."
 recuperer = "Désinstaller les logiciels avec leur gestionnaire, jamais à la main (S-13)."
 
@@ -96,6 +105,65 @@ chemins = ["/lost+found"]
 risque = "a-verifier"
 c_est_quoi = "Morceaux de fichiers retrouvés lors d'une réparation du disque."
 on_perd = "Des fragments de fichiers, en général inutilisables."
+
+# --- Logiciels tenus par leur gestionnaire (S-13) ------------------------------------
+# Des zones où un gestionnaire range lui-même les logiciels installés, souvent
+# modifiables par l'utilisateur : on désinstalle par le gestionnaire, jamais à
+# la main. « protege » : un dossier qui en contient une ne part pas en entier.
+
+[[regle]]
+id = "logiciels-flatpak"
+nom = "Logiciels Flatpak"
+famille = "Système"
+chemins = ["/var/lib/flatpak/*", "$XDG_DATA_HOME/flatpak/*"]
+risque = "protege"
+methode = "desinstaller"
+c_est_quoi = "Les applications et environnements (runtimes) Flatpak installés, tenus par flatpak."
+on_perd = "Supprimés à la main, ils cassent flatpak et les applications qui en dépendent."
+recuperer = "Désinstaller par l'onglet 9 Applis (flatpak uninstall) ; sur le dossier flatpak, x retire les environnements que plus rien n'utilise."
+
+[[regle]]
+id = "logiciels-nix"
+nom = "Logiciels Nix"
+famille = "Système"
+chemins = ["/nix", "~/.nix-profile", "~/.nix-defexpr", "$XDG_STATE_HOME/nix"]
+risque = "protege"
+methode = "desinstaller"
+c_est_quoi = "Le magasin Nix (/nix/store), sa base et les profils qui désignent les logiciels installés (Nix, NixOS, home-manager)."
+on_perd = "Supprimés à la main, ils cassent Nix, et tout le système sur NixOS."
+recuperer = "nix profile remove ou nix-env --uninstall, puis nix-collect-garbage pour rendre la place."
+
+[[regle]]
+id = "logiciels-guix"
+nom = "Logiciels Guix"
+famille = "Système"
+chemins = ["/gnu", "/var/guix", "~/.guix-profile", "~/.guix-home", "$XDG_CONFIG_HOME/guix/current"]
+risque = "protege"
+methode = "desinstaller"
+c_est_quoi = "Le magasin Guix (/gnu/store), sa base et les profils des logiciels installés (Guix, Guix System)."
+on_perd = "Supprimés à la main, ils cassent Guix, et tout le système sur Guix System."
+recuperer = "guix remove, puis guix gc pour rendre la place."
+
+[[regle]]
+id = "logiciels-homebrew"
+nom = "Logiciels Homebrew"
+famille = "Système"
+chemins = ["/home/linuxbrew/.linuxbrew", "~/.linuxbrew"]
+risque = "protege"
+methode = "desinstaller"
+c_est_quoi = "Les logiciels installés par Homebrew sous Linux, et Homebrew lui-même."
+on_perd = "Supprimés à la main, ils cassent brew et les logiciels qui en dépendent."
+recuperer = "brew uninstall, puis brew cleanup pour rendre la place."
+
+[[regle]]
+id = "systeme-ostree"
+nom = "Système en images (ostree)"
+famille = "Système"
+chemins = ["/ostree", "/sysroot"]
+risque = "protege"
+c_est_quoi = "Le système des distributions « immuables » (Fedora Silverblue et Kinoite, Endless OS, openSUSE Aeon…), géré par ostree ou rpm-ostree."
+on_perd = "Le système lui-même : il peut ne plus démarrer."
+recuperer = "rpm-ostree cleanup -p ou -r retire les anciens déploiements, jamais à la main."
 
 # --- Moteurs de conteneurs -----------------------------------------------------------
 

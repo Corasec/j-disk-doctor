@@ -45,7 +45,7 @@ commande = ["go", "clean", "-modcache"]
 | `c_est_quoi` | oui | Ce que c'est, en une phrase |
 | `on_perd` | non | Ce qu'on perd en le supprimant. C'est la phrase affichée en mode épuré |
 | `recuperer` | non | Comment le récupérer ou le régénérer |
-| `methode` | non | `corbeille` (par défaut), `commande` ou `desinstaller` |
+| `methode` | non | `corbeille` (par défaut), `commande` ou `desinstaller` (zone tenue par un gestionnaire de logiciels : refusée au panier avec ce conseil ; souvent avec `risque = "protege"`, pour qu'un dossier qui la contient ne parte pas en entier) |
 | `commande` | si `methode = "commande"` | La commande officielle, **sous forme de liste d'arguments** |
 | `fermer_avant` | non | Programmes à fermer avant d'agir |
 

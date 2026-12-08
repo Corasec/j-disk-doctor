@@ -25,10 +25,15 @@ pub enum Refus {
     Partition,
     /// Le résumé des petits fichiers d'un dossier.
     PetitsFichiers,
-    /// La règle impose sa commande officielle (exécution à venir).
+    /// La règle impose sa commande officielle (`x` la lance).
     CommandeOfficielle { commande: String },
-    /// La règle demande de désinstaller le logiciel (module Applications, à venir).
-    ADesinstaller,
+    /// Une zone tenue par un gestionnaire de logiciels (Flatpak, Nix…) :
+    /// on désinstalle par lui, jamais à la main (S-13).
+    ADesinstaller { regle: String },
+    /// Des fichiers d'un paquet installé (S-13) : le chemin lui-même
+    /// (`dossier` faux) ou des fichiers à l'intérieur. `paquets` : leurs
+    /// noms, en clair.
+    Paquet { paquets: String, dossier: bool },
     /// Vous n'avez pas les droits pour le déplacer.
     PasLesDroits { raison: String },
     /// Il n'existe plus sur le disque.
@@ -56,9 +61,26 @@ impl Refus {
                 "les petits fichiers ne se choisissent pas un par un : prenez leur dossier".into()
             }
             Refus::CommandeOfficielle { commande } => {
-                format!("se nettoie avec sa commande officielle ({commande}), à venir")
+                format!("se nettoie avec sa commande officielle ({commande}) : touche x")
             }
-            Refus::ADesinstaller => "se désinstalle (module Applications, à venir)".into(),
+            Refus::ADesinstaller { regle } => format!(
+                "tenu par un gestionnaire de logiciels ({regle}) : on désinstalle par lui, \
+                 jamais à la main"
+            ),
+            Refus::Paquet {
+                paquets,
+                dossier: false,
+            } => format!(
+                "appartient au paquet {paquets} : se désinstalle par l'onglet 9 Applis, jamais \
+                 à la main"
+            ),
+            Refus::Paquet {
+                paquets,
+                dossier: true,
+            } => format!(
+                "contient des fichiers du paquet {paquets} : un paquet se désinstalle par \
+                 l'onglet 9 Applis, jamais à la main"
+            ),
             Refus::PasLesDroits { raison } => format!("droits insuffisants : {raison}"),
             Refus::Disparu => "n'existe plus sur le disque : relancez un scan".into(),
             Refus::DepotGit { depot, raison } => {
@@ -124,6 +146,13 @@ pub fn refus_immediat(c: &Contexte) -> Option<Refus> {
     }
     if let Some(correspondance) = c.regle {
         let regle = correspondance.regle;
+        // Avant « protégé » : une zone à désinstaller l'est souvent aussi,
+        // et ce message dit quoi faire.
+        if regle.methode == Methode::Desinstaller {
+            return Some(Refus::ADesinstaller {
+                regle: regle.nom.clone(),
+            });
+        }
         if regle.risque == Risque::Protege {
             return Some(Refus::Protege {
                 regle: regle.nom.clone(),
@@ -137,8 +166,7 @@ pub fn refus_immediat(c: &Contexte) -> Option<Refus> {
                     commande: crate::commande::texte_shell(&regle.commande),
                 });
             }
-            Methode::Desinstaller => return Some(Refus::ADesinstaller),
-            Methode::Corbeille => {}
+            Methode::Desinstaller | Methode::Corbeille => {}
         }
     }
     c.protege_dedans.map(|regle| Refus::ContientProtege {
