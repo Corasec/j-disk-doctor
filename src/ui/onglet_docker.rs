@@ -345,8 +345,9 @@ impl OngletDocker {
                 }
                 self.choisis.push(Choix::Cache(self.jours_cache));
                 return format!(
-                    "Cache de construction sélectionné (garder {} jour(s)). x pour nettoyer.",
-                    self.jours_cache
+                    "Cache de construction sélectionné (garder {} jour{}). x pour nettoyer.",
+                    self.jours_cache,
+                    crate::format::pluriel(self.jours_cache)
                 );
             }
         };

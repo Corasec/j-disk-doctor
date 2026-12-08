@@ -278,7 +278,7 @@ fn espace_sur_une_appli_a_la_main_prend_dossier_lanceur_et_caches_pas_la_configu
         texte.contains("[ ] ▲ ~/.config/Google/AndroidStudio2024.2"),
         "{texte}"
     );
-    assert!(message.contains("1 trace(s) de configuration"), "{message}");
+    assert!(message.contains("1 trace de configuration"), "{message}");
     // Une seconde fois : tout ressort.
     assert!(app.panier.is_empty());
 }

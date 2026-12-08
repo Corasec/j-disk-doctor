@@ -634,7 +634,7 @@ pub fn evaluer(
         v.gardee = (liens > 0).then(|| {
             format!(
                 "monté par {liens} conteneur{}",
-                if liens > 1 { "s" } else { "" }
+                crate::format::pluriel(liens)
             )
         });
     }

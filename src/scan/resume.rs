@@ -53,9 +53,11 @@ pub fn rediger(
     }
     let _ = writeln!(
         s,
-        "Total : {} fichiers · {} dossiers · {} sur disque ({} apparents)\n",
+        "Total : {} fichier{} · {} dossier{} · {} sur disque ({} apparents)\n",
         nombre(total.fichiers),
+        crate::format::pluriel(total.fichiers),
         nombre(total.dossiers),
+        crate::format::pluriel(total.dossiers),
         taille(total.taille_disque),
         taille(total.taille_apparente),
     );
@@ -66,12 +68,13 @@ pub fn rediger(
         for (m, r) in selection.a_scanner.iter().zip(rapports) {
             let _ = writeln!(
                 s,
-                "  {:<14} {:<8} {:<22} {:>10}   {} fichiers",
+                "  {:<14} {:<8} {:<22} {:>10}   {} fichier{}",
                 m.point.display(),
                 m.type_fs,
                 m.source,
                 taille(r.racine.totaux.taille_disque),
-                nombre(r.racine.totaux.fichiers)
+                nombre(r.racine.totaux.fichiers),
+                crate::format::pluriel(r.racine.totaux.fichiers)
             );
         }
         let ignores = resumer_ignores(selection);

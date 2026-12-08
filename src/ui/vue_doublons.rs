@@ -109,17 +109,26 @@ fn dessiner_recherche(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zone
             format::nombre(a.dossiers_faits.load(Ordering::Relaxed)),
             format::nombre(a.dossiers_total.load(Ordering::Relaxed)),
         )),
-        Line::from(format!(
-            " {} lus · {} groupe(s) trouvé(s) · {}",
-            format::taille(a.octets_lus.load(Ordering::Relaxed)),
-            format::nombre(a.groupes.load(Ordering::Relaxed)),
-            format::duree(recherche.debut.elapsed())
-        )),
-        Line::from(format!(
-            " Dossiers presque identiques : {} paire(s) comparée(s), {} retenue(s)",
-            format::nombre(a.paires_mesurees.load(Ordering::Relaxed)),
-            format::nombre(a.paires_trouvees.load(Ordering::Relaxed)),
-        )),
+        Line::from({
+            let groupes = a.groupes.load(Ordering::Relaxed);
+            let s = format::pluriel(groupes);
+            format!(
+                " {} lus · {} groupe{s} trouvé{s} · {}",
+                format::taille(a.octets_lus.load(Ordering::Relaxed)),
+                format::nombre(groupes),
+                format::duree(recherche.debut.elapsed())
+            )
+        }),
+        Line::from({
+            let mesurees = a.paires_mesurees.load(Ordering::Relaxed);
+            let trouvees = a.paires_trouvees.load(Ordering::Relaxed);
+            let (s, t) = (format::pluriel(mesurees), format::pluriel(trouvees));
+            format!(
+                " Dossiers presque identiques : {} paire{s} comparée{s}, {} retenue{t}",
+                format::nombre(mesurees),
+                format::nombre(trouvees),
+            )
+        }),
         Line::default(),
     ];
     let [texte, rect_bouton] = Layout::vertical([
@@ -164,12 +173,12 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
     };
     let paires = match onglet.presque.len() {
         0 => String::new(),
-        n => format!(" · {n} presque identique{}", if n > 1 { "s" } else { "" }),
+        n => format!(" · {n} presque identique{}", crate::format::pluriel(n)),
     };
     let groupes = format!(
         " {} groupe{}",
         format::nombre(nombre as u64),
-        if nombre > 1 { "s" } else { "" }
+        crate::format::pluriel(nombre)
     );
     let titre_long = format!(
         "{groupes} · {} récupérables{paires}{partiel}",
@@ -465,11 +474,13 @@ pub(super) fn lignes_fiche(app: &App, g: usize) -> Vec<Line<'static>> {
         .unwrap_or_default();
     let quoi = match garde.dossier {
         Some(d) => format!(
-            "{} dossiers identiques de {} ({} fichiers, {} sous-dossiers)",
+            "{} dossiers identiques de {} ({} fichier{}, {} sous-dossier{})",
             groupe.copies.len(),
             format::taille(groupe.taille()),
             format::nombre(d.fichiers),
-            format::nombre(d.sous_dossiers)
+            format::pluriel(d.fichiers),
+            format::nombre(d.sous_dossiers),
+            format::pluriel(d.sous_dossiers)
         ),
         None => format!(
             "{} copies de {}",
@@ -592,9 +603,11 @@ pub(super) fn lignes_fiche_paire(
     let home = Environnement::actuel().map(|e| e.home);
     let chemin = |c: &Cote| format::nom_affichable(&abreger(&c.chemin, home.as_deref()));
     let perte = |c: &Cote| {
+        let n = c.a_perdre().count();
         format!(
-            "perdrait {} fichier(s), {}",
-            format::nombre(c.a_perdre().count() as u64),
+            "perdrait {} fichier{}, {}",
+            format::nombre(n as u64),
+            format::pluriel(n),
             format::taille(c.a_perdre().map(|f| f.taille).sum())
         )
     };
@@ -718,9 +731,10 @@ pub fn dessiner_perdus(
         Paragraph::new(vec![
             Line::from(Span::styled(
                 format!(
-                    " {} : {} fichier(s), {}",
+                    " {} : {} fichier{}, {}",
                     format::nom_affichable(&abreger(&cote.chemin, home.as_deref())),
                     format::nombre(perdus.len() as u64),
+                    format::pluriel(perdus.len()),
                     format::taille(perdus.iter().map(|f| f.taille).sum())
                 ),
                 Style::new().bold(),

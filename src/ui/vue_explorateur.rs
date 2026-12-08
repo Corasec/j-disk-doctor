@@ -973,13 +973,14 @@ fn phrase(ligne: &Ligne, maintenant: i64) -> String {
         Ligne::Partition {
             type_fs, dossier, ..
         } => format!(
-            "Partition {type_fs} : {} fichiers. Entrée pour l'ouvrir.",
-            format::nombre(dossier.totaux.fichiers)
+            "Partition {type_fs} : {} fichier{}. Entrée pour l'ouvrir.",
+            format::nombre(dossier.totaux.fichiers),
+            format::pluriel(dossier.totaux.fichiers)
         ),
         Ligne::Dossier(d) => format!(
             "Dossier de {} fichier{}, modifié {}.",
             format::nombre(d.totaux.fichiers),
-            if d.totaux.fichiers > 1 { "s" } else { "" },
+            format::pluriel(d.totaux.fichiers),
             modifie(d.plus_recent)
         ),
         Ligne::Fichier(f) => format!("Fichier modifié {}.", modifie(f.modifie)),

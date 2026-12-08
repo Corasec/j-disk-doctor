@@ -40,7 +40,7 @@ pub fn dessiner(
             format!(
                 " {} élément{} · {}",
                 vue.entrees.len(),
-                if vue.entrees.len() > 1 { "s" } else { "" },
+                crate::format::pluriel(vue.entrees.len()),
                 format::taille(vue.taille())
             ),
             Style::new().bold(),
@@ -144,7 +144,7 @@ pub fn dessiner_confirmation(
             format!(
                 " Vider la corbeille : {} élément{} ({}) ?",
                 vue.entrees.len(),
-                if vue.entrees.len() > 1 { "s" } else { "" },
+                crate::format::pluriel(vue.entrees.len()),
                 format::taille(vue.taille())
             ),
             Style::new().bold(),

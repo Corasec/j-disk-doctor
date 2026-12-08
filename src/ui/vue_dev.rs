@@ -588,8 +588,9 @@ pub(super) fn lignes_fiche_outil(app: &App, ligne: LigneOutil) -> Vec<Line<'stat
         let mut lignes = vec![
             Line::from(Span::styled(groupe.titre(), Style::new().bold())),
             Line::from(format!(
-                "{} version(s) · {}",
+                "{} version{} · {}",
                 groupe.versions.len(),
+                format::pluriel(groupe.versions.len()),
                 format::taille(groupe.taille())
             )),
             Line::default(),
@@ -679,8 +680,9 @@ fn lignes_utilisateurs(
         return lignes;
     }
     let mut lignes = vec![Line::from(format!(
-        "Utilisée par {} projet(s) :",
-        version.utilisateurs.len()
+        "Utilisée par {} projet{} :",
+        version.utilisateurs.len(),
+        format::pluriel(version.utilisateurs.len())
     ))];
     for &p in &version.utilisateurs {
         let projet = &app.dev.projets[p];

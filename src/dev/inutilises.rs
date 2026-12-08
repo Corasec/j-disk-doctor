@@ -84,8 +84,9 @@ pub fn raison_de_garder(
     }
     if !installe.utilisateurs.is_empty() {
         return Some(format!(
-            "utilisée par {} projet(s)",
-            installe.utilisateurs.len()
+            "utilisée par {} projet{}",
+            installe.utilisateurs.len(),
+            crate::format::pluriel(installe.utilisateurs.len())
         ));
     }
     let famille = famille(groupe, installe);
