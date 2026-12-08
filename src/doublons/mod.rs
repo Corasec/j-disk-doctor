@@ -28,6 +28,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use xxhash_rust::xxh3::{Xxh3, xxh3_128};
 
 pub mod dossiers;
+pub mod presque;
 
 use crate::index::Index;
 use crate::panier::{ExemplaireGarde, Identite};
