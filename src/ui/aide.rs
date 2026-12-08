@@ -129,6 +129,23 @@ const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
+        "Docker",
+        &[
+            (
+                "Tab",
+                "sous-onglet suivant : Images, Conteneurs, Volumes, Build cache",
+            ),
+            (
+                "a",
+                "réinterroger docker (ou podman) ; jamais de fichiers de /var/lib/docker",
+            ),
+            (
+                "j",
+                "Build cache : durée gardée (1, 7, 30, 90 jours) et place libérée",
+            ),
+        ],
+    ),
+    (
         "Gros fichiers et Caches",
         &[
             (

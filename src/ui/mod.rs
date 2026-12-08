@@ -18,6 +18,7 @@ pub mod gros_fichiers;
 mod onglet;
 pub mod onglet_caches;
 pub mod onglet_dev;
+pub mod onglet_docker;
 pub mod onglet_doublons;
 mod tache_scan;
 mod theme;
@@ -27,6 +28,7 @@ mod vue_caches;
 mod vue_commande;
 mod vue_corbeille;
 mod vue_dev;
+mod vue_docker;
 mod vue_doublons;
 mod vue_explorateur;
 mod vue_gros_fichiers;
@@ -114,17 +116,20 @@ fn boucle(terminal: &mut DefaultTerminal, app: &mut App) -> anyhow::Result<()> {
         app.verifier_scan();
         app.verifier_doublons();
         app.dev.relever();
+        app.docker.relever();
         terminal.draw(|frame| dessiner(frame, app))?;
 
         // On attend un événement, mais pas indéfiniment : pendant un scan, on
         // redessine 10 fois par seconde pour animer la progression.
-        let attente =
-            if app.scan.is_some() || app.doublons.recherche.is_some() || app.dev.analyse_en_cours()
-            {
-                Duration::from_millis(100)
-            } else {
-                Duration::from_millis(500)
-            };
+        let attente = if app.scan.is_some()
+            || app.doublons.recherche.is_some()
+            || app.dev.analyse_en_cours()
+            || app.docker.en_cours()
+        {
+            Duration::from_millis(100)
+        } else {
+            Duration::from_millis(500)
+        };
         if !event::poll(attente)? {
             continue;
         }

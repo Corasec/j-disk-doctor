@@ -330,6 +330,8 @@ Réalisé (2026-12-08) : colonnes Version, Outil, Taille, avec la case du panier
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
+Réalisé (2026-12-08, lecture seule) : sous-onglets Images (groupées par dépôt, ★ gardée, gardée, proposée), Conteneurs, Volumes (▲ à vérifier pour les arrêtés et les orphelins), Build cache (bilan, et place libérée pour 1, 7, 30, 90 jours, `j` pour changer). La fiche dit pourquoi chaque élément est gardé ou proposé. `a` réinterroge le moteur. Sélection et suppression : branche suivante.
+
 - Le **build cache** a une action dédiée : garder ce qui a moins de N jours (valeur réglable).
 - Les **volumes** sont toujours `▲ vérif.`, car ils peuvent contenir des données de bases de données.
 

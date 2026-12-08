@@ -96,3 +96,15 @@ chemins = ["/lost+found"]
 risque = "a-verifier"
 c_est_quoi = "Morceaux de fichiers retrouvés lors d'une réparation du disque."
 on_perd = "Des fragments de fichiers, en général inutilisables."
+
+# --- Moteurs de conteneurs -----------------------------------------------------------
+
+[[regle]]
+id = "donnees-conteneurs"
+nom = "Données de Docker et Podman"
+famille = "Système"
+chemins = ["/var/lib/docker", "/var/lib/containers", "$XDG_DATA_HOME/containers", "$XDG_DATA_HOME/docker"]
+risque = "protege"
+c_est_quoi = "Images, conteneurs, volumes et cache de construction gérés par Docker ou Podman."
+on_perd = "Supprimés à la main, ces fichiers cassent le moteur ; un volume peut contenir une base de données."
+recuperer = "Passer par l'onglet Docker, qui utilise les commandes du moteur (docker image rm, builder prune…)."
