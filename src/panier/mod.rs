@@ -172,6 +172,19 @@ impl Panier {
             .count()
     }
 
+    /// Donne un risque et un libellé à un élément qu'aucune règle ne
+    /// décrit (trace d'une appli, E10-5). Ce que dit une règle l'emporte.
+    pub fn completer(&mut self, chemin: &Path, risque: Risque, libelle: &str) {
+        if let Some(e) = self.elements.iter_mut().find(|e| e.chemin == chemin) {
+            if e.risque.is_none() {
+                e.risque = Some(risque);
+            }
+            if e.regle.is_none() {
+                e.regle = Some(libelle.to_string());
+            }
+        }
+    }
+
     pub fn vider(&mut self) {
         self.elements.clear();
     }
@@ -326,5 +339,35 @@ mod tests {
         });
 
         assert_eq!(p.a_verifier(), 1);
+    }
+
+    #[test]
+    fn completer_donne_un_risque_sans_ecraser_celui_d_une_regle() {
+        // Préparer : une trace sans règle, un cache décrit par une règle.
+        let mut panier = Panier::default();
+        panier.ajouter(element("/h/.config/appli", 10));
+        let mut regle = element("/h/.cache/appli", 10);
+        regle.risque = Some(Risque::Regenerable);
+        regle.regle = Some("Cache".into());
+        panier.ajouter(regle);
+
+        // Agir
+        panier.completer(
+            Path::new("/h/.config/appli"),
+            Risque::AVerifier,
+            "configuration de Appli",
+        );
+        panier.completer(
+            Path::new("/h/.cache/appli"),
+            Risque::AVerifier,
+            "cache de Appli",
+        );
+
+        // Vérifier
+        let e = panier.elements();
+        assert_eq!(e[0].risque, Some(Risque::AVerifier));
+        assert_eq!(e[0].regle.as_deref(), Some("configuration de Appli"));
+        assert_eq!(e[1].risque, Some(Risque::Regenerable));
+        assert_eq!(e[1].regle.as_deref(), Some("Cache"));
     }
 }

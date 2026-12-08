@@ -1,14 +1,20 @@
 //! Onglet Applications : lu à la première ouverture (touche 9), trois
 //! sous-onglets, une fiche qui dit comment l'appli a été reconnue et
-//! comment l'enlever. Faux système jetable ; rien n'est lancé.
+//! comment l'enlever ; désinstallation (D-35) : traces au panier,
+//! commande officielle, Steam. Faux système jetable ; les seuls
+//! programmes lancés sont de faux programmes de ce système.
 
 mod commun;
 
 use std::time::{Duration, Instant};
 
-use commun::systeme_factice::{Systeme, construire};
-use j_disk_doctor::ui::onglet_applis::SousOngletApplis;
-use j_disk_doctor::ui::{App, Onglet, dessiner};
+use commun::systeme_factice::{Systeme, construire, executable};
+use j_disk_doctor::commande;
+use j_disk_doctor::corbeille::Contexte;
+use j_disk_doctor::index::emplacement::Destination;
+use j_disk_doctor::risque::Risque;
+use j_disk_doctor::ui::onglet_applis::{LigneApplis, SousOngletApplis};
+use j_disk_doctor::ui::{App, Config, Fenetre, Onglet, dessiner};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -35,7 +41,20 @@ fn rendu(app: &mut App) -> String {
 fn banc() -> (App, Systeme) {
     let systeme = construire();
     let sources = systeme.sources();
-    let mut app = App::default();
+    // Journal et corbeille dans le faux système, jamais ceux de l'utilisateur.
+    let donnees = systeme.racine().join("donnees-jdd");
+    let mut app = App::avec_config(Config {
+        destination: Destination {
+            dossier: donnees.clone(),
+            proprietaire: None,
+        },
+        racine_scan: Some(systeme.home()),
+    });
+    app.contexte_corbeille = Some(Contexte {
+        personnelle: donnees.join("Trash"),
+        montages: Vec::new(),
+    });
+    app.session_graphique = false;
     app.environnement = Some(sources.env.clone());
     app.racine_systeme = sources.racine.clone();
     app.chemins_programmes = Some(sources.path.clone());
@@ -71,7 +90,7 @@ fn la_touche_9_ouvre_les_paquets_du_menu_avec_leur_fiche() {
     assert!(texte.contains("Reconnue : paquet de la base"), "{texte}");
     assert!(texte.contains("~/.config/GIMP"), "{texte}");
     assert!(texte.contains("sudo dpkg --remove gimp"), "{texte}");
-    assert!(texte.contains("rien n'est lancé"), "{texte}");
+    assert!(texte.contains("x : lancer, après"), "{texte}");
 }
 
 #[test]
@@ -141,4 +160,281 @@ fn un_clic_sur_un_sous_onglet_l_ouvre() {
 
     // Vérifier
     assert_eq!(app.applis.sous_onglet, SousOngletApplis::Manuelles);
+}
+
+/// Choisit la ligne de l'appli `nom` dans le sous-onglet affiché.
+fn choisir(app: &mut App, nom: &str) {
+    let lignes = app.applis.lignes(app.applis.sous_onglet);
+    let liste = app.applis.liste(app.applis.sous_onglet);
+    let i = lignes
+        .iter()
+        .position(|l| matches!(l, LigneApplis::Appli(a) if liste[*a].nom == nom))
+        .unwrap_or_else(|| panic!("{nom} absent"));
+    app.applis.aller(i);
+}
+
+/// Les chemins du panier, relatifs au dossier personnel ou à la racine.
+fn panier(app: &App, s: &Systeme) -> Vec<String> {
+    let mut chemins: Vec<String> = app
+        .panier
+        .elements()
+        .iter()
+        .map(|e| {
+            e.chemin
+                .strip_prefix(s.home())
+                .map(|c| format!("~/{}", c.display()))
+                .unwrap_or_else(|_| {
+                    e.chemin
+                        .strip_prefix(s.racine())
+                        .unwrap()
+                        .display()
+                        .to_string()
+                })
+        })
+        .collect();
+    chemins.sort();
+    chemins
+}
+
+#[test]
+fn la_fleche_deplie_les_traces_et_espace_en_coche_une() {
+    // Préparer : GIMP, premier paquet.
+    let (mut app, s) = banc();
+    choisir(&mut app, "GIMP");
+
+    // Agir : déplier, descendre sur la première trace, la cocher.
+    touche(&mut app, KeyCode::Right);
+    let deplie = rendu(&mut app);
+    touche(&mut app, KeyCode::Down);
+    let trace = app.applis.trace_choisie().cloned().expect("une trace");
+    touche(&mut app, KeyCode::Char(' '));
+    let coche = rendu(&mut app);
+
+    // Vérifier
+    assert!(deplie.contains("▾"), "{deplie}");
+    assert!(
+        deplie.contains("[ ] ▲ ~/.config/GIMP (configuration)"),
+        "{deplie}"
+    );
+    assert!(deplie.contains("[ ] ● ~/.cache/gimp (cache)"), "{deplie}");
+    assert_eq!(app.panier.len(), 1);
+    let element = &app.panier.elements()[0];
+    assert_eq!(element.chemin, trace.chemin);
+    assert_eq!(
+        element.risque,
+        Some(trace.risque),
+        "le risque de la trace suit"
+    );
+    assert!(element.regle.as_deref().unwrap().ends_with("de GIMP"));
+    assert!(coche.contains("[x]"), "{coche}");
+    // Une trace d'un paquet installé, et rien d'autre : pas le paquet.
+    assert!(!panier(&app, &s).iter().any(|c| c.contains("usr")));
+}
+
+#[test]
+fn espace_sur_une_appli_a_la_main_prend_le_dossier_et_les_caches_pas_la_configuration() {
+    // Préparer
+    let (mut app, s) = banc();
+    app.applis.sous_onglet = SousOngletApplis::Manuelles;
+    choisir(&mut app, "Android Studio");
+
+    // Agir
+    touche(&mut app, KeyCode::Char(' '));
+    let texte = rendu(&mut app);
+    let message = app.message.clone().unwrap();
+    let apres_ajout = panier(&app, &s);
+    touche(&mut app, KeyCode::Char(' '));
+
+    // Vérifier : le dossier et le cache ●, la configuration ▲ reste à cocher.
+    assert_eq!(
+        apres_ajout,
+        ["opt/android-studio", "~/.cache/Google/AndroidStudio2024.2"]
+    );
+    assert!(texte.contains("[x] ▾ Android Studio"), "{texte}");
+    assert!(
+        texte.contains("[ ] ▲ ~/.config/Google/AndroidStudio2024.2"),
+        "{texte}"
+    );
+    assert!(message.contains("2 trace(s) de configuration"), "{message}");
+    // Une seconde fois : tout ressort.
+    assert!(app.panier.is_empty());
+}
+
+#[test]
+fn espace_sur_un_paquet_ne_met_rien_au_panier_et_dit_d_utiliser_x() {
+    // Préparer
+    let (mut app, _s) = banc();
+    choisir(&mut app, "GIMP");
+
+    // Agir
+    touche(&mut app, KeyCode::Char(' '));
+
+    // Vérifier
+    assert!(app.panier.is_empty());
+    assert!(app.message.as_deref().unwrap().contains("par x"));
+}
+
+/// Le faux système avec `sudo` et `apt` : `sudo` répond `code` sans rien
+/// lancer (jamais la vraie commande).
+fn avec_sudo(s: &Systeme, code: u8) {
+    executable(&s.racine().join("bin/apt"), "#!/bin/sh\nexit 0\n");
+    executable(
+        &s.racine().join("bin/sudo"),
+        &format!("#!/bin/sh\nexit {code}\n"),
+    );
+}
+
+/// Ce que fait la boucle principale : lancer la commande confirmée, puis
+/// rendre le bilan à l'application.
+fn lancer_comme_la_boucle(app: &mut App) {
+    let demande = app.commande_a_lancer.take().expect("commande confirmée");
+    let bilan = commande::executer(&demande);
+    app.commande_terminee(bilan);
+}
+
+#[test]
+fn x_desinstalle_un_paquet_apres_confirmation_puis_propose_ses_traces_non_cochees() {
+    // Préparer
+    let (mut app, s) = banc();
+    avec_sudo(&s, 0);
+    choisir(&mut app, "GIMP");
+
+    // Agir : x, la fenêtre de confirmation, Confirmer, la commande.
+    touche(&mut app, KeyCode::Char('x'));
+    let confirmation = rendu(&mut app);
+    let Some(Fenetre::ConfirmerCommande { demande, .. }) = app.fenetre.clone() else {
+        panic!("confirmation attendue");
+    };
+    app.confirmer_commande();
+    lancer_comme_la_boucle(&mut app);
+    app.fenetre = None;
+    let apres = rendu(&mut app);
+
+    // Vérifier
+    assert_eq!(demande.arguments, ["sudo", "apt", "remove", "gimp"]);
+    assert!(
+        confirmation.contains("sudo apt remove gimp"),
+        "{confirmation}"
+    );
+    assert!(app.panier.is_empty(), "les traces ne sont pas cochées");
+    assert!(apres.contains("GIMP (désinstallé)"), "{apres}");
+    assert!(apres.contains("[ ] ▲ ~/.config/GIMP"), "{apres}");
+    assert!(apres.contains("[ ] ● ~/.cache/gimp"), "{apres}");
+    assert!(
+        app.message
+            .as_deref()
+            .unwrap()
+            .contains("sans être cochées"),
+        "{:?}",
+        app.message
+    );
+    // Et x de nouveau ne relance rien.
+    touche(&mut app, KeyCode::Char('x'));
+    assert!(app.fenetre.is_none());
+    assert!(app.message.as_deref().unwrap().contains("déjà désinstallé"));
+}
+
+#[test]
+fn un_paquet_dont_la_commande_echoue_n_est_pas_marque_desinstalle() {
+    // Préparer : sudo refuse (mot de passe faux, ou « n » à apt).
+    let (mut app, s) = banc();
+    avec_sudo(&s, 1);
+    choisir(&mut app, "GIMP");
+
+    // Agir
+    touche(&mut app, KeyCode::Char('x'));
+    app.confirmer_commande();
+    lancer_comme_la_boucle(&mut app);
+    app.fenetre = None;
+    let apres = rendu(&mut app);
+
+    // Vérifier
+    assert!(app.applis.desinstalles.is_empty());
+    assert!(!apres.contains("désinstallé"), "{apres}");
+}
+
+#[test]
+fn annuler_puis_une_autre_commande_ne_marque_pas_le_paquet() {
+    // Préparer : x sur GIMP, puis Annuler.
+    let (mut app, s) = banc();
+    avec_sudo(&s, 0);
+    choisir(&mut app, "GIMP");
+    touche(&mut app, KeyCode::Char('x'));
+    touche(&mut app, KeyCode::Esc);
+    assert!(app.fenetre.is_none());
+
+    // Agir : une autre commande réussie se termine.
+    let autre = commande::Demande {
+        nom: "Autre".into(),
+        programme: s.racine().join("bin/apt"),
+        arguments: vec!["apt".into(), "clean".into()],
+        on_perd: String::new(),
+        chemin: s.racine().to_path_buf(),
+        taille_estimee: 0,
+    };
+    app.commande_terminee(commande::executer(&autre));
+
+    // Vérifier
+    assert!(app.applis.desinstalles.is_empty());
+}
+
+#[test]
+fn x_sur_un_jeu_steam_ouvre_sa_desinstallation_dans_steam() {
+    // Préparer : un faux xdg-open qui note ce qu'on lui demande.
+    let (mut app, s) = banc();
+    let note = s.racine().join("xdg-open.txt");
+    executable(
+        &s.racine().join("bin/xdg-open"),
+        &format!("#!/bin/sh\necho \"$@\" > '{}'\n", note.display()),
+    );
+    app.session_graphique = true;
+    app.applis.sous_onglet = SousOngletApplis::Jeux;
+    choisir(&mut app, "Jeu Test");
+
+    // Agir
+    touche(&mut app, KeyCode::Char('x'));
+
+    // Vérifier : pas de fenêtre (Steam demande lui-même), le lien ouvert.
+    assert!(app.fenetre.is_none());
+    assert!(app.message.as_deref().unwrap().contains("Steam s'ouvre"));
+    let debut = Instant::now();
+    while !note.exists() {
+        assert!(
+            debut.elapsed() < Duration::from_secs(5),
+            "xdg-open pas lancé"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(
+        std::fs::read_to_string(&note).unwrap().trim(),
+        "steam://uninstall/10"
+    );
+}
+
+#[test]
+fn les_restes_steam_apparaissent_dans_les_jeux_et_vont_au_panier() {
+    // Préparer
+    let (mut app, s) = banc();
+    app.applis.sous_onglet = SousOngletApplis::Jeux;
+    choisir(&mut app, "Restes du jeu Steam 99");
+
+    // Agir
+    let texte = rendu(&mut app);
+    touche(&mut app, KeyCode::Char(' '));
+
+    // Vérifier : le préfixe Proton (▲) et son cache de shaders (●).
+    assert!(texte.contains("reste Steam"), "{texte}");
+    assert!(texte.contains("sauvegardes"), "{texte}");
+    let chemins = panier(&app, &s);
+    assert_eq!(chemins.len(), 2, "{chemins:?}");
+    assert!(chemins.iter().any(|c| c.ends_with("compatdata/99")));
+    assert!(chemins.iter().any(|c| c.ends_with("shadercache/99")));
+    let prefixe = app
+        .panier
+        .elements()
+        .iter()
+        .find(|e| e.chemin.ends_with("compatdata/99"))
+        .unwrap();
+    assert_eq!(prefixe.risque, Some(Risque::AVerifier));
 }

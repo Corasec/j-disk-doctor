@@ -11,11 +11,17 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Padding, Paragraph, Wrap};
 
 use super::app::App;
-use super::onglet_applis::{LectureApplis, SousOngletApplis};
-use super::vue_explorateur::{ajuster, largeur_fiche};
+use super::onglet_applis::{LectureApplis, LigneApplis, SousOngletApplis};
+use super::vue_explorateur::{Case, ajuster, largeur_fiche, span_case};
 use super::zones::{Cible, Zones};
-use crate::applis::{self, Appli};
+use crate::applis::{self, Appli, Methode, Origine};
 use crate::format;
+use crate::panier::Etat;
+
+/// Largeur de « ␣[x]␣▸␣ » devant le nom d'une appli.
+const DEBUT_APPLI: usize = 7;
+/// Largeur de « ␣␣␣␣[x]␣●␣ » devant une trace.
+const DEBUT_TRACE: usize = 10;
 
 const LARGEUR_ORIGINE: usize = 11;
 const LARGEUR_TAILLE: usize = 10;
@@ -50,43 +56,97 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
         SousOngletApplis::Jeux => "Dernière partie",
         _ => "Traces",
     };
-    let place = largeur.saturating_sub(2 + LARGEUR_ORIGINE + LARGEUR_TAILLE + LARGEUR_DERNIERE + 4);
+    let place = largeur
+        .saturating_sub(DEBUT_APPLI + 2 + LARGEUR_ORIGINE + LARGEUR_TAILLE + LARGEUR_DERNIERE + 2);
+    // Une trace occupe le nom et la colonne Origine.
+    let place_trace = (DEBUT_APPLI + place + 2 + LARGEUR_ORIGINE).saturating_sub(DEBUT_TRACE);
     frame.render_widget(
         Line::from(Span::styled(
             format!(
-                "  {:<place$}  {:<LARGEUR_ORIGINE$}{:>LARGEUR_TAILLE$}  {:<LARGEUR_DERNIERE$}",
-                "Nom", "Origine", "Taille", derniere_colonne
+                "{:DEBUT_APPLI$}{:<place$}  {:<LARGEUR_ORIGINE$}{:>LARGEUR_TAILLE$}  {:<LARGEUR_DERNIERE$}",
+                "", "Nom", "Origine", "Taille", derniere_colonne
             ),
             Style::new().dim(),
         )),
         entete,
     );
     let maintenant = format::maintenant();
+    let liste = app.applis.liste(sous_onglet);
+    let mut cases = Vec::new();
     let lignes: Vec<Line<'static>> = app
         .applis
-        .visibles(sous_onglet)
-        .iter()
-        .map(|a| {
-            let derniere = match sous_onglet {
-                SousOngletApplis::Jeux => a
-                    .derniere_partie
-                    .map(|t| format!("il y a {}", format::age_court(t, maintenant)))
-                    .unwrap_or_default(),
-                _ if a.traces.is_empty() => String::new(),
-                _ => format::taille(a.taille_traces()),
-            };
-            Line::from(vec![
-                Span::raw("  "),
-                Span::raw(ajuster(&a.nom, place)),
-                Span::raw("  "),
-                Span::styled(
-                    format!("{:<LARGEUR_ORIGINE$}", a.origine.nom()),
-                    Style::new().dim(),
-                ),
-                Span::raw(format!("{:>LARGEUR_TAILLE$}", format::taille(a.taille))),
-                Span::raw("  "),
-                Span::styled(format!("{derniere:<LARGEUR_DERNIERE$}"), Style::new().dim()),
-            ])
+        .lignes(sous_onglet)
+        .into_iter()
+        .map(|ligne| match ligne {
+            LigneApplis::Appli(i) => {
+                let a = &liste[i];
+                let desinstalle = app.applis.desinstalle(sous_onglet, i);
+                let case = case_appli(app, a);
+                cases.push((case, 1));
+                let fleche = if a.traces.is_empty() {
+                    " "
+                } else if app.applis.deplies[sous_onglet.rang()].contains(&i) {
+                    "▾"
+                } else {
+                    "▸"
+                };
+                let derniere = match sous_onglet {
+                    SousOngletApplis::Jeux => a
+                        .derniere_partie
+                        .map(|t| format!("il y a {}", format::age_court(t, maintenant)))
+                        .unwrap_or_default(),
+                    _ if a.traces.is_empty() => String::new(),
+                    _ => format::taille(a.taille_traces()),
+                };
+                let nom = if desinstalle {
+                    format!("{} (désinstallé)", a.nom)
+                } else {
+                    a.nom.clone()
+                };
+                Line::from(vec![
+                    Span::raw(" "),
+                    span_case(case, app.palette),
+                    Span::raw(format!(" {fleche} ")),
+                    Span::styled(
+                        ajuster(&nom, place),
+                        if desinstalle {
+                            Style::new().dim()
+                        } else {
+                            Style::new()
+                        },
+                    ),
+                    Span::raw("  "),
+                    Span::styled(
+                        format!("{:<LARGEUR_ORIGINE$}", a.origine.nom()),
+                        Style::new().dim(),
+                    ),
+                    Span::raw(format!("{:>LARGEUR_TAILLE$}", format::taille(a.taille))),
+                    Span::raw("  "),
+                    Span::styled(format!("{derniere:<LARGEUR_DERNIERE$}"), Style::new().dim()),
+                ])
+            }
+            LigneApplis::Trace(i, t) => {
+                let trace = &liste[i].traces[t];
+                let case = match app.panier.etat(&trace.chemin) {
+                    Etat::Coche => Case::Cochee,
+                    Etat::Couvert(_) => Case::Couverte,
+                    Etat::Absent => Case::Vide,
+                };
+                cases.push((case, 4));
+                Line::from(vec![
+                    Span::raw("    "),
+                    span_case(case, app.palette),
+                    Span::styled(
+                        format!(" {} ", trace.risque.symbole()),
+                        Style::new().fg(app.palette.couleur_risque(trace.risque)),
+                    ),
+                    Span::raw(ajuster(
+                        &format!("{} ({})", court(app, &trace.chemin), trace.nature),
+                        place_trace,
+                    )),
+                    Span::raw(format!("{:>LARGEUR_TAILLE$}", format::taille(trace.taille))),
+                ])
+            }
         })
         .collect();
     if lignes.is_empty() {
@@ -95,7 +155,7 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
             corps,
         );
     } else {
-        dessiner_lignes(frame, corps, app, zones, lignes);
+        dessiner_lignes(frame, corps, app, zones, lignes, &cases);
     }
     if fiche.width > 0 {
         let cadre = Block::bordered()
@@ -188,6 +248,7 @@ fn dessiner_lignes(
     app: &mut App,
     zones: &mut Zones,
     lignes: Vec<Line<'static>>,
+    cases: &[(Case, u16)],
 ) {
     let n = lignes.len();
     let hauteur = usize::from(corps.height);
@@ -214,6 +275,25 @@ fn dessiner_lignes(
         };
         frame.render_widget(ligne.style(style), rect);
         zones.ajouter(rect, cible);
+        if let Some(&(case, decalage)) = cases.get(i)
+            && case != Case::Aucune
+        {
+            zones.ajouter(Rect::new(rect.x + decalage, y, 3, 1), Cible::Case(i));
+        }
+    }
+}
+
+/// La case d'une appli : seulement pour celles qui s'enlèvent par le
+/// panier ; cochée quand son dossier y est.
+fn case_appli(app: &App, appli: &Appli) -> Case {
+    if !appli.origine.par_corbeille() {
+        return Case::Aucune;
+    }
+    match appli.chemin.as_ref().map(|c| app.panier.etat(c)) {
+        Some(Etat::Coche) => Case::Cochee,
+        Some(Etat::Couvert(_)) => Case::Couverte,
+        Some(Etat::Absent) => Case::Vide,
+        None => Case::Aucune,
     }
 }
 
@@ -312,19 +392,46 @@ fn fiche(app: &App, appli: &Appli) -> Vec<Line<'static>> {
         }
     }
     lignes.push(Line::default());
+    let rang = app.applis.rang_choisi().unwrap_or(usize::MAX);
+    if app.applis.desinstalle(app.applis.sous_onglet, rang) {
+        lignes.push(Line::from(Span::styled(
+            "Désinstallé pendant cette session.",
+            Style::new().bold(),
+        )));
+        lignes.push(Line::from(Span::styled(
+            "Ses traces restent : Espace sur une trace pour la mettre au panier.",
+            Style::new().dim(),
+        )));
+        return lignes;
+    }
     let path = app
         .chemins_programmes
         .clone()
         .or_else(|| std::env::var_os("PATH"))
         .unwrap_or_default();
+    let methode = applis::methode(appli, &path);
     lignes.push(Line::from("Pour l'enlever :"));
     lignes.push(Line::from(Span::styled(
-        applis::methode(appli, &path).texte(),
+        methode.texte(),
         Style::new().bold(),
     )));
-    lignes.push(Line::from(Span::styled(
-        "(lecture seule pour l'instant : rien n'est lancé)",
-        Style::new().dim(),
-    )));
+    let consigne = match &methode {
+        Methode::Commande(arguments) if arguments.first().is_some_and(|a| a == "sudo") => Some(
+            "x : lancer, après confirmation ; sudo demande le mot de passe dans le terminal. Ses traces sont proposées ensuite.",
+        ),
+        Methode::Commande(_) => {
+            Some("x : lancer, après confirmation. Ses traces sont proposées ensuite.")
+        }
+        Methode::Lanceur(_) if appli.origine == Origine::Steam => {
+            Some("x : ouvrir sa désinstallation dans Steam, qui demande confirmation.")
+        }
+        Methode::Lanceur(_) => None,
+        Methode::Corbeille => Some(
+            "Espace : le dossier et ses caches ● au panier ; les autres traces se cochent une à une (→).",
+        ),
+    };
+    if let Some(c) = consigne {
+        lignes.push(Line::from(Span::styled(c, Style::new().dim())));
+    }
     lignes
 }

@@ -10,6 +10,11 @@
 //! **Ouvrir n'exécute jamais rien (S-16)** : un fichier exécutable, un script
 //! ou un lanceur (`.desktop`, `.exe` via Wine…) n'est pas ouvert, seulement
 //! montré dans son dossier.
+//!
+//! **Seule exception (D-35)** : [`desinstaller_steam`] ouvre le lien
+//! `steam://uninstall/<numéro>`. Steam s'ouvre et **demande lui-même**
+//! confirmation avant de désinstaller le jeu : rien n'est fait sans que
+//! l'utilisateur le valide dans Steam.
 
 use std::ffi::{OsStr, OsString};
 use std::os::unix::fs::PermissionsExt;
@@ -140,8 +145,26 @@ fn pourrait_s_executer(chemin: &Path, mode: u32) -> bool {
     mode & 0o111 != 0 || LANCABLES.contains(&extension.as_str())
 }
 
-/// Le programme qui ouvre un chemin avec l'application par défaut.
-fn ouvreur(chemin: &Path, path: &OsStr) -> Result<Ouverture, String> {
+/// Prépare l'ouverture de `steam://uninstall/<id>` (D-35) : Steam demande
+/// lui-même confirmation. `id` doit être un numéro de jeu Steam (que des
+/// chiffres) : rien d'autre ne peut se glisser dans le lien.
+pub fn desinstaller_steam(id: &str, path: &OsStr, graphique: bool) -> Result<Ouverture, String> {
+    if id.is_empty() || id.len() > 10 || !id.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(format!("« {id} » n'est pas un numéro de jeu Steam"));
+    }
+    if !graphique {
+        return Err(
+            "pas de session graphique (connexion SSH ou console ?) : Steam ne peut pas s'ouvrir"
+                .into(),
+        );
+    }
+    ouvreur(OsStr::new(&format!("steam://uninstall/{id}")), path)
+}
+
+/// Le programme qui ouvre un chemin absolu (ou un lien `steam://`) avec
+/// l'application par défaut.
+fn ouvreur(chemin: impl AsRef<OsStr>, path: &OsStr) -> Result<Ouverture, String> {
+    let chemin = chemin.as_ref();
     let (programme, mut arguments) = if let Some(p) = trouver("xdg-open", path) {
         (p, Vec::new())
     } else if let Some(p) = trouver("gio", path) {
@@ -151,10 +174,10 @@ fn ouvreur(chemin: &Path, path: &OsStr) -> Result<Ouverture, String> {
     } else {
         return Err("aucun programme pour ouvrir les fichiers (xdg-open, gio ou kde-open)".into());
     };
-    // Le chemin est absolu : il ne commence jamais par `-` et ne peut donc
-    // pas être pris pour une option du programme.
-    debug_assert!(chemin.is_absolute());
-    arguments.push(chemin.as_os_str().to_os_string());
+    // Un chemin absolu (ou un lien `steam://`) ne commence jamais par `-` :
+    // il ne peut pas être pris pour une option du programme.
+    debug_assert!(!chemin.as_encoded_bytes().starts_with(b"-"));
+    arguments.push(chemin.to_os_string());
     Ok(Ouverture {
         programme,
         arguments,

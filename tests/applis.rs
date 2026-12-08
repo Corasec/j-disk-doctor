@@ -6,7 +6,7 @@ mod commun;
 use std::fs;
 
 use commun::systeme_factice::{construire, ecrire, executable};
-use j_disk_doctor::applis::{self, Appli, Inventaire, Methode, Origine};
+use j_disk_doctor::applis::{self, Appli, Desinstallation, Inventaire, Methode, Origine};
 use j_disk_doctor::risque::Risque;
 
 fn trouver<'a>(liste: &'a [Appli], id: &str) -> &'a Appli {
@@ -291,5 +291,163 @@ fn lutris_et_heroic_sont_lus_par_leurs_fichiers() {
         applis::methode(fortnite, &s.sources().path)
             .texte()
             .contains("Heroic")
+    );
+}
+
+#[test]
+fn les_restes_des_jeux_steam_desinstalles_sont_reconnus() {
+    // Agir
+    let (_s, inv) = inventaire();
+
+    // Vérifier : 99 (préfixe Proton + shaders) et 77 (shaders seuls).
+    let restes: Vec<&Appli> = inv
+        .jeux
+        .iter()
+        .filter(|j| j.origine == Origine::RestesSteam)
+        .collect();
+    let mut numeros: Vec<&str> = restes.iter().map(|r| r.id.as_str()).collect();
+    numeros.sort();
+    assert_eq!(
+        numeros,
+        ["77", "99"],
+        "ni le jeu installé (10), ni le disque débranché (55), ni le raccourci hors Steam, ni « abc »"
+    );
+    let r99 = trouver(&inv.jeux, "99");
+    assert!(r99.chemin.as_ref().unwrap().ends_with("compatdata/99"));
+    assert!(r99.raison.contains("sans manifeste appmanifest_99.acf"));
+    assert!(r99.note.as_deref().unwrap().contains("sauvegardes"));
+    assert_eq!(r99.traces.len(), 1);
+    assert!(r99.traces[0].chemin.ends_with("shadercache/99"));
+    assert_eq!(r99.traces[0].risque, Risque::Regenerable);
+    let r77 = trouver(&inv.jeux, "77");
+    assert!(r77.chemin.as_ref().unwrap().ends_with("shadercache/77"));
+    assert_eq!(
+        applis::methode(r77, std::ffi::OsStr::new("")),
+        Methode::Corbeille
+    );
+}
+
+#[test]
+fn d_office_le_dossier_et_les_caches_jamais_la_configuration() {
+    // Préparer
+    let (_s, inv) = inventaire();
+    let studio = trouver(&inv.manuelles, "android-studio");
+    assert!(
+        studio.traces.iter().any(|t| t.risque == Risque::AVerifier),
+        "Android Studio a une trace de configuration : {:?}",
+        studio.traces
+    );
+
+    // Agir
+    let pieces = applis::d_office(studio);
+
+    // Vérifier : le dossier ▲, puis le cache ● ; pas la configuration.
+    assert_eq!(pieces.len(), 2, "{pieces:?}");
+    assert!(pieces[0].chemin.ends_with("opt/android-studio"));
+    assert_eq!(pieces[0].risque, Risque::AVerifier);
+    assert!(
+        pieces[1]
+            .chemin
+            .ends_with(".cache/Google/AndroidStudio2024.2")
+    );
+    assert_eq!(pieces[1].risque, Risque::Regenerable);
+    // Un reste fait des seuls shaders se régénère ; un préfixe Proton non.
+    assert_eq!(
+        applis::d_office(trouver(&inv.jeux, "77"))[0].risque,
+        Risque::Regenerable
+    );
+    let r99 = applis::d_office(trouver(&inv.jeux, "99"));
+    assert_eq!(r99[0].risque, Risque::AVerifier);
+    assert_eq!(r99.len(), 2, "préfixe et shaders");
+    // Un paquet a son gestionnaire : rien d'office.
+    assert!(applis::d_office(trouver(&inv.paquets, "gimp")).is_empty());
+}
+
+#[test]
+fn la_desinstallation_d_un_paquet_prepare_sa_commande_officielle() {
+    // Préparer : sudo et apt dans le faux PATH.
+    let (s, inv) = inventaire();
+    let path = s.sources().path;
+    let donnees = s.home().join(".local/share");
+    let gimp = trouver(&inv.paquets, "gimp");
+    let sans_sudo = applis::desinstallation(gimp, &path, &donnees, false);
+    executable(&s.racine().join("bin/apt"), "#!/bin/sh\nexit 0\n");
+    executable(&s.racine().join("bin/sudo"), "#!/bin/sh\nexit 0\n");
+
+    // Agir
+    let avec_sudo = applis::desinstallation(gimp, &path, &donnees, false);
+
+    // Vérifier
+    assert!(sans_sudo.unwrap_err().contains("sudo"));
+    let Ok(Desinstallation::Commande(demande)) = avec_sudo else {
+        panic!("commande attendue : {avec_sudo:?}");
+    };
+    assert_eq!(demande.arguments, ["sudo", "apt", "remove", "gimp"]);
+    assert_eq!(demande.programme, s.racine().join("bin/sudo"));
+    assert!(demande.on_perd.contains("non cochées"));
+}
+
+#[test]
+fn un_identifiant_qui_ressemble_a_une_option_n_est_jamais_lance() {
+    // Préparer
+    let (s, inv) = inventaire();
+    executable(&s.racine().join("bin/apt"), "#!/bin/sh\nexit 0\n");
+    executable(&s.racine().join("bin/sudo"), "#!/bin/sh\nexit 0\n");
+    let mut piege = trouver(&inv.paquets, "gimp").clone();
+    piege.id = "--purge".into();
+
+    // Agir
+    let resultat = applis::desinstallation(&piege, &s.sources().path, &s.home(), false);
+
+    // Vérifier
+    assert!(resultat.unwrap_err().contains("inhabituel"));
+}
+
+#[test]
+fn steam_s_ouvre_sur_sa_page_de_desinstallation_seulement_pour_un_numero() {
+    // Préparer : un xdg-open dans le faux PATH.
+    let (s, inv) = inventaire();
+    let path = s.sources().path;
+    executable(&s.racine().join("bin/xdg-open"), "#!/bin/sh\nexit 0\n");
+    let jeu = trouver(&inv.jeux, "10");
+    let mut piege = jeu.clone();
+    piege.id = "10/../../x".into();
+
+    // Agir
+    let ouverture = applis::desinstallation(jeu, &path, &s.home(), true);
+    let sans_ecran = applis::desinstallation(jeu, &path, &s.home(), false);
+    let refuse = applis::desinstallation(&piege, &path, &s.home(), true);
+
+    // Vérifier
+    let Ok(Desinstallation::Steam(o)) = ouverture else {
+        panic!("ouverture de Steam attendue : {ouverture:?}");
+    };
+    assert_eq!(o.programme, s.racine().join("bin/xdg-open"));
+    assert_eq!(o.arguments, ["steam://uninstall/10"]);
+    assert!(sans_ecran.unwrap_err().contains("session graphique"));
+    assert!(refuse.unwrap_err().contains("pas un numéro"));
+}
+
+#[test]
+fn les_autres_lanceurs_et_les_installations_a_la_main_ne_lancent_rien() {
+    // Préparer
+    let (s, inv) = inventaire();
+    let path = s.sources().path;
+    let mut lutris = Appli::nouvelle("Jeu", "jeu", Origine::Lutris, String::new());
+    lutris.chemin = None;
+
+    // Agir et vérifier
+    assert!(matches!(
+        applis::desinstallation(&lutris, &path, &s.home(), true),
+        Ok(Desinstallation::Indication(t)) if t.contains("Lutris")
+    ));
+    assert_eq!(
+        applis::desinstallation(
+            trouver(&inv.manuelles, "android-studio"),
+            &path,
+            &s.home(),
+            true
+        ),
+        Ok(Desinstallation::Panier)
     );
 }
