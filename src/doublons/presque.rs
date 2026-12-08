@@ -25,12 +25,13 @@ use std::ffi::OsString;
 use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use super::dossiers::{self, Genre};
-use super::{Avancement, Projets, empreinte_fichier, exclu, zone_exclue};
+use super::{Avancement, Projets, comparer, empreinte_fichier, exclu, zone_exclue};
 use crate::index::Index;
-use crate::panier::Identite;
+use crate::panier::{ExemplaireGarde, Identite};
 use crate::regles::Regles;
 use crate::risque::Risque;
 
@@ -209,6 +210,8 @@ pub struct FichierCompare {
     pub relatif: PathBuf,
     pub taille: u64,
     pub etat: Etat,
+    /// Pour un fichier conservé : son chemin relatif dans l'autre dossier.
+    pub correspondant: Option<PathBuf>,
 }
 
 /// Un des deux dossiers, avec le classement de tous ses fichiers. Les liens
@@ -358,29 +361,30 @@ fn classer(
     for i in 0..x.fichiers.len() {
         let (relatif, taille) = (x.fichiers[i].0.clone(), x.fichiers[i].1);
         let meme_chemin = y.par_chemin.get(&relatif).copied();
-        let etat = if let Some(j) = meme_chemin
+        let (etat, correspondant) = if let Some(j) = meme_chemin
             && meme_contenu(x, i, y, j, avancement)?
         {
-            Etat::Identique
+            (Etat::Identique, Some(relatif.clone()))
         } else {
             let memes_tailles = y.par_taille.get(&taille).cloned().unwrap_or_default();
-            let mut ailleurs = false;
+            let mut ailleurs = None;
             for j in memes_tailles {
                 if meme_contenu(x, i, y, j, avancement)? {
-                    ailleurs = true;
+                    ailleurs = Some(y.fichiers[j].0.clone());
                     break;
                 }
             }
             match (ailleurs, meme_chemin) {
-                (true, _) => Etat::Deplace,
-                (false, Some(_)) => Etat::Modifie,
-                (false, None) => Etat::Propre,
+                (Some(autre), _) => (Etat::Deplace, Some(autre)),
+                (None, Some(_)) => (Etat::Modifie, None),
+                (None, None) => (Etat::Propre, None),
             }
         };
         resultat.push(FichierCompare {
             relatif,
             taille,
             etat,
+            correspondant,
         });
     }
     Ok(resultat)
@@ -493,6 +497,130 @@ pub fn rechercher(
     }
     retenus.sort_by_key(|r| std::cmp::Reverse(r.a.total().max(r.b.total())));
     retenus
+}
+
+// --- Panier et corbeille --------------------------------------------------------
+
+/// Ce que le panier garde d'un dossier presque identique, pour le revérifier
+/// juste avant la corbeille : ses fichiers tels que mesurés.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Verification {
+    pub fichiers: Vec<FichierCompare>,
+}
+
+impl Verification {
+    /// Ce qui serait perdu : nombre de fichiers et octets.
+    pub fn perdus(&self) -> (usize, u64) {
+        self.fichiers
+            .iter()
+            .filter(|f| !f.etat.conserve())
+            .fold((0, 0), |(n, o), f| (n + 1, o + f.taille))
+    }
+}
+
+impl Rapprochement {
+    /// Les deux côtés : celui qui part, puis celui qui reste.
+    pub fn cotes(&self, part_a: bool) -> (&Cote, &Cote) {
+        if part_a {
+            (&self.a, &self.b)
+        } else {
+            (&self.b, &self.a)
+        }
+    }
+
+    /// Le renseignement que le panier garde pour le dossier qui part :
+    /// l'autre dossier, qui doit rester (le panier refuse donc de prendre les
+    /// deux), et de quoi tout revérifier avant la corbeille.
+    pub fn pour_le_panier(&self, part_a: bool) -> ExemplaireGarde {
+        let (part, reste) = self.cotes(part_a);
+        ExemplaireGarde {
+            chemin: reste.chemin.clone(),
+            identite: reste.identite,
+            presque: Some(Arc::new(Verification {
+                fichiers: part.fichiers.clone(),
+            })),
+        }
+    }
+}
+
+/// Ouvre un fichier ordinaire de `taille` octets, sans suivre de lien.
+fn ouvrir_fichier(chemin: &Path, taille: u64) -> io::Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let fichier = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32)
+        .open(chemin)?;
+    let infos = fichier.metadata()?;
+    if !infos.is_file() || infos.len() != taille {
+        return Err(io::Error::other("le fichier a changé"));
+    }
+    Ok(fichier)
+}
+
+/// Juste avant de mettre à la corbeille un dossier presque identique :
+/// - les deux dossiers sont toujours ceux de la recherche ;
+/// - le dossier ne contient aucun fichier apparu ou changé de taille depuis
+///   la mesure (il serait perdu sans avoir été annoncé) ;
+/// - chaque fichier annoncé comme conservé existe toujours dans l'autre
+///   dossier et lui est identique **octet par octet**.
+///
+/// Les fichiers annoncés comme perdus, eux, partent : l'utilisateur les a vus
+/// dans la confirmation. Sinon, le dossier reste en place.
+pub fn verifier_avant_corbeille(
+    dossier: &Path,
+    identite: Identite,
+    autre: &ExemplaireGarde,
+    verification: &Verification,
+) -> Result<(), String> {
+    if identite_dossier(dossier).ok() != Some(identite) {
+        return Err("ce n'est plus le dossier trouvé par la recherche".into());
+    }
+    if identite_dossier(&autre.chemin).ok() != Some(autre.identite) {
+        return Err("l'autre version n'existe plus ou a été remplacée".into());
+    }
+    let annonces: HashMap<&Path, &FichierCompare> = verification
+        .fichiers
+        .iter()
+        .map(|f| (f.relatif.as_path(), f))
+        .collect();
+    let actuels =
+        dossiers::inventaire(dossier).map_err(|e| format!("arborescence illisible ({e})"))?;
+    for e in &actuels {
+        if let Genre::Fichier { taille } = e.genre
+            && annonces.get(e.relatif.as_path()).map(|f| f.taille) != Some(taille)
+        {
+            return Err(format!(
+                "« {} » est apparu ou a changé depuis la recherche",
+                e.relatif.display()
+            ));
+        }
+    }
+    for f in &verification.fichiers {
+        let Some(correspondant) = &f.correspondant else {
+            continue;
+        };
+        let manquant = |_| {
+            format!(
+                "« {} » n'est plus dans l'autre version",
+                correspondant.display()
+            )
+        };
+        let mut x = match ouvrir_fichier(&dossier.join(&f.relatif), f.taille) {
+            Ok(x) => x,
+            // Disparu de ce dossier depuis : il n'y a plus rien à perdre.
+            Err(_) if !dossier.join(&f.relatif).exists() => continue,
+            Err(e) => return Err(format!("« {} » illisible ({e})", f.relatif.display())),
+        };
+        let mut y =
+            ouvrir_fichier(&autre.chemin.join(correspondant), f.taille).map_err(manquant)?;
+        comparer(&mut x, &mut y).map_err(|_| {
+            format!(
+                "« {} » n'est plus identique dans l'autre version",
+                correspondant.display()
+            )
+        })?;
+    }
+    Ok(())
 }
 
 // --- Depuis l'index -------------------------------------------------------------
@@ -987,5 +1115,116 @@ mod tests {
         // Vérifier
         assert!(r.is_empty());
         assert_eq!(avancement.paires_mesurees.load(Ordering::Relaxed), 0);
+    }
+    // --- Avant la corbeille -----------------------------------------------------------
+
+    /// Deux versions mesurées, avec un fichier propre à l'ancienne ; renvoie
+    /// la mesure et ce que le panier garderait pour l'ancienne.
+    fn preparer_depart(tmp: &TempDir) -> (PathBuf, PathBuf, Rapprochement, ExemplaireGarde) {
+        let (a, b) = deux_versions(tmp);
+        ecrire(&a.join("notes.txt"), &contenu(30, 9));
+        let r = mesurer_sans_seuil(&a, &b).unwrap();
+        let part_a = r.a.chemin == a;
+        let garde = r.pour_le_panier(part_a);
+        (a, b, r, garde)
+    }
+
+    fn verifier(a: &Path, r: &Rapprochement, garde: &ExemplaireGarde) -> Result<(), String> {
+        let identite = if r.a.chemin == a {
+            r.a.identite
+        } else {
+            r.b.identite
+        };
+        verifier_avant_corbeille(a, identite, garde, garde.presque.as_ref().unwrap())
+    }
+
+    #[test]
+    fn un_dossier_inchange_peut_partir_avec_ses_fichiers_annonces_perdus() {
+        // Préparer
+        let tmp = TempDir::new().unwrap();
+        let (a, _, r, garde) = preparer_depart(&tmp);
+
+        // Agir
+        let verdict = verifier(&a, &r, &garde);
+
+        // Vérifier
+        assert_eq!(verdict, Ok(()));
+        assert_eq!(garde.presque.unwrap().perdus(), (1, 30));
+    }
+
+    #[test]
+    fn rien_ne_part_si_un_fichier_commun_a_change_dans_l_autre_version() {
+        // Préparer : même taille, contenu différent.
+        let tmp = TempDir::new().unwrap();
+        let (a, b, r, garde) = preparer_depart(&tmp);
+        ecrire(&b.join("images/logo.png"), &contenu(900, 42));
+
+        // Agir
+        let verdict = verifier(&a, &r, &garde).unwrap_err();
+
+        // Vérifier
+        assert!(verdict.contains("n'est plus identique"), "{verdict}");
+    }
+
+    #[test]
+    fn rien_ne_part_si_un_fichier_deplace_a_disparu_de_l_autre_version() {
+        // Préparer
+        let tmp = TempDir::new().unwrap();
+        let (a, b, r, garde) = preparer_depart(&tmp);
+        fs::remove_file(b.join("assets/app.js")).unwrap();
+
+        // Agir
+        let verdict = verifier(&a, &r, &garde).unwrap_err();
+
+        // Vérifier
+        assert!(
+            verdict.contains("n'est plus dans l'autre version"),
+            "{verdict}"
+        );
+    }
+
+    #[test]
+    fn rien_ne_part_si_un_fichier_est_apparu_depuis_la_recherche() {
+        // Préparer : il serait perdu sans avoir été annoncé.
+        let tmp = TempDir::new().unwrap();
+        let (a, _, r, garde) = preparer_depart(&tmp);
+        ecrire(&a.join("nouveau.doc"), b"travail du jour");
+
+        // Agir
+        let verdict = verifier(&a, &r, &garde).unwrap_err();
+
+        // Vérifier
+        assert!(verdict.contains("nouveau.doc"), "{verdict}");
+    }
+
+    #[test]
+    fn rien_ne_part_si_un_fichier_perdu_a_change_de_taille_depuis() {
+        // Préparer
+        let tmp = TempDir::new().unwrap();
+        let (a, _, r, garde) = preparer_depart(&tmp);
+        ecrire(&a.join("notes.txt"), &contenu(31, 9));
+
+        // Agir
+        let verdict = verifier(&a, &r, &garde).unwrap_err();
+
+        // Vérifier
+        assert!(verdict.contains("notes.txt"), "{verdict}");
+    }
+
+    #[test]
+    fn rien_ne_part_si_l_autre_version_n_existe_plus() {
+        // Préparer
+        let tmp = TempDir::new().unwrap();
+        let (a, b, r, garde) = preparer_depart(&tmp);
+        fs::remove_dir_all(&b).unwrap();
+
+        // Agir
+        let verdict = verifier(&a, &r, &garde).unwrap_err();
+
+        // Vérifier
+        assert!(
+            verdict.contains("l'autre version n'existe plus"),
+            "{verdict}"
+        );
     }
 }

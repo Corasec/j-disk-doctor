@@ -162,6 +162,7 @@ impl Groupe {
         ExemplaireGarde {
             chemin: garde.chemin.clone(),
             identite: garde.identite,
+            presque: None,
         }
     }
 }
@@ -703,6 +704,9 @@ pub fn verifier_avant_corbeille(
     identite_copie: Identite,
     garde: &ExemplaireGarde,
 ) -> Result<(), String> {
+    if let Some(verification) = &garde.presque {
+        return presque::verifier_avant_corbeille(copie, identite_copie, garde, verification);
+    }
     let infos_copie = std::fs::symlink_metadata(copie).map_err(|_| "la copie n'existe plus")?;
     if infos_copie.is_dir() {
         return dossiers::verifier_avant_corbeille(copie, identite_copie, garde);
@@ -1129,6 +1133,7 @@ mod tests {
         ExemplaireGarde {
             chemin: c.chemin.clone(),
             identite: c.identite,
+            presque: None,
         }
     }
 

@@ -504,6 +504,7 @@ mod tests {
         ExemplaireGarde {
             chemin: c.chemin.clone(),
             identite: c.identite,
+            presque: None,
         }
     }
 

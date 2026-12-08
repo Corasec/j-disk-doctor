@@ -69,7 +69,8 @@ pub enum Blocage {
     /// L'élément contient la corbeille, ou est dedans.
     DansLaCorbeille,
     /// Copie d'un doublon : l'exemplaire gardé a disparu ou n'est plus
-    /// identique (S-14).
+    /// identique (S-14). Dossier presque identique (E7-9) : l'autre version
+    /// a disparu ou changé, ou le dossier contient du nouveau.
     Doublon(String),
     /// La corbeille et l'élément ne sont pas sur le même système de fichiers :
     /// on ne copie jamais (S-8).
@@ -100,7 +101,7 @@ impl Blocage {
             }
             Blocage::Panier(refus) => refus.explication(),
             Blocage::DansLaCorbeille => "il contient la corbeille ou il est dedans".into(),
-            Blocage::Doublon(detail) => format!("copie gardée par sécurité : {detail}"),
+            Blocage::Doublon(detail) => format!("laissé en place par sécurité : {detail}"),
             Blocage::AutrePartition => {
                 "pas de corbeille sur sa partition : il faudrait le copier, ce que l'outil ne fait jamais"
                     .into()

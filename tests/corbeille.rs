@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use j_disk_doctor::corbeille::{self, Blocage, Contexte};
+use j_disk_doctor::doublons::{Avancement, presque};
 use j_disk_doctor::panier::admissibilite::Refus;
 use j_disk_doctor::panier::{Element, ExemplaireGarde, Identite};
 use j_disk_doctor::scan::montages::Montage;
@@ -473,6 +474,7 @@ fn copie_de(copie: &Path, garde: &Path) -> Element {
         doublon: Some(ExemplaireGarde {
             chemin: g.chemin,
             identite: g.identite,
+            presque: None,
         }),
         ..element(copie)
     }
@@ -573,4 +575,55 @@ fn un_dossier_copie_identique_part_en_entier() {
 
     assert!(!banc.chemin("Téléchargements/album").exists());
     assert!(banc.chemin("Images/album/2024/b.jpg").exists());
+}
+
+// --- Dossiers presque identiques (E7-9) ------------------------------------------------
+
+/// L'ancienne version d'un site, mesurée contre la nouvelle, prête pour la
+/// corbeille ; elle a un fichier propre (annoncé perdu).
+fn ancienne_version(banc: &Banc) -> Element {
+    for d in ["site_old", "site"] {
+        ecrire(
+            &banc.chemin(&format!("{d}/images/logo.png")),
+            &"x".repeat(900),
+        );
+    }
+    ecrire(&banc.chemin("site_old/notes.txt"), "notes");
+    let (ancien, nouveau) = (banc.chemin("site_old"), banc.chemin("site"));
+    let r = presque::mesurer(&ancien, &nouveau, 0, &Avancement::default())
+        .unwrap()
+        .expect("paire attendue");
+    Element {
+        doublon: Some(r.pour_le_panier(r.a.chemin == ancien)),
+        ..element(&ancien)
+    }
+}
+
+#[test]
+fn une_version_presque_identique_inchangee_part_a_la_corbeille() {
+    // Préparer
+    let banc = Banc::nouveau();
+    let ancienne = ancienne_version(&banc);
+
+    // Agir
+    corbeille::mettre(&ancienne, &banc.ctx).unwrap();
+
+    // Vérifier
+    assert!(!banc.chemin("site_old").exists());
+    assert!(banc.chemin("site/images/logo.png").exists());
+}
+
+#[test]
+fn une_version_presque_identique_reste_si_l_autre_a_change_depuis() {
+    // Préparer : le fichier commun est modifié dans la version gardée.
+    let banc = Banc::nouveau();
+    let ancienne = ancienne_version(&banc);
+    fs::write(banc.chemin("site/images/logo.png"), "y".repeat(900)).unwrap();
+
+    // Agir
+    let blocage = corbeille::mettre(&ancienne, &banc.ctx).unwrap_err();
+
+    // Vérifier
+    assert!(matches!(blocage, Blocage::Doublon(_)), "{blocage:?}");
+    assert!(banc.chemin("site_old/notes.txt").exists());
 }
