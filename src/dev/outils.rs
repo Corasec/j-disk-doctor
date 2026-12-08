@@ -623,6 +623,9 @@ pub struct Installe {
     pub desinstaller: Vec<String>,
     /// Node : les paquets installés globalement avec cette version.
     pub globaux: Vec<String>,
+    /// Les projets (indices dans la liste des projets) qu'elle peut servir
+    /// (E5-9, [`super::besoins::croiser`]).
+    pub utilisateurs: Vec<usize>,
 }
 
 /// Un outil vu par un gestionnaire : « Node (nvm) » et ses versions.
@@ -695,6 +698,7 @@ pub fn inventorier(
                         Vec::new()
                     },
                     defaut: false,
+                    utilisateurs: Vec::new(),
                     version: version.clone(),
                     chemin,
                     id: ligne.id,
@@ -870,6 +874,7 @@ fn venvs_isoles(
             defaut: false,
             desinstaller: Vec::new(),
             globaux: Vec::new(),
+            utilisateurs: Vec::new(),
         });
     }
     Ok((!versions.is_empty()).then(|| Groupe {

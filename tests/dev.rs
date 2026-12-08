@@ -7,6 +7,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+use j_disk_doctor::dev::besoins::{self, Besoin};
 use j_disk_doctor::dev::outils::{self, Groupe};
 use j_disk_doctor::dev::projets::{self, Projet, Sorte};
 use j_disk_doctor::index::{Index, Scan, enregistrer};
@@ -507,4 +508,185 @@ fn seuls_les_venv_hors_projet_et_hors_gestionnaire_sont_isoles() {
         ["~/essais/env-ml"]
     );
     assert_eq!(versions(&groupes, "Python (pipx)"), ["black"]);
+}
+
+// --- Besoins des projets et croisement (E5-8, E5-9) ------------------------------------
+
+/// Scanne `h`, liste les projets, leurs besoins, l'inventaire croisé.
+fn croiser_de(h: &Path) -> (Vec<Projet>, Vec<Vec<Besoin>>, Vec<Groupe>) {
+    let (index, _donnees) = indexer(h);
+    let env = Environnement::depuis(h, |_| None);
+    let projets = projets::lister(&index, Some(h)).unwrap();
+    let besoins: Vec<Vec<Besoin>> = projets
+        .iter()
+        .map(|p| besoins::besoins(&index, p).unwrap())
+        .collect();
+    let android = outils::racines_android(&env, |_| None);
+    let mut groupes = outils::inventorier(&index, &env, &android, &projets).unwrap();
+    besoins::croiser(&mut groupes, &besoins);
+    (projets, besoins, groupes)
+}
+
+/// Les noms des projets qui utilisent la version `libelle` du groupe `titre`.
+fn utilisateurs(projets: &[Projet], groupes: &[Groupe], titre: &str, libelle: &str) -> Vec<String> {
+    let version = groupes
+        .iter()
+        .find(|g| g.titre() == titre)
+        .and_then(|g| g.versions.iter().find(|v| v.libelle == libelle))
+        .unwrap_or_else(|| panic!("pas de {titre} {libelle}"));
+    let mut noms: Vec<String> = version
+        .utilisateurs
+        .iter()
+        .map(|&p| projets[p].nom())
+        .collect();
+    noms.sort();
+    noms
+}
+
+#[test]
+fn chaque_version_installee_connait_les_projets_qui_la_demandent() {
+    // Préparer : trois Node, deux Gradle, deux plateformes Android ; un site
+    // en Node 16, une API en Node >=18, une appli Android.
+    let home = maison();
+    let h = home.path();
+    for v in ["v16.20.2", "v18.20.5", "v22.1.0"] {
+        ecrire(&h.join(format!(".nvm/versions/node/{v}/bin/node")), "elf");
+    }
+    for d in ["gradle-7.6-bin", "gradle-8.5-bin"] {
+        ecrire(&h.join(format!(".gradle/wrapper/dists/{d}/x/g.zip")), "zip");
+    }
+    for p in ["android-33", "android-34"] {
+        ecrire(
+            &h.join(format!("Android/Sdk/platforms/{p}/android.jar")),
+            "jar",
+        );
+    }
+    ecrire(&h.join("site/package.json"), "{}");
+    ecrire(&h.join("site/.nvmrc"), "16\n");
+    ecrire(
+        &h.join("api/package.json"),
+        r#"{ "engines": { "node": ">=18" } }"#,
+    );
+    ecrire(&h.join("appli/settings.gradle"), "");
+    ecrire(
+        &h.join("appli/gradle/wrapper/gradle-wrapper.properties"),
+        "distributionUrl=https\\://services.gradle.org/distributions/gradle-8.5-bin.zip\n",
+    );
+    ecrire(
+        &h.join("appli/app/build.gradle"),
+        "android {\n    compileSdk 34\n}\n",
+    );
+
+    // Agir
+    let (projets, besoins, groupes) = croiser_de(h);
+
+    // Vérifier
+    let node = |v| utilisateurs(&projets, &groupes, "Node (nvm)", v);
+    assert_eq!(node("v16.20.2"), ["site"]);
+    assert_eq!(node("v18.20.5"), ["api"]);
+    assert_eq!(
+        node("v22.1.0"),
+        ["api"],
+        ">=18 : la 22 peut servir, prudence"
+    );
+    let gradle = |v| utilisateurs(&projets, &groupes, "Gradle (wrapper)", v);
+    assert_eq!(gradle("gradle-8.5-bin"), ["appli"]);
+    assert!(gradle("gradle-7.6-bin").is_empty());
+    let sdk = |v| utilisateurs(&projets, &groupes, "Android SDK (sdkmanager)", v);
+    assert_eq!(sdk("platforms;android-34"), ["appli"]);
+    assert!(sdk("platforms;android-33").is_empty());
+    let appli = projets.iter().position(|p| p.nom() == "appli").unwrap();
+    let sources: Vec<&str> = besoins[appli].iter().map(|b| b.source.as_str()).collect();
+    assert_eq!(
+        sources,
+        [
+            "gradle/wrapper/gradle-wrapper.properties",
+            "app/build.gradle"
+        ]
+    );
+}
+
+#[test]
+fn les_besoins_python_rust_java_et_asdf_sont_lus() {
+    // Préparer
+    let home = maison();
+    let h = home.path();
+    ecrire(
+        &h.join("py/pyproject.toml"),
+        "[project]\nrequires-python = \">=3.10\"\n",
+    );
+    ecrire(&h.join("py/.python-version"), "3.11.4\n");
+    ecrire(&h.join("rs/Cargo.toml"), "");
+    ecrire(
+        &h.join("rs/rust-toolchain.toml"),
+        "[toolchain]\nchannel = \"nightly-2024-01-01\"\n",
+    );
+    ecrire(
+        &h.join("jv/pom.xml"),
+        "<project><properties><java.version>17</java.version></properties></project>",
+    );
+    ecrire(&h.join("multi/Makefile"), "all:");
+    ecrire(
+        &h.join("multi/.tool-versions"),
+        "nodejs 20.11.0\n# commentaire\ngolang 1.22.0\n",
+    );
+    ecrire(&h.join(".pyenv/versions/3.11.4/bin/python"), "elf");
+    ecrire(&h.join(".pyenv/versions/3.9.18/bin/python"), "elf");
+    ecrire(
+        &h.join(".rustup/toolchains/nightly-2024-01-01-x86_64-unknown-linux-gnu/bin/rustc"),
+        "elf",
+    );
+    ecrire(
+        &h.join(".rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc"),
+        "elf",
+    );
+    ecrire(
+        &h.join(".sdkman/candidates/java/17.0.9-tem/bin/java"),
+        "elf",
+    );
+    ecrire(
+        &h.join(".sdkman/candidates/java/21.0.2-tem/bin/java"),
+        "elf",
+    );
+    ecrire(&h.join(".asdf/installs/golang/1.22.0/go/bin/go"), "elf");
+
+    // Agir
+    let (projets, _besoins, groupes) = croiser_de(h);
+
+    // Vérifier
+    assert_eq!(
+        utilisateurs(&projets, &groupes, "Python (pyenv)", "3.11.4"),
+        ["py"]
+    );
+    assert!(
+        utilisateurs(&projets, &groupes, "Python (pyenv)", "3.9.18").is_empty(),
+        ">=3.10"
+    );
+    assert_eq!(
+        utilisateurs(
+            &projets,
+            &groupes,
+            "Rust (rustup)",
+            "nightly-2024-01-01-x86_64-unknown-linux-gnu"
+        ),
+        ["rs"]
+    );
+    assert!(
+        utilisateurs(
+            &projets,
+            &groupes,
+            "Rust (rustup)",
+            "stable-x86_64-unknown-linux-gnu"
+        )
+        .is_empty()
+    );
+    assert_eq!(
+        utilisateurs(&projets, &groupes, "Java (SDKMAN)", "17.0.9-tem"),
+        ["jv"]
+    );
+    assert!(utilisateurs(&projets, &groupes, "Java (SDKMAN)", "21.0.2-tem").is_empty());
+    assert_eq!(
+        utilisateurs(&projets, &groupes, "Go (asdf)", "1.22.0"),
+        ["multi"]
+    );
 }

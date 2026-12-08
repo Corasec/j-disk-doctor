@@ -308,6 +308,7 @@ fn le_sous_onglet_outils_montre_les_versions_et_la_commande_officielle() {
     let Some(mut banc) = banc(|h| {
         ecrire(&h.join(".nvm/versions/node/v16.20.2/bin/node"), "elf");
         ecrire(&h.join(".nvm/versions/node/v22.1.0/bin/node"), "elf");
+        ecrire(&h.join("site/.nvmrc"), "16");
         true
     }) else {
         return;
@@ -324,6 +325,12 @@ fn le_sous_onglet_outils_montre_les_versions_et_la_commande_officielle() {
     assert!(texte.contains("▾ Node (nvm) · 2 versions"), "{texte}");
     assert!(texte.contains("v22.1.0"), "{texte}");
     assert!(texte.contains("nvm uninstall v16.20.2"), "fiche : {texte}");
+    assert!(
+        texte.contains("Utilisée par 1 projet(s)"),
+        "fiche : {texte}"
+    );
+    let ligne_22 = texte.lines().find(|l| l.contains("v22.1.0")).unwrap();
+    assert!(ligne_22.contains("aucun"), "{ligne_22}");
 
     // Espace ne met rien au panier : lecture seule.
     touche(&mut banc.app, KeyCode::Char(' '));
@@ -332,6 +339,12 @@ fn le_sous_onglet_outils_montre_les_versions_et_la_commande_officielle() {
     // Tab revient à Projets, puis passe à l'onglet suivant.
     touche(&mut banc.app, KeyCode::Tab);
     assert_eq!(banc.app.onglet_actif, Onglet::Dev);
+    let texte = rendu(&mut banc.app);
+    assert!(
+        texte.contains("Outils demandés"),
+        "fiche du projet : {texte}"
+    );
+    assert!(texte.contains("v16.20.2 (nvm)"), "{texte}");
     touche(&mut banc.app, KeyCode::Tab);
     assert_ne!(banc.app.onglet_actif, Onglet::Dev);
 }
