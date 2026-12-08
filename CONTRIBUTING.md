@@ -203,7 +203,7 @@ Les tests d'interface dessinent l'écran en mémoire. Pour voir l'application te
 cargo build --release && scripts/essai-terminal.sh
 ```
 
-Il ne touche à rien de la machine : environnement vide (`env -i`), `HOME` et dossiers XDG dans un dossier jetable supprimé à la fin (même en cas d'échec), dossier personnel factice aux noms inventés, aucune exécution du panier. La variable **`JDD_RACINE_SCAN=<dossier>`**, prévue pour ces essais, fait scanner à l'interface ce seul dossier au lieu du disque. Chaque fonction d'interface nouvelle y ajoute son scénario.
+Il ne touche à rien de la machine : environnement vide (`env -i`), `HOME` et dossiers XDG dans un dossier jetable supprimé à la fin (même en cas d'échec), dossier personnel factice aux noms inventés, aucune exécution du panier. La variable **`JDD_RACINE_SCAN=<dossier>`**, prévue pour ces essais, fait scanner à l'interface ce seul dossier au lieu du disque. Chaque fonction d'interface nouvelle y ajoute son scénario. Le script essaie aussi **plusieurs tailles de terminal** (80×24 pour un petit portable, 120×32, 200×50 pour un grand écran, D-39) : une fonction se juge à chacune.
 
 ### Vérifier l'exactitude du scanner
 

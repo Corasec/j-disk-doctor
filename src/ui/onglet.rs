@@ -63,6 +63,21 @@ impl Onglet {
         }
     }
 
+    /// Le nom le plus court (5 lettres au plus), pour un terminal de 80
+    /// colonnes : la barre entière tient en 77 colonnes.
+    pub fn titre_mini(self) -> &'static str {
+        match self {
+            Onglet::Explorer => "Explo",
+            Onglet::Treemap => "Tree",
+            Onglet::Caches => "Cache",
+            Onglet::Docker => "Dock",
+            Onglet::Doublons => "Doubl",
+            Onglet::Journal => "Journ",
+            Onglet::Applis => "Appli",
+            autre => autre.titre_court(),
+        }
+    }
+
     /// La touche du clavier qui ouvre cet onglet : `1` à `9`, `?` pour l'aide.
     pub fn touche(self) -> char {
         match self {

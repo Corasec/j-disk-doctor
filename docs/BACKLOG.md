@@ -175,6 +175,7 @@ Reconnaître les logiciels et jeux installés, et la bonne méthode pour les enl
 | E9-6 | Profils de personnalisation enregistrés (ex. « portable », « grand écran ») et bascule rapide (touche ou `jdd --profil grand-ecran`) ; choix automatique possible selon la taille du terminal | P3 | ⬜ en fin de projet, avec E9-5 |
 | E9-7 | Langue de l'interface : **français et anglais** uniquement. Textes regroupés dans un catalogue, choix par réglage ou selon `LANG` ; les fiches des règles TOML ont aussi leur version anglaise | P2 | ⬜ demandé |
 | E9-9 | Fichier de préférences (`$XDG_CONFIG_HOME/j-disk-doctor/`) : retenir d’une session à l’autre les réglages (tags Docker gardés, rétention du build cache, défilement, tris et filtres) | P2 | ✅ D-37 : `preferences.toml` (TOML, XDG), enregistré à chaque changement, écriture sûre ; fichier abîmé jamais réécrit ; valeur hors bornes → défaut + message ; fenêtre Réglages (`,`) |
+| E9-10 | Ergonomie selon la taille du terminal (petit portable, grand écran) | P1 | ✅ D-39 : colonnes secondaires effacées à 80 colonnes, nom borné et fiche élargie sur grand écran, onglets abrégés, barre du bas qui garde `?`, `q` et le message ; essais à 80×24, 120×32, 200×50 |
 | E9-8 | Version macOS : voir D-30 (couche `plateforme`, corbeille macOS, clones APFS, règles `~/Library`) | P3 | 💡 à évaluer |
 
 ## E11 · Fin de projet

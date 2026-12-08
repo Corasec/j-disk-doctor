@@ -189,10 +189,12 @@ pub fn charger(chemin: &Path) -> Chargement {
             let ligne = e
                 .span()
                 .map(|s| texte[..s.start.min(texte.len())].lines().count().max(1));
-            let raison = e.message().trim().to_string();
+            // Le détail vient de la bibliothèque TOML, en anglais : on le
+            // garde entre guillemets, après une phrase en français.
+            let detail = e.message().trim().to_string();
             let raison = match ligne {
-                Some(n) => format!("ligne {n} : {raison}"),
-                None => raison,
+                Some(n) => format!("ligne {n} : syntaxe TOML incorrecte, « {detail} »"),
+                None => format!("syntaxe TOML incorrecte, « {detail} »"),
             };
             Chargement {
                 preferences: Preferences::default(),

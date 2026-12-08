@@ -10,7 +10,7 @@ use ratatui::widgets::{Block, Padding, Paragraph, Wrap};
 use super::app::App;
 use super::colonne;
 use super::onglet_dev::{Git, LigneDev, LigneOutil, SousOnglet};
-use super::vue_explorateur::{Case, ajuster, largeur_fiche, span_case};
+use super::vue_explorateur::{Case, NOM_MAX, ajuster, largeur_fiche, span_case};
 use super::vue_panier::abreger;
 use super::zones::{Cible, Zones};
 use crate::dev::projets::Projet;
@@ -165,12 +165,23 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
     }
 
     let largeur = usize::from(corps.width);
-    let place_nom = largeur.saturating_sub(7 + LARGEUR_ACTIVITE + LARGEUR_GIT + LARGEUR_TAILLE + 1);
+    // Sur un petit écran, la colonne Activité (redite dans la fiche) s'efface
+    // pour laisser au nom au moins 16 colonnes ; sur un grand, le nom est borné.
+    let dispo = largeur.saturating_sub(7 + LARGEUR_GIT + LARGEUR_TAILLE + 1);
+    let activite = if dispo >= 16 + LARGEUR_ACTIVITE {
+        LARGEUR_ACTIVITE
+    } else {
+        0
+    };
+    let place_nom = (dispo - activite).min(NOM_MAX);
     frame.render_widget(
         Line::from(Span::styled(
             format!(
-                "       {:<place_nom$}{:<LARGEUR_ACTIVITE$}{:<LARGEUR_GIT$}{:>LARGEUR_TAILLE$}",
-                "Projet", "Activité", "Git", "Régén."
+                "       {}{}{:<LARGEUR_GIT$}{:>LARGEUR_TAILLE$}",
+                ajuster("Projet", place_nom),
+                ajuster("Activité", activite),
+                "Git",
+                "Régén."
             ),
             Style::new().dim(),
         )),
@@ -216,9 +227,9 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
                         // Un projet inactif ressort : ses dossiers sont les
                         // premiers candidats (E5-11).
                         Span::styled(
-                            format!(
-                                "{:<LARGEUR_ACTIVITE$}",
-                                format::age_court(app.dev.activite(p), maintenant)
+                            ajuster(
+                                &format::age_court(app.dev.activite(p), maintenant),
+                                activite,
                             ),
                             if app.dev.inactif(p, maintenant) {
                                 Style::new().fg(app.palette.accent())
@@ -434,12 +445,17 @@ fn dessiner_outils(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zon
         return;
     }
     let largeur = usize::from(corps.width);
-    let place = largeur.saturating_sub(5 + LARGEUR_TAILLE + LARGEUR_AGE + LARGEUR_PROJETS + 2);
+    let place = largeur
+        .saturating_sub(5 + LARGEUR_TAILLE + LARGEUR_AGE + LARGEUR_PROJETS + 2)
+        .min(NOM_MAX);
     frame.render_widget(
         Line::from(Span::styled(
             format!(
-                "     {:<place$}{:>LARGEUR_TAILLE$}  {:<LARGEUR_AGE$}{:>LARGEUR_PROJETS$}",
-                "Outil / version", "Taille", "Modifié", "Projets"
+                "     {}{:>LARGEUR_TAILLE$}  {:<LARGEUR_AGE$}{:>LARGEUR_PROJETS$}",
+                ajuster("Outil / version", place),
+                "Taille",
+                "Modifié",
+                "Projets"
             ),
             Style::new().dim(),
         )),
@@ -738,14 +754,19 @@ fn dessiner_inutilises(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut
         );
         return;
     }
-    const LARGEUR_OUTIL: usize = 26;
+    // La colonne Outil se réduit sur un petit écran (la version garde 16
+    // colonnes) ; la version est bornée sur un grand.
     let largeur = usize::from(corps.width);
-    let place = largeur.saturating_sub(7 + LARGEUR_OUTIL + LARGEUR_TAILLE + 1);
+    let dispo = largeur.saturating_sub(7 + LARGEUR_TAILLE + 1);
+    let largeur_outil = dispo.saturating_sub(16).min(26);
+    let place = (dispo - largeur_outil).min(NOM_MAX);
     frame.render_widget(
         Line::from(Span::styled(
             format!(
-                "       {:<place$}{:<LARGEUR_OUTIL$}{:>LARGEUR_TAILLE$}",
-                "Version", "Outil", "Taille"
+                "       {}{}{:>LARGEUR_TAILLE$}",
+                ajuster("Version", place),
+                ajuster("Outil", largeur_outil),
+                "Taille"
             ),
             Style::new().dim(),
         )),
@@ -782,7 +803,7 @@ fn dessiner_inutilises(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut
                 app.decalage,
             )),
             Span::raw(" "),
-            Span::styled(ajuster(&groupe.titre(), LARGEUR_OUTIL), Style::new().dim()),
+            Span::styled(ajuster(&groupe.titre(), largeur_outil), Style::new().dim()),
             Span::raw(format!(
                 "{:>LARGEUR_TAILLE$}",
                 format::taille(version.taille_disque)

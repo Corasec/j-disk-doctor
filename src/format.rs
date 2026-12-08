@@ -5,6 +5,9 @@ use std::time::Duration;
 /// Une taille lisible : `512 o`, `4,0 Ko`, `1,5 Go`…
 ///
 /// Les unités sont binaires (1 Ko = 1 024 octets), comme `du -h` et `df -h`.
+/// Date et heure dans les listes (Journal, Corbeille) : `08/12/2026 22:00`.
+pub const FORMAT_DATE_HEURE: &str = "%d/%m/%Y %H:%M";
+
 pub fn taille(octets: u64) -> String {
     const UNITES: [&str; 6] = ["o", "Ko", "Mo", "Go", "To", "Po"];
 
@@ -138,6 +141,15 @@ pub fn secondes_depuis(date: i64) -> i64 {
 /// Un nombre à virgule avec une virgule (et non un point) comme séparateur.
 fn decimal(valeur: f64, chiffres_apres_virgule: usize) -> String {
     format!("{valeur:.chiffres_apres_virgule$}").replace('.', ",")
+}
+
+/// `/home/ana/.cache/pip` → `~/.cache/pip`.
+pub fn abreger(chemin: &std::path::Path, home: Option<&std::path::Path>) -> String {
+    match home.and_then(|h| chemin.strip_prefix(h).ok()) {
+        Some(reste) if reste.as_os_str().is_empty() => "~".into(),
+        Some(reste) => format!("~/{}", reste.display()),
+        None => chemin.display().to_string(),
+    }
 }
 
 #[cfg(test)]

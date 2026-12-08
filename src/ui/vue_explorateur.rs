@@ -30,8 +30,16 @@ use crate::scan::exclusions::Exclusions;
 
 const LARGEUR_TAILLE: usize = 10;
 const LARGEUR_BARRE: usize = 16;
-const LARGEUR_FICHIERS: usize = 6;
-const LARGEUR_RECENT: usize = 7;
+// Assez pour « Fich. ▾ » et « Récent ▾ » quand la colonne est celle du tri.
+const LARGEUR_FICHIERS: usize = 7;
+const LARGEUR_RECENT: usize = 8;
+/// Le nom garde au moins cette largeur : sur un petit écran, la barre puis
+/// les colonnes du mode détaillé s'effacent d'abord.
+const NOM_MIN: usize = 20;
+/// En mode détaillé, demandé exprès, ses colonnes cèdent moins vite.
+const NOM_MIN_DETAILLE: usize = 14;
+/// Au-delà, sur un grand écran, la taille resterait loin du nom.
+pub(super) const NOM_MAX: usize = 60;
 const LARGEUR_RISQUE: usize = 11;
 /// Marge, case du panier `[ ]`, puis alerte et symbole `▸ ` devant le nom.
 const LARGEUR_MARQUE: usize = 7;
@@ -173,7 +181,12 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
     ex.assurer_visible();
 
     if let Some(message) = message {
-        cadre = cadre.title_bottom(Line::from(format!(" {message} ")).left_aligned());
+        // Coupé avec « … » s'il est trop long, en laissant la place du
+        // compteur de lignes à droite.
+        let compteur = if ex.lignes.len() > ex.hauteur { 16 } else { 0 };
+        let place = usize::from(zone.width).saturating_sub(4 + compteur);
+        let texte = ajuster(message, place.min(message.width()));
+        cadre = cadre.title_bottom(Line::from(format!(" {texte} ")).left_aligned());
     }
     if ex.lignes.len() > ex.hauteur {
         let fin = (ex.defilement + ex.hauteur).min(ex.lignes.len());
@@ -301,7 +314,9 @@ pub(super) fn span_case(case: Case, palette: Palette) -> Span<'static> {
 /// Largeur de la fiche à droite selon la largeur disponible (0 : pas de fiche).
 pub(super) fn largeur_fiche(largeur: u16) -> u16 {
     match largeur {
-        w if w >= 90 => 36,
+        // Au-delà de 140 colonnes, la fiche grandit (d'une colonne pour
+        // deux, 70 au plus) : les colonnes de la liste ont une largeur bornée.
+        w if w >= 90 => (36 + w.saturating_sub(140) / 2).min(70),
         w if w >= 72 => 30,
         _ => 0,
     }
@@ -322,14 +337,50 @@ fn risque_de<'a>(
     Some(correspondance)
 }
 
-/// Largeur de la colonne Nom, selon la place restante.
-fn largeur_nom(largeur: usize, detaille: bool) -> usize {
-    let fixe = if detaille {
-        LARGEUR_TAILLE + 1 + LARGEUR_FICHIERS + 1 + LARGEUR_RECENT + 2 + LARGEUR_RISQUE
-    } else {
-        LARGEUR_TAILLE + 2 + LARGEUR_BARRE + 2 + LARGEUR_RISQUE
+/// Les colonnes du tableau, selon la place : le nom d'abord (entre
+/// [`NOM_MIN`] et [`NOM_MAX`]), puis la barre (épuré) ou les colonnes
+/// Fichiers et Récent (détaillé) si elles tiennent ; la taille et le risque
+/// sont toujours là.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Colonnes {
+    nom: usize,
+    /// 0 : pas de barre.
+    barre: usize,
+    fichiers: bool,
+    recent: bool,
+}
+
+fn colonnes(largeur: usize, detaille: bool) -> Colonnes {
+    // Marque et case, nom, espace, taille, … , deux espaces, risque.
+    let dispo = largeur.saturating_sub(LARGEUR_MARQUE + 1 + LARGEUR_TAILLE + 2 + LARGEUR_RISQUE);
+    let mut c = Colonnes {
+        nom: 0,
+        barre: 0,
+        fichiers: false,
+        recent: false,
     };
-    largeur.saturating_sub(LARGEUR_MARQUE + 1 + fixe).max(6)
+    let mut reste = dispo;
+    if detaille {
+        // Fichiers d'abord, Récent ensuite : chacune prend sa largeur et une espace.
+        if reste > NOM_MIN_DETAILLE + LARGEUR_FICHIERS {
+            c.fichiers = true;
+            reste -= LARGEUR_FICHIERS + 1;
+        }
+        if reste > NOM_MIN_DETAILLE + LARGEUR_RECENT {
+            c.recent = true;
+            reste -= LARGEUR_RECENT + 1;
+        }
+    } else {
+        // La barre et ses deux espaces ; trop courte (moins de 4), elle ne
+        // dirait rien.
+        let barre = reste.saturating_sub(NOM_MIN + 2).min(LARGEUR_BARRE);
+        if barre >= 4 {
+            c.barre = barre;
+            reste -= barre + 2;
+        }
+    }
+    c.nom = reste.clamp(6, NOM_MAX);
+    c
 }
 
 /// Les cellules d'une ligne du tableau.
@@ -362,6 +413,7 @@ fn cellules(
         palette,
         decalage,
     } = *tableau;
+    let cols = colonnes(largeur, detaille);
     let attenue = matches!(ligne, Ligne::PetitsFichiers(_));
     let style_nom = if attenue {
         Style::new().dim()
@@ -384,10 +436,7 @@ fn cellules(
         Span::raw(" "),
         span_case(case, palette),
         Span::raw(marque),
-        Span::styled(
-            colonne::nom(&ligne.nom(), largeur_nom(largeur, detaille), decalage),
-            style_nom,
-        ),
+        Span::styled(colonne::nom(&ligne.nom(), cols.nom, decalage), style_nom),
         Span::raw(" "),
         // Un dossier exclu : sa taille est inconnue.
         Span::raw(a_droite(
@@ -407,11 +456,18 @@ fn cellules(
             Ligne::Fichier(_) => (String::new(), age),
             _ => (format::nombre_court(ligne.fichiers()), age),
         };
-        spans.push(Span::raw(format!(
-            " {} {}  ",
-            a_droite(&fichiers, LARGEUR_FICHIERS),
-            a_droite(&recent, LARGEUR_RECENT)
-        )));
+        if cols.fichiers {
+            spans.push(Span::raw(format!(
+                " {}",
+                a_droite(&fichiers, LARGEUR_FICHIERS)
+            )));
+        }
+        if cols.recent {
+            spans.push(Span::raw(format!(" {}", a_droite(&recent, LARGEUR_RECENT))));
+        }
+        spans.push(Span::raw("  "));
+    } else if cols.barre == 0 {
+        spans.push(Span::raw("  "));
     } else {
         let proportion = if plus_gros > 0 {
             ligne.taille() as f64 / plus_gros as f64
@@ -420,7 +476,7 @@ fn cellules(
         };
         spans.push(Span::raw("  "));
         spans.push(Span::styled(
-            barre(proportion, LARGEUR_BARRE),
+            barre(proportion, cols.barre),
             Style::new().fg(palette.accent()),
         ));
         spans.push(Span::raw("  "));
@@ -497,6 +553,17 @@ pub(super) fn dessiner_fil(
     while premier + 1 < fil.len() && largeur_depuis(premier) > place {
         premier += 1;
     }
+    // Encore trop long (un seul dossier au nom interminable, ou la racine
+    // d'un scan) : le dernier élément garde sa fin, précédée de « … ».
+    let depasse = largeur_depuis(premier).saturating_sub(place);
+    // `let mut fil = fil` : « redéclarer » la variable pour pouvoir la
+    // modifier ; la fermeture qui l'empruntait n'est plus utilisée.
+    let mut fil = fil;
+    if depasse > 0 && fil.len() > 1 {
+        let dernier = fil.len() - 1;
+        let garde = fil[dernier].width().saturating_sub(depasse + 1).max(4);
+        fil[dernier] = fin_visible(&fil[dernier], garde);
+    }
 
     let separateur = || (Span::styled(" › ", Style::new().dim()), None);
     let mut morceaux = vec![(Span::raw(" "), None)];
@@ -553,32 +620,49 @@ fn dessiner_entete(
     };
 
     let largeur = usize::from(zone.width);
+    let cols = colonnes(largeur, ex.detaille);
     let mut morceaux = vec![
         (Span::raw(" ".repeat(LARGEUR_MARQUE)), None),
-        colonne(
-            Tri::Nom,
-            ajuster(&titre(Tri::Nom, "Nom"), largeur_nom(largeur, ex.detaille)),
-        ),
+        colonne(Tri::Nom, ajuster(&titre(Tri::Nom, "Nom"), cols.nom)),
         (Span::raw(" "), None),
         colonne(
             Tri::Taille,
             a_droite(&titre(Tri::Taille, "Taille"), LARGEUR_TAILLE),
         ),
     ];
+    // Le tri sur une colonne qui n'est pas affichée (mode épuré, petit
+    // écran) : on le dit à la place de la barre, cliquable pour en changer.
+    let tri_cache = match ex.tri {
+        Tri::Fichiers if !cols.fichiers => Some("fichiers"),
+        Tri::Recent if !cols.recent => Some("récent"),
+        _ => None,
+    };
     if ex.detaille {
-        morceaux.push((Span::raw(" "), None));
-        morceaux.push(colonne(
-            Tri::Fichiers,
-            a_droite(&titre(Tri::Fichiers, "Fich."), LARGEUR_FICHIERS),
-        ));
-        morceaux.push((Span::raw(" "), None));
-        morceaux.push(colonne(
-            Tri::Recent,
-            a_droite(&titre(Tri::Recent, "Récent"), LARGEUR_RECENT),
+        if cols.fichiers {
+            morceaux.push((Span::raw(" "), None));
+            morceaux.push(colonne(
+                Tri::Fichiers,
+                a_droite(&titre(Tri::Fichiers, "Fich."), LARGEUR_FICHIERS),
+            ));
+        }
+        if cols.recent {
+            morceaux.push((Span::raw(" "), None));
+            morceaux.push(colonne(
+                Tri::Recent,
+                a_droite(&titre(Tri::Recent, "Récent"), LARGEUR_RECENT),
+            ));
+        }
+        morceaux.push((Span::raw("  "), None));
+    } else if cols.barre > 0 {
+        morceaux.push((Span::raw("  "), None));
+        let texte = tri_cache.map_or(String::new(), |t| format!("tri : {t} ▾"));
+        morceaux.push((
+            Span::styled(ajuster(&texte, cols.barre), Style::new().bold()),
+            Some(Cible::Action(Action::TriSuivant)),
         ));
         morceaux.push((Span::raw("  "), None));
     } else {
-        morceaux.push((Span::raw(" ".repeat(2 + LARGEUR_BARRE + 2)), None));
+        morceaux.push((Span::raw("  "), None));
     }
     morceaux.push((Span::styled("Risque", Style::new().dim()), None));
 
@@ -942,6 +1026,25 @@ pub fn ajuster(texte: &str, largeur: usize) -> String {
     resultat
 }
 
+/// La fin d'un texte sur `largeur` colonnes, précédée de `…` s'il est coupé :
+/// `…/projets/site`.
+pub(super) fn fin_visible(texte: &str, largeur: usize) -> String {
+    if texte.width() <= largeur {
+        return texte.to_string();
+    }
+    let mut fin: Vec<char> = Vec::new();
+    let mut occupe = 1;
+    for c in texte.chars().rev() {
+        let w = c.width().unwrap_or(0);
+        if occupe + w > largeur {
+            break;
+        }
+        fin.push(c);
+        occupe += w;
+    }
+    std::iter::once('…').chain(fin.into_iter().rev()).collect()
+}
+
 /// Aligne un texte court à droite sur `largeur` colonnes.
 fn a_droite(texte: &str, largeur: usize) -> String {
     format!(
@@ -966,6 +1069,52 @@ pub fn barre(proportion: f64, largeur: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_80_colonnes_le_nom_passe_avant_la_barre() {
+        // Liste de 50 colonnes : terminal de 80, fiche de 30.
+        // La barre s'efface : toute la place restante va au nom.
+        let c = colonnes(48, false);
+        assert_eq!(c.barre, 0, "{c:?}");
+        assert_eq!(
+            c.nom,
+            48 - (LARGEUR_MARQUE + 1 + LARGEUR_TAILLE + 2 + LARGEUR_RISQUE)
+        );
+        // En mode détaillé, la colonne Fichiers et Récent cèdent.
+        let c = colonnes(48, true);
+        assert!(c.nom >= NOM_MIN_DETAILLE, "{c:?}");
+        assert!(!c.recent, "{c:?}");
+    }
+
+    #[test]
+    fn sur_un_ecran_moyen_tout_tient() {
+        let c = colonnes(82, false);
+        assert_eq!(c.barre, LARGEUR_BARRE, "{c:?}");
+        assert!(c.nom >= NOM_MIN, "{c:?}");
+        let c = colonnes(82, true);
+        assert!(c.fichiers && c.recent, "{c:?}");
+    }
+
+    #[test]
+    fn sur_un_grand_ecran_le_nom_est_borne() {
+        let c = colonnes(140, false);
+        assert_eq!(c.nom, NOM_MAX, "{c:?}");
+        assert_eq!(c.barre, LARGEUR_BARRE, "{c:?}");
+    }
+
+    #[test]
+    fn la_fiche_grandit_seulement_sur_un_grand_ecran() {
+        assert_eq!(largeur_fiche(80), 30);
+        assert_eq!(largeur_fiche(120), 36);
+        assert_eq!(largeur_fiche(200), 66);
+        assert_eq!(largeur_fiche(400), 70);
+    }
+
+    #[test]
+    fn fin_visible_garde_la_fin_d_un_chemin_trop_long() {
+        assert_eq!(fin_visible("/srv/donnees/projets/site", 10), "…jets/site");
+        assert_eq!(fin_visible("court", 10), "court");
+    }
 
     #[test]
     fn ajuster_complete_un_texte_court() {

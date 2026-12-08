@@ -153,6 +153,8 @@ fn avant_la_recherche_l_onglet_explique_et_propose_de_lancer() {
 
     assert_eq!(banc.app.onglet_actif, Onglet::Doublons);
     assert!(texte.contains("[Chercher les doublons]"), "{texte}");
+    // La fiche n'est pas vide : elle dit à quoi elle servira.
+    assert!(texte.contains("Après la recherche"), "{texte}");
     assert!(texte.contains("rien n'est modifié"), "{texte}");
     assert!(
         banc.app.doublons.recherche.is_none(),

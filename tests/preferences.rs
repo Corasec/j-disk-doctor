@@ -173,7 +173,7 @@ fn un_fichier_abime_n_est_jamais_reecrit() {
     // Vérifier : valeurs par défaut, la ligne fautive est donnée, le
     // fichier est intact et l'échec est dit.
     assert!(
-        au_lancement.contains("Préférences illisibles (ligne 4"),
+        au_lancement.contains("Préférences illisibles (ligne 4 : syntaxe TOML incorrecte"),
         "{au_lancement}"
     );
     assert_eq!(

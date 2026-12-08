@@ -17,7 +17,7 @@ use crate::journal::{Entree, Resultat};
 use crate::regles::Environnement;
 use crate::risque::Risque;
 
-const LARGEUR_DATE: usize = 11;
+const LARGEUR_DATE: usize = 16;
 const LARGEUR_ACTION: usize = 12;
 const LARGEUR_TAILLE: usize = 10;
 
@@ -34,13 +34,13 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
 
     let largeur = usize::from(liste.width);
     let largeur_nom = largeur
-        .saturating_sub(1 + LARGEUR_DATE + 2 + LARGEUR_ACTION + 2 + LARGEUR_TAILLE + 2)
+        .saturating_sub(1 + LARGEUR_DATE + 2 + LARGEUR_ACTION + 2 + LARGEUR_TAILLE + 2 + 2)
         .max(10)
         / 2;
     frame.render_widget(
         Line::from(Span::styled(
             format!(
-                " {:<LARGEUR_DATE$}  {:<LARGEUR_ACTION$}{}  {:>LARGEUR_TAILLE$}  Résultat",
+                " {:<LARGEUR_DATE$}  {:<LARGEUR_ACTION$}  {}  {:>LARGEUR_TAILLE$}  Résultat",
                 "Date",
                 "Action",
                 ajuster("Élément", largeur_nom),
@@ -93,12 +93,12 @@ fn ligne(
     let date = chrono::DateTime::from_timestamp(entree.date, 0)
         .map(|d| {
             d.with_timezone(&chrono::Local)
-                .format("%d/%m %H:%M")
+                .format(format::FORMAT_DATE_HEURE)
                 .to_string()
         })
         .unwrap_or_default();
     let debut = format!(
-        " {date:<LARGEUR_DATE$}  {:<LARGEUR_ACTION$}{}  {:>LARGEUR_TAILLE$}  ",
+        " {date:<LARGEUR_DATE$}  {:<LARGEUR_ACTION$}  {}  {:>LARGEUR_TAILLE$}  ",
         ajuster(&entree.action, LARGEUR_ACTION),
         colonne::chemin(&abreger(&entree.chemin, home), largeur_nom, app.decalage),
         format::taille(entree.taille)

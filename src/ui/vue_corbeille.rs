@@ -86,10 +86,11 @@ pub fn dessiner(
                 .date
                 .as_deref()
                 .map(|d| {
-                    d.replace('T', " ")
-                        .chars()
-                        .take(LARGEUR_DATE)
-                        .collect::<String>()
+                    // Date ISO des .trashinfo (`2026-12-08T22:00:00`), écrite
+                    // comme dans le Journal ; telle quelle si elle est inattendue.
+                    chrono::NaiveDateTime::parse_from_str(d, "%Y-%m-%dT%H:%M:%S")
+                        .map(|t| t.format(format::FORMAT_DATE_HEURE).to_string())
+                        .unwrap_or_else(|_| d.chars().take(LARGEUR_DATE).collect())
                 })
                 .unwrap_or_default();
             let style = if i == vue.selection {

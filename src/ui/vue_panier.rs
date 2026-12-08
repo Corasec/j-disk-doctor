@@ -664,14 +664,9 @@ fn ligne_element(
     ]
 }
 
-/// `/home/ana/.cache/pip` → `~/.cache/pip`.
-pub fn abreger(chemin: &Path, home: Option<&Path>) -> String {
-    match home.and_then(|h| chemin.strip_prefix(h).ok()) {
-        Some(reste) if reste.as_os_str().is_empty() => "~".into(),
-        Some(reste) => format!("~/{}", reste.display()),
-        None => chemin.display().to_string(),
-    }
-}
+// Déplacé dans `format`, utile aussi hors de l'interface ; `pub use`
+// le garde accessible ici sous son ancien nom.
+pub use crate::format::abreger;
 
 /// Un rectangle centré de taille fixe (réduite si l'écran est trop petit).
 pub(super) fn centrer_fixe(ecran: Rect, largeur: u16, hauteur: u16) -> Rect {
