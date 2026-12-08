@@ -79,7 +79,7 @@ Accueil / scan
       │
       ▼
 Onglets :  1 Explorer · 2 Treemap · 3 Gros fichiers · 4 Caches · 5 Dev · 6 Docker · 7 Doublons
-           8 Journal · ? Aide
+           8 Journal · 9 Applis · ? Aide
       │
       │  cases [ ] cochées depuis n'importe quel onglet
       ▼
@@ -87,6 +87,8 @@ Panier ─► Confirmation ─► Exécution ─► Journal
 ```
 
 Tous les onglets alimentent **un seul panier global**.
+
+**Selon la taille du terminal (D-39).** Les maquettes sont dessinées pour environ 100 colonnes. À 80 colonnes, la barre des onglets passe aux noms de 5 lettres, l'onglet actif garde son nom (`1 Explo 2 Tree 3 Gros 4 Cache 5 Dev …`), et les colonnes secondaires (barre de proportion, Type, Activité, Dossiers) s'effacent pour laisser au nom au moins 20 colonnes. Sur un grand écran, le nom s'arrête à 60 colonnes et la fiche s'élargit (jusqu'à 70 colonnes). La barre du bas retire d'abord les touches les moins utiles ; `? aide` et `q quitter` restent toujours, et le dernier message garde la moitié droite.
 
 ---
 
@@ -491,7 +493,7 @@ Un onglet de référence qui rappelle les commandes et raccourcis, la légende e
 │ 1 Explorer  2 Treemap  3 Gros fichiers  4 Caches  5 Dev  6 Docker  7 Doublons  8 Journal [? Aide]│
 ├──────────────────────────────────────────────────────────┬───────────────────────────────────────┤
 │ Navigation                                               │ Légende des risques                   │
-│   1…8, Tab      changer d'onglet                         │   ● régén.   se régénère              │
+│   1…9, Tab      changer d'onglet                         │   ● régén.   se régénère              │
 │   ↑ ↓, clic     sélectionner                             │   ▲ vérif.   peut contenir données    │
 │   Entrée        ouvrir, double-clic                      │   ■ protégé  jamais proposé           │
 │   Retour        remonter, clic droit                     │                                       │

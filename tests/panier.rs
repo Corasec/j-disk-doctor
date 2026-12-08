@@ -653,6 +653,11 @@ fn l_onglet_journal_liste_les_actions() {
         "{texte}"
     );
     assert!(texte.contains("[Voir la corbeille]"));
+    // L'action et l'élément sont séparés, même pour le mot le plus long.
+    assert!(!texte.contains("corbeille~"), "{texte}");
+    // La date complète, comme dans la vue corbeille.
+    let annee = chrono::Local::now().format("/%Y ").to_string();
+    assert!(texte.contains(&annee), "{texte}");
 }
 
 /// Exécution faite, compte rendu fermé, onglet Journal, vue corbeille ouverte.

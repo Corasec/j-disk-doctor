@@ -47,8 +47,8 @@ preparer() {
   echo "plage" > "$H/photos/plage.jpg"
 }
 
-lancer_jdd() {
-  tmux new-session -d -s "$SESSION" -x 120 -y 30 \
+lancer_jdd() { # [largeur hauteur], 120×30 par défaut
+  tmux new-session -d -s "$SESSION" -x "${1:-120}" -y "${2:-30}" \
     env -i HOME="$H" PATH=/usr/bin:/bin TERM=xterm-256color COLORTERM=truecolor LANG=C.UTF-8 \
     XDG_CONFIG_HOME="$T/config" XDG_DATA_HOME="$T/donnees" \
     XDG_CACHE_HOME="$T/cache" XDG_STATE_HOME="$T/etat" \
@@ -72,5 +72,24 @@ arreter_jdd
 grep -qF 'exclusions = ["~/archives"]' "$T/config/j-disk-doctor/preferences.toml" \
   || { echo "!!! ÉCHEC : exclusion absente des préférences"; exit 1; }
 echo "----- exclusions : OK"
+
+# --- Scénario : tailles d'écran (petit portable, écran moyen, grand écran) -------
+# Chaque taille : onglets et barre du bas lisibles, noms entiers dans les listes.
+ligne_bas() { tmux capture-pane -p -t "$SESSION" | tail -1; }
+for taille in "80 24" "120 32" "200 50"; do
+  preparer
+  # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
+  lancer_jdd $taille
+  touches r;  attendre "Scan terminé"
+  attendre "9 Appli";                        # tous les onglets ont un nom
+  attendre "▸ archives "                     # nom entier dans l'Explorateur
+  ligne_bas | grep -qF "q quitter" || { echo "!!! ÉCHEC ($taille) : q quitter absent"; ecran "état"; exit 1; }
+  touches 3;  attendre "sauvegarde.tar "     # nom entier dans Gros fichiers
+  touches 8;  ligne_bas | grep -qF "? aide · q quitter" || { echo "!!! ÉCHEC ($taille) : barre du Journal"; ecran "état"; exit 1; }
+  touches ?;  attendre "Navigation"
+  ecran "tailles ${taille/ /×}"
+  arreter_jdd
+  echo "----- tailles ${taille/ /×} : OK"
+done
 
 echo "----- tous les scénarios sont passés"

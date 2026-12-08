@@ -401,6 +401,13 @@ fn dessiner_fiche(frame: &mut Frame, zone: Rect, app: &App) {
             _ => None,
         };
         lignes_fiche_paire(app, &app.doublons.presque[p], version)
+    } else if !app.doublons.faite {
+        // Avant la recherche : à quoi servira la fiche.
+        vec![Line::from(Span::styled(
+            "Après la recherche, la fiche montre chaque groupe : l'exemplaire gardé (★), \
+             les copies à supprimer et le gain.",
+            Style::new().dim(),
+        ))]
     } else {
         Vec::new()
     };

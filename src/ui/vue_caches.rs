@@ -9,7 +9,9 @@ use ratatui::widgets::{Block, Padding, Paragraph, Wrap};
 use super::app::App;
 use super::colonne;
 use super::onglet_caches::{self, LigneCaches};
-use super::vue_explorateur::{Case, ajuster, case_pour, largeur_fiche, lignes_regle, span_case};
+use super::vue_explorateur::{
+    Case, NOM_MAX, ajuster, case_pour, largeur_fiche, lignes_regle, span_case,
+};
 use super::vue_panier::abreger;
 use super::zones::{Cible, Zones};
 use crate::caches::{self, Cache};
@@ -86,18 +88,24 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
         resume,
     );
     let largeur = usize::from(corps.width);
-    let largeur_nom = largeur
-        .saturating_sub(LARGEUR_CASE + LARGEUR_TAILLE + 2 + LARGEUR_RISQUE + LARGEUR_DOSSIERS)
-        .max(8);
+    // Sur un petit écran, la colonne Dossiers (redite dans la fiche)
+    // s'efface pour laisser au nom 20 colonnes ; sur un grand, le nom est borné.
+    let dispo = largeur.saturating_sub(LARGEUR_CASE + LARGEUR_TAILLE + 2 + LARGEUR_RISQUE);
+    let dossiers = if dispo >= 20 + LARGEUR_DOSSIERS {
+        LARGEUR_DOSSIERS
+    } else {
+        0
+    };
+    let largeur_nom = (dispo - dossiers).clamp(8, NOM_MAX);
     frame.render_widget(
         Line::from(Span::styled(
             format!(
-                "{:LARGEUR_CASE$}{}{:>LARGEUR_TAILLE$}  {:<LARGEUR_RISQUE$}{:>LARGEUR_DOSSIERS$}",
+                "{:LARGEUR_CASE$}{}{:>LARGEUR_TAILLE$}  {:<LARGEUR_RISQUE$}{:>dossiers$}",
                 "",
                 ajuster("Cache", largeur_nom),
                 "Taille",
                 "Risque",
-                "Dossiers"
+                if dossiers == 0 { "" } else { "Dossiers" }
             ),
             Style::new().dim(),
         )),
@@ -159,7 +167,11 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
                     risque,
                     Span::raw(" ".repeat(LARGEUR_RISQUE.saturating_sub(largeur_risque))),
                     Span::styled(
-                        format!("{:>LARGEUR_DOSSIERS$}", cache.emplacements.len()),
+                        if dossiers == 0 {
+                            String::new()
+                        } else {
+                            format!("{:>dossiers$}", cache.emplacements.len())
+                        },
                         Style::new().dim(),
                     ),
                 ];
@@ -203,6 +215,10 @@ fn lignes_fiche(cache: &Cache, app: &App, largeur: usize) -> Vec<Line<'static>> 
     let regle = &cache.regle;
     let nombre = cache.emplacements.len();
     let mut lignes = vec![
+        Line::from(Span::styled(
+            format::nom_affichable(&regle.nom),
+            Style::new().bold(),
+        )),
         Line::from(format!(
             "{} · {} dossier{}",
             format::taille(cache.taille()),

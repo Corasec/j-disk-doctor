@@ -26,6 +26,7 @@ use super::vue_panier;
 use super::vue_treemap;
 use super::zones::{Action, Cible, Zones};
 use crate::format;
+use unicode_width::UnicodeWidthStr;
 
 /// Dessine tout l'écran : titre, onglets, contenu, barre du bas.
 pub fn dessiner(frame: &mut Frame, app: &mut App) {
@@ -277,21 +278,36 @@ fn dessiner_onglets(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones)
     // `map` transforme chaque onglet en un morceau de ligne cliquable ;
     // `collect` rassemble le tout dans un `Vec`.
     // Les 10 onglets demandent 108 colonnes. Plus étroit (D-26) : les noms
-    // raccourcis (« Gros »), 99 colonnes ; plus étroit encore, les onglets
-    // non actifs se réduisent à leur touche, l'actif garde son nom.
-    let largeur = |titre: fn(Onglet) -> &'static str| -> usize {
+    // raccourcis (« Gros »), 99 colonnes ; puis les noms de 5 lettres
+    // (« Explo »), collés d'une seule espace, l'actif gardant son nom
+    // raccourci : 77 colonnes au plus, un terminal de 80 colonnes. Plus
+    // étroit encore, les onglets non actifs se réduisent à leur touche.
+    type Titre = fn(Onglet) -> &'static str;
+    let niveaux: [(Titre, bool); 3] = [
+        (Onglet::titre, true),
+        (Onglet::titre_court, true),
+        (Onglet::titre_mini, false),
+    ];
+    let libelle = |onglet: Onglet, titre: Titre, large: bool| -> String {
+        if large {
+            format!(" {} {} ", onglet.touche(), titre(onglet))
+        } else if onglet == app.onglet_actif {
+            format!(" {} {} ", onglet.touche(), onglet.titre_court())
+        } else {
+            format!("{} {} ", onglet.touche(), titre(onglet))
+        }
+    };
+    let largeur = |titre: Titre, large: bool| -> usize {
         Onglet::TOUS
             .iter()
-            .map(|&o| titre(o).chars().count() + 4)
+            .map(|&o| libelle(o, titre, large).width())
             .sum()
     };
     let place = usize::from(zone.width);
-    let titre: fn(Onglet) -> &'static str = if largeur(Onglet::titre) <= place {
-        Onglet::titre
-    } else {
-        Onglet::titre_court
-    };
-    let reduire = largeur(titre) > place;
+    let choix = niveaux
+        .iter()
+        .find(|(titre, large)| largeur(*titre, *large) <= place)
+        .copied();
     let morceaux = Onglet::TOUS
         .iter()
         .map(|&onglet| {
@@ -303,12 +319,14 @@ fn dessiner_onglets(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones)
             } else {
                 Style::new()
             };
-            let libelle = if reduire && onglet != app.onglet_actif {
-                format!(" {} ", onglet.touche())
-            } else {
-                format!(" {} {} ", onglet.touche(), titre(onglet))
+            let texte = match choix {
+                Some((titre, large)) => libelle(onglet, titre, large),
+                None if onglet == app.onglet_actif => {
+                    format!(" {} {} ", onglet.touche(), onglet.titre_court())
+                }
+                None => format!(" {} ", onglet.touche()),
             };
-            (Span::styled(libelle, style), Some(cible))
+            (Span::styled(texte, style), Some(cible))
         })
         .collect();
 
@@ -387,7 +405,7 @@ fn dessiner_contenu(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zo
     let cadre = Block::bordered().title(format!(" {} ", actif.titre()));
 
     let lignes = match actif {
-        Onglet::Aide => aide::lignes(app.palette),
+        Onglet::Aide => aide::lignes(app.palette, usize::from(zone.width.saturating_sub(2))),
         _ => vec![Line::from(format!("Onglet « {} » : à venir.", actif.titre())).centered()],
     };
 
@@ -666,9 +684,25 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
     if !explorateur {
         actions.push(("Tab", "onglet suivant".to_string(), Action::OngletSuivant));
     }
+    // Le panier se remplit avec Espace : dès qu'il contient quelque chose,
+    // on rappelle comment l'ouvrir.
+    if !app.panier.is_empty() {
+        actions.push(("p", "voir le panier".to_string(), Action::OuvrirPanier));
+    }
     actions.push((",", "réglages".to_string(), Action::OuvrirReglages));
     actions.push(("?", "aide".to_string(), Action::Aide));
     actions.push(("q", "quitter".to_string(), Action::Quitter));
+
+    // Le dernier message (fin de scan…), hors de l'Explorateur qui l'affiche
+    // déjà : il garde sa place à droite, la moitié de la barre au plus.
+    let message = app
+        .message
+        .as_deref()
+        .filter(|_| app.onglet_actif != Onglet::Explorer);
+    let place = usize::from(zone.width).saturating_sub(1);
+    let largeur_message = message.map_or(0, |m| (m.width() + 3).min(place / 2));
+    let suffixe = if explorateur { "" } else { " · 1…9 onglets" };
+    let actions = actions_qui_tiennent(actions, place - largeur_message);
 
     for (i, (touche, description, action)) in actions.into_iter().enumerate() {
         if i > 0 {
@@ -686,20 +720,59 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
             Some(cible),
         ));
     }
-    if !explorateur {
-        morceaux.push((Span::styled(" · 1…8 onglets", Style::new().dim()), None));
+    let occupe: usize = morceaux.iter().map(|(s, _)| s.width()).sum();
+    if !suffixe.is_empty() && occupe + suffixe.width() + largeur_message <= place + 1 {
+        morceaux.push((Span::styled(suffixe, Style::new().dim()), None));
     }
-    // Le dernier message (fin de scan…), hors de l'Explorateur qui l'affiche déjà.
-    if let Some(message) = &app.message
-        && app.onglet_actif != Onglet::Explorer
-    {
-        morceaux.push((
-            Span::styled(format!("   {message}"), Style::new().dim()),
-            None,
-        ));
-    }
-
     ligne_cliquable(frame, zone, morceaux, zones);
+    if let Some(message) = message {
+        let texte = vue_explorateur::ajuster(message, largeur_message.saturating_sub(3));
+        let texte = texte.trim_end().to_string();
+        let largeur = u16::try_from(texte.width()).unwrap_or(0);
+        let x = zone.right().saturating_sub(largeur + 1);
+        frame.render_widget(
+            Span::styled(texte, Style::new().dim()),
+            Rect::new(x, zone.y, largeur, 1),
+        );
+    }
+}
+
+/// Les actions de la barre du bas qui tiennent dans `place` colonnes. Les
+/// moins utiles s'effacent d'abord : `,` réglages, `r`, puis les touches
+/// propres à l'onglet, en partant de la fin ; le défilement (en tête), `?`
+/// (l'aide dit tout le reste) et `q` restent.
+fn actions_qui_tiennent(
+    mut actions: Vec<(&'static str, String, Action)>,
+    place: usize,
+) -> Vec<(&'static str, String, Action)> {
+    let largeur = |a: &[(&str, String, Action)]| -> usize {
+        a.iter()
+            .map(|(t, d, _)| t.width() + 1 + d.width())
+            .sum::<usize>()
+            + 3 * a.len().saturating_sub(1)
+    };
+    let gardee = |action: &Action| {
+        matches!(
+            action,
+            Action::Aide | Action::Quitter | Action::DefilerGauche | Action::DefilerDroite
+        )
+    };
+    let ordre = [Action::OuvrirReglages, Action::LancerScan];
+    for cible in ordre {
+        if largeur(&actions) <= place {
+            return actions;
+        }
+        actions.retain(|(_, _, a)| *a != cible);
+    }
+    while largeur(&actions) > place {
+        match actions.iter().rposition(|(_, _, a)| !gardee(a)) {
+            Some(i) => {
+                actions.remove(i);
+            }
+            None => break,
+        }
+    }
+    actions
 }
 
 /// Le défilement horizontal (E9-4), seulement quand il sert : `▸` s'il
@@ -783,7 +856,7 @@ mod tests {
     }
 
     #[test]
-    fn une_barre_etroite_ne_garde_que_le_nom_de_l_onglet_actif() {
+    fn a_80_colonnes_les_onglets_gardent_un_nom_court() {
         // Préparer
         let mut app = App {
             onglet_actif: Onglet::Applis,
@@ -793,11 +866,26 @@ mod tests {
         // Agir
         let texte = rendu_texte(&mut app, 80, 20);
 
-        // Vérifier : « 9 Applis » en entier, les autres par leur touche.
+        // Vérifier : tous les onglets gardent un nom de 5 lettres au plus,
+        // l'actif son nom raccourci.
+        let barre = texte.lines().nth(1).unwrap();
+        assert!(barre.contains(" 9 Applis "), "{barre}");
+        assert!(barre.contains("1 Explo 2 Tree 3 Gros "), "{barre}");
+        assert!(!barre.contains("Explorer"), "{barre}");
+    }
+
+    #[test]
+    fn une_barre_tres_etroite_ne_garde_que_le_nom_de_l_onglet_actif() {
+        let mut app = App {
+            onglet_actif: Onglet::Applis,
+            ..App::default()
+        };
+
+        let texte = rendu_texte(&mut app, 60, 20);
+
         let barre = texte.lines().nth(1).unwrap();
         assert!(barre.contains(" 9 Applis "), "{barre}");
         assert!(barre.contains(" 1  2  3 "), "{barre}");
-        assert!(!barre.contains("Explorer"), "{barre}");
     }
 
     #[test]
@@ -868,6 +956,48 @@ mod tests {
         let fin = debut + usize::from(rect.width);
         let sous_la_zone: String = ligne[debut..fin].iter().collect();
         assert_eq!(sous_la_zone, " 4 Caches ");
+    }
+
+    #[test]
+    fn a_80_colonnes_la_barre_du_bas_garde_aide_quitter_et_le_message() {
+        // Préparer : l'onglet Journal (sans index) et un long message.
+        let mut app = App {
+            onglet_actif: Onglet::Journal,
+            message: Some("Scan terminé en 2 s : 123 456 fichiers, 12,3 Go sur disque.".into()),
+            ..App::default()
+        };
+
+        // Agir
+        let texte = rendu_texte(&mut app, 80, 20);
+
+        // Vérifier : ? et q restent, le message est coupé avec « … » et
+        // tient dans la ligne, sans chevaucher les touches.
+        let bas = texte.lines().last().unwrap();
+        assert!(bas.contains("? aide") && bas.contains("q quitter"), "{bas}");
+        assert!(bas.contains("Scan terminé") && bas.contains('…'), "{bas}");
+        assert!(!bas.contains("1…8"), "{bas}");
+    }
+
+    #[test]
+    fn la_barre_du_bas_dit_comment_ouvrir_un_panier_rempli() {
+        let mut app = App::default();
+        assert!(!rendu_texte(&mut app, 200, 20).contains("p voir le panier"));
+
+        app.panier.ajouter(crate::panier::Element {
+            chemin: "/home/ana/Videos/film.mkv".into(),
+            identite: Default::default(),
+            taille: 1,
+            est_dossier: false,
+            risque: None,
+            regle: None,
+            fermer_avant: Vec::new(),
+            depots: Vec::new(),
+            doublon: None,
+        });
+
+        let texte = rendu_texte(&mut app, 200, 20);
+        assert!(texte.contains("p voir le panier"), "{texte}");
+        assert!(texte.contains("1…9 onglets"), "{texte}");
     }
 
     #[test]

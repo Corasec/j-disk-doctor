@@ -11,7 +11,7 @@ use super::colonne;
 use super::gros_fichiers::{GrosFichier, SEUILS_AGE, SEUILS_TAILLE};
 use super::vue::ligne_cliquable;
 use super::vue_explorateur::{
-    ajuster, case_pour, date, etat_panier_pour, largeur_fiche, lignes_regle, span_case,
+    NOM_MAX, ajuster, case_pour, date, etat_panier_pour, largeur_fiche, lignes_regle, span_case,
 };
 use super::vue_panier::abreger;
 use super::zones::{Action, Cible, Zones};
@@ -20,7 +20,7 @@ use crate::regles::Environnement;
 
 const LARGEUR_TAILLE: usize = 10;
 const LARGEUR_AGE: usize = 8;
-const LARGEUR_TYPE: usize = 16;
+const LARGEUR_TYPE: usize = 14;
 /// Marge et case `[ ]`.
 const LARGEUR_CASE: usize = 5;
 
@@ -34,6 +34,28 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
     if fiche.width > 0 {
         dessiner_fiche(frame, fiche, app);
     }
+}
+
+/// Largeurs des colonnes Fichier, Type et Dossier (0 : colonne masquée).
+/// Sur un petit écran, le nom garde au moins `NOM_MIN` colonnes : Type
+/// (redit dans la fiche) puis Dossier s'effacent d'abord. Sur un grand, le
+/// nom s'arrête à `NOM_MAX`, pour garder la taille près de lui.
+fn colonnes(largeur: usize) -> (usize, usize, usize) {
+    const NOM_MIN: usize = 20;
+    const DOSSIER_MIN: usize = 10;
+    let mut reste = largeur.saturating_sub(LARGEUR_CASE + LARGEUR_TAILLE + 2 + LARGEUR_AGE);
+    let largeur_type = if reste >= NOM_MIN + LARGEUR_TYPE + DOSSIER_MIN {
+        reste -= LARGEUR_TYPE;
+        LARGEUR_TYPE
+    } else {
+        0
+    };
+    let nom = (reste * 55 / 100).max(NOM_MIN.min(reste)).min(NOM_MAX);
+    let dossier = reste - nom;
+    if dossier < DOSSIER_MIN {
+        return (reste.min(NOM_MAX), largeur_type, 0);
+    }
+    (nom, largeur_type, dossier)
 }
 
 fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones) {
@@ -65,21 +87,17 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
 
     dessiner_filtres(frame, filtres, app, zones);
 
-    let largeur = usize::from(corps.width);
-    let reste =
-        largeur.saturating_sub(LARGEUR_CASE + LARGEUR_TAILLE + 2 + LARGEUR_AGE + LARGEUR_TYPE);
-    let largeur_nom = (reste * 55 / 100).max(8);
-    let largeur_dossier = reste.saturating_sub(largeur_nom);
+    let (largeur_nom, largeur_type, largeur_dossier) = colonnes(usize::from(corps.width));
     frame.render_widget(
         Line::from(Span::styled(
             format!(
-                "{:LARGEUR_CASE$}{}{:>LARGEUR_TAILLE$}  {:<LARGEUR_AGE$}{:<LARGEUR_TYPE$}{}",
+                "{:LARGEUR_CASE$}{}{:>LARGEUR_TAILLE$}  {:<LARGEUR_AGE$}{}{}",
                 "",
                 ajuster("Fichier", largeur_nom),
                 "Taille",
                 "Âge",
-                "Type",
-                "Dossier"
+                ajuster("Type", largeur_type),
+                ajuster("Dossier", largeur_dossier)
             ),
             Style::new().dim(),
         )),
@@ -132,7 +150,7 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
                 format::age_court(gros.fichier.modifie, maintenant)
             )),
             Span::styled(
-                ajuster(gros.type_fichier.libelle(), LARGEUR_TYPE),
+                ajuster(gros.type_fichier.libelle(), largeur_type),
                 Style::new().dim(),
             ),
             Span::styled(
@@ -253,4 +271,25 @@ fn lignes_fiche(gros: &GrosFichier, app: &App) -> Vec<Line<'static>> {
         app.palette,
     ));
     lignes
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_80_colonnes_le_nom_passe_avant_le_type_et_le_dossier() {
+        // Une liste de 48 colonnes (terminal de 80, fiche comprise).
+        let (nom, type_, dossier) = colonnes(48);
+        assert!(nom >= 20, "{nom}");
+        assert_eq!((type_, dossier), (0, 0));
+    }
+
+    #[test]
+    fn sur_un_grand_ecran_le_nom_est_borne() {
+        let (nom, type_, dossier) = colonnes(300);
+        assert_eq!(nom, NOM_MAX);
+        assert_eq!(type_, LARGEUR_TYPE);
+        assert!(dossier > 30, "{dossier}");
+    }
 }

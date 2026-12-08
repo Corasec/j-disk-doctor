@@ -84,7 +84,11 @@ impl Refus {
             Refus::PasLesDroits { raison } => format!("droits insuffisants : {raison}"),
             Refus::Disparu => "n'existe plus sur le disque : relancez un scan".into(),
             Refus::DepotGit { depot, raison } => {
-                format!("dépôt git {} : {raison}", depot.display())
+                let home = crate::regles::Environnement::actuel().map(|e| e.home);
+                format!(
+                    "dépôt git {} : {raison}",
+                    crate::format::abreger(depot, home.as_deref())
+                )
             }
             Refus::GitIntrouvable => {
                 "contient un dépôt git, mais git est introuvable pour le vérifier".into()

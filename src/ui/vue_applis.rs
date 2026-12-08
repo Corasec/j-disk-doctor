@@ -58,7 +58,8 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
         _ => "Traces",
     };
     let place = largeur
-        .saturating_sub(DEBUT_APPLI + 2 + LARGEUR_ORIGINE + LARGEUR_TAILLE + LARGEUR_DERNIERE + 2);
+        .saturating_sub(DEBUT_APPLI + 2 + LARGEUR_ORIGINE + LARGEUR_TAILLE + LARGEUR_DERNIERE + 2)
+        .min(super::vue_explorateur::NOM_MAX);
     // Une trace occupe le nom et la colonne Origine.
     let place_trace = (DEBUT_APPLI + place + 2 + LARGEUR_ORIGINE).saturating_sub(DEBUT_TRACE);
     frame.render_widget(
