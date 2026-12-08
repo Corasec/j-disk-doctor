@@ -1,15 +1,33 @@
-//! État de l'onglet Dev (maquette 6) : pour l'instant le sous-onglet
-//! **Projets** (6b). Les projets viennent de l'index (immédiat) ; l'état git
-//! de chacun est demandé à git dans un autre fil, et arrive au fur et à
-//! mesure.
+//! État de l'onglet Dev (maquette 6) : les sous-onglets **Outils installés**
+//! (6a) et **Projets** (6b). Projets et outils viennent de l'index
+//! (immédiat) ; l'état git de chaque projet est demandé à git dans un autre
+//! fil, et arrive au fur et à mesure.
 
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, channel};
 
 use super::curseur::Curseur;
+use crate::dev::outils::{self, Groupe};
 use crate::dev::projets::{self, EtatGit, Projet};
 use crate::index::Index;
+use crate::regles::Environnement;
+
+/// Les sous-onglets de l'onglet Dev, dans l'ordre de `Tab`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SousOnglet {
+    Outils,
+    #[default]
+    Projets,
+}
+
+/// Une ligne du sous-onglet Outils : un outil vu par un gestionnaire, ou
+/// une de ses versions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LigneOutil {
+    Groupe(usize),
+    Version(usize, usize),
+}
 
 /// Une ligne affichée : un projet, ou un de ses dossiers régénérables.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,20 +85,41 @@ pub struct OngletDev {
     pub deplies: HashSet<usize>,
     pub tri: Tri,
     pub curseur: Curseur,
+    pub sous_onglet: SousOnglet,
+    /// Les outils installés (E5-3 à E5-7).
+    pub outils: Vec<Groupe>,
+    /// Les groupes d'outils repliés (tous dépliés au départ).
+    pub replies: HashSet<usize>,
+    pub curseur_outils: Curseur,
     pub erreur: Option<String>,
     /// Les réponses de git, envoyées par le fil d'analyse.
     reponses: Option<Receiver<(usize, EtatGit)>>,
 }
 
 impl OngletDev {
-    /// Lit les projets de l'index et lance l'analyse git en arrière-plan.
-    pub fn charger(&mut self, index: &Index, home: Option<&std::path::Path>) {
-        *self = Self::default();
+    /// Lit les projets et les outils de l'index et lance l'analyse git en
+    /// arrière-plan. Le sous-onglet choisi est gardé.
+    pub fn charger(&mut self, index: &Index, env: Option<&Environnement>) {
+        let sous_onglet = self.sous_onglet;
+        *self = Self {
+            sous_onglet,
+            ..Self::default()
+        };
+        let home = env.map(|e| e.home.as_path());
         match projets::lister(index, home) {
             Ok(trouves) => self.projets = trouves,
             Err(erreur) => {
                 self.erreur = Some(format!("Lecture de l'index impossible : {erreur:#}"));
                 return;
+            }
+        }
+        if let Some(env) = env {
+            let android = outils::racines_android(env, |v| std::env::var(v).ok());
+            match outils::inventorier(index, env, &android, &self.projets) {
+                Ok(groupes) => self.outils = groupes,
+                Err(erreur) => {
+                    self.erreur = Some(format!("Lecture de l'index impossible : {erreur:#}"));
+                }
             }
         }
         self.git = self
@@ -193,18 +232,109 @@ impl OngletDev {
         }
     }
 
+    /// Déplace la sélection du sous-onglet affiché.
     pub fn deplacer(&mut self, delta: isize) {
-        let n = self.lignes().len();
-        self.curseur.deplacer(delta, n);
+        match self.sous_onglet {
+            SousOnglet::Projets => {
+                let n = self.lignes().len();
+                self.curseur.deplacer(delta, n);
+            }
+            SousOnglet::Outils => {
+                let n = self.lignes_outils().len();
+                self.curseur_outils.deplacer(delta, n);
+            }
+        }
     }
 
     pub fn aller(&mut self, ligne: usize) {
-        let n = self.lignes().len();
-        self.curseur.aller(ligne, n);
+        match self.sous_onglet {
+            SousOnglet::Projets => {
+                let n = self.lignes().len();
+                self.curseur.aller(ligne, n);
+            }
+            SousOnglet::Outils => {
+                let n = self.lignes_outils().len();
+                self.curseur_outils.aller(ligne, n);
+            }
+        }
     }
 
-    /// Déplie ou replie le projet choisi ; la sélection revient sur lui.
+    /// Le sous-onglet suivant (`Tab`), ou `false` après le dernier : `Tab`
+    /// passe alors à l'onglet suivant.
+    pub fn sous_onglet_suivant(&mut self) -> bool {
+        match self.sous_onglet {
+            SousOnglet::Outils => {
+                self.sous_onglet = SousOnglet::Projets;
+                true
+            }
+            SousOnglet::Projets => false,
+        }
+    }
+
+    /// Le sous-onglet précédent (`Maj+Tab`), ou `false` avant le premier.
+    pub fn sous_onglet_precedent(&mut self) -> bool {
+        match self.sous_onglet {
+            SousOnglet::Projets => {
+                self.sous_onglet = SousOnglet::Outils;
+                true
+            }
+            SousOnglet::Outils => false,
+        }
+    }
+
+    /// Les lignes du sous-onglet Outils : chaque groupe, suivi de ses
+    /// versions s'il est déplié.
+    pub fn lignes_outils(&self) -> Vec<LigneOutil> {
+        let mut lignes = Vec::new();
+        for (g, groupe) in self.outils.iter().enumerate() {
+            lignes.push(LigneOutil::Groupe(g));
+            if !self.replies.contains(&g) {
+                lignes.extend((0..groupe.versions.len()).map(|v| LigneOutil::Version(g, v)));
+            }
+        }
+        lignes
+    }
+
+    pub fn selection_outil(&self) -> Option<LigneOutil> {
+        self.lignes_outils()
+            .get(self.curseur_outils.selection)
+            .copied()
+    }
+
+    /// Le chemin de la ligne choisie (pour `o` / `O`).
+    pub fn chemin_choisi(&self) -> Option<PathBuf> {
+        match self.sous_onglet {
+            SousOnglet::Projets => match self.selection()? {
+                LigneDev::Projet(p) => Some(self.projets[p].chemin.clone()),
+                LigneDev::Regenerable(p, r) => Some(self.projets[p].regenerables[r].chemin.clone()),
+            },
+            SousOnglet::Outils => match self.selection_outil()? {
+                LigneOutil::Groupe(_) => None,
+                LigneOutil::Version(g, v) => Some(self.outils[g].versions[v].chemin.clone()),
+            },
+        }
+    }
+
+    /// Déplie ou replie le groupe ou le projet choisi ; la sélection revient
+    /// sur lui.
     pub fn basculer_depli(&mut self) {
+        if self.sous_onglet == SousOnglet::Outils {
+            let g = match self.selection_outil() {
+                Some(LigneOutil::Groupe(g) | LigneOutil::Version(g, _)) => g,
+                None => return,
+            };
+            if !self.replies.remove(&g) {
+                self.replies.insert(g);
+            }
+            if let Some(i) = self
+                .lignes_outils()
+                .iter()
+                .position(|l| *l == LigneOutil::Groupe(g))
+            {
+                self.aller(i);
+            }
+            return;
+        }
         let Some(p) = self.projet_choisi() else {
             return;
         };
@@ -234,8 +364,15 @@ impl OngletDev {
                 .regenerables
                 .retain(|r| !partis.iter().any(|p| r.chemin.starts_with(p)));
         }
+        for groupe in &mut self.outils {
+            groupe
+                .versions
+                .retain(|v| !partis.iter().any(|p| v.chemin.starts_with(p)));
+        }
         let n = self.lignes().len();
         self.curseur.aller(self.curseur.selection, n);
+        let n = self.lignes_outils().len();
+        self.curseur_outils.aller(self.curseur_outils.selection, n);
     }
 }
 
@@ -328,6 +465,28 @@ mod tests {
         assert_eq!(o.projet_choisi(), Some(0), "la sélection suit le projet");
         assert!(o.inactif(1, maintenant));
         assert!(!o.inactif(0, maintenant));
+    }
+
+    #[test]
+    fn tab_passe_d_un_sous_onglet_a_l_autre_puis_laisse_la_main() {
+        // Préparer
+        let mut o = OngletDev {
+            sous_onglet: SousOnglet::Outils,
+            ..OngletDev::default()
+        };
+
+        // Agir / vérifier
+        assert!(o.sous_onglet_suivant());
+        assert_eq!(o.sous_onglet, SousOnglet::Projets);
+        assert!(
+            !o.sous_onglet_suivant(),
+            "après le dernier : onglet suivant"
+        );
+        assert!(o.sous_onglet_precedent());
+        assert!(
+            !o.sous_onglet_precedent(),
+            "avant le premier : onglet précédent"
+        );
     }
 
     #[test]

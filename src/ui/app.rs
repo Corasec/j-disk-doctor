@@ -15,7 +15,7 @@ use super::explorateur::Explorateur;
 use super::gros_fichiers::GrosFichiers;
 use super::onglet::Onglet;
 use super::onglet_caches::{self, OngletCaches};
-use super::onglet_dev::{LigneDev, OngletDev};
+use super::onglet_dev::{LigneDev, OngletDev, SousOnglet};
 use super::onglet_doublons::{LigneDoublons, OngletDoublons, Recherche};
 use super::tache_scan::TacheScan;
 use super::theme::Palette;
@@ -83,6 +83,9 @@ pub struct App {
     pub bande_treemap: bool,
     /// Ce que l'outil sait des dossiers connus (risque, explications).
     pub regles: Regles,
+    /// Le dossier personnel et les dossiers XDG, où l'onglet Dev cherche les
+    /// outils installés (remplaçable dans les tests).
+    pub environnement: Option<Environnement>,
     /// Le panier, en mémoire pour la session (D-27).
     pub panier: Panier,
     /// La fenêtre ouverte par-dessus l'écran, s'il y en a une.
@@ -198,6 +201,7 @@ impl Default for App {
             caches: OngletCaches::default(),
             doublons: OngletDoublons::default(),
             dev: OngletDev::default(),
+            environnement: Environnement::actuel(),
             couleur_treemap: Coloration::default(),
             bande_treemap: true,
             fenetre: None,
@@ -269,8 +273,7 @@ impl App {
                 if let Some(index) = self.explorateur.index() {
                     self.gros.charger(index);
                     self.caches.charger(index, &self.regles);
-                    let home = Environnement::actuel().map(|e| e.home);
-                    self.dev.charger(index, home.as_deref());
+                    self.dev.charger(index, self.environnement.as_ref());
                 }
                 // Les doublons trouvés portaient sur l'index précédent.
                 self.doublons.oublier();
@@ -873,8 +876,10 @@ impl App {
             KeyCode::Home => self.dev.aller(0),
             KeyCode::End => self.dev.aller(usize::MAX),
             KeyCode::Right | KeyCode::Left | KeyCode::Enter => self.dev.basculer_depli(),
+            KeyCode::Tab => return self.dev.sous_onglet_suivant(),
+            KeyCode::BackTab => return self.dev.sous_onglet_precedent(),
             KeyCode::Char(' ') => self.basculer_dev(),
-            KeyCode::Char('s') => self.dev.trier(),
+            KeyCode::Char('s') if self.dev.sous_onglet == SousOnglet::Projets => self.dev.trier(),
             KeyCode::Char('o') => self.ouvrir_element(crate::ouvrir::Mode::Ouvrir),
             KeyCode::Char('O') => self.ouvrir_element(crate::ouvrir::Mode::MontrerDansLeDossier),
             _ => return false,
@@ -887,6 +892,15 @@ impl App {
     /// projet a du travail git en danger (principe 5), ni un dossier suivi
     /// par git (le retirer modifierait le dépôt).
     pub fn basculer_dev(&mut self) {
+        if self.dev.sous_onglet == SousOnglet::Outils {
+            self.message = Some(
+                "Outils installés : lecture seule pour l'instant. La fiche donne la commande \
+                 officielle de désinstallation ; le panier viendra quand on saura quels projets \
+                 les utilisent (E5-8 à E5-10)."
+                    .into(),
+            );
+            return;
+        }
         let Some(ligne) = self.dev.selection() else {
             return;
         };
@@ -1627,12 +1641,7 @@ impl App {
                 LigneDoublons::Section => None,
             },
             Onglet::GrosFichiers => self.gros.selection().map(|g| g.chemin.clone()),
-            Onglet::Dev => match self.dev.selection()? {
-                LigneDev::Projet(p) => Some(self.dev.projets[p].chemin.clone()),
-                LigneDev::Regenerable(p, r) => {
-                    Some(self.dev.projets[p].regenerables[r].chemin.clone())
-                }
-            },
+            Onglet::Dev => self.dev.chemin_choisi(),
             Onglet::Explorer | Onglet::Treemap => self.explorateur.chemin_selection(),
             _ => None,
         }
@@ -1978,6 +1987,9 @@ impl App {
     fn activer(&mut self, cible: Cible) {
         match cible {
             Cible::Onglet(onglet) => self.ouvrir(onglet),
+            // Dans l'onglet Dev, comme la touche : le sous-onglet suivant d'abord.
+            Cible::Action(Action::OngletSuivant)
+                if self.dev_actif() && self.dev.sous_onglet_suivant() => {}
             Cible::Action(Action::OngletSuivant) => self.ouvrir(self.onglet_actif.suivant()),
             Cible::Action(Action::Aide) => self.ouvrir(Onglet::Aide),
             Cible::Action(Action::Quitter) => self.doit_quitter = true,
@@ -2014,6 +2026,7 @@ impl App {
                 _ => self.explorateur.selectionner(ligne),
             },
             Cible::Fil(profondeur) => self.explorateur.aller_a(profondeur),
+            Cible::SousOngletDev(sous_onglet) => self.dev.sous_onglet = sous_onglet,
             // Un clic sur un bloc entre dans le dossier (maquette 3) ; un
             // fichier est seulement choisi.
             Cible::Bloc(ligne) => {

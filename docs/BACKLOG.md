@@ -102,11 +102,11 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 |---|---|---|---|
 | E5-1 | Détection des projets (dépôts git) | P0 | ✅ D-15 : tous les projets de l'index (`.git` ou repère noté au scan, schéma v3), le plus haut en cas d'imbrication ; `dev/projets.rs` |
 | E5-2 | Fiche projet : dernier commit, état git, dossiers régénérables et leur taille | P0 | ✅ sous-onglet Projets (onglet 5) : activité, état git analysé en arrière-plan (lecture seule), dossiers régénérables reconnus selon le projet (node_modules, .next…, target, venv, build Gradle/Dart, vendor Composer, CACHEDIR.TAG) |
-| E5-3 | Inventaire Node : versions nvm, paquets globaux npm/yarn | P0 | ⬜ |
-| E5-4 | Inventaire Android : platforms, build-tools, system-images, NDK, AVD | P0 | ⬜ |
-| E5-5 | Inventaire Gradle : distributions wrapper, caches | P0 | ⬜ |
-| E5-6 | Inventaire Python : versions, pipx, venvs disséminés | P0 | ⬜ |
-| E5-7 | Inventaire Java (JDK) et autres gestionnaires (cargo, go, composer…) | P1 | ⬜ |
+| E5-3 | Inventaire Node : versions nvm, paquets globaux npm/yarn | P0 | ✅ nvm, fnm, volta, n, nodenv (+ asdf, mise, proto) ; version par défaut ; paquets globaux de chaque version ; `dev/outils.rs` |
+| E5-4 | Inventaire Android : platforms, build-tools, system-images, NDK, AVD | P0 | ✅ noms et commandes `sdkmanager`, racines `$ANDROID_HOME`, `$ANDROID_SDK_ROOT`, `~/Android/Sdk`, `/opt/android-sdk`… ; AVD (`avdmanager`) |
+| E5-5 | Inventaire Gradle : distributions wrapper, caches | P0 | ✅ distributions du wrapper, caches par version (+ Gradle de SDKMAN) |
+| E5-6 | Inventaire Python : versions, pipx, venvs disséminés | P0 | ✅ pyenv, uv, conda, pipx, poetry, pipenv ; venv isolés (`pyvenv.cfg` hors projet, hors gestionnaire, hors cache) |
+| E5-7 | Inventaire Java (JDK) et autres gestionnaires (cargo, go, composer…) | P1 | ✅ SDKMAN (Java, Gradle, Maven, Kotlin…), `~/.jdks`, JDK système (lecture seule), rustup, Go (`~/sdk`, goenv, gvm), Ruby (rbenv, rvm, ruby-install), Flutter (fvm), .NET, asdf, mise, proto |
 | E5-8 | Extraction des besoins par projet : Node, Gradle, compileSdk/buildTools/NDK, Python, images Docker | P0 | ⬜ |
 | E5-9 | Vue croisée « outil/version → projets utilisateurs » | P0 | ⬜ |
 | E5-10 | Vue « installé mais utilisé par aucun projet » | P0 | ⬜ |

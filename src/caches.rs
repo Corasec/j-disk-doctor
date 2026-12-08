@@ -113,7 +113,7 @@ pub fn contenu_dans<'a>(caches: &'a [Cache], chemin: &Path) -> Option<&'a Path> 
 /// On part de la partition dont le point de montage est le plus profond
 /// préfixe du motif (`/home` plutôt que `/` pour `~/.cache`), puis on descend
 /// composant par composant.
-fn developper(
+pub(crate) fn developper(
     index: &Index,
     racines: &[Racine],
     composants: &[OsString],

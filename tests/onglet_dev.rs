@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use j_disk_doctor::corbeille::Contexte;
 use j_disk_doctor::index::emplacement::Destination;
 use j_disk_doctor::index::{Scan, enregistrer};
+use j_disk_doctor::regles::Environnement;
 use j_disk_doctor::scan::parcours::{Options, SEUIL_GROS_FICHIER, scanner};
 use j_disk_doctor::scan::progression::Progression;
 use j_disk_doctor::ui::{App, Config, Onglet, dessiner};
@@ -90,6 +91,7 @@ fn banc(preparer: impl FnOnce(&Path) -> bool) -> Option<Banc> {
         racine_scan: None,
     });
     app.regles = Default::default();
+    app.environnement = Some(Environnement::depuis(h, |_| None));
     app.contexte_corbeille = Some(Contexte {
         personnelle: donnees.path().join("Trash"),
         montages: Vec::new(),
@@ -169,7 +171,7 @@ fn l_onglet_liste_les_projets_avec_git_et_regenerables() {
 
     // Vérifier
     assert_eq!(banc.app.onglet_actif, Onglet::Dev);
-    assert!(texte.contains("[Projets] 2"), "{texte}");
+    assert!(texte.contains("[Projets (2 · "), "{texte}");
     // La ligne du projet dans la liste (la fiche cite aussi son nom).
     let ligne = |nom: &str| {
         texte
@@ -298,4 +300,38 @@ fn un_dossier_regenerable_part_a_la_corbeille_et_disparait_de_la_liste() {
         .find(|p| p.nom() == "site")
         .unwrap();
     assert_eq!(site.regenerables.len(), 1, "seul .next reste proposé");
+}
+
+#[test]
+fn le_sous_onglet_outils_montre_les_versions_et_la_commande_officielle() {
+    // Préparer : deux versions de Node posées par nvm.
+    let Some(mut banc) = banc(|h| {
+        ecrire(&h.join(".nvm/versions/node/v16.20.2/bin/node"), "elf");
+        ecrire(&h.join(".nvm/versions/node/v22.1.0/bin/node"), "elf");
+        true
+    }) else {
+        return;
+    };
+
+    // Agir : Maj+Tab vers « Outils installés », puis la première version.
+    touche(&mut banc.app, KeyCode::BackTab);
+    touche(&mut banc.app, KeyCode::Down);
+    let texte = rendu(&mut banc.app);
+
+    // Vérifier
+    assert_eq!(banc.app.onglet_actif, Onglet::Dev, "on reste dans l'onglet");
+    assert!(texte.contains("[Outils installés"), "{texte}");
+    assert!(texte.contains("▾ Node (nvm) · 2 versions"), "{texte}");
+    assert!(texte.contains("v22.1.0"), "{texte}");
+    assert!(texte.contains("nvm uninstall v16.20.2"), "fiche : {texte}");
+
+    // Espace ne met rien au panier : lecture seule.
+    touche(&mut banc.app, KeyCode::Char(' '));
+    assert!(banc.app.panier.is_empty());
+
+    // Tab revient à Projets, puis passe à l'onglet suivant.
+    touche(&mut banc.app, KeyCode::Tab);
+    assert_eq!(banc.app.onglet_actif, Onglet::Dev);
+    touche(&mut banc.app, KeyCode::Tab);
+    assert_ne!(banc.app.onglet_actif, Onglet::Dev);
 }

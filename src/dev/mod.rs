@@ -5,5 +5,6 @@
 //!   Rust, site WordPress, environnement Python…), notés pendant le scan ;
 //! - `projets` : les projets, leurs dossiers régénérables et leur état git.
 
+pub mod outils;
 pub mod projets;
 pub mod reperes;

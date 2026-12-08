@@ -1,6 +1,5 @@
-//! Dessin de l'onglet Dev, sous-onglet Projets (maquette 6b) : les projets,
-//! leur activité, leur état git et leurs dossiers régénérables, avec une
-//! fiche.
+//! Dessin de l'onglet Dev : sous-onglets Outils installés (maquette 6a) et
+//! Projets (6b), chacun avec sa fiche.
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -9,7 +8,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Padding, Paragraph, Wrap};
 
 use super::app::App;
-use super::onglet_dev::{Git, LigneDev};
+use super::onglet_dev::{Git, LigneDev, LigneOutil, SousOnglet};
 use super::vue_explorateur::{Case, ajuster, largeur_fiche, span_case};
 use super::vue_panier::abreger;
 use super::zones::{Cible, Zones};
@@ -32,10 +31,71 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
     let cadre = Block::bordered().title(" Dev ");
     let interieur = cadre.inner(liste);
     frame.render_widget(cadre, liste);
-    dessiner_liste(frame, interieur, app, zones);
+    let [titres, reste] =
+        Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(interieur);
+    dessiner_sous_onglets(frame, titres, app, zones);
+    match app.dev.sous_onglet {
+        SousOnglet::Projets => dessiner_liste(frame, reste, app, zones),
+        SousOnglet::Outils => dessiner_outils(frame, reste, app, zones),
+    }
     if fiche.width > 0 {
         dessiner_fiche(frame, fiche, app);
     }
+}
+
+/// La ligne des sous-onglets : le choisi entre crochets, chacun cliquable.
+fn dessiner_sous_onglets(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
+    let taille_outils: u64 = app.dev.outils.iter().map(|g| g.taille()).sum();
+    let taille_projets: u64 = app.dev.projets.iter().map(Projet::regenerable).sum();
+    let titres = [
+        (
+            SousOnglet::Outils,
+            format!("Outils installés ({})", format::taille(taille_outils)),
+        ),
+        (
+            SousOnglet::Projets,
+            format!(
+                "Projets ({} · {} régén.)",
+                format::nombre(app.dev.projets.len() as u64),
+                format::taille(taille_projets)
+            ),
+        ),
+    ];
+    let mut spans = Vec::new();
+    let mut x = zone.x + 1;
+    spans.push(Span::raw(" "));
+    for (sous_onglet, titre) in titres {
+        let texte = if sous_onglet == app.dev.sous_onglet {
+            format!("[{titre}]")
+        } else {
+            format!(" {titre} ")
+        };
+        let largeur = u16::try_from(texte.chars().count()).unwrap_or(0);
+        if x + largeur <= zone.right() {
+            zones.ajouter(
+                Rect::new(x, zone.y, largeur, 1),
+                Cible::SousOngletDev(sous_onglet),
+            );
+        }
+        x += largeur + 1;
+        spans.push(if sous_onglet == app.dev.sous_onglet {
+            Span::styled(texte, Style::new().bold())
+        } else {
+            Span::raw(texte)
+        });
+        spans.push(Span::raw(" "));
+    }
+    spans.push(Span::styled(" Inutilisés : à venir", Style::new().dim()));
+    if app.dev.sous_onglet == SousOnglet::Projets {
+        spans.push(Span::styled(
+            format!(" · tri : {}", app.dev.tri.libelle()),
+            Style::new().dim(),
+        ));
+    }
+    if app.dev.analyse_en_cours() {
+        spans.push(Span::styled(" · git…", Style::new().dim()));
+    }
+    frame.render_widget(Line::from(spans), zone);
 }
 
 /// La colonne Git : propre, travail en danger, pas de git, ou en cours.
@@ -70,33 +130,7 @@ fn case_projet(projet: &Projet, app: &App) -> Case {
 }
 
 fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones) {
-    let [sous_onglets, entete, corps] = Layout::vertical([
-        Constraint::Length(1),
-        Constraint::Length(1),
-        Constraint::Min(0),
-    ])
-    .areas(zone);
-    let total: u64 = app.dev.projets.iter().map(Projet::regenerable).sum();
-    let mut titre = vec![
-        Span::styled(" [Projets]", Style::new().bold()),
-        Span::raw(format!(
-            " {} · {} régénérables",
-            format::nombre(app.dev.projets.len() as u64),
-            format::taille(total)
-        )),
-    ];
-    titre.push(Span::styled(
-        format!(" · tri : {}", app.dev.tri.libelle()),
-        Style::new().dim(),
-    ));
-    if app.dev.analyse_en_cours() {
-        titre.push(Span::styled(" · git…", Style::new().dim()));
-    }
-    titre.push(Span::styled(
-        "   Outils installés · Inutilisés : à venir",
-        Style::new().dim(),
-    ));
-    frame.render_widget(Line::from(titre), sous_onglets);
+    let [entete, corps] = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(zone);
 
     if let Some(erreur) = &app.dev.erreur {
         frame.render_widget(Paragraph::new(format!(" {erreur}")), corps);
@@ -243,11 +277,18 @@ fn dessiner_fiche(frame: &mut Frame, zone: Rect, app: &App) {
     let cadre = Block::bordered()
         .title(" Fiche ")
         .padding(Padding::horizontal(1));
-    let lignes = app
-        .dev
-        .projet_choisi()
-        .map(|p| lignes_fiche(app, p))
-        .unwrap_or_default();
+    let lignes = match app.dev.sous_onglet {
+        SousOnglet::Projets => app
+            .dev
+            .projet_choisi()
+            .map(|p| lignes_fiche(app, p))
+            .unwrap_or_default(),
+        SousOnglet::Outils => app
+            .dev
+            .selection_outil()
+            .map(|l| lignes_fiche_outil(app, l))
+            .unwrap_or_default(),
+    };
     frame.render_widget(
         Paragraph::new(lignes)
             .block(cadre)
@@ -347,6 +388,200 @@ pub(super) fn lignes_fiche(app: &App, p: usize) -> Vec<Line<'static>> {
             ),
             None => "Espace : au panier (sur le projet : tous ses dossiers). → : les voir un par un. Un dossier suivi par git n'est jamais pris.".into(),
         },
+        Style::new().dim(),
+    )));
+    lignes
+}
+
+const LARGEUR_AGE: usize = 9;
+
+/// Le sous-onglet Outils installés (maquette 6a) : chaque outil vu par son
+/// gestionnaire, puis ses versions.
+fn dessiner_outils(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones) {
+    let [entete, corps] = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(zone);
+    if app.dev.outils.is_empty() {
+        frame.render_widget(
+            Paragraph::new(
+                " Aucun outil trouvé (nvm, pyenv, SDK Android, Gradle, rustup, SDKMAN, asdf…). \
+                 Le scan couvre-t-il le dossier personnel, dossiers cachés compris ?",
+            )
+            .style(Style::new().dim())
+            .wrap(Wrap { trim: false }),
+            corps,
+        );
+        return;
+    }
+    let largeur = usize::from(corps.width);
+    let place = largeur.saturating_sub(5 + LARGEUR_TAILLE + LARGEUR_AGE + 2);
+    frame.render_widget(
+        Line::from(Span::styled(
+            format!(
+                "     {:<place$}{:>LARGEUR_TAILLE$}  {:<LARGEUR_AGE$}",
+                "Outil / version", "Taille", "Modifié"
+            ),
+            Style::new().dim(),
+        )),
+        entete,
+    );
+    let lignes = app.dev.lignes_outils();
+    app.dev.curseur_outils.hauteur = usize::from(corps.height);
+    app.dev.curseur_outils.assurer_visible(lignes.len());
+    let maintenant = format::maintenant();
+    for (rang, (i, ligne)) in lignes
+        .iter()
+        .enumerate()
+        .skip(app.dev.curseur_outils.defilement)
+        .take(usize::from(corps.height))
+        .enumerate()
+    {
+        let y = corps.y + u16::try_from(rang).unwrap_or(u16::MAX);
+        let rect = Rect::new(corps.x, y, corps.width, 1);
+        let spans = match *ligne {
+            LigneOutil::Groupe(g) => {
+                let groupe = &app.dev.outils[g];
+                let fleche = if app.dev.replies.contains(&g) {
+                    "▸"
+                } else {
+                    "▾"
+                };
+                let mut titre = groupe.titre();
+                if groupe.versions.len() > 1 {
+                    let mot = if groupe.outil == "Android SDK" {
+                        "paquets"
+                    } else {
+                        "versions"
+                    };
+                    titre.push_str(&format!(" · {} {mot}", groupe.versions.len()));
+                }
+                vec![
+                    Span::raw(format!(" {fleche} ")),
+                    Span::styled(ajuster(&titre, place + 2), Style::new().bold()),
+                    Span::raw(format!(
+                        "{:>LARGEUR_TAILLE$}",
+                        format::taille(groupe.taille())
+                    )),
+                ]
+            }
+            LigneOutil::Version(g, v) => {
+                let version = &app.dev.outils[g].versions[v];
+                let mut nom = format::nom_affichable(&version.libelle);
+                if version.defaut {
+                    nom.push_str("  (défaut)");
+                }
+                vec![
+                    Span::raw("     "),
+                    Span::raw(ajuster(&nom, place)),
+                    Span::raw(format!(
+                        "{:>LARGEUR_TAILLE$}  ",
+                        format::taille(version.taille_disque)
+                    )),
+                    Span::styled(
+                        format!(
+                            "{:<LARGEUR_AGE$}",
+                            format::age_court(version.plus_recent, maintenant)
+                        ),
+                        Style::new().dim(),
+                    ),
+                ]
+            }
+        };
+        let cible = Cible::Ligne(i);
+        let style = if i == app.dev.curseur_outils.selection {
+            app.palette.selection()
+        } else if app.survol == Some(cible) {
+            Style::new().fg(app.palette.accent())
+        } else {
+            Style::new()
+        };
+        frame.render_widget(Line::from(spans).style(style), rect);
+        zones.ajouter(rect, cible);
+    }
+}
+
+/// La fiche d'un outil ou d'une version : où, combien, par défaut ou non,
+/// paquets globaux (Node), et comment le désinstaller proprement.
+pub(super) fn lignes_fiche_outil(app: &App, ligne: LigneOutil) -> Vec<Line<'static>> {
+    let home = Environnement::actuel().map(|e| e.home);
+    let (g, v) = match ligne {
+        LigneOutil::Groupe(g) => (g, None),
+        LigneOutil::Version(g, v) => (g, Some(v)),
+    };
+    let groupe = &app.dev.outils[g];
+    let Some(v) = v else {
+        let mut lignes = vec![
+            Line::from(Span::styled(groupe.titre(), Style::new().bold())),
+            Line::from(format!(
+                "{} version(s) · {}",
+                groupe.versions.len(),
+                format::taille(groupe.taille())
+            )),
+            Line::default(),
+        ];
+        for version in &groupe.versions {
+            lignes.push(Line::from(format!(
+                "{:>9}  {}{}",
+                format::taille(version.taille_disque),
+                format::nom_affichable(&version.libelle),
+                if version.defaut { " (défaut)" } else { "" }
+            )));
+        }
+        return lignes;
+    };
+    let version = &groupe.versions[v];
+    let mut lignes = vec![
+        Line::from(Span::styled(
+            format!(
+                "{} {}",
+                groupe.outil,
+                format::nom_affichable(&version.libelle)
+            ),
+            Style::new().bold(),
+        )),
+        Line::from(format!("par {}", groupe.gestionnaire)),
+        Line::from(format::nom_affichable(&abreger(
+            &version.chemin,
+            home.as_deref(),
+        ))),
+        Line::from(format!(
+            "{} · modifié {}",
+            format::taille(version.taille_disque),
+            super::vue_explorateur::date(version.plus_recent)
+        )),
+    ];
+    if version.defaut {
+        lignes.push(Line::from("Version par défaut du gestionnaire."));
+    }
+    if !version.globaux.is_empty() {
+        lignes.push(Line::default());
+        lignes.push(Line::from(format!(
+            "Paquets globaux ({}) :",
+            version.globaux.len()
+        )));
+        lignes.push(Line::from(Span::styled(
+            version.globaux.join(", "),
+            Style::new().dim(),
+        )));
+    }
+    lignes.push(Line::default());
+    if groupe.systeme {
+        lignes.push(Line::from(
+            "Installé par la distribution : à désinstaller avec son gestionnaire de paquets, \
+             jamais à la main.",
+        ));
+    } else if version.desinstaller.is_empty() {
+        lignes.push(Line::from(
+            "Pas de commande officielle : le dossier lui-même peut partir à la corbeille.",
+        ));
+    } else {
+        lignes.push(Line::from("Désinstaller proprement :"));
+        lignes.push(Line::from(Span::styled(
+            crate::commande::texte_shell(&version.desinstaller),
+            Style::new().fg(app.palette.accent()),
+        )));
+    }
+    lignes.push(Line::default());
+    lignes.push(Line::from(Span::styled(
+        "Quels projets l'utilisent : bientôt (E5-8, E5-9).",
         Style::new().dim(),
     )));
     lignes

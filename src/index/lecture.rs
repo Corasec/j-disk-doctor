@@ -301,6 +301,18 @@ impl Index {
         Ok(lignes.collect::<Result<_, _>>()?)
     }
 
+    /// Les dossiers dont le masque de repères croise `masque` (les venv,
+    /// par leur `pyvenv.cfg`, par exemple).
+    pub fn dossiers_avec_reperes(&self, masque: u64) -> anyhow::Result<Vec<LigneDossier>> {
+        let mut stmt = self.connexion.prepare(&format!(
+            "SELECT {} FROM dossiers d WHERE (d.reperes & ?1) != 0",
+            prefixer("d", COLONNES_DOSSIER)
+        ))?;
+        let masque = i64::try_from(masque).unwrap_or(i64::MAX);
+        let lignes = stmt.query_map(params![masque], |r| ligne_dossier(r, 0))?;
+        Ok(lignes.collect::<Result<_, _>>()?)
+    }
+
     /// Le chemin complet d'un dossier, reconstitué en remontant ses parents.
     pub fn chemin(&self, id: i64) -> anyhow::Result<PathBuf> {
         let mut noms: Vec<OsString> = Vec::new();
