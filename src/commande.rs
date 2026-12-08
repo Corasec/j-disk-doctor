@@ -82,35 +82,7 @@ pub fn preparer(
             texte_shell(&regle.commande)
         ));
     }
-    // Le programme lancé : `sudo` pour une commande `sudo …`, sinon le premier mot.
-    let avec_sudo = regle.commande[0] == "sudo";
-    let absent = |nom: &str| {
-        format!(
-            "« {nom} » n'est pas installé sur ce système : la commande ne peut pas être lancée."
-        )
-    };
-    let Some(lance) = trouver(&regle.commande[0], path.unwrap_or_default()) else {
-        return Err(if avec_sudo {
-            "« sudo » n'est pas installé : lancez la commande en root vous-même.".into()
-        } else {
-            absent(&regle.commande[0])
-        });
-    };
-    if avec_sudo {
-        // `sudo` cherche lui-même le programme, dans ses dossiers d'administration :
-        // on vérifie seulement qu'il existe, pour prévenir avant de lancer.
-        let programme = regle
-            .commande
-            .get(1)
-            .map(String::as_str)
-            .unwrap_or_default();
-        let mut recherche = path.unwrap_or_default().to_os_string();
-        recherche.push(":");
-        recherche.push(CHEMINS_ADMIN);
-        if trouver(programme, &recherche).is_none() {
-            return Err(absent(programme));
-        }
-    }
+    let lance = verifier_programme(&regle.commande, path)?;
     Ok(Demande {
         nom: regle.nom.clone(),
         programme: lance,
@@ -119,6 +91,41 @@ pub fn preparer(
         chemin: chemin.to_path_buf(),
         taille_estimee,
     })
+}
+
+/// Le programme à lancer pour une commande, en chemin absolu, ou pourquoi
+/// elle ne peut pas l'être. Pour `sudo …`, c'est `sudo` qui est lancé ; on
+/// vérifie aussi que le programme qu'il lancera existe (dans le `PATH` ou
+/// dans les dossiers d'administration), pour prévenir avant.
+pub fn verifier_programme(arguments: &[String], path: Option<&OsStr>) -> Result<PathBuf, String> {
+    let Some(premier) = arguments.first() else {
+        return Err("Commande vide.".into());
+    };
+    let avec_sudo = premier == "sudo";
+    let absent = |nom: &str| {
+        format!(
+            "« {nom} » n'est pas installé sur ce système : la commande ne peut pas être lancée."
+        )
+    };
+    let Some(lance) = trouver(premier, path.unwrap_or_default()) else {
+        return Err(if avec_sudo {
+            "« sudo » n'est pas installé : lancez la commande en root vous-même.".into()
+        } else {
+            absent(premier)
+        });
+    };
+    if avec_sudo {
+        // `sudo` cherche lui-même le programme, dans ses dossiers d'administration :
+        // on vérifie seulement qu'il existe, pour prévenir avant de lancer.
+        let programme = arguments.get(1).map(String::as_str).unwrap_or_default();
+        let mut recherche = path.unwrap_or_default().to_os_string();
+        recherche.push(":");
+        recherche.push(CHEMINS_ADMIN);
+        if trouver(programme, &recherche).is_none() {
+            return Err(absent(programme));
+        }
+    }
+    Ok(lance)
 }
 
 /// Une commande écrite comme on la taperait dans un terminal (S-11) : chaque

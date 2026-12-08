@@ -579,6 +579,9 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
     }
     if app.applis_actif() {
         actions.push(("Tab", "sous-onglet".to_string(), Action::OngletSuivant));
+        actions.push(("→", "traces".to_string(), Action::Ouvrir));
+        actions.push(("Espace", "panier".to_string(), Action::BasculerPanier));
+        actions.push(("x", "désinstaller".to_string(), Action::LancerCommande));
         if app.applis.sous_onglet == super::onglet_applis::SousOngletApplis::Paquets {
             actions.push((
                 "t",

@@ -44,6 +44,9 @@ pub enum Origine {
     Minecraft,
     /// Installée à la main : dossier, AppImage, exécutable.
     Manuelle,
+    /// Ce qu'un jeu Steam désinstallé a laissé : son préfixe Proton
+    /// (`compatdata/<id>`) et son cache de shaders (`shadercache/<id>`).
+    RestesSteam,
 }
 
 impl Origine {
@@ -65,7 +68,16 @@ impl Origine {
             Origine::Itch => "itch",
             Origine::Minecraft => "Minecraft",
             Origine::Manuelle => "à la main",
+            Origine::RestesSteam => "reste Steam",
         }
+    }
+
+    /// S'enlève-t-elle par le panier (corbeille), faute de gestionnaire ?
+    pub fn par_corbeille(self) -> bool {
+        matches!(
+            self,
+            Origine::Wine | Origine::Minecraft | Origine::Manuelle | Origine::RestesSteam
+        )
     }
 }
 
@@ -255,8 +267,120 @@ pub fn methode(appli: &Appli, path: &std::ffi::OsStr) -> Methode {
         Origine::Heroic => Methode::Lanceur("dans Heroic : page du jeu › Désinstaller".into()),
         Origine::Bottles => Methode::Lanceur("dans Bottles : la bouteille › Supprimer".into()),
         Origine::Itch => Methode::Lanceur("dans itch : le jeu › Gérer › Désinstaller".into()),
-        Origine::Wine | Origine::Minecraft | Origine::Manuelle => Methode::Corbeille,
+        Origine::Wine | Origine::Minecraft | Origine::Manuelle | Origine::RestesSteam => {
+            Methode::Corbeille
+        }
     }
+}
+
+/// Ce que `x` fait pour une appli (D-35).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Desinstallation {
+    /// La commande officielle, à confirmer puis lancer dans le terminal.
+    Commande(crate::commande::Demande),
+    /// Steam s'ouvre sur sa propre demande de confirmation.
+    Steam(crate::ouvrir::Ouverture),
+    /// Rien à lancer : le texte dit comment faire (autre lanceur).
+    Indication(String),
+    /// Par le panier : Espace.
+    Panier,
+}
+
+/// Prépare la désinstallation d'une appli, ou dit pourquoi elle ne peut
+/// pas être lancée. Mêmes garde-fous que pour les règles (S-10) : pas de
+/// shell, un programme trouvé dans le `PATH` ; un identifiant qui pourrait
+/// passer pour une option (`-…`) ou contient un caractère de contrôle
+/// n'est jamais lancé. `donnees` : `~/.local/share` (où vit un flatpak de
+/// l'utilisateur, pour mesurer l'espace rendu).
+pub fn desinstallation(
+    appli: &Appli,
+    path: &std::ffi::OsStr,
+    donnees: &Path,
+    graphique: bool,
+) -> Result<Desinstallation, String> {
+    let inhabituel = appli.id.is_empty()
+        || appli.id.starts_with('-')
+        || crate::commande::caractere_interdit(&appli.id).is_some();
+    match methode(appli, path) {
+        Methode::Corbeille => Ok(Desinstallation::Panier),
+        Methode::Lanceur(_) if appli.origine == Origine::Steam => {
+            crate::ouvrir::desinstaller_steam(&appli.id, path, graphique)
+                .map(Desinstallation::Steam)
+        }
+        Methode::Lanceur(texte) => Ok(Desinstallation::Indication(texte)),
+        Methode::Commande(_) if inhabituel => {
+            Err("identifiant inhabituel : la commande n'est pas lancée".into())
+        }
+        Methode::Commande(arguments) => {
+            let programme = crate::commande::verifier_programme(&arguments, Some(path))?;
+            // Où mesurer l'espace rendu : la partition du gestionnaire.
+            let lieu = match appli.origine {
+                Origine::Flatpak { systeme: false } => donnees.join("flatpak"),
+                Origine::Nix => PathBuf::from("/nix"),
+                _ => PathBuf::from("/"),
+            };
+            Ok(Desinstallation::Commande(crate::commande::Demande {
+                nom: format!("Désinstaller {}", appli.nom),
+                programme,
+                on_perd: format!(
+                    "L'application {} ({}), réinstallable par {}. Ses traces personnelles \
+                     restent : elles seront proposées au panier, non cochées.",
+                    appli.nom,
+                    appli.id,
+                    appli.origine.nom()
+                ),
+                arguments,
+                chemin: lieu,
+                taille_estimee: appli.taille,
+            }))
+        }
+    }
+}
+
+/// La nature d'une trace « lanceur du menu » (fichier `.desktop` de
+/// l'utilisateur qui lance l'appli).
+pub const NATURE_LANCEUR: &str = "lanceur du menu";
+
+/// Une trace part-elle d'office avec le dossier de l'appli (D-35) ? Oui
+/// pour un cache ● et pour le lanceur du menu (inutile sans l'appli) ;
+/// jamais pour la configuration ni les données ▲.
+pub fn part_d_office(trace: &Trace) -> bool {
+    trace.risque == Risque::Regenerable || trace.nature == NATURE_LANCEUR
+}
+
+/// Ce qui part au panier quand on choisit une appli qui s'enlève par la
+/// corbeille (D-35) : son dossier, son lanceur du menu et ses caches ●.
+/// Configuration et données (▲) ne partent jamais d'office : elles se
+/// cochent une à une. Vide pour une appli qui a son gestionnaire.
+pub fn d_office(appli: &Appli) -> Vec<Trace> {
+    if !appli.origine.par_corbeille() {
+        return Vec::new();
+    }
+    let mut pieces = Vec::new();
+    if let Some(chemin) = &appli.chemin {
+        // Un reste Steam fait du seul cache de shaders se régénère.
+        let shaders = appli.origine == Origine::RestesSteam
+            && chemin
+                .parent()
+                .and_then(Path::file_name)
+                .is_some_and(|n| n == "shadercache");
+        pieces.push(Trace {
+            chemin: chemin.clone(),
+            taille: appli.taille,
+            risque: if shaders {
+                Risque::Regenerable
+            } else {
+                Risque::AVerifier
+            },
+            nature: if shaders {
+                "cache de shaders"
+            } else {
+                "dossier de l'appli"
+            },
+        });
+    }
+    pieces.extend(appli.traces.iter().filter(|t| part_d_office(t)).cloned());
+    pieces
 }
 
 /// Place occupée par un fichier ou un dossier et tout son contenu, sans
@@ -418,6 +542,7 @@ pub fn traces(sources: &Sources, repertoire: &Repertoire, appli: &Appli) -> Vec<
             | Origine::Wine
             | Origine::Itch
             | Origine::Minecraft
+            | Origine::RestesSteam
     );
     if !jeu {
         let noms = noms_de_traces(appli);

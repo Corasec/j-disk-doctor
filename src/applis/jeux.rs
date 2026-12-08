@@ -3,12 +3,13 @@
 //! Minecraft. Chaque lanceur est cherché aussi dans sa version flatpak et
 //! snap. Lecture seule.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::vdf::{self, Vdf};
-use super::{Appli, Origine, Sources, lire_texte, taille};
+use super::{Appli, Origine, Sources, Trace, lire_texte, taille};
+use crate::risque::Risque;
 
 /// Les jeux de tous les lanceurs trouvés.
 pub fn lire(sources: &Sources, avertissements: &mut Vec<String>) -> Vec<Appli> {
@@ -62,6 +63,10 @@ fn lire_vdf(chemin: &Path) -> Option<Vdf> {
 fn steam(sources: &Sources) -> Vec<Appli> {
     let mut jeux = Vec::new();
     let mut bibliotheques_vues: Vec<PathBuf> = Vec::new();
+    // Les numéros des jeux installés, toutes bibliothèques confondues, y
+    // compris ceux que `libraryfolders.vdf` attribue à une bibliothèque
+    // absente (disque débranché) : leurs restes ne sont pas des restes.
+    let mut installes: HashSet<String> = HashSet::new();
     for racine in racines_steam(sources) {
         // Dernière partie de chaque jeu, tous comptes confondus.
         let mut parties: HashMap<String, i64> = HashMap::new();
@@ -94,6 +99,9 @@ fn steam(sources: &Sources) -> Vec<Appli> {
             && let Some(dossiers) = liste.cle("libraryfolders")
         {
             for (_, b) in dossiers.paires() {
+                if let Some(apps) = b.cle("apps") {
+                    installes.extend(apps.paires().iter().map(|(id, _)| id.clone()));
+                }
                 if let Some(p) = b.cle("path").and_then(Vdf::texte) {
                     let p = fs::canonicalize(p).unwrap_or_else(|_| PathBuf::from(p));
                     if !bibliotheques.contains(&p) {
@@ -151,6 +159,7 @@ fn steam(sources: &Sources) -> Vec<Appli> {
                         jeu.chemin = Some(steamapps.join("common").join(dossier));
                     }
                 }
+                installes.insert(id.clone());
                 jeu.derniere_partie = parties.get(&id).copied();
                 if outil_steam(&nom) {
                     jeu.note = Some("outil de Steam, utilisé pour lancer des jeux".into());
@@ -159,7 +168,86 @@ fn steam(sources: &Sources) -> Vec<Appli> {
             }
         }
     }
+    jeux.extend(restes_steam(&bibliotheques_vues, &installes));
     jeux
+}
+
+/// Les restes des jeux Steam désinstallés (D-35) : dans chaque
+/// bibliothèque, un `compatdata/<id>` (préfixe Proton) ou un
+/// `shadercache/<id>` dont le jeu n'a plus de manifeste. Les numéros
+/// d'au moins 2³¹ sont ceux des raccourcis « jeu hors Steam » (sans
+/// manifeste, mais bien présents) : jamais pris. Les liens non plus.
+fn restes_steam(bibliotheques: &[PathBuf], installes: &HashSet<String>) -> Vec<Appli> {
+    let mut restes = Vec::new();
+    for bibliotheque in bibliotheques {
+        let steamapps = bibliotheque.join("steamapps");
+        // Numéro → (préfixe Proton, cache de shaders).
+        let mut trouves: Vec<(String, Option<PathBuf>, Option<PathBuf>)> = Vec::new();
+        for (rang, sous) in ["compatdata", "shadercache"].into_iter().enumerate() {
+            let Ok(entrees) = fs::read_dir(steamapps.join(sous)) else {
+                continue;
+            };
+            for entree in entrees.flatten() {
+                let id = entree.file_name().to_string_lossy().into_owned();
+                let numero = id.parse::<u64>().ok().filter(|n| *n > 0 && *n < 1 << 31);
+                let dossier = entree
+                    .file_type()
+                    .is_ok_and(|t| t.is_dir() && !t.is_symlink());
+                if numero.is_none() || !dossier || installes.contains(&id) || id.starts_with('0') {
+                    continue;
+                }
+                let i = match trouves.iter().position(|(n, _, _)| *n == id) {
+                    Some(i) => i,
+                    None => {
+                        trouves.push((id.clone(), None, None));
+                        trouves.len() - 1
+                    }
+                };
+                if rang == 0 {
+                    trouves[i].1 = Some(entree.path());
+                } else {
+                    trouves[i].2 = Some(entree.path());
+                }
+            }
+        }
+        trouves.sort();
+        for (id, prefixe, shaders) in trouves {
+            let mut reste = Appli::nouvelle(
+                &format!("Restes du jeu Steam {id}"),
+                &id,
+                Origine::RestesSteam,
+                format!(
+                    "dossier {} de la bibliothèque {} sans manifeste appmanifest_{id}.acf : \
+                     le jeu n'est plus installé",
+                    if prefixe.is_some() {
+                        "compatdata"
+                    } else {
+                        "shadercache"
+                    },
+                    bibliotheque.display()
+                ),
+            );
+            reste.chemin = prefixe.clone().or_else(|| shaders.clone());
+            reste.taille = reste.chemin.as_deref().map(taille).unwrap_or(0);
+            if prefixe.is_some() {
+                reste.note = Some(
+                    "préfixe Proton : peut contenir des sauvegardes (jeux sans sauvegarde \
+                     dans le cloud)"
+                        .into(),
+                );
+                if let Some(s) = shaders {
+                    reste.traces.push(Trace {
+                        taille: taille(&s),
+                        chemin: s,
+                        risque: Risque::Regenerable,
+                        nature: "cache de shaders",
+                    });
+                }
+            }
+            restes.push(reste);
+        }
+    }
+    restes
 }
 
 fn lutris(sources: &Sources, avertissements: &mut Vec<String>) -> Vec<Appli> {

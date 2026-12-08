@@ -158,10 +158,10 @@ Reconnaître les logiciels et jeux installés, et la bonne méthode pour les enl
 | ID | Tâche | Prio | Statut |
 |---|---|---|---|
 | E10-1 | Gestionnaires de paquets : quel paquet possède ce fichier (dpkg, rpm, pacman, apk), snaps, flatpaks, Nix ; selon ce qui est présent sur la machine | P1 | 🔄 inventaire fait (onglet 9, sous-onglet Paquets, D-34) ; « quel paquet possède ce fichier » dans l'Explorateur et le panier : S-13, branche à venir |
-| E10-2 | Jeux : Steam (manifestes), Lutris, Heroic, Bottles, préfixes Wine, itch, Minecraft | P1 | ✅ lecture (Steam : toutes les bibliothèques, dernière partie ; versions flatpak et snap des lanceurs) ; préfixes Proton orphelins : avec E10-5 |
+| E10-2 | Jeux : Steam (manifestes), Lutris, Heroic, Bottles, préfixes Wine, itch, Minecraft | P1 | ✅ lecture (Steam : toutes les bibliothèques, dernière partie ; versions flatpak et snap des lanceurs) ; restes des jeux Steam désinstallés (`compatdata`, `shadercache` sans manifeste ; raccourcis hors Steam et bibliothèques débranchées exclus), au panier (D-35) |
 | E10-3 | Applications installées à la main : exécutable ELF `+x` + ressources, lanceurs `.desktop`, AppImage | P1 | ✅ `/opt`, `~/Applications`, `~/.local/opt`, `~/opt` (dossier contenant un programme), AppImage (nom ou signature), programmes visés par un lanceur sans paquet ; jamais ce qu'un paquet possède |
-| E10-4 | Traces liées à une appli : lanceur, `~/.config/<appli>`, `~/.cache/<appli>`, proposées avec elle | P1 | 🔄 trouvées et affichées (nom réduit ou nom + version, dossiers d'éditeur, données snap et flatpak) ; « proposées avec elle » : E10-5 |
-| E10-5 | Méthode de suppression affichée : désinstaller (commande officielle ou lanceur) ou corbeille ; raison de l'identification | P1 | 🔄 raison et méthode affichées ; lancement (commande, `steam://uninstall`, panier avec traces) : `feat/applis-desinstaller`, règles validées dans D-35 |
+| E10-4 | Traces liées à une appli : lanceur, `~/.config/<appli>`, `~/.cache/<appli>`, proposées avec elle | P1 | ✅ trouvées et affichées (nom réduit ou nom + version, dossiers d'éditeur, données snap et flatpak) ; proposées avec elle : `→` déplie l'appli sur ses traces, chacune avec sa case du panier (D-35) |
+| E10-5 | Méthode de suppression affichée : désinstaller (commande officielle ou lanceur) ou corbeille ; raison de l'identification | P1 | ✅ `x` : commande officielle (fenêtre de confirmation, `sudo` dans le terminal), puis le paquet reste affiché « désinstallé » avec ses traces non cochées ; Steam par `steam://uninstall/<id>` ; autres lanceurs : indication ; à la main : `Espace` met le dossier, son lanceur du menu et les caches ● au panier, configuration et données ▲ à cocher une à une (D-35) |
 
 ## E9 · Confort
 

@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use super::explorateur::Explorateur;
 use super::gros_fichiers::GrosFichiers;
 use super::onglet::Onglet;
-use super::onglet_applis::{LectureApplis, OngletApplis};
+use super::onglet_applis::{LectureApplis, LigneApplis, OngletApplis, SousOngletApplis};
 use super::onglet_caches::{self, OngletCaches};
 use super::onglet_dev::{LigneDev, OngletDev, SousOnglet};
 use super::onglet_docker::{Lecture, OngletDocker, SousOngletDocker};
@@ -109,6 +109,10 @@ pub struct App {
     /// Le nettoyage Docker confirmé : la boucle principale le lance hors de
     /// l'interface, commande après commande.
     pub lot_a_lancer: Option<Vec<Demande>>,
+    /// La désinstallation d'un paquet en cours de confirmation : son
+    /// identifiant et la commande. Au retour de cette commande (réussie),
+    /// le paquet reste affiché pour proposer ses traces (D-35).
+    pub appli_en_desinstallation: Option<(String, Vec<String>)>,
     /// Où chercher les programmes des commandes ; `None` : la variable `PATH`.
     /// Les tests y mettent un dossier jetable.
     pub chemins_programmes: Option<OsString>,
@@ -233,6 +237,7 @@ impl Default for App {
             selection_panier: 0,
             commande_a_lancer: None,
             lot_a_lancer: None,
+            appli_en_desinstallation: None,
             chemins_programmes: None,
             session_graphique: crate::ouvrir::session_graphique(),
             journal: Vec::new(),
@@ -976,15 +981,183 @@ impl App {
             KeyCode::Tab => return self.applis.sous_onglet_suivant(),
             KeyCode::BackTab => return self.applis.sous_onglet_precedent(),
             KeyCode::Char('a') => self.charger_applis(),
-            KeyCode::Char('t')
-                if self.applis.sous_onglet == super::onglet_applis::SousOngletApplis::Paquets =>
-            {
+            KeyCode::Char('t') if self.applis.sous_onglet == SousOngletApplis::Paquets => {
                 self.applis.basculer_tous()
             }
+            KeyCode::Right | KeyCode::Left | KeyCode::Enter => self.applis.basculer_depli(),
+            KeyCode::Char(' ') => self.basculer_applis(),
+            KeyCode::Char('x') => self.demander_desinstallation_appli(),
             KeyCode::Char('O') => self.ouvrir_element(crate::ouvrir::Mode::MontrerDansLeDossier),
             _ => return false,
         }
         true
+    }
+
+    /// Espace dans l'onglet Applications (D-35). Sur une trace : elle entre
+    /// au panier ou en sort. Sur une appli qui s'enlève par la corbeille :
+    /// son dossier, son lanceur et ses caches ● entrent au panier (ou en sortent tous),
+    /// et elle se déplie pour montrer ses traces ▲, à cocher une à une.
+    /// Sur une appli qui a son gestionnaire : le message dit quoi faire.
+    pub fn basculer_applis(&mut self) {
+        let (Some(ligne), Some(appli)) = (
+            self.applis.ligne_choisie(),
+            self.applis.selection().cloned(),
+        ) else {
+            return;
+        };
+        let nom = format::nom_affichable(&appli.nom);
+        let i = match ligne {
+            LigneApplis::Trace(_, t) => {
+                let trace = &appli.traces[t];
+                let affiche = format::nom_affichable(
+                    &trace
+                        .chemin
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy(),
+                );
+                match candidat_appli(&trace.chemin, trace.taille) {
+                    Some(candidat) => {
+                        self.basculer_candidat(candidat, &affiche);
+                        self.panier.completer(
+                            &trace.chemin,
+                            trace.risque,
+                            &format!("{} de {}", trace.nature, appli.nom),
+                        );
+                    }
+                    None => self.message = Some(format!("« {affiche} » n'existe plus.")),
+                }
+                return;
+            }
+            LigneApplis::Appli(i) => i,
+        };
+        let pieces = crate::applis::d_office(&appli);
+        if pieces.is_empty() {
+            self.message = Some(
+                if self.applis.desinstalle(self.applis.sous_onglet, i) || appli.traces.is_empty() {
+                    if appli.traces.is_empty() {
+                        format!("« {nom} » : aucune trace à mettre au panier.")
+                    } else {
+                        format!("« {nom} » : ses traces se cochent une à une (→, puis Espace).")
+                    }
+                } else {
+                    format!(
+                        "« {nom} » se désinstalle par x. Ses traces se cochent une à une \
+                         (→, puis Espace)."
+                    )
+                },
+            );
+            return;
+        }
+        if pieces
+            .iter()
+            .all(|p| self.panier.etat(&p.chemin) != Etat::Absent)
+        {
+            for p in &pieces {
+                self.panier.retirer(&p.chemin);
+            }
+            self.message = Some(format!("« {nom} » retiré du panier."));
+            return;
+        }
+        let mut ajoutes = 0;
+        let mut octets = 0;
+        let mut refus: Option<String> = None;
+        for p in &pieces {
+            if self.panier.etat(&p.chemin) != Etat::Absent {
+                continue;
+            }
+            let Some(candidat) = candidat_appli(&p.chemin, p.taille) else {
+                continue;
+            };
+            match self.ajouter_candidat(candidat) {
+                Ok(Ajout::Ajoute { .. }) => {
+                    ajoutes += 1;
+                    octets += p.taille;
+                    self.panier.completer(
+                        &p.chemin,
+                        p.risque,
+                        &format!("{} de {}", p.nature, appli.nom),
+                    );
+                }
+                Ok(_) => {}
+                Err(r) => refus = refus.or(Some(r.explication())),
+            }
+        }
+        self.applis.deplies[self.applis.sous_onglet.rang()].insert(i);
+        let a_cocher = appli
+            .traces
+            .iter()
+            .filter(|t| !crate::applis::part_d_office(t))
+            .count();
+        let mut texte = format!(
+            "« {nom} » : {ajoutes} élément(s) au panier ({}).",
+            format::taille(octets)
+        );
+        if a_cocher > 0 {
+            texte.push_str(&format!(
+                " {a_cocher} trace(s) de configuration ou de données : à cocher une à une."
+            ));
+        }
+        if let Some(r) = refus {
+            texte.push_str(&format!(" Refusé : {r}."));
+        }
+        self.message = Some(texte);
+    }
+
+    /// `x` dans l'onglet Applications (D-35) : la commande officielle
+    /// (confirmée, puis lancée dans le terminal), la page de
+    /// désinstallation de Steam, ou ce qu'il faut faire.
+    pub fn demander_desinstallation_appli(&mut self) {
+        let (Some(appli), Some(rang)) =
+            (self.applis.selection().cloned(), self.applis.rang_choisi())
+        else {
+            return;
+        };
+        let nom = format::nom_affichable(&appli.nom);
+        if self.applis.desinstalle(self.applis.sous_onglet, rang) {
+            self.message = Some(format!(
+                "« {nom} » est déjà désinstallé : ses traces se cochent une à une (Espace)."
+            ));
+            return;
+        }
+        let path = self
+            .chemins_programmes
+            .clone()
+            .or_else(|| std::env::var_os("PATH"))
+            .unwrap_or_default();
+        let donnees = self
+            .environnement
+            .as_ref()
+            .map(|e| e.donnees.clone())
+            .unwrap_or_default();
+        self.message = Some(
+            match crate::applis::desinstallation(&appli, &path, &donnees, self.session_graphique) {
+                Ok(crate::applis::Desinstallation::Commande(demande)) => {
+                    self.appli_en_desinstallation =
+                        Some((appli.id.clone(), demande.arguments.clone()));
+                    self.fenetre = Some(Fenetre::ConfirmerCommande {
+                        demande,
+                        confirmer_choisi: false,
+                    });
+                    return;
+                }
+                Ok(crate::applis::Desinstallation::Steam(ouverture)) => {
+                    crate::ouvrir::lancer(ouverture);
+                    format!(
+                        "Steam s'ouvre et demande confirmation pour « {nom} ». Ensuite, a relit \
+                         la liste : son préfixe Proton et son cache de shaders y apparaîtront."
+                    )
+                }
+                Ok(crate::applis::Desinstallation::Indication(texte)) => {
+                    format!("« {nom} » : rien à lancer d'ici ; {texte}.")
+                }
+                Ok(crate::applis::Desinstallation::Panier) => format!(
+                    "« {nom} » s'enlève par le panier : Espace (dossier, lanceur et caches) ; → pour \
+                     choisir ses autres traces."
+                ),
+                Err(raison) => format!("« {nom} » : {raison}."),
+            },
+        );
     }
 
     /// Les touches de l'onglet Dev. Renvoie `true` si la touche a servi.
@@ -1895,7 +2068,10 @@ impl App {
             },
             Onglet::GrosFichiers => self.gros.selection().map(|g| g.chemin.clone()),
             Onglet::Dev => self.dev.chemin_choisi(),
-            Onglet::Applis => self.applis.selection().and_then(|a| a.chemin.clone()),
+            Onglet::Applis => match self.applis.trace_choisie() {
+                Some(trace) => Some(trace.chemin.clone()),
+                None => self.applis.selection().and_then(|a| a.chemin.clone()),
+            },
             Onglet::Explorer | Onglet::Treemap => self.explorateur.chemin_selection(),
             _ => None,
         }
@@ -2158,16 +2334,27 @@ impl App {
 
     /// La commande est finie : on la note au journal et on montre le bilan.
     pub fn commande_terminee(&mut self, bilan: commande::Bilan) {
+        // La désinstallation d'un paquet, s'il s'agit d'elle.
+        let appli = self
+            .appli_en_desinstallation
+            .take()
+            .filter(|(_, arguments)| *arguments == bilan.demande.arguments)
+            .map(|(id, _)| id);
         match self.ouvrir_journal() {
             Ok(journal) => {
                 let resultat = match bilan.raison_echec() {
                     None => Ok(None),
                     Some(raison) => Err(raison),
                 };
+                // Un paquet n'a pas de dossier à noter : la commande le dit.
+                let chemin = match appli {
+                    Some(_) => PathBuf::from(bilan.demande.texte()),
+                    None => bilan.demande.chemin.clone(),
+                };
                 self.noter(
                     &journal,
                     "commande",
-                    bilan.demande.chemin.clone(),
+                    chemin,
                     bilan.gagne().unwrap_or(0),
                     resultat,
                 );
@@ -2181,6 +2368,21 @@ impl App {
         if !bilan.demande.chemin.exists() {
             self.dev
                 .masquer(std::slice::from_ref(&bilan.demande.chemin));
+        }
+        // Un paquet désinstallé reste affiché, déplié sur ses traces (D-35).
+        if let Some(id) = appli
+            && bilan.raison_echec().is_none()
+            && let Some((nom, traces)) = self.applis.marquer_desinstalle(&id)
+        {
+            let nom = format::nom_affichable(&nom);
+            self.message = Some(if traces == 0 {
+                format!("« {nom} » désinstallé ; aucune trace personnelle trouvée.")
+            } else {
+                format!(
+                    "« {nom} » désinstallé. Ses {traces} trace(s) restent, proposées sans être \
+                     cochées : Espace pour en mettre au panier."
+                )
+            });
         }
         self.fenetre = Some(Fenetre::BilanCommande(bilan));
     }
@@ -2400,12 +2602,18 @@ impl App {
             Cible::Action(Action::LancerCommande) if self.docker_actif() => {
                 self.demander_nettoyage_docker()
             }
+            Cible::Action(Action::LancerCommande) if self.applis_actif() => {
+                self.demander_desinstallation_appli()
+            }
             Cible::Action(Action::LancerCommande) => self.demander_commande(),
             Cible::Action(Action::ConfirmerCommande) => self.confirmer_commande(),
             Cible::Action(Action::AnnulerCommande) => self.fenetre = None,
             Cible::Action(Action::AnnulerScan) => self.annuler_scan(),
             Cible::Action(Action::Ouvrir) if self.onglet_actif == Onglet::Dev => {
                 self.dev.basculer_depli()
+            }
+            Cible::Action(Action::Ouvrir) if self.onglet_actif == Onglet::Applis => {
+                self.applis.basculer_depli()
             }
             Cible::Action(Action::Ouvrir) => self.explorateur.ouvrir_selection(),
             Cible::Action(Action::Remonter) => self.explorateur.remonter(),
@@ -2466,6 +2674,10 @@ impl App {
                     self.docker.aller(ligne);
                     self.message = Some(self.docker.basculer());
                 }
+                Onglet::Applis => {
+                    self.applis.aller(ligne);
+                    self.basculer_applis();
+                }
                 _ => {
                     self.explorateur.selectionner(ligne);
                     self.basculer_panier();
@@ -2498,6 +2710,7 @@ impl App {
                 Onglet::Caches => self.basculer_cache(),
                 Onglet::Dev => self.basculer_dev(),
                 Onglet::Docker => self.message = Some(self.docker.basculer()),
+                Onglet::Applis => self.basculer_applis(),
                 _ => self.basculer_panier(),
             },
             Cible::Action(
@@ -2564,6 +2777,27 @@ impl App {
         // La conversion ne peut pas échouer : `nouveau` est entre 0 et un u16.
         self.defilement = u16::try_from(nouveau).unwrap_or(self.defilement_max);
     }
+}
+
+/// Un fichier ou dossier d'une appli (son dossier, une trace) prêt à
+/// passer les vérifications du panier. L'identité est lue maintenant, sans
+/// suivre de lien (un lien part seul, jamais ce qu'il vise) ; elle sera
+/// revérifiée avant d'agir (S-4). `None` : il n'existe plus.
+fn candidat_appli(chemin: &std::path::Path, taille: u64) -> Option<Candidat> {
+    use std::os::unix::fs::MetadataExt;
+    let infos = std::fs::symlink_metadata(chemin).ok()?;
+    Some(Candidat {
+        chemin: chemin.to_path_buf(),
+        identite: Some(crate::panier::Identite {
+            peripherique: infos.dev(),
+            inode: infos.ino(),
+        }),
+        taille,
+        est_dossier: infos.is_dir(),
+        id_dossier: None,
+        est_partition: false,
+        est_petits_fichiers: false,
+    })
 }
 
 #[cfg(test)]

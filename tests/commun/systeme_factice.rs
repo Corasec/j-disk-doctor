@@ -119,6 +119,10 @@ Package: ancien\nStatus: deinstall ok config-files\nVersion: 1\nInstalled-Size: 
         &h.join(".config/Google/AndroidStudio2024.2/options.xml"),
         &[1; 3000],
     );
+    ecrire(
+        &h.join(".cache/Google/AndroidStudio2024.2/index"),
+        &[1; 2000],
+    );
     ecrire(&h.join(".config/GIMP/gimprc"), b"x");
     ecrire(&h.join(".cache/gimp/vignettes"), b"x");
     ecrire(&h.join("snap/discord/321/donnees"), b"x");
@@ -131,7 +135,7 @@ Package: ancien\nStatus: deinstall ok config-files\nVersion: 1\nInstalled-Size: 
     ecrire(
         &steam.join("steamapps/libraryfolders.vdf"),
         format!(
-            "\"libraryfolders\"\n{{\n\t\"0\" {{ \"path\" \"{}\" }}\n\t\"1\" {{ \"path\" \"{}\" }}\n}}\n",
+            "\"libraryfolders\"\n{{\n\t\"0\" {{ \"path\" \"{}\" }}\n\t\"1\" {{ \"path\" \"{}\" }}\n\t\"2\" {{ \"path\" \"/disque-debranche/SteamLibrary\" \"apps\" {{ \"55\" \"1000\" }} }}\n}}\n",
             steam.display(),
             bib2.display()
         )
@@ -153,6 +157,21 @@ Package: ancien\nStatus: deinstall ok config-files\nVersion: 1\nInstalled-Size: 
         &steam.join("userdata/123/config/localconfig.vdf"),
         b"\"UserLocalConfigStore\" { \"Software\" { \"Valve\" { \"Steam\" { \"apps\" { \"10\" { \"LastPlayed\" \"1765000000\" } } } } } }",
     );
+
+    // Restes Steam : le jeu 99 désinstallé (préfixe Proton et shaders), le
+    // 77 (shaders seuls). Pas des restes : le préfixe du jeu 10 installé,
+    // celui du 55 (bibliothèque sur un disque débranché), un raccourci
+    // « jeu hors Steam » (numéro ≥ 2³¹), un nom qui n'est pas un numéro.
+    ecrire(
+        &steam.join("steamapps/compatdata/99/pfx/drive_c/sauvegarde"),
+        &[1; 2000],
+    );
+    ecrire(&steam.join("steamapps/shadercache/99/cache"), &[1; 1000]);
+    ecrire(&steam.join("steamapps/shadercache/77/cache"), &[1; 1000]);
+    ecrire(&steam.join("steamapps/compatdata/10/pfx/x"), b"x");
+    ecrire(&steam.join("steamapps/compatdata/55/pfx/x"), b"x");
+    ecrire(&steam.join("steamapps/compatdata/3000000000/pfx/x"), b"x");
+    ecrire(&steam.join("steamapps/compatdata/abc/x"), b"x");
 
     // Minecraft avec des mondes, un préfixe Wine.
     ecrire(&h.join(".minecraft/saves/monde/level.dat"), b"x");

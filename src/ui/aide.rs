@@ -133,9 +133,21 @@ const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
         &[
             (
                 "9",
-                "applications installées : paquets, jeux, installations à la main (lecture seule)",
+                "applications installées : paquets, jeux, installations à la main",
             ),
             ("Tab", "sous-onglet suivant : Paquets, Jeux, À la main"),
+            (
+                "→",
+                "déplier l'appli sur ses traces (configuration, cache, données)",
+            ),
+            (
+                "Espace",
+                "trace : au panier ; appli à la main : dossier, lanceur et caches ● au panier (le reste se coche à part)",
+            ),
+            (
+                "x",
+                "désinstaller : commande officielle (confirmée, sudo dans le terminal), ou Steam, qui demande confirmation",
+            ),
             (
                 "t",
                 "Paquets : tous ceux installés à la demande, ou seulement ceux du menu",
