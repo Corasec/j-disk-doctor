@@ -995,7 +995,7 @@ impl App {
 
     /// Espace dans l'onglet Applications (D-35). Sur une trace : elle entre
     /// au panier ou en sort. Sur une appli qui s'enlève par la corbeille :
-    /// son dossier et ses caches ● entrent au panier (ou en sortent tous),
+    /// son dossier, son lanceur et ses caches ● entrent au panier (ou en sortent tous),
     /// et elle se déplie pour montrer ses traces ▲, à cocher une à une.
     /// Sur une appli qui a son gestionnaire : le message dit quoi faire.
     pub fn basculer_applis(&mut self) {
@@ -1087,7 +1087,7 @@ impl App {
         let a_cocher = appli
             .traces
             .iter()
-            .filter(|t| t.risque != crate::risque::Risque::Regenerable)
+            .filter(|t| !crate::applis::part_d_office(t))
             .count();
         let mut texte = format!(
             "« {nom} » : {ajoutes} élément(s) au panier ({}).",
@@ -1152,7 +1152,7 @@ impl App {
                     format!("« {nom} » : rien à lancer d'ici ; {texte}.")
                 }
                 Ok(crate::applis::Desinstallation::Panier) => format!(
-                    "« {nom} » s'enlève par le panier : Espace (dossier et caches) ; → pour \
+                    "« {nom} » s'enlève par le panier : Espace (dossier, lanceur et caches) ; → pour \
                      choisir ses autres traces."
                 ),
                 Err(raison) => format!("« {nom} » : {raison}."),

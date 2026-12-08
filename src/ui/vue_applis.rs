@@ -427,7 +427,7 @@ fn fiche(app: &App, appli: &Appli) -> Vec<Line<'static>> {
         }
         Methode::Lanceur(_) => None,
         Methode::Corbeille => Some(
-            "Espace : le dossier et ses caches ● au panier ; les autres traces se cochent une à une (→).",
+            "Espace : le dossier, son lanceur et ses caches ● au panier ; les autres traces se cochent une à une (→).",
         ),
     };
     if let Some(c) = consigne {

@@ -142,7 +142,7 @@ const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
             ),
             (
                 "Espace",
-                "trace : au panier ; appli à la main : dossier et caches ● au panier (le reste se coche à part)",
+                "trace : au panier ; appli à la main : dossier, lanceur et caches ● au panier (le reste se coche à part)",
             ),
             (
                 "x",

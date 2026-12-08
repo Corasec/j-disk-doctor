@@ -337,10 +337,21 @@ pub fn desinstallation(
     }
 }
 
+/// La nature d'une trace « lanceur du menu » (fichier `.desktop` de
+/// l'utilisateur qui lance l'appli).
+pub const NATURE_LANCEUR: &str = "lanceur du menu";
+
+/// Une trace part-elle d'office avec le dossier de l'appli (D-35) ? Oui
+/// pour un cache ● et pour le lanceur du menu (inutile sans l'appli) ;
+/// jamais pour la configuration ni les données ▲.
+pub fn part_d_office(trace: &Trace) -> bool {
+    trace.risque == Risque::Regenerable || trace.nature == NATURE_LANCEUR
+}
+
 /// Ce qui part au panier quand on choisit une appli qui s'enlève par la
-/// corbeille (D-35) : son dossier, et ses traces qui se régénèrent
-/// (caches ●). Configuration et données (▲) ne partent jamais d'office :
-/// elles se cochent une à une. Vide pour une appli qui a son gestionnaire.
+/// corbeille (D-35) : son dossier, son lanceur du menu et ses caches ●.
+/// Configuration et données (▲) ne partent jamais d'office : elles se
+/// cochent une à une. Vide pour une appli qui a son gestionnaire.
 pub fn d_office(appli: &Appli) -> Vec<Trace> {
     if !appli.origine.par_corbeille() {
         return Vec::new();
@@ -368,13 +379,7 @@ pub fn d_office(appli: &Appli) -> Vec<Trace> {
             },
         });
     }
-    pieces.extend(
-        appli
-            .traces
-            .iter()
-            .filter(|t| t.risque == Risque::Regenerable)
-            .cloned(),
-    );
+    pieces.extend(appli.traces.iter().filter(|t| part_d_office(t)).cloned());
     pieces
 }
 

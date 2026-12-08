@@ -328,7 +328,7 @@ fn les_restes_des_jeux_steam_desinstalles_sont_reconnus() {
 }
 
 #[test]
-fn d_office_le_dossier_et_les_caches_jamais_la_configuration() {
+fn d_office_le_dossier_le_lanceur_et_les_caches_jamais_la_configuration() {
     // Préparer
     let (_s, inv) = inventaire();
     let studio = trouver(&inv.manuelles, "android-studio");
@@ -341,16 +341,29 @@ fn d_office_le_dossier_et_les_caches_jamais_la_configuration() {
     // Agir
     let pieces = applis::d_office(studio);
 
-    // Vérifier : le dossier ▲, puis le cache ● ; pas la configuration.
-    assert_eq!(pieces.len(), 2, "{pieces:?}");
+    // Vérifier : le dossier ▲ d'abord, puis son lanceur du menu et le
+    // cache ● ; pas la configuration.
+    let chemins: Vec<String> = pieces
+        .iter()
+        .map(|p| p.chemin.display().to_string())
+        .collect();
+    assert_eq!(pieces.len(), 3, "{chemins:?}");
     assert!(pieces[0].chemin.ends_with("opt/android-studio"));
     assert_eq!(pieces[0].risque, Risque::AVerifier);
     assert!(
-        pieces[1]
-            .chemin
-            .ends_with(".cache/Google/AndroidStudio2024.2")
+        chemins
+            .iter()
+            .any(|c| c.ends_with("applications/studio.desktop"))
     );
-    assert_eq!(pieces[1].risque, Risque::Regenerable);
+    assert!(
+        chemins
+            .iter()
+            .any(|c| c.ends_with(".cache/Google/AndroidStudio2024.2"))
+    );
+    assert!(
+        !chemins.iter().any(|c| c.contains(".config")),
+        "{chemins:?}"
+    );
     // Un reste fait des seuls shaders se régénère ; un préfixe Proton non.
     assert_eq!(
         applis::d_office(trouver(&inv.jeux, "77"))[0].risque,

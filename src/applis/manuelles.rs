@@ -268,7 +268,7 @@ pub fn lire(sources: &Sources, lanceurs: &[Lanceur], bases: &Bases) -> Vec<Appli
                         taille: taille(&fichier),
                         chemin: fichier,
                         risque: Risque::AVerifier,
-                        nature: "lanceur du menu",
+                        nature: super::NATURE_LANCEUR,
                     });
                 }
             }

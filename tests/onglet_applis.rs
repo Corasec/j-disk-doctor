@@ -232,7 +232,7 @@ fn la_fleche_deplie_les_traces_et_espace_en_coche_une() {
 }
 
 #[test]
-fn espace_sur_une_appli_a_la_main_prend_le_dossier_et_les_caches_pas_la_configuration() {
+fn espace_sur_une_appli_a_la_main_prend_dossier_lanceur_et_caches_pas_la_configuration() {
     // Préparer
     let (mut app, s) = banc();
     app.applis.sous_onglet = SousOngletApplis::Manuelles;
@@ -245,17 +245,22 @@ fn espace_sur_une_appli_a_la_main_prend_le_dossier_et_les_caches_pas_la_configur
     let apres_ajout = panier(&app, &s);
     touche(&mut app, KeyCode::Char(' '));
 
-    // Vérifier : le dossier et le cache ●, la configuration ▲ reste à cocher.
+    // Vérifier : le dossier, son lanceur et le cache ● ; la configuration
+    // ▲ reste à cocher.
     assert_eq!(
         apres_ajout,
-        ["opt/android-studio", "~/.cache/Google/AndroidStudio2024.2"]
+        [
+            "opt/android-studio",
+            "~/.cache/Google/AndroidStudio2024.2",
+            "~/.local/share/applications/studio.desktop"
+        ]
     );
     assert!(texte.contains("[x] ▾ Android Studio"), "{texte}");
     assert!(
         texte.contains("[ ] ▲ ~/.config/Google/AndroidStudio2024.2"),
         "{texte}"
     );
-    assert!(message.contains("2 trace(s) de configuration"), "{message}");
+    assert!(message.contains("1 trace(s) de configuration"), "{message}");
     // Une seconde fois : tout ressort.
     assert!(app.panier.is_empty());
 }
