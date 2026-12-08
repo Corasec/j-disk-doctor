@@ -270,6 +270,18 @@ pub fn analyser(texte: &str, source: &str, env: &Environnement) -> Result<Vec<Re
         if ecrite.commande.iter().any(|argument| argument.is_empty()) {
             return Err(erreur("argument vide dans la commande".into()));
         }
+        // S-11 : une séquence d'échappement pourrait masquer une partie de la
+        // commande affichée.
+        if let Some(c) = ecrite
+            .commande
+            .iter()
+            .find_map(|a| crate::commande::caractere_interdit(a))
+        {
+            return Err(erreur(format!(
+                "caractère de contrôle U+{:04X} dans la commande",
+                u32::from(c)
+            )));
+        }
 
         let motifs = ecrite
             .chemins
@@ -445,6 +457,23 @@ c_est_quoi = "Bibliothèques téléchargées par Gradle."
         let texte = UNE_REGLE.to_string()
             + "methode = \"commande\"\ncommande = \"npm cache clean; rm -rf ~\"\n";
         assert!(analyser(&texte, "test.toml", &env()).is_err());
+    }
+
+    #[test]
+    fn une_commande_avec_un_caractere_de_controle_est_refusee() {
+        // Préparer : une séquence d'échappement qui effacerait la ligne
+        // affichée (`\u001b` en TOML = caractère ÉCHAP).
+        let texte = UNE_REGLE.to_string()
+            + "methode = \"commande\"\ncommande = [\"rm\", \"-rf\", \"~\\u001b[2K\"]\n";
+
+        // Agir
+        let message = erreur(&texte);
+
+        // Vérifier
+        assert!(
+            message.contains("caractère de contrôle U+001B"),
+            "{message}"
+        );
     }
 
     #[test]

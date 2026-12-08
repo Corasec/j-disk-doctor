@@ -720,7 +720,11 @@ pub(super) fn lignes_regle(
     }
     if r.risque != Risque::Protege {
         let methode = match r.methode {
-            Methode::Commande => format!("{} : {}", r.methode.libelle(), r.commande.join(" ")),
+            Methode::Commande => format!(
+                "{} : {}",
+                r.methode.libelle(),
+                crate::commande::texte_shell(&r.commande)
+            ),
             autre => autre.libelle().to_string(),
         };
         lignes.push(paragraphe("Méthode", &methode));

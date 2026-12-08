@@ -134,7 +134,7 @@ pub fn refus_immediat(c: &Contexte) -> Option<Refus> {
         match regle.methode {
             Methode::Commande => {
                 return Some(Refus::CommandeOfficielle {
-                    commande: regle.commande.join(" "),
+                    commande: crate::commande::texte_shell(&regle.commande),
                 });
             }
             Methode::Desinstaller => return Some(Refus::ADesinstaller),
