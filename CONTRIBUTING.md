@@ -142,6 +142,11 @@ cargo test                      # tests
 
 Les tests doivent être **clairs** : on doit comprendre ce qui est vérifié rien qu'en lisant leur nom.
 
+**Jamais de données personnelles** dans les tests, la doc ou les maquettes : pas de vrais chemins de
+sa machine (`/home/<compte>/…`, noms de ses dossiers et fichiers), pas de noms de ses projets ni de ses
+logiciels installés. Uniquement des exemples inventés (utilisateur `ana`, `~/Documents/projet-a/…`).
+Les tests travaillent dans des dossiers jetables (`tempfile`) et ne lisent rien de la vraie machine.
+
 - **Nom = comportement attendu**, en français, en `snake_case` : `un_fichier_modifie_depuis_le_scan_est_ignore`, et non `test_check_2`.
 - **Structure préparer / agir / vérifier**, avec ces trois blocs visibles (séparés par une ligne vide ou un commentaire).
 - **Un comportement par test**. Des messages d'échec explicites (`assert!(cond, "pourquoi")`).

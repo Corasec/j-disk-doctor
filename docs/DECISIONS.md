@@ -8,7 +8,7 @@ Format : chaque décision a un statut **🟡 ouverte** ou **✅ prise**, les opt
 |---|---|---|
 | D-01 | Nom du projet : **J Disk Doctor** (`j-disk-doctor`) | 2026-12-04 |
 | D-02 | Périmètre du scan : **tout le disque**, pas seulement le dossier personnel | 2026-12-04 |
-| D-03 | L'outil gère Docker **lui-même**, comme si `~/nettoyage-docker.sh` n'existait pas | 2026-12-04 |
+| D-03 | L'outil gère Docker **lui-même**, sans compter sur un script de nettoyage personnel de l'utilisateur | 2026-12-04 |
 | D-04 | Suppression : **panier + corbeille par défaut** ; jamais de suppression directe | 2026-12-04 |
 | D-05 | Le module Snapshot & Migration est **reporté** après les modules de nettoyage | 2026-12-04 |
 | D-10 | Stack : **Rust + Ratatui**, interface terminal (TUI) pilotable à la souris (voir détail) | 2026-12-07 |
