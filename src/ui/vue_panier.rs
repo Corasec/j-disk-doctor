@@ -124,7 +124,7 @@ pub fn dessiner_fenetre(frame: &mut Frame, ecran: Rect, app: &App, zones: &mut Z
         Some(Fenetre::Reglages { selection }) => {
             if let Some(interieur) = cadre(
                 frame,
-                centrer_fixe(ecran, 80, super::reglages::HAUTEUR + 2),
+                centrer_fixe(ecran, 80, super::reglages::hauteur(app) + 2),
                 " Réglages ",
             ) {
                 super::reglages::dessiner(frame, interieur, app, *selection, zones);

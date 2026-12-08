@@ -122,6 +122,22 @@ pub fn rediger(
         }
     }
 
+    // Dossiers exclus par l'utilisateur (E1-9).
+    let exclus: Vec<_> = rapports.iter().flat_map(|r| &r.exclus).collect();
+    if !exclus.is_empty() {
+        let _ = writeln!(
+            s,
+            "Dossiers exclus (Réglages) : {}, non parcourus",
+            nombre(exclus.len() as u64)
+        );
+        for chemin in exclus.iter().take(5) {
+            let _ = writeln!(s, "  {}", chemin.display());
+        }
+        if exclus.len() > 5 {
+            let _ = writeln!(s, "  …");
+        }
+    }
+
     s
 }
 
@@ -223,6 +239,7 @@ mod tests {
             racine,
             illisibles: vec![],
             montages_croises: vec![],
+            exclus: vec![],
             interrompu: false,
         }
     }
@@ -266,6 +283,23 @@ mod tests {
             liste,
             vec![(PathBuf::from("/r/Downloads/ubuntu.iso"), 5_000_000)]
         );
+    }
+
+    #[test]
+    fn le_resume_compte_les_dossiers_exclus() {
+        // Préparer
+        let mut r = rapport(Dossier::default());
+        r.exclus = vec![PathBuf::from("/r/a"), PathBuf::from("/r/b")];
+
+        // Agir
+        let texte = rediger(&[r], None, Duration::from_secs(1), false);
+
+        // Vérifier
+        assert!(
+            texte.contains("Dossiers exclus (Réglages) : 2, non parcourus"),
+            "{texte}"
+        );
+        assert!(texte.contains("  /r/a\n"), "{texte}");
     }
 
     #[test]

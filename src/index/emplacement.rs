@@ -97,6 +97,25 @@ pub fn destination_utilisateur() -> anyhow::Result<Destination> {
 /// d'origine. Son `XDG_DATA_HOME` n'est pas connu sous root : on utilise
 /// l'emplacement par défaut de son dossier personnel.
 pub fn destination_privilegiee() -> anyhow::Result<Destination> {
+    let (utilisateur, gid) = compte_d_origine()?;
+    Ok(Destination {
+        dossier: dossier_donnees(None, &utilisateur.dir),
+        proprietaire: Some(Proprietaire {
+            uid: utilisateur.uid.as_raw(),
+            gid: gid.as_raw(),
+        }),
+    })
+}
+
+/// Le dossier personnel de l'utilisateur qui a lancé `sudo`, `doas` ou
+/// `pkexec` (pour lire ses préférences, E1-9).
+pub fn dossier_personnel_d_origine() -> anyhow::Result<PathBuf> {
+    Ok(compte_d_origine()?.0.dir)
+}
+
+/// Le compte de l'utilisateur d'origine, et le groupe à qui rendre les
+/// fichiers créés.
+fn compte_d_origine() -> anyhow::Result<(User, Gid)> {
     let origine = origine(|cle| std::env::var(cle).ok()).context(
         "utilisateur d'origine introuvable : lancez le scan privilégié avec sudo, doas ou pkexec",
     )?;
@@ -117,14 +136,7 @@ pub fn destination_privilegiee() -> anyhow::Result<Destination> {
         Origine::Identifiants { gid: Some(gid), .. } => Gid::from_raw(gid),
         _ => utilisateur.gid,
     };
-
-    Ok(Destination {
-        dossier: dossier_donnees(None, &utilisateur.dir),
-        proprietaire: Some(Proprietaire {
-            uid: utilisateur.uid.as_raw(),
-            gid: gid.as_raw(),
-        }),
-    })
+    Ok((utilisateur, gid))
 }
 
 /// Droits d'un dossier privé : lecture, écriture et accès pour le seul propriétaire.

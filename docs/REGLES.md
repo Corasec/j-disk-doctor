@@ -62,6 +62,8 @@ Un chemin doit commencer par :
 
 Une règle couvre son chemin et tout ce qu'il contient. Le contenu affiche le risque **hérité**, atténué.
 
+Les **exclusions des scans** (fenêtre Réglages, `[scan] exclusions` dans `preferences.toml`) s'écrivent de la même façon. Ne pas confondre : une règle `protege` laisse le dossier **parcouru et compté**, mais jamais proposé ; une exclusion le laisse **jamais parcouru** (rien de son contenu n'entre dans l'index). Voir D-38.
+
 ## Quand plusieurs règles s'appliquent
 
 1. Une règle `protege` l'emporte toujours.

@@ -50,6 +50,11 @@ const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
                 "O",
                 "montrer dans son dossier, dans le gestionnaire de fichiers",
             ),
+            (
+                "e",
+                "exclure le dossier des prochains scans, ou ne plus l'exclure (aussi : Treemap) ; \
+                 un dossier exclu n'est jamais parcouru : « ⊘ exclu », sans taille",
+            ),
         ],
     ),
     (

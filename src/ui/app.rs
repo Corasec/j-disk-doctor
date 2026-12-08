@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
-use super::explorateur::Explorateur;
+use super::explorateur::{Explorateur, Ligne};
 use super::gros_fichiers::GrosFichiers;
 use super::onglet::Onglet;
 use super::onglet_applis::{LectureApplis, LigneApplis, OngletApplis, SousOngletApplis};
@@ -133,6 +133,11 @@ pub struct App {
     pub depassement: usize,
     /// Le défilement horizontal est-il permis (réglage, E9-9) ?
     pub defilement_horizontal: bool,
+    /// Les dossiers exclus des scans (E1-9), tels qu'écrits dans les
+    /// préférences.
+    pub exclusions: Vec<String>,
+    /// Les mêmes, résolues (`~` remplacé…), pour savoir si un dossier est exclu.
+    pub exclusions_resolues: crate::scan::exclusions::Exclusions,
     /// Le fichier de préférences (E9-9) ; `None` : rien n'est enregistré
     /// (tests qui ne le demandent pas).
     pub preferences: Option<prefs::Fichier>,
@@ -285,6 +290,8 @@ impl Default for App {
             decalage: 0,
             decalage_vue: 0,
             defilement_horizontal: true,
+            exclusions: Vec::new(),
+            exclusions_resolues: Default::default(),
             preferences: None,
             preferences_vues: prefs::Preferences::default(),
             erreur_preferences: None,
@@ -302,7 +309,11 @@ impl App {
     pub fn nouvelle() -> anyhow::Result<Self> {
         let config = Config {
             destination: crate::index::emplacement::destination_utilisateur()?,
-            racine_scan: None,
+            // Pour les essais de bout en bout (CONTRIBUTING.md) : ne scanner
+            // que ce dossier. Ne peut que réduire ce qui est lu.
+            racine_scan: std::env::var_os("JDD_RACINE_SCAN")
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from),
         };
         let mut app = Self::avec_config(config);
         app.palette = Palette::detecter();
@@ -797,10 +808,28 @@ impl App {
             self.message = Some("Scan indisponible.".into());
             return;
         };
+        let env = self.environnement.clone().or_else(Environnement::actuel);
+        let exclusions = env
+            .map(|env| crate::scan::exclusions::Exclusions::depuis(&self.exclusions, &env))
+            .unwrap_or_default();
+        let refus = exclusions.refusees.clone();
         match crate::scan::planifier(config.racine_scan.as_deref()) {
             Ok(plan) => {
+                let plan = plan.avec_exclusions(exclusions);
+                let exclues = plan.racines_exclues.len();
                 self.scan = Some(TacheScan::demarrer(plan, Some(config.destination.clone())));
-                self.message = None;
+                self.message = match (refus.first(), exclues) {
+                    (Some(premier), _) => Some(format!(
+                        "Préférences : {premier}{}",
+                        if refus.len() > 1 {
+                            format!(" (+{} autres)", refus.len() - 1)
+                        } else {
+                            String::new()
+                        }
+                    )),
+                    (None, 0) => None,
+                    (None, n) => Some(format!("{n} partition(s) exclue(s) par les Réglages.")),
+                };
             }
             Err(erreur) => self.message = Some(format!("Scan impossible : {erreur:#}")),
         }
@@ -826,10 +855,15 @@ impl App {
                 "Scan annulé : l'index précédent est conservé.".to_string()
             }
             Ok(bilan) => format!(
-                "Scan terminé en {} : {} fichiers, {} sur disque.",
+                "Scan terminé en {} : {} fichiers, {} sur disque.{}",
                 format::duree(bilan.duree),
                 format::nombre(bilan.total.fichiers),
-                format::taille(bilan.total.taille_disque)
+                format::taille(bilan.total.taille_disque),
+                match bilan.exclus {
+                    0 => String::new(),
+                    1 => " 1 dossier exclu (Réglages).".to_string(),
+                    n => format!(" {n} dossiers exclus (Réglages)."),
+                }
             ),
             Err(erreur) => format!("Échec du scan : {erreur:#}"),
         });
@@ -944,6 +978,7 @@ impl App {
             KeyCode::Char(' ') => self.basculer_panier(),
             KeyCode::Char('x') => self.demander_commande(),
             KeyCode::Char('t') => self.bande_treemap = !self.bande_treemap,
+            KeyCode::Char('e') => self.basculer_exclusion(),
             KeyCode::Char('o') => self.ouvrir_element(crate::ouvrir::Mode::Ouvrir),
             KeyCode::Char('O') => self.ouvrir_element(crate::ouvrir::Mode::MontrerDansLeDossier),
             _ => return false,
@@ -961,6 +996,7 @@ impl App {
             KeyCode::Enter => self.explorateur.ouvrir_selection(),
             KeyCode::Backspace => self.explorateur.remonter(),
             KeyCode::Char('c') => self.couleur_treemap = self.couleur_treemap.suivante(),
+            KeyCode::Char('e') => self.basculer_exclusion(),
             KeyCode::Char('d') => self.explorateur.basculer_details(),
             KeyCode::Char(' ') => self.basculer_panier(),
             KeyCode::Char('x') => self.demander_commande(),
@@ -1570,14 +1606,30 @@ impl App {
             },
             Some(Fenetre::Reglages { selection }) => match code {
                 KeyCode::Down => {
-                    *selection = (*selection + 1).min(Reglage::TOUS.len() - 1);
+                    *selection =
+                        (*selection + 1).min((Reglage::TOUS.len() + self.exclusions.len()) - 1);
                 }
                 KeyCode::Up => *selection = selection.saturating_sub(1),
                 KeyCode::Home => *selection = 0,
-                KeyCode::End => *selection = Reglage::TOUS.len() - 1,
+                KeyCode::End => *selection = (Reglage::TOUS.len() + self.exclusions.len()) - 1,
                 KeyCode::Enter | KeyCode::Char(' ') | KeyCode::Right => {
-                    let reglage = Reglage::TOUS[*selection];
-                    self.changer_reglage(reglage);
+                    match Reglage::TOUS.get(*selection).copied() {
+                        Some(reglage) => self.changer_reglage(reglage),
+                        None => {
+                            self.message =
+                                Some("Suppr (ou clic sur ✕) pour retirer cette exclusion.".into());
+                        }
+                    }
+                }
+                KeyCode::Delete | KeyCode::Backspace => {
+                    if let Some(j) = selection.checked_sub(Reglage::TOUS.len()) {
+                        let derniere =
+                            *selection + 1 >= (Reglage::TOUS.len() + self.exclusions.len());
+                        if derniere {
+                            *selection = selection.saturating_sub(1);
+                        }
+                        self.retirer_exclusion(j);
+                    }
                 }
                 KeyCode::Esc | KeyCode::Char(',' | 'q') => self.fenetre = None,
                 _ => {}
@@ -1645,6 +1697,13 @@ impl App {
         let Some(ligne) = ex.ligne_selectionnee() else {
             return;
         };
+        if ligne.est_exclu() {
+            self.message = Some(
+                "Dossier exclu des scans : son contenu est inconnu, il ne peut pas aller au panier."
+                    .into(),
+            );
+            return;
+        }
         let Some(candidat) = ex.candidat(ligne) else {
             return;
         };
@@ -1911,6 +1970,7 @@ impl App {
             gros_tri: self.gros.tri,
             docker_tags_gardes: self.docker.garder,
             docker_retention_jours: self.docker.jours_cache,
+            exclusions: self.exclusions.clone(),
         }
     }
 
@@ -1925,6 +1985,85 @@ impl App {
         self.gros.filtrer();
         self.docker.garder = p.docker_tags_gardes;
         self.docker.jours_cache = p.docker_retention_jours;
+        self.regler_exclusions(p.exclusions.clone());
+    }
+
+    /// Remplace la liste des exclusions, et sa version résolue.
+    pub fn regler_exclusions(&mut self, liste: Vec<String>) {
+        let env = self.environnement.clone().or_else(Environnement::actuel);
+        self.exclusions_resolues = env
+            .map(|env| crate::scan::exclusions::Exclusions::depuis(&liste, &env))
+            .unwrap_or_default();
+        self.exclusions = liste;
+    }
+
+    /// `e` dans l'Explorateur ou la Treemap : le dossier choisi est exclu des
+    /// prochains scans, ou ne l'est plus. L'index actuel ne change pas : le
+    /// contenu disparaît (ou revient) au prochain scan.
+    pub fn basculer_exclusion(&mut self) {
+        let Some(ligne) = self.explorateur.ligne_selectionnee() else {
+            return;
+        };
+        if !matches!(ligne, Ligne::Dossier(_) | Ligne::Partition { .. }) {
+            self.message = Some("Seul un dossier peut être exclu des scans.".into());
+            return;
+        }
+        let Some(chemin) = self.explorateur.chemin_de(ligne) else {
+            return;
+        };
+        let Some(env) = self.environnement.clone().or_else(Environnement::actuel) else {
+            return;
+        };
+        // Une exclusion déjà écrite qui désigne ce dossier (sans `*`).
+        let seule = |texte: &String| {
+            crate::scan::exclusions::Exclusions::depuis(std::slice::from_ref(texte), &env)
+                .exclut(&chemin)
+        };
+        if let Some(i) = self
+            .exclusions
+            .iter()
+            .position(|t| !t.contains('*') && seule(t))
+        {
+            let mut liste = self.exclusions.clone();
+            let texte = liste.remove(i);
+            self.regler_exclusions(liste);
+            self.message = Some(format!(
+                "{texte} n'est plus exclu : il sera parcouru au prochain scan (r)."
+            ));
+            return;
+        }
+        if let Some(motif) = self.exclusions.iter().find(|t| seule(t)) {
+            self.message = Some(format!(
+                "Exclu par le motif « {motif} » : à retirer dans les Réglages (touche « , »)."
+            ));
+            return;
+        }
+        if chemin == Path::new("/") || chemin == env.home {
+            self.message = Some(
+                "Ni la racine ni le dossier personnel entier ne peuvent être exclus : \
+                 le scan serait vide."
+                    .into(),
+            );
+            return;
+        }
+        let texte = match chemin.strip_prefix(&env.home) {
+            Ok(reste) => reste.to_str().map(|r| format!("~/{r}")),
+            Err(_) => chemin.to_str().map(str::to_string),
+        };
+        let Some(texte) = texte else {
+            self.message = Some(
+                "Ce nom contient des caractères non représentables : à écrire à la main \
+                 dans le fichier de préférences."
+                    .into(),
+            );
+            return;
+        };
+        let mut liste = self.exclusions.clone();
+        liste.push(texte.clone());
+        self.regler_exclusions(liste);
+        self.message = Some(format!(
+            "{texte} sera exclu des prochains scans (r : scanner maintenant, e : annuler)."
+        ));
     }
 
     /// Enregistre les préférences si un réglage a changé depuis la dernière
@@ -1935,7 +2074,7 @@ impl App {
         if actuelles == self.preferences_vues {
             return;
         }
-        self.preferences_vues = actuelles;
+        self.preferences_vues = actuelles.clone();
         let Some(fichier) = &mut self.preferences else {
             return;
         };
@@ -2926,7 +3065,9 @@ impl App {
             Some(Fenetre::Perdus { .. }) => matches!(cible, Cible::Action(Action::FermerPerdus)),
             Some(Fenetre::Reglages { .. }) => matches!(
                 cible,
-                Cible::LigneReglage(_) | Cible::Action(Action::FermerReglages)
+                Cible::LigneReglage(_)
+                    | Cible::RetirerExclusion(_)
+                    | Cible::Action(Action::FermerReglages)
             ),
         };
         if !autorisee {
@@ -2972,10 +3113,18 @@ impl App {
             Cible::Action(Action::FermerReglages) => self.fenetre = None,
             // Un clic sur un réglage le choisit et passe à la valeur suivante.
             Cible::LigneReglage(i) => {
+                self.fenetre = Some(Fenetre::Reglages { selection: i });
                 if let Some(reglage) = Reglage::TOUS.get(i).copied() {
-                    self.fenetre = Some(Fenetre::Reglages { selection: i });
                     self.changer_reglage(reglage);
                 }
+            }
+            Cible::RetirerExclusion(j) => {
+                // La sélection reste dans la liste raccourcie.
+                let dernier = (Reglage::TOUS.len() + self.exclusions.len()).saturating_sub(2);
+                if let Some(Fenetre::Reglages { selection }) = &mut self.fenetre {
+                    *selection = (*selection).min(dernier);
+                }
+                self.retirer_exclusion(j);
             }
             Cible::Action(Action::Quitter) => self.doit_quitter = true,
             Cible::Action(Action::DefilerGauche) => self.defiler_horizontalement(false),

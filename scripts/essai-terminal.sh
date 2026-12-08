@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Essai de bout en bout de jdd dans un vrai terminal (tmux), sur un dossier
+# personnel factice (voir CONTRIBUTING.md § Essai dans un vrai terminal).
+#
+# - Environnement vide (`env -i`) : HOME et les dossiers XDG pointent vers un
+#   dossier jetable ; rien de la vraie machine n'est lu en dehors du binaire,
+#   rien n'est écrit ailleurs.
+# - JDD_RACINE_SCAN : l'interface ne scanne que le dossier factice.
+# - Aucune exécution du panier ; onglets Docker et Applis jamais ouverts
+#   (ils interrogent la vraie machine).
+# - Le dossier d'essai et la session tmux sont supprimés quoi qu'il arrive.
+#
+# Usage : scripts/essai-terminal.sh [chemin/vers/jdd]
+#         (par défaut target/release/jdd ; `cargo build --release` avant)
+#
+# Chaque scénario capture l'écran à chaque étape et vérifie un texte attendu.
+# Ajouter les scénarios des nouvelles fonctions à la suite.
+set -euo pipefail
+
+J="$(realpath "${1:-target/release/jdd}")"
+command -v tmux >/dev/null || { echo "tmux est nécessaire (CONTRIBUTING.md § Prérequis)"; exit 1; }
+[ -x "$J" ] || { echo "binaire introuvable : $J (cargo build --release)"; exit 1; }
+
+T="$(mktemp -d)"
+SESSION="jdd-essai-$$"
+nettoyer() { tmux kill-session -t "$SESSION" 2>/dev/null || true; rm -rf "$T"; }
+trap nettoyer EXIT
+
+ecran() { echo "----- $1"; tmux capture-pane -p -t "$SESSION"; }
+touches() { tmux send-keys -t "$SESSION" "$@"; sleep 0.6; }
+attendre() { # un texte doit apparaître à l'écran (10 s au plus)
+  for _ in $(seq 1 50); do
+    tmux capture-pane -p -t "$SESSION" | grep -qF "$1" && return 0
+    sleep 0.2
+  done
+  echo "!!! ÉCHEC : « $1 » n'est pas apparu"; ecran "état"; exit 1
+}
+
+# Un dossier personnel factice, avec des noms inventés.
+preparer() {
+  rm -rf "${T:?}"/*
+  mkdir -p "$T"/{home,config,donnees,cache,etat}
+  H="$T/home"
+  mkdir -p "$H/archives/2019" "$H/photos" "$H/VMs/debian/disques"
+  head -c 2097152 /dev/zero > "$H/archives/2019/sauvegarde.tar"
+  head -c 1048576 /dev/zero > "$H/VMs/debian/disques/disque.qcow2"
+  echo "plage" > "$H/photos/plage.jpg"
+}
+
+lancer_jdd() {
+  tmux new-session -d -s "$SESSION" -x 120 -y 30 \
+    env -i HOME="$H" PATH=/usr/bin:/bin TERM=xterm-256color COLORTERM=truecolor LANG=C.UTF-8 \
+    XDG_CONFIG_HOME="$T/config" XDG_DATA_HOME="$T/donnees" \
+    XDG_CACHE_HOME="$T/cache" XDG_STATE_HOME="$T/etat" \
+    JDD_RACINE_SCAN="$H" "$J"
+  attendre "aucun scan"
+}
+
+arreter_jdd() { touches q; sleep 0.5; tmux kill-session -t "$SESSION" 2>/dev/null || true; }
+
+# --- Scénario : exclusions des scans (E1-9) ------------------------------------
+preparer
+lancer_jdd
+touches r;                  attendre "Scan terminé";          ecran "exclusions 1. premier scan"
+touches e;                  attendre "sera exclu";            ecran "exclusions 2. e sur archives"
+touches ,;                  attendre "Exclusions des scans";  ecran "exclusions 3. fenêtre Réglages"
+touches Escape
+touches r;                  attendre "1 dossier exclu";       ecran "exclusions 4. second scan"
+touches End; touches Space; attendre "contenu est inconnu";   ecran "exclusions 5. Espace sur le dossier exclu"
+attendre "Taille inconnue"
+arreter_jdd
+grep -qF 'exclusions = ["~/archives"]' "$T/config/j-disk-doctor/preferences.toml" \
+  || { echo "!!! ÉCHEC : exclusion absente des préférences"; exit 1; }
+echo "----- exclusions : OK"
+
+echo "----- tous les scénarios sont passés"

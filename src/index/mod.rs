@@ -17,7 +17,7 @@ pub use lecture::{Index, Resume, SignatureDossier};
 
 /// Version du schéma. À augmenter à chaque changement de structure : un index
 /// d'une autre version est refusé, il suffit alors de relancer un scan.
-pub const VERSION_SCHEMA: i64 = 3;
+pub const VERSION_SCHEMA: i64 = 4;
 
 /// Structure de la base. Les tailles sont en octets, les dates en secondes
 /// depuis le 1er janvier 1970.
@@ -47,7 +47,9 @@ CREATE TABLE dossiers (
     inode                   INTEGER NOT NULL,
     -- Fichiers repères présents dans le dossier (version 3), un bit par
     -- repère de dev::reperes::REPERES.
-    reperes                 INTEGER NOT NULL
+    reperes                 INTEGER NOT NULL,
+    -- Exclu des scans par l'utilisateur (version 4, E1-9) : contenu non lu.
+    exclu                   INTEGER NOT NULL
 );
 
 -- Les fichiers dont la taille sur disque dépasse le seuil.

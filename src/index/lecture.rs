@@ -30,6 +30,8 @@ pub struct LigneDossier {
     pub inode: u64,
     /// Fichiers repères présents dans le dossier (`dev::reperes`).
     pub reperes: crate::dev::reperes::Reperes,
+    /// Exclu des scans (E1-9) : son contenu n'a pas été lu.
+    pub exclu: bool,
 }
 
 /// Un dossier candidat aux dossiers identiques (voir
@@ -69,9 +71,13 @@ pub struct Resume {
     pub illisibles: u64,
 }
 
+/// Nombre de colonnes de `COLONNES_DOSSIER` : une requête qui lit une
+/// colonne de plus après elles la trouve à cette position.
+const NB_COLONNES_DOSSIER: usize = 15;
+
 const COLONNES_DOSSIER: &str = "id, nom, fichiers, sous_dossiers, taille_apparente, taille_disque,
      petits_fichiers, petits_taille_apparente, petits_taille_disque, plus_recent, illisible,
-     peripherique, inode, reperes";
+     peripherique, inode, reperes, exclu";
 
 impl Index {
     /// Ouvre un index existant, en lecture seule.
@@ -222,11 +228,11 @@ impl Index {
                     d.plus_recent, d.peripherique, d.inode
              FROM dossiers d
              JOIN (SELECT fichiers, sous_dossiers, taille_apparente FROM dossiers
-                   WHERE taille_apparente >= ?1 AND fichiers > 0 AND illisible = 0
+                   WHERE taille_apparente >= ?1 AND fichiers > 0 AND illisible = 0 AND exclu = 0
                    GROUP BY fichiers, sous_dossiers, taille_apparente HAVING COUNT(*) > 1) s
                ON d.fichiers = s.fichiers AND d.sous_dossiers = s.sous_dossiers
                   AND d.taille_apparente = s.taille_apparente
-             WHERE d.illisible = 0 AND d.parent_id IS NOT NULL
+             WHERE d.illisible = 0 AND d.exclu = 0 AND d.parent_id IS NOT NULL
              ORDER BY d.taille_apparente DESC, d.fichiers, d.sous_dossiers",
         )?;
         let taille_min = i64::try_from(taille_min).unwrap_or(i64::MAX);
@@ -295,8 +301,8 @@ impl Index {
         // entier signé de SQLite est sans perte.
         let masque = i64::try_from(masque).unwrap_or(i64::MAX);
         let lignes = stmt.query_map(params![masque, b".git".as_slice()], |r| {
-            // 14 colonnes de dossier (0 à 13), puis la présence de `.git`.
-            Ok((ligne_dossier(r, 0)?, r.get(14)?))
+            // Les colonnes du dossier, puis la présence de `.git`.
+            Ok((ligne_dossier(r, 0)?, r.get(NB_COLONNES_DOSSIER)?))
         })?;
         Ok(lignes.collect::<Result<_, _>>()?)
     }
@@ -373,6 +379,7 @@ fn ligne_dossier(r: &Row, debut: usize) -> rusqlite::Result<LigneDossier> {
         peripherique: c(11)?,
         inode: c(12)?,
         reperes: crate::dev::reperes::Reperes(c(13)?),
+        exclu: r.get(debut + 14)?,
     })
 }
 
@@ -389,4 +396,14 @@ fn fichier(r: &Row, debut: usize) -> rusqlite::Result<Fichier> {
         liens: c(7)?,
         peripherique: c(8)?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn le_nombre_de_colonnes_de_dossier_suit_leur_liste() {
+        assert_eq!(COLONNES_DOSSIER.split(',').count(), NB_COLONNES_DOSSIER);
+    }
 }
