@@ -105,6 +105,8 @@ pub enum Action {
     ActualiserDocker,
     /// Durée de rétention suivante du cache de construction.
     RetentionCache,
+    /// Nombre suivant de tags gardés par dépôt (Docker, E6-2).
+    TagsGardes,
     /// Depuis le compte rendu : « Libérer l'espace maintenant… » (D-12).
     Liberer,
     ConfirmerLiberation,

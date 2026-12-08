@@ -136,6 +136,10 @@ const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
                 "sous-onglet suivant : Images, Conteneurs, Volumes, Build cache",
             ),
             (
+                "g",
+                "Images : nombre de tags gardés (★) par dépôt, 1, 2, 3 ou 5 (pour cette session)",
+            ),
+            (
                 "Espace",
                 "sélectionner une ligne proposée (un dépôt : toutes ses images proposées) ; hors panier",
             ),

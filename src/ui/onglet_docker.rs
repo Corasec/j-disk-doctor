@@ -53,6 +53,9 @@ pub enum LigneImage {
 }
 
 /// Les durées de rétention proposées pour le cache (`j` pour changer).
+/// Les nombres de tags gardés par dépôt que propose `g` (E6-2).
+pub const TAGS_GARDES: [usize; 4] = [1, 2, 3, 5];
+
 pub const RETENTIONS: [i64; 4] = [1, 7, 30, 90];
 
 #[derive(Debug)]
@@ -235,6 +238,26 @@ impl OngletDocker {
                 true
             }
             None => false,
+        }
+    }
+
+    /// Nombre suivant de tags gardés par dépôt (1, 2, 3, 5 ; E6-2). Les
+    /// statuts sont recalculés sur l'inventaire déjà lu, sans réinterroger
+    /// le moteur ; une image devenue gardée sort de la sélection.
+    pub fn tags_suivants(&mut self) {
+        let i = TAGS_GARDES
+            .iter()
+            .position(|n| *n == self.garder)
+            .map_or(0, |i| (i + 1) % TAGS_GARDES.len());
+        self.garder = TAGS_GARDES[i];
+        if let Lecture::Prete(inventaire) = &mut self.lecture {
+            docker::evaluer(
+                inventaire,
+                &self.references,
+                &self.noms_projets,
+                self.garder,
+            );
+            self.choisis.retain(|c| proposable(inventaire, c));
         }
     }
 

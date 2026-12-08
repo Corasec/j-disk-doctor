@@ -118,7 +118,7 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 | ID | Tâche | Prio | Statut |
 |---|---|---|---|
 | E6-1 | Inventaire images, conteneurs, volumes, build cache avec tailles | P0 | ✅ onglet Docker, une seule commande `system df -v` (docker, sinon podman), lue dans un autre fil ; jamais les fichiers (règle protégée `/var/lib/docker`…) ; `docker/mod.rs` |
-| E6-2 | Règle « garder le dernier tag par dépôt » (tri par date, configurable) | P0 | 🔄 1 tag gardé par dépôt (★) ; le réglage du nombre reste à exposer |
+| E6-2 | Règle « garder le dernier tag par dépôt » (tri par date, configurable) | P0 | ✅ 1 tag gardé par défaut ; `g` (sous-onglet Images) : 1, 2, 3 ou 5, statuts recalculés aussitôt, une image devenue gardée sort de la sélection ; réglage pour la session (persistance : E9-9) |
 | E6-3 | Images utilisées par aucun conteneur ni aucun projet (lien avec E5-8) | P1 | ✅ images utilisées par un conteneur (même arrêté) ou citées par un projet (`FROM` des Dockerfile, `image:` des fichiers compose) gardées, avec la raison |
 | E6-4 | Conteneurs arrêtés, volumes orphelins (🟠) | P1 | ✅ « ▲ à vérifier », jamais cochés d'office ; `container rm` / `volume rm` sans `--force` ; seconde confirmation nommant chaque volume avec sa taille |
 | E6-5 | Nettoyage du build cache avec rétention | P0 | ✅ `builder prune --all --filter until=…h`, rétention 1, 7 (défaut), 30, 90 jours, estimation affichée ; Docker seulement (BuildKit) |
@@ -174,6 +174,7 @@ Reconnaître les logiciels et jeux installés, et la bonne méthode pour les enl
 | E9-5 | Personnalisation de l'affichage : densité (compacte / aérée), largeur de la fiche, colonnes affichées, couleurs, symboles Unicode ou ASCII. La police et sa taille appartiennent au terminal (l'outil ne peut pas les changer) : l'aide indiquera comment zoomer (Ctrl + / Ctrl −) | P3 | ⬜ en fin de projet |
 | E9-6 | Profils de personnalisation enregistrés (ex. « portable », « grand écran ») et bascule rapide (touche ou `jdd --profil grand-ecran`) ; choix automatique possible selon la taille du terminal | P3 | ⬜ en fin de projet, avec E9-5 |
 | E9-7 | Langue de l'interface : **français et anglais** uniquement. Textes regroupés dans un catalogue, choix par réglage ou selon `LANG` ; les fiches des règles TOML ont aussi leur version anglaise | P2 | ⬜ demandé |
+| E9-9 | Fichier de préférences (`$XDG_CONFIG_HOME/j-disk-doctor/`) : retenir d'une session à l'autre les réglages comme le nombre de tags Docker gardés (E6-2) et la rétention du build cache (E6-5) ; format, fichier abîmé, valeurs hors bornes à trancher (décision à prendre) | P2 | ⬜ demandé |
 | E9-8 | Version macOS : voir D-30 (couche `plateforme`, corbeille macOS, clones APFS, règles `~/Library`) | P3 | 💡 à évaluer |
 
 ## E11 · Fin de projet

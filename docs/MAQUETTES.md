@@ -334,6 +334,8 @@ Réalisé (2026-12-08, lecture seule) : sous-onglets Images (groupées par dép�
 
 Réalisé (2026-12-08, nettoyage) : cases `[ ]` / `[x]` sur ce qui est proposé seulement ; `Espace` sélectionne (sélection Docker, hors panier) ; `x` ouvre « Nettoyage Docker » avec chaque commande exacte, ce qu'on perd et le gain estimé (Annuler choisi) ; s'il y a des volumes, seconde fenêtre qui les nomme avec leur taille (Annuler de nouveau choisi). Les commandes tournent hors de l'interface, l'une après l'autre ; compte rendu (✓ / ✗ par commande, espace gagné sur la partition), journal, puis moteur réinterrogé.
 
+Réalisé (2026-12-08, E6-2) : `g` dans Images fait passer le nombre de tags gardés par dépôt à 1, 2, 3 ou 5 ; l'en-tête de colonne le rappelle (« ★ : 2 plus récente(s) par dépôt (g) »), la fiche dit « parmi les N plus récentes du dépôt ».
+
 - Le **build cache** a une action dédiée : garder ce qui a moins de N jours (valeur réglable).
 - Les **volumes** sont toujours `▲ vérif.`, car ils peuvent contenir des données de bases de données.
 
