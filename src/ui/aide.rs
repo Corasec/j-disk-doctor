@@ -88,6 +88,14 @@ const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
                 "montrer la copie (ou l'exemplaire gardé) dans son dossier",
             ),
             ("Échap", "annuler la recherche en cours"),
+            (
+                "Espace",
+                "dossiers presque identiques : déplier la paire (→), puis Espace sur le dossier à retirer",
+            ),
+            (
+                "d",
+                "sur une paire : la liste complète de ce que perdrait le dossier",
+            ),
         ],
     ),
     (

@@ -1,5 +1,6 @@
 //! Dessin de l'onglet Doublons (maquette 8) : la recherche, puis les groupes
-//! et leurs copies, avec une fiche.
+//! et leurs copies, puis les dossiers presque identiques (E7-9), avec une
+//! fiche ; et la liste complète de ce que perdrait un dossier.
 
 use std::sync::atomic::Ordering;
 
@@ -17,6 +18,7 @@ use super::vue_explorateur::{Case, ajuster, date, largeur_fiche, span_case};
 use super::vue_panier::{abreger, bouton};
 use super::zones::{Action, Cible, Zones};
 use crate::doublons::Groupe;
+use crate::doublons::presque::{Cote, Etat as EtatFichier, Rapprochement};
 use crate::format;
 use crate::panier::Etat;
 use crate::regles::Environnement;
@@ -112,6 +114,11 @@ fn dessiner_recherche(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zone
             format::nombre(a.groupes.load(Ordering::Relaxed)),
             format::duree(recherche.debut.elapsed())
         )),
+        Line::from(format!(
+            " Dossiers presque identiques : {} paire(s) comparée(s), {} retenue(s)",
+            format::nombre(a.paires_mesurees.load(Ordering::Relaxed)),
+            format::nombre(a.paires_trouvees.load(Ordering::Relaxed)),
+        )),
         Line::default(),
     ];
     let [texte, rect_bouton] = Layout::vertical([
@@ -154,8 +161,12 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
     } else {
         ""
     };
+    let paires = match onglet.presque.len() {
+        0 => String::new(),
+        n => format!(" · {n} presque identique{}", if n > 1 { "s" } else { "" }),
+    };
     let titre = format!(
-        " {} groupe{} · {} récupérables{partiel}",
+        " {} groupe{} · {} récupérables{paires}{partiel}",
         format::nombre(nombre as u64),
         if nombre > 1 { "s" } else { "" },
         format::taille(onglet.total())
@@ -195,7 +206,7 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
         zones,
     );
 
-    if onglet.groupes.is_empty() {
+    if onglet.groupes.is_empty() && onglet.presque.is_empty() {
         frame.render_widget(
             Paragraph::new(" Aucun doublon trouvé dans vos fichiers.").style(Style::new().dim()),
             corps,
@@ -285,6 +296,76 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
                     4,
                 )
             }
+            LigneDoublons::Section => {
+                let titre = format!(
+                    " ── Dossiers presque identiques ({}) ",
+                    onglet.presque.len()
+                );
+                let reste = largeur.saturating_sub(titre.chars().count());
+                (
+                    vec![Span::styled(
+                        format!("{titre}{}", "─".repeat(reste)),
+                        Style::new().dim(),
+                    )],
+                    Case::Aucune,
+                    0,
+                )
+            }
+            LigneDoublons::Paire(p) => {
+                let r = &onglet.presque[p];
+                let fleche = if onglet.paires_depliees.contains(&p) {
+                    "▾"
+                } else {
+                    "▸"
+                };
+                let nom = |c: &Cote| {
+                    c.chemin
+                        .file_name()
+                        .map(|n| format::nom_affichable(&n.to_string_lossy()))
+                        .unwrap_or_default()
+                };
+                let commun = format!("{} % commun", r.recouvrement());
+                let place = largeur.saturating_sub(5 + 2 + commun.chars().count() + 1);
+                (
+                    vec![
+                        Span::raw("     "),
+                        Span::raw(format!("{fleche} ")),
+                        Span::styled(
+                            ajuster(&format!("{}/ ↔ {}/", nom(&r.a), nom(&r.b)), place),
+                            Style::new().bold(),
+                        ),
+                        Span::raw(commun),
+                    ],
+                    Case::Aucune,
+                    0,
+                )
+            }
+            LigneDoublons::Version(p, part_a) => {
+                let cote = onglet.presque[p].cotes(part_a).0;
+                let case = if app.panier.etat(&cote.chemin) != Etat::Absent {
+                    Case::Cochee
+                } else {
+                    Case::Vide
+                };
+                let chemin = format::nom_affichable(&abreger(&cote.chemin, home.as_deref()));
+                let tailles = format!(
+                    "{:>LARGEUR_TAILLE$} · perd {} ",
+                    format::taille(cote.total()),
+                    format::taille(cote.a_perdre().map(|f| f.taille).sum())
+                );
+                let place = largeur.saturating_sub(8 + tailles.chars().count());
+                (
+                    vec![
+                        Span::raw("    "),
+                        span_case(case, app.palette),
+                        Span::raw(" "),
+                        Span::raw(ajuster_milieu(&chemin, place)),
+                        Span::raw(tailles),
+                    ],
+                    case,
+                    4,
+                )
+            }
         };
         let cible = Cible::Ligne(i);
         let style = if i == onglet.curseur.selection {
@@ -306,9 +387,18 @@ fn dessiner_fiche(frame: &mut Frame, zone: Rect, app: &App) {
     let cadre = Block::bordered()
         .title(" Fiche ")
         .padding(Padding::horizontal(1));
-    let lignes = match app.doublons.groupe_choisi() {
-        Some(g) if app.doublons.recherche.is_none() => lignes_fiche(app, g),
-        _ => Vec::new(),
+    let lignes = if app.doublons.recherche.is_some() {
+        Vec::new()
+    } else if let Some(g) = app.doublons.groupe_choisi() {
+        lignes_fiche(app, g)
+    } else if let Some(p) = app.doublons.paire_choisie() {
+        let version = match app.doublons.selection() {
+            Some(LigneDoublons::Version(_, part_a)) => Some(part_a),
+            _ => None,
+        };
+        lignes_fiche_paire(app, &app.doublons.presque[p], version)
+    } else {
+        Vec::new()
     };
     frame.render_widget(
         Paragraph::new(lignes)
@@ -422,6 +512,224 @@ pub(super) fn lignes_fiche(app: &App, g: usize) -> Vec<Line<'static>> {
         Style::new().dim(),
     )));
     lignes
+}
+
+/// Les plus gros fichiers perdus montrés dans la fiche.
+const PERDUS_DANS_LA_FICHE: usize = 6;
+
+fn nom_dossier(c: &Cote) -> String {
+    c.chemin
+        .file_name()
+        .map(|n| format!("{}/", format::nom_affichable(&n.to_string_lossy())))
+        .unwrap_or_default()
+}
+
+/// Ce que perdrait un dossier, du plus gros au plus petit fichier.
+fn perdus_par_taille(cote: &Cote) -> Vec<&crate::doublons::presque::FichierCompare> {
+    let mut perdus: Vec<_> = cote.a_perdre().collect();
+    perdus.sort_by(|x, y| {
+        y.taille
+            .cmp(&x.taille)
+            .then_with(|| x.relatif.cmp(&y.relatif))
+    });
+    perdus
+}
+
+/// Une ligne « fichier perdu » : taille, chemin relatif, et « modifié » si
+/// une autre version existe de l'autre côté.
+fn ligne_perdu(f: &crate::doublons::presque::FichierCompare) -> Line<'static> {
+    let mut spans = vec![
+        Span::raw(format!("{:>8}  ", format::taille(f.taille))),
+        Span::raw(format::nom_affichable(&f.relatif.to_string_lossy())),
+    ];
+    if f.etat == EtatFichier::Modifie {
+        spans.push(Span::styled("  (modifié)", Style::new().dim()));
+    }
+    Line::from(spans)
+}
+
+/// La fiche d'une paire de dossiers presque identiques : le recouvrement,
+/// puis, pour le dossier choisi (`version`), le détail de ses fichiers et
+/// les plus gros qu'il perdrait ; sur la ligne de la paire, un résumé des deux.
+pub(super) fn lignes_fiche_paire(
+    app: &App,
+    r: &Rapprochement,
+    version: Option<bool>,
+) -> Vec<Line<'static>> {
+    let home = Environnement::actuel().map(|e| e.home);
+    let chemin = |c: &Cote| format::nom_affichable(&abreger(&c.chemin, home.as_deref()));
+    let perte = |c: &Cote| {
+        format!(
+            "perdrait {} fichier(s), {}",
+            format::nombre(c.a_perdre().count() as u64),
+            format::taille(c.a_perdre().map(|f| f.taille).sum())
+        )
+    };
+    let mut lignes = vec![
+        Line::from(Span::styled(
+            format!("{} ↔ {}", nom_dossier(&r.a), nom_dossier(&r.b)),
+            Style::new().bold(),
+        )),
+        Line::from(format!("{} % du contenu en commun", r.recouvrement())),
+        Line::from(Span::styled(
+            "Presque identiques : à vous de choisir lequel retirer, rien n'est garanti.",
+            Style::new().fg(app.palette.couleur_risque(crate::risque::Risque::AVerifier)),
+        )),
+        Line::default(),
+    ];
+    match version {
+        None => {
+            for c in [&r.a, &r.b] {
+                lignes.push(Line::from(Span::styled(chemin(c), Style::new().bold())));
+                lignes.push(Line::from(format!(
+                    "  {} · {}",
+                    format::taille(c.total()),
+                    perte(c)
+                )));
+            }
+            lignes.push(Line::default());
+            lignes.push(Line::from(Span::styled(
+                "Dépliez (→) pour choisir le dossier à retirer. o : ouvrir les deux dossiers.",
+                Style::new().dim(),
+            )));
+        }
+        Some(part_a) => {
+            let (cote, autre) = r.cotes(part_a);
+            lignes.push(Line::from(vec![
+                Span::styled(chemin(cote), Style::new().bold()),
+                Span::raw(format!(" · {}", format::taille(cote.total()))),
+            ]));
+            for (etat, libelle) in [
+                (EtatFichier::Identique, "identiques"),
+                (EtatFichier::Deplace, "déplacés  "),
+                (EtatFichier::Modifie, "modifiés  "),
+                (EtatFichier::Propre, "propres   "),
+            ] {
+                let (n, octets) = cote
+                    .fichiers
+                    .iter()
+                    .filter(|f| f.etat == etat)
+                    .fold((0u64, 0u64), |(n, o), f| (n + 1, o + f.taille));
+                // Une catégorie vide n'est pas montrée : la fiche reste courte.
+                if n == 0 {
+                    continue;
+                }
+                lignes.push(Line::from(format!(
+                    "  {libelle} {:>6} f. {:>8}",
+                    format::nombre(n),
+                    format::taille(octets)
+                )));
+            }
+            lignes.push(Line::default());
+            let perdus = perdus_par_taille(cote);
+            lignes.push(Line::from(Span::styled(
+                format!(
+                    "Serait perdu ({}) :",
+                    perte(cote).trim_start_matches("perdrait ")
+                ),
+                Style::new().bold(),
+            )));
+            lignes.extend(
+                perdus
+                    .iter()
+                    .take(PERDUS_DANS_LA_FICHE)
+                    .map(|f| ligne_perdu(f)),
+            );
+            if perdus.len() > PERDUS_DANS_LA_FICHE {
+                lignes.push(Line::from(Span::styled(
+                    format!(
+                        "  … {} autres · d : liste complète",
+                        format::nombre((perdus.len() - PERDUS_DANS_LA_FICHE) as u64)
+                    ),
+                    Style::new().dim(),
+                )));
+            }
+            lignes.push(Line::default());
+            lignes.push(Line::from(Span::styled(
+                format!(
+                    "Les autres fichiers se retrouvent dans {}. Avant la corbeille, chacun y est encore comparé octet par octet ; si l'un a changé, ou si un fichier est apparu ici, rien ne part.",
+                    chemin(autre)
+                ),
+                Style::new().dim(),
+            )));
+            lignes.push(Line::from(Span::styled(
+                "Espace : panier · o : ouvrir · O : montrer · d : liste complète.",
+                Style::new().dim(),
+            )));
+        }
+    }
+    lignes
+}
+
+/// La fenêtre « Ce que perdrait ce dossier » : tous ses fichiers perdus,
+/// du plus gros au plus petit, à partir de la ligne `defilement`.
+pub fn dessiner_perdus(
+    frame: &mut Frame,
+    zone: Rect,
+    app: &App,
+    r: &Rapprochement,
+    part_a: bool,
+    defilement: usize,
+    zones: &mut Zones,
+) {
+    let home = Environnement::actuel().map(|e| e.home);
+    let (cote, autre) = r.cotes(part_a);
+    let perdus = perdus_par_taille(cote);
+    let [entete, corps, bas] = Layout::vertical([
+        Constraint::Length(3),
+        Constraint::Min(1),
+        Constraint::Length(1),
+    ])
+    .areas(zone);
+    frame.render_widget(
+        Paragraph::new(vec![
+            Line::from(Span::styled(
+                format!(
+                    " {} : {} fichier(s), {}",
+                    format::nom_affichable(&abreger(&cote.chemin, home.as_deref())),
+                    format::nombre(perdus.len() as u64),
+                    format::taille(perdus.iter().map(|f| f.taille).sum())
+                ),
+                Style::new().bold(),
+            )),
+            Line::from(format!(
+                " absents de {}, ou présents dans une autre version (modifié).",
+                format::nom_affichable(&abreger(&autre.chemin, home.as_deref()))
+            )),
+        ]),
+        entete,
+    );
+    let hauteur = usize::from(corps.height);
+    // `End` demande `usize::MAX` : on ramène à la dernière page.
+    let debut = defilement.min(perdus.len().saturating_sub(hauteur));
+    let lignes: Vec<Line> = perdus
+        .iter()
+        .skip(debut)
+        .take(hauteur)
+        .map(|f| ligne_perdu(f))
+        .collect();
+    frame.render_widget(Paragraph::new(lignes), corps);
+    ligne_cliquable(
+        frame,
+        bas,
+        vec![
+            (Span::raw(" "), None),
+            bouton(app, "Fermer", Action::FermerPerdus, true),
+            (
+                Span::styled(
+                    format!(
+                        "  lignes {}–{} sur {} · ↑↓ Page↑↓ défiler · Échap fermer",
+                        if perdus.is_empty() { 0 } else { debut + 1 },
+                        (debut + hauteur).min(perdus.len()),
+                        perdus.len()
+                    ),
+                    Style::new().dim(),
+                ),
+                None,
+            ),
+        ],
+        zones,
+    );
 }
 
 /// Ajuste un chemin à `largeur` colonnes en le coupant **au milieu** : le

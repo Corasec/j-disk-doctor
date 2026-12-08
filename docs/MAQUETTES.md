@@ -349,6 +349,35 @@ C'est la liste à plat de tout ce qui est installé mais n'est utilisé par aucu
 
 Le panier refuse de supprimer toutes les copies d'un groupe : au moins un exemplaire est toujours gardé.
 
+### 8b. Dossiers presque identiques (E7-9, validée le 2026-12-08)
+
+```
+├──────────────────────────────────────────────────────────┬───────────────────────────────────────┤
+│ 128 groupes · 9,6 Go récupérables          Dans [~ ▾]    │ site_old ↔ site · 85 % en commun      │
+│ ▸ montage-final.mp4 ×2                gain 2,1 Go        │ Presque identiques : à vous de        │
+│ ▸ IMG_2041.jpg ×3                     gain 8,0 Mo        │ choisir, rien n'est garanti.          │
+│ ── Dossiers presque identiques (2) ───────────────────── │                                       │
+│ ▾ site_old ↔ site                     85 % commun        │ ~/Downloads/old/site_old   397 Mo     │
+│ [x] ~/Downloads/old/site_old    397 Mo · perd 56 Mo      │   identiques    15 576 f.  334 Mo     │
+│     ~/Downloads/site            420 Mo · perd 86 Mo      │   déplacés         623 f.    5 Mo     │
+│ ▸ Thèse ↔ Thèse (copie)               72 % commun        │   modifiés       1 557 f.   44 Mo     │
+│                                                          │   propres          152 f.   14 Mo     │
+│                                                          │ Serait perdu (les plus gros) :        │
+│                                                          │   3,2 Mo dup-installer/…database.sql  │
+│                                                          │   1,8 Mo …/main.js.map   (modifié)    │
+│                                                          │   … 1 686 autres · d : liste complète │
+├──────────────────────────────────────────────────────────┴───────────────────────────────────────┤
+│ Espace panier · Entrée déplier · o ouvrir · O montrer · d liste complète                 ? · q   │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+- Section à part sous les doublons ; ces paires ne comptent pas dans « récupérables » (rien n'est garanti).
+- Une ligne par paire (contenu commun du dossier le moins couvert), dépliée : les deux dossiers, leur taille et ce que chacun perdrait.
+- Pas de ★ : l'utilisateur choisit le dossier (Espace) ; le panier refuse de prendre les deux.
+- Fiche : les catégories (identiques, déplacés, modifiés, propres ; les vides ne sont pas montrées) et les plus gros fichiers perdus ; `d` ouvre la liste complète dans une fenêtre par-dessus l'écran, triée par taille.
+- `o` sur la paire ouvre les deux dossiers ; sur un dossier, celui-là. `O` le montre dans son dossier parent.
+- La confirmation du panier annonce, pour chaque dossier : « ⚠ N fichiers (X) perdus en retirant … absents de …, ou dans une autre version ». Avant la corbeille, revérification complète (voir `docs/DECISIONS.md`).
+
 ---
 
 ## 9. Panier, confirmation, exécution

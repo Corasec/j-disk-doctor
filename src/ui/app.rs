@@ -104,6 +104,9 @@ pub struct App {
     pub(super) dernier_clic: Option<(Cible, Instant)>,
 }
 
+/// Lignes parcourues d'un coup par Page↑ / Page↓ dans la liste des fichiers perdus.
+const PAGE_PERDUS: usize = 10;
+
 /// Une fenêtre affichée par-dessus l'écran. Une seule à la fois.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Fenetre {
@@ -139,6 +142,13 @@ pub enum Fenetre {
     },
     /// Ce qu'a donné la commande : réussite, espace mesuré.
     BilanCommande(commande::Bilan),
+    /// La liste complète des fichiers que perdrait un dossier presque
+    /// identique (E7-9) : paire, dossier (`a` ou non), première ligne montrée.
+    Perdus {
+        paire: usize,
+        part_a: bool,
+        defilement: usize,
+    },
 }
 
 /// La vue corbeille : son contenu, lu à l'ouverture, et la ligne choisie.
@@ -325,16 +335,17 @@ impl App {
         };
         let interrompue = recherche.avancement.est_annule();
         match recherche.terminer() {
-            Ok(groupes) => {
+            Ok(resultats) => {
                 self.message = Some(if interrompue {
                     "Recherche de doublons annulée : résultats partiels.".into()
                 } else {
                     format!(
-                        "Recherche terminée : {} groupe(s) de doublons.",
-                        groupes.len()
+                        "Recherche terminée : {} groupe(s) de doublons, {} paire(s) de dossiers presque identiques.",
+                        resultats.groupes.len(),
+                        resultats.presque.len()
                     )
                 });
-                self.doublons.recevoir(groupes, interrompue);
+                self.doublons.recevoir(resultats, interrompue);
             }
             Err(erreur) => {
                 self.doublons.erreur = Some(format!("Recherche impossible : {erreur:#}"))
@@ -409,6 +420,14 @@ impl App {
                     });
                 }
             }
+            LigneDoublons::Section => {}
+            LigneDoublons::Paire(_) => {
+                self.message = Some(
+                    "Presque identiques : dépliez la paire (→), puis Espace sur le dossier à retirer."
+                        .into(),
+                );
+            }
+            LigneDoublons::Version(p, part_a) => self.basculer_version(p, part_a),
             LigneDoublons::Groupe(g) => {
                 let groupe = &self.doublons.groupes[g];
                 let supprimables: Vec<usize> = (0..groupe.copies.len())
@@ -446,6 +465,66 @@ impl App {
                 });
             }
         }
+    }
+
+    /// `Espace` sur un dossier presque identique (E7-9) : il entre au panier
+    /// ou en sort. L'autre dossier de la paire y est rattaché comme
+    /// « exemplaire gardé » : le panier refuse donc de prendre les deux.
+    fn basculer_version(&mut self, p: usize, part_a: bool) {
+        let rapprochement = &self.doublons.presque[p];
+        let (part, reste) = rapprochement.cotes(part_a);
+        let nom = format::nom_affichable(&part.chemin.to_string_lossy());
+        if self.panier.etat(&part.chemin) == Etat::Coche {
+            let chemin = part.chemin.clone();
+            self.panier.retirer(&chemin);
+            self.message = Some(format!("« {nom} » retiré du panier."));
+            return;
+        }
+        let (perdus, octets) = (
+            part.a_perdre().count(),
+            part.a_perdre().map(|f| f.taille).sum(),
+        );
+        let candidat = Candidat {
+            chemin: part.chemin.clone(),
+            identite: Some(part.identite),
+            taille: part.total(),
+            est_dossier: true,
+            id_dossier: None,
+            est_partition: false,
+            est_petits_fichiers: false,
+        };
+        let garde = rapprochement.pour_le_panier(part_a);
+        let autre = format::nom_affichable(&reste.chemin.to_string_lossy());
+        self.message = Some(match self.ajouter_avec(candidat, Some(garde)) {
+            Ok(Ajout::Ajoute { .. }) => format!(
+                "« {nom} » ajouté au panier : {} fichier(s) ({}) n'existent pas dans « {autre} » ou y sont dans une autre version.",
+                format::nombre(perdus as u64),
+                format::taille(octets)
+            ),
+            Ok(Ajout::GardeMenace(_)) => {
+                format!("« {autre} » est dans le panier : on ne retire pas les deux versions.")
+            }
+            Ok(_) => format!("« {nom} » est déjà dans le panier."),
+            Err(refus) => format!(
+                "« {nom} » ne peut pas aller au panier : {}.",
+                refus.explication()
+            ),
+        });
+    }
+
+    /// `d` sur un dossier presque identique : la liste complète de ce qu'il
+    /// perdrait. Sur la ligne de la paire : celle du premier dossier.
+    fn montrer_perdus(&mut self) {
+        let (paire, part_a) = match self.doublons.selection() {
+            Some(LigneDoublons::Version(p, part_a)) => (p, part_a),
+            Some(LigneDoublons::Paire(p)) => (p, true),
+            _ => return,
+        };
+        self.fenetre = Some(Fenetre::Perdus {
+            paire,
+            part_a,
+            defilement: 0,
+        });
     }
 
     /// `A` ou [Tout au panier] : les copies supprimables de **tous** les
@@ -759,6 +838,7 @@ impl App {
             KeyCode::Char('o') => self.ouvrir_element(crate::ouvrir::Mode::Ouvrir),
             KeyCode::Char('O') => self.ouvrir_element(crate::ouvrir::Mode::MontrerDansLeDossier),
             KeyCode::Char('f') => self.chercher_doublons(),
+            KeyCode::Char('d') if self.doublons.paire_choisie().is_some() => self.montrer_perdus(),
             KeyCode::Char('d') => self.explorateur.basculer_details(),
             _ => return false,
         }
@@ -873,6 +953,17 @@ impl App {
                 }
                 KeyCode::Enter if *confirmer_choisi => self.confirmer_commande(),
                 KeyCode::Enter | KeyCode::Esc => self.fenetre = None,
+                _ => {}
+            },
+            Some(Fenetre::Perdus { defilement, .. }) => match code {
+                KeyCode::Down => *defilement += 1,
+                KeyCode::Up => *defilement = defilement.saturating_sub(1),
+                KeyCode::PageDown => *defilement += PAGE_PERDUS,
+                KeyCode::PageUp => *defilement = defilement.saturating_sub(PAGE_PERDUS),
+                KeyCode::Home => *defilement = 0,
+                // Ramené à la dernière page au dessin.
+                KeyCode::End => *defilement = usize::MAX,
+                KeyCode::Esc | KeyCode::Enter | KeyCode::Char('d' | 'q') => self.fenetre = None,
                 _ => {}
             },
             Some(Fenetre::BilanCommande(_)) => match code {
@@ -1073,6 +1164,14 @@ impl App {
                 (Some(id), Some(index)) => index
                     .depots_git(id)
                     .map_err(|erreur| Refus::Index(format!("{erreur:#}")))?,
+                // Un dossier sans identifiant d'index (dossier presque
+                // identique, E7-9) : les dépôts connus de l'index qui sont dedans.
+                (None, Some(index)) if candidat.est_dossier => index
+                    .tous_les_depots_git()
+                    .map_err(|erreur| Refus::Index(format!("{erreur:#}")))?
+                    .into_iter()
+                    .filter(|d| d.starts_with(&candidat.chemin))
+                    .collect(),
                 _ => Vec::new(),
             }
         };
@@ -1404,6 +1503,11 @@ impl App {
                 LigneDoublons::Groupe(g) => {
                     Some(self.doublons.groupes[g].exemplaire_garde().chemin.clone())
                 }
+                LigneDoublons::Paire(p) => Some(self.doublons.presque[p].a.chemin.clone()),
+                LigneDoublons::Version(p, part_a) => {
+                    Some(self.doublons.presque[p].cotes(part_a).0.chemin.clone())
+                }
+                LigneDoublons::Section => None,
             },
             Onglet::GrosFichiers => self.gros.selection().map(|g| g.chemin.clone()),
             Onglet::Explorer | Onglet::Treemap => self.explorateur.chemin_selection(),
@@ -1419,6 +1523,15 @@ impl App {
             && let Some(LigneDoublons::Groupe(g)) = self.doublons.selection()
         {
             self.ouvrir_copies(g);
+            return;
+        }
+        if mode == crate::ouvrir::Mode::Ouvrir
+            && self.onglet_actif == Onglet::Doublons
+            && let Some(LigneDoublons::Paire(p)) = self.doublons.selection()
+        {
+            let r = &self.doublons.presque[p];
+            let chemins = vec![r.a.chemin.clone(), r.b.chemin.clone()];
+            self.ouvrir_plusieurs(&chemins, "dossiers ouverts pour les comparer");
             return;
         }
         let Some(chemin) = self.chemin_a_ouvrir() else {
@@ -1461,6 +1574,12 @@ impl App {
             .chain((0..groupe.copies.len()).filter(|&c| c != groupe.garde))
             .map(|c| groupe.copies[c].chemin.clone())
             .collect();
+        self.ouvrir_plusieurs(&chemins, "copies ouvertes pour les comparer (★ en premier)");
+    }
+
+    /// Ouvre plusieurs éléments d'un coup (au plus [`OUVERTES_MAX`]), avec
+    /// l'application par défaut ; `quoi` complète le message (« 3 … »).
+    fn ouvrir_plusieurs(&mut self, chemins: &[PathBuf], quoi: &str) {
         let path = self
             .chemins_programmes
             .clone()
@@ -1484,9 +1603,9 @@ impl App {
         }
         let reste = chemins.len().saturating_sub(OUVERTES_MAX);
         self.message = Some(match (ouvertes, refus) {
-            (0, Some(raison)) => format!("Copies non ouvertes : {raison}."),
+            (0, Some(raison)) => format!("Rien n'a pu être ouvert : {raison}."),
             (n, refus) => {
-                let mut texte = format!("{n} copies ouvertes pour les comparer (★ en premier).");
+                let mut texte = format!("{n} {quoi}.");
                 if reste > 0 {
                     texte.push_str(&format!(
                         " {reste} autres : dépliez le groupe (→) et ouvrez-les une à une."
@@ -1704,6 +1823,7 @@ impl App {
                 cible,
                 Cible::Action(Action::FermerCompteRendu | Action::LancerScan)
             ),
+            Some(Fenetre::Perdus { .. }) => matches!(cible, Cible::Action(Action::FermerPerdus)),
         };
         if !autorisee {
             return;
@@ -1751,6 +1871,12 @@ impl App {
             Cible::Action(Action::Remonter) => self.explorateur.remonter(),
             Cible::Action(Action::TriSuivant) => {
                 self.explorateur.trier_par(self.explorateur.tri.suivant());
+            }
+            Cible::Action(Action::Details)
+                if self.onglet_actif == Onglet::Doublons
+                    && self.doublons.paire_choisie().is_some() =>
+            {
+                self.montrer_perdus()
             }
             Cible::Action(Action::Details) => self.explorateur.basculer_details(),
             // Une ligne ou sa case : selon l'onglet affiché.
@@ -1812,7 +1938,9 @@ impl App {
                 Onglet::Caches => self.basculer_cache(),
                 _ => self.basculer_panier(),
             },
-            Cible::Action(Action::FermerPanier | Action::FermerCompteRendu) => self.fenetre = None,
+            Cible::Action(
+                Action::FermerPanier | Action::FermerCompteRendu | Action::FermerPerdus,
+            ) => self.fenetre = None,
             Cible::Action(Action::Confirmer) => self.confirmer(),
             Cible::Action(Action::Liberer) => self.demander_liberation(),
             Cible::Action(Action::ConfirmerLiberation) => self.liberer(),

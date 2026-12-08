@@ -9,6 +9,9 @@
 pub mod admissibilite;
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use crate::doublons::presque::Verification;
 
 use crate::risque::Risque;
 
@@ -43,11 +46,16 @@ pub struct Element {
     pub doublon: Option<ExemplaireGarde>,
 }
 
-/// L'exemplaire gardé d'un groupe de doublons.
+/// L'exemplaire gardé d'un groupe de doublons, ou l'autre version d'un
+/// dossier presque identique (E7-9) : dans les deux cas, il doit rester.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExemplaireGarde {
     pub chemin: PathBuf,
     pub identite: Identite,
+    /// Dossier presque identique : ses fichiers tels que mesurés, pour la
+    /// confirmation et la revérification avant la corbeille. `Arc` : partagé
+    /// sans recopie quand le panier est cloné.
+    pub presque: Option<Arc<Verification>>,
 }
 
 /// Où en est un chemin par rapport au panier.
@@ -193,6 +201,7 @@ mod tests {
             doublon: Some(ExemplaireGarde {
                 chemin: PathBuf::from(garde),
                 identite: Identite::default(),
+                presque: None,
             }),
             ..element(chemin, 4)
         }
