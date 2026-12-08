@@ -1,0 +1,23 @@
+{
+ "Images": [
+  {"Containers":"0","CreatedAt":"2026-12-01 10:00:00 +0100 CET","ID":"sha256:aaaa000000000000","Repository":"postgres","SharedSize":"100MB","Size":"400MB","Tag":"16","UniqueSize":"300MB"},
+  {"Containers":"1","CreatedAt":"2026-06-01 10:00:00 +0100 CET","ID":"sha256:bbbb000000000000","Repository":"postgres","SharedSize":"100MB","Size":"390MB","Tag":"15","UniqueSize":"290MB"},
+  {"Containers":"0","CreatedAt":"2025-01-01 10:00:00 +0100 CET","ID":"sha256:cccc000000000000","Repository":"postgres","SharedSize":"100MB","Size":"380MB","Tag":"14","UniqueSize":"280MB"},
+  {"Containers":"0","CreatedAt":"2025-02-01 10:00:00 +0000 UTC","ID":"sha256:dddd000000000000","Repository":"<none>","SharedSize":"0B","Size":"1.1GB","Tag":"<none>","UniqueSize":"1.1GB"},
+  {"Containers":"0","CreatedAt":"2024-03-01 10:00:00 +0000 UTC","ID":"sha256:eeee000000000000","Repository":"nginx","SharedSize":"0B","Size":"50MB","Tag":"1.20","UniqueSize":"50MB"},
+  {"Containers":"0","CreatedAt":"2024-04-01 10:00:00 +0000 UTC","ID":"sha256:ffff000000000000","Repository":"nginx","SharedSize":"0B","Size":"52MB","Tag":"1.25","UniqueSize":"52MB"}
+ ],
+ "Containers": [
+  {"CreatedAt":"2026-11-24 11:17:36 +0100 CET","ID":"1111aaaa2222bbbb","Image":"postgres:15","Mounts":"donnees-pg","Names":"base","Size":"0B","State":"exited","Status":"Exited (0) 3 days ago"},
+  {"CreatedAt":"2026-11-25 11:17:36 +0100 CET","ID":"3333cccc4444dddd","Image":"redis:7","Mounts":"","Names":"cache","Size":"12kB","State":"running","Status":"Up 2 hours"}
+ ],
+ "Volumes": [
+  {"Labels":"com.docker.compose.project=boutique","Links":"1","Name":"donnees-pg","Size":"138.9MB"},
+  {"Labels":"com.docker.volume.anonymous=","Links":"0","Name":"0f3c9e","Size":"77MB"}
+ ],
+ "BuildCache": [
+  {"CreatedAt":"2024-11-12 21:37:55.6 +0000 UTC","InUse":"false","LastUsedAt":"2024-11-12 21:37:55.6 +0000 UTC","Shared":"false","Size":"2GB"},
+  {"CreatedAt":"2026-12-07 08:00:00 +0000 UTC","InUse":"false","LastUsedAt":"2026-12-07 08:00:00 +0000 UTC","Shared":"false","Size":"500MB"},
+  {"CreatedAt":"2024-01-01 08:00:00 +0000 UTC","InUse":"true","LastUsedAt":"2024-01-01 08:00:00 +0000 UTC","Shared":"true","Size":"1GB"}
+ ]
+}

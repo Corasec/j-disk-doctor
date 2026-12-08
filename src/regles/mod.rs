@@ -646,6 +646,19 @@ c_est_quoi = "x"
     }
 
     #[test]
+    fn les_donnees_de_docker_et_podman_ne_passent_jamais_par_la_corbeille() {
+        let r = Regles::integrees(&env());
+        for chemin in [
+            "/var/lib/docker/overlay2",
+            "/var/lib/containers/storage",
+            "/home/ana/.local/share/containers/storage",
+        ] {
+            let c = r.pour(Path::new(chemin)).unwrap();
+            assert_eq!(c.regle.risque, Risque::Protege, "{chemin}");
+        }
+    }
+
+    #[test]
     fn les_caches_connus_sont_regenerables() {
         let r = Regles::integrees(&env());
         for chemin in [

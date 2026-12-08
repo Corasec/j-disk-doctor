@@ -16,6 +16,7 @@ use super::gros_fichiers::GrosFichiers;
 use super::onglet::Onglet;
 use super::onglet_caches::{self, OngletCaches};
 use super::onglet_dev::{LigneDev, OngletDev, SousOnglet};
+use super::onglet_docker::{Lecture, OngletDocker, SousOngletDocker};
 use super::onglet_doublons::{LigneDoublons, OngletDoublons, Recherche};
 use super::tache_scan::TacheScan;
 use super::theme::Palette;
@@ -77,6 +78,8 @@ pub struct App {
     pub doublons: OngletDoublons,
     /// L'onglet Dev : les projets (E5).
     pub dev: OngletDev,
+    /// L'onglet Docker (E6).
+    pub docker: OngletDocker,
     /// Ce que dit la couleur des blocs de la treemap.
     pub couleur_treemap: Coloration,
     /// La bande de treemap en bas de l'Explorateur est-elle affichée (`t`) ?
@@ -201,6 +204,7 @@ impl Default for App {
             caches: OngletCaches::default(),
             doublons: OngletDoublons::default(),
             dev: OngletDev::default(),
+            docker: OngletDocker::default(),
             environnement: Environnement::actuel(),
             couleur_treemap: Coloration::default(),
             bande_treemap: true,
@@ -300,6 +304,22 @@ impl App {
             && self.scan.is_none()
             && self.fenetre.is_none()
             && self.explorateur.est_charge()
+    }
+
+    /// L'onglet Docker est-il à l'écran et utilisable ? (Il ne dépend pas
+    /// de l'index : le moteur est interrogé directement.)
+    pub fn docker_actif(&self) -> bool {
+        self.onglet_actif == Onglet::Docker && self.scan.is_none() && self.fenetre.is_none()
+    }
+
+    /// Interroge (ou réinterroge) le moteur de conteneurs.
+    pub fn charger_docker(&mut self) {
+        let path = self
+            .chemins_programmes
+            .clone()
+            .or_else(|| std::env::var_os("PATH"))
+            .unwrap_or_default();
+        self.docker.charger(&path, &self.dev.projets);
     }
 
     /// L'onglet Caches est-il à l'écran et utilisable ?
@@ -751,6 +771,9 @@ impl App {
         if self.dev_actif() && !ctrl && self.gerer_touche_dev(touche.code) {
             return;
         }
+        if self.docker_actif() && !ctrl && self.gerer_touche_docker(touche.code) {
+            return;
+        }
 
         match touche.code {
             KeyCode::Char('q') => self.doit_quitter = true,
@@ -860,6 +883,28 @@ impl App {
             KeyCode::Char('f') => self.chercher_doublons(),
             KeyCode::Char('d') if self.doublons.paire_choisie().is_some() => self.montrer_perdus(),
             KeyCode::Char('d') => self.explorateur.basculer_details(),
+            _ => return false,
+        }
+        true
+    }
+
+    /// Les touches de l'onglet Docker. Renvoie `true` si la touche a servi.
+    fn gerer_touche_docker(&mut self, code: KeyCode) -> bool {
+        let page =
+            isize::try_from(self.docker.curseur().map_or(1, |c| c.hauteur.max(1))).unwrap_or(1);
+        match code {
+            KeyCode::Down => self.docker.deplacer(1),
+            KeyCode::Up => self.docker.deplacer(-1),
+            KeyCode::PageDown => self.docker.deplacer(page),
+            KeyCode::PageUp => self.docker.deplacer(-page),
+            KeyCode::Home => self.docker.aller(0),
+            KeyCode::End => self.docker.aller(usize::MAX),
+            KeyCode::Tab => return self.docker.sous_onglet_suivant(),
+            KeyCode::BackTab => return self.docker.sous_onglet_precedent(),
+            KeyCode::Char('a') => self.charger_docker(),
+            KeyCode::Char('j') if self.docker.sous_onglet == SousOngletDocker::Cache => {
+                self.docker.retention_suivante()
+            }
             _ => return false,
         }
         true
@@ -2111,6 +2156,8 @@ impl App {
             // Dans l'onglet Dev, comme la touche : le sous-onglet suivant d'abord.
             Cible::Action(Action::OngletSuivant)
                 if self.dev_actif() && self.dev.sous_onglet_suivant() => {}
+            Cible::Action(Action::OngletSuivant)
+                if self.docker_actif() && self.docker.sous_onglet_suivant() => {}
             Cible::Action(Action::OngletSuivant) => self.ouvrir(self.onglet_actif.suivant()),
             Cible::Action(Action::Aide) => self.ouvrir(Onglet::Aide),
             Cible::Action(Action::Quitter) => self.doit_quitter = true,
@@ -2149,10 +2196,12 @@ impl App {
                 Onglet::Doublons => self.doublons.aller(ligne),
                 Onglet::Caches => self.caches.aller(ligne),
                 Onglet::Dev => self.dev.aller(ligne),
+                Onglet::Docker => self.docker.aller(ligne),
                 _ => self.explorateur.selectionner(ligne),
             },
             Cible::Fil(profondeur) => self.explorateur.aller_a(profondeur),
             Cible::SousOngletDev(sous_onglet) => self.dev.sous_onglet = sous_onglet,
+            Cible::SousOngletDocker(sous_onglet) => self.docker.sous_onglet = sous_onglet,
             // Un clic sur un bloc entre dans le dossier (maquette 3) ; un
             // fichier est seulement choisi.
             Cible::Bloc(ligne) => {
@@ -2190,6 +2239,8 @@ impl App {
             Cible::Action(Action::FiltreAge) => self.gros.age_suivant(),
             Cible::Action(Action::TriGros) => self.gros.tri_suivant(),
             Cible::Action(Action::TriDev) => self.dev.trier(),
+            Cible::Action(Action::ActualiserDocker) => self.charger_docker(),
+            Cible::Action(Action::RetentionCache) => self.docker.retention_suivante(),
             Cible::Action(Action::OuvrirPanier) => self.ouvrir_panier(),
             Cible::Action(Action::ChercherDoublons) => self.chercher_doublons(),
             Cible::Action(Action::AnnulerDoublons) => {
@@ -2251,6 +2302,10 @@ impl App {
     fn ouvrir(&mut self, onglet: Onglet) {
         if onglet != self.onglet_actif {
             self.onglet_actif = onglet;
+            // Docker est interrogé à la première ouverture de son onglet.
+            if onglet == Onglet::Docker && matches!(self.docker.lecture, Lecture::AFaire) {
+                self.charger_docker();
+            }
             self.defilement = 0;
             self.defilement_max = 0;
             if onglet == Onglet::Journal && self.config.is_some() {

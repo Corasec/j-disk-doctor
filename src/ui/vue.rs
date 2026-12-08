@@ -16,6 +16,7 @@ use super::onglet::Onglet;
 use super::onglet_doublons::LigneDoublons;
 use super::vue_caches;
 use super::vue_dev;
+use super::vue_docker;
 use super::vue_doublons;
 use super::vue_explorateur;
 use super::vue_gros_fichiers;
@@ -328,6 +329,11 @@ fn dessiner_contenu(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zo
         vue_caches::dessiner(frame, zone, app, zones);
         return;
     }
+    if actif == Onglet::Docker {
+        app.defilement_max = 0;
+        vue_docker::dessiner(frame, zone, app, zones);
+        return;
+    }
     if actif == Onglet::Dev && app.explorateur.est_charge() {
         app.defilement_max = 0;
         vue_dev::dessiner(frame, zone, app, zones);
@@ -517,6 +523,17 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
     if app.caches_actif() {
         actions.push(("Espace", "panier".to_string(), Action::BasculerPanier));
     }
+    if app.docker_actif() {
+        actions.push(("Tab", "sous-onglet".to_string(), Action::OngletSuivant));
+        actions.push(("a", "actualiser".to_string(), Action::ActualiserDocker));
+        if app.docker.sous_onglet == super::onglet_docker::SousOngletDocker::Cache {
+            actions.push((
+                "j",
+                format!("garder {} j", app.docker.jours_cache),
+                Action::RetentionCache,
+            ));
+        }
+    }
     if app.dev_actif() {
         let projets = app.dev.sous_onglet == super::onglet_dev::SousOnglet::Projets;
         actions.push(("Tab", "sous-onglet".to_string(), Action::OngletSuivant));
@@ -558,7 +575,8 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
         || app.caches_actif()
         || app.treemap_actif()
         || app.doublons_actif()
-        || app.dev_actif();
+        || app.dev_actif()
+        || app.docker_actif();
     if app.scan.is_some() {
         actions.push(("Échap", "annuler le scan".to_string(), Action::AnnulerScan));
     } else if explorateur {
@@ -672,8 +690,9 @@ mod tests {
         let texte = rendu_texte(&mut app, 100, 20);
 
         // Vérifier
+        assert!(texte.contains("┌ Docker"), "écran obtenu :\n{texte}");
         assert!(
-            texte.contains("Onglet « Docker »"),
+            texte.contains("Interrogation de Docker"),
             "écran obtenu :\n{texte}"
         );
     }

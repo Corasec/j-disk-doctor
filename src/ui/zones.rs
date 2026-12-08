@@ -10,6 +10,7 @@ use ratatui::layout::Rect;
 use super::explorateur::Tri;
 use super::onglet::Onglet;
 use super::onglet_dev::SousOnglet;
+use super::onglet_docker::SousOngletDocker;
 
 /// Ce qu'il y a sous la souris.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,6 +39,8 @@ pub enum Cible {
     Fond,
     /// Un sous-onglet de l'onglet Dev.
     SousOngletDev(SousOnglet),
+    /// Un sous-onglet de l'onglet Docker.
+    SousOngletDocker(SousOngletDocker),
 }
 
 /// Les actions déclenchables depuis la barre du bas.
@@ -98,6 +101,10 @@ pub enum Action {
     FermerPerdus,
     /// Changer le tri des projets (onglet Dev).
     TriDev,
+    /// Réinterroger le moteur de conteneurs (onglet Docker).
+    ActualiserDocker,
+    /// Durée de rétention suivante du cache de construction.
+    RetentionCache,
     /// Depuis le compte rendu : « Libérer l'espace maintenant… » (D-12).
     Liberer,
     ConfirmerLiberation,
