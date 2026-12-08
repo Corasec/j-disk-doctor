@@ -1,0 +1,301 @@
+//! Tests de l'onglet Dev, sous-onglet Projets : liste, état git, dossiers
+//! régénérables au panier, puis à la corbeille.
+//!
+//! Un faux dossier personnel jetable, scanné ; rien d'autre n'est touché.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+use j_disk_doctor::corbeille::Contexte;
+use j_disk_doctor::index::emplacement::Destination;
+use j_disk_doctor::index::{Scan, enregistrer};
+use j_disk_doctor::scan::parcours::{Options, SEUIL_GROS_FICHIER, scanner};
+use j_disk_doctor::scan::progression::Progression;
+use j_disk_doctor::ui::{App, Config, Onglet, dessiner};
+use ratatui::Terminal;
+use ratatui::backend::TestBackend;
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use tempfile::TempDir;
+
+fn ecrire(chemin: &Path, contenu: &str) {
+    fs::create_dir_all(chemin.parent().unwrap()).unwrap();
+    fs::write(chemin, contenu).unwrap();
+}
+
+fn git(dossier: &Path, arguments: &[&str]) -> bool {
+    Command::new("git")
+        .arg("-C")
+        .arg(dossier)
+        .args([
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+        ])
+        .args(arguments)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+struct Banc {
+    app: App,
+    home: TempDir,
+    _donnees: TempDir,
+}
+
+impl Banc {
+    fn chemin(&self, relatif: &str) -> PathBuf {
+        self.home.path().join(relatif)
+    }
+}
+
+/// Un site Node sans git (node_modules, .next), et `preparer` pour le reste ;
+/// puis scan, index, et ouverture de l'onglet 5 une fois git analysé.
+/// `None` si git manque sur la machine.
+fn banc(preparer: impl FnOnce(&Path) -> bool) -> Option<Banc> {
+    let home = tempfile::Builder::new()
+        .prefix("jdd-test")
+        .tempdir()
+        .unwrap();
+    let h = home.path();
+    ecrire(&h.join("site/package.json"), "{}");
+    ecrire(
+        &h.join("site/node_modules/lodash/index.js"),
+        &"x".repeat(5000),
+    );
+    ecrire(&h.join("site/.next/cache/a"), "a");
+    if !preparer(h) {
+        return None;
+    }
+
+    let rapport = scanner(h, &Options::default(), &Progression::default()).unwrap();
+    let donnees = TempDir::new().unwrap();
+    let scan = Scan {
+        rapports: std::slice::from_ref(&rapport),
+        selection: None,
+        duree: Duration::from_millis(1),
+        privilegie: false,
+        seuil_gros_fichier: SEUIL_GROS_FICHIER,
+    };
+    enregistrer(&donnees.path().join("index.sqlite"), &scan, None).unwrap();
+    let mut app = App::avec_config(Config {
+        destination: Destination {
+            dossier: donnees.path().to_path_buf(),
+            proprietaire: None,
+        },
+        racine_scan: None,
+    });
+    app.regles = Default::default();
+    app.contexte_corbeille = Some(Contexte {
+        personnelle: donnees.path().join("Trash"),
+        montages: Vec::new(),
+    });
+    app.charger_index();
+    touche(&mut app, KeyCode::Char('5'));
+    let debut = Instant::now();
+    while app.dev.analyse_en_cours() {
+        assert!(debut.elapsed() < Duration::from_secs(20), "git trop long");
+        std::thread::sleep(Duration::from_millis(5));
+        app.dev.relever();
+    }
+    Some(Banc {
+        app,
+        home,
+        _donnees: donnees,
+    })
+}
+
+fn touche(app: &mut App, code: KeyCode) {
+    app.gerer_touche(KeyEvent::new(code, KeyModifiers::NONE));
+}
+
+fn rendu(app: &mut App) -> String {
+    let mut terminal = Terminal::new(TestBackend::new(120, 30)).unwrap();
+    terminal.draw(|frame| dessiner(frame, app)).unwrap();
+    let buffer = terminal.backend().buffer();
+    (0..buffer.area.height)
+        .map(|y| {
+            (0..buffer.area.width)
+                .map(|x| buffer[(x, y)].symbol())
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Choisit le projet `nom` dans la liste.
+fn choisir(banc: &mut Banc, nom: &str) {
+    let p = banc
+        .app
+        .dev
+        .projets
+        .iter()
+        .position(|p| p.nom() == nom)
+        .unwrap();
+    let ligne = banc
+        .app
+        .dev
+        .lignes()
+        .iter()
+        .position(|l| *l == j_disk_doctor::ui::onglet_dev::LigneDev::Projet(p))
+        .unwrap();
+    banc.app.dev.aller(ligne);
+}
+
+/// Un dépôt avec un commit, jamais poussé, et un `node_modules` ignoré.
+fn depot_non_pousse(h: &Path) -> bool {
+    let depot = h.join("appli");
+    ecrire(&depot.join("package.json"), "{}");
+    ecrire(&depot.join(".gitignore"), "node_modules/\n");
+    ecrire(&depot.join("node_modules/x/i.js"), "x");
+    git(&depot, &["init", "-b", "main"])
+        && git(&depot, &["add", "."])
+        && git(&depot, &["commit", "-m", "premier"])
+}
+
+#[test]
+fn l_onglet_liste_les_projets_avec_git_et_regenerables() {
+    // Préparer
+    let Some(mut banc) = banc(depot_non_pousse) else {
+        return;
+    };
+
+    // Agir
+    let texte = rendu(&mut banc.app);
+
+    // Vérifier
+    assert_eq!(banc.app.onglet_actif, Onglet::Dev);
+    assert!(texte.contains("[Projets] 2"), "{texte}");
+    // La ligne du projet dans la liste (la fiche cite aussi son nom).
+    let ligne = |nom: &str| {
+        texte
+            .lines()
+            .find(|l| l.contains(&format!("▸ {nom} ")))
+            .unwrap()
+            .to_string()
+    };
+    assert!(ligne("site").contains('—'), "pas de git : {texte}");
+    assert!(ligne("appli").contains("⚠ non poussé"), "{texte}");
+}
+
+#[test]
+fn espace_sur_un_projet_met_ses_dossiers_regenerables_au_panier() {
+    // Préparer
+    let Some(mut banc) = banc(|_| true) else {
+        return;
+    };
+    choisir(&mut banc, "site");
+
+    // Agir
+    touche(&mut banc.app, KeyCode::Char(' '));
+
+    // Vérifier
+    let mut au_panier: Vec<PathBuf> = banc
+        .app
+        .panier
+        .elements()
+        .iter()
+        .map(|e| e.chemin.clone())
+        .collect();
+    au_panier.sort();
+    assert_eq!(
+        au_panier,
+        [banc.chemin("site/.next"), banc.chemin("site/node_modules")]
+    );
+}
+
+#[test]
+fn un_projet_au_travail_non_pousse_ne_met_rien_au_panier() {
+    // Préparer
+    let Some(mut banc) = banc(depot_non_pousse) else {
+        return;
+    };
+    choisir(&mut banc, "appli");
+
+    // Agir
+    touche(&mut banc.app, KeyCode::Char(' '));
+
+    // Vérifier
+    assert!(banc.app.panier.is_empty());
+    let message = banc.app.message.clone().unwrap();
+    assert!(message.contains("jamais poussée"), "{message}");
+}
+
+#[test]
+fn un_dossier_suivi_par_git_n_est_jamais_mis_au_panier() {
+    // Préparer : un projet PHP poussé dont le vendor/ est commité.
+    let Some(mut banc) = banc(|h| {
+        let distant = h.join("distant.git");
+        let depot = h.join("php");
+        ecrire(&depot.join("composer.json"), "{}");
+        ecrire(&depot.join("vendor/lib.php"), "<?php");
+        git(h, &["init", "--bare", "distant.git"])
+            && git(&depot, &["init", "-b", "main"])
+            && git(&depot, &["add", "."])
+            && git(&depot, &["commit", "-m", "premier"])
+            && git(
+                &depot,
+                &["remote", "add", "origin", distant.to_str().unwrap()],
+            )
+            && git(&depot, &["push", "-u", "origin", "main"])
+    }) else {
+        return;
+    };
+    choisir(&mut banc, "php");
+
+    // Agir
+    touche(&mut banc.app, KeyCode::Char(' '));
+
+    // Vérifier
+    assert!(
+        banc.app.panier.is_empty(),
+        "{:?}",
+        banc.app.panier.elements()
+    );
+    let message = banc.app.message.clone().unwrap();
+    assert!(message.contains("suivi par git"), "{message}");
+}
+
+#[test]
+fn un_dossier_regenerable_part_a_la_corbeille_et_disparait_de_la_liste() {
+    // Préparer : node_modules seul, depuis le projet déplié.
+    let Some(mut banc) = banc(|_| true) else {
+        return;
+    };
+    choisir(&mut banc, "site");
+    touche(&mut banc.app, KeyCode::Right);
+    let ligne = banc
+        .app
+        .dev
+        .lignes()
+        .iter()
+        .position(|l| {
+            matches!(l, j_disk_doctor::ui::onglet_dev::LigneDev::Regenerable(p, r)
+                if banc.app.dev.projets[*p].regenerables[*r].chemin.ends_with("node_modules"))
+        })
+        .unwrap();
+    banc.app.dev.aller(ligne);
+    touche(&mut banc.app, KeyCode::Char(' '));
+
+    // Agir
+    banc.app.ouvrir_panier();
+    touche(&mut banc.app, KeyCode::Enter);
+    banc.app.confirmer();
+
+    // Vérifier
+    assert!(!banc.chemin("site/node_modules").exists());
+    assert!(banc.chemin("site/package.json").exists());
+    assert!(banc.chemin("site/.next").exists());
+    let site = banc
+        .app
+        .dev
+        .projets
+        .iter()
+        .find(|p| p.nom() == "site")
+        .unwrap();
+    assert_eq!(site.regenerables.len(), 1, "seul .next reste proposé");
+}

@@ -429,3 +429,35 @@ fn l_identite_des_dossiers_et_fichiers_est_enregistree() {
         (meta_film.dev(), meta_film.ino())
     );
 }
+
+// --- Repères (E5-1) ------------------------------------------------------------
+
+#[test]
+fn les_fichiers_reperes_d_un_dossier_sont_notes_au_scan_et_relus() {
+    // Préparer : un projet Node et un dossier ordinaire ; un lien nommé
+    // `Cargo.toml` ne compte pas.
+    let tmp = TempDir::new().unwrap();
+    fichier(&tmp.path().join("site/package.json"), 10);
+    fichier(&tmp.path().join("site/.nvmrc"), 3);
+    fichier(&tmp.path().join("notes/liste.txt"), 10);
+    std::os::unix::fs::symlink("/etc/hostname", tmp.path().join("notes/Cargo.toml")).unwrap();
+    let rapport = scanner(tmp.path(), &Options::default(), &Progression::default()).unwrap();
+    let donnees = TempDir::new().unwrap();
+
+    // Agir
+    let index = Index::ouvrir(&enregistrer_rapport(&rapport, donnees.path())).unwrap();
+    let racine = &index.racines().unwrap()[0].dossier;
+    let sous = index.sous_dossiers(racine.id).unwrap();
+
+    // Vérifier
+    let reperes = |nom: &str| {
+        sous.iter()
+            .find(|d| d.nom == nom)
+            .unwrap()
+            .reperes
+            .noms()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(reperes("site"), ["package.json", ".nvmrc"]);
+    assert!(reperes("notes").is_empty(), "un lien n'est pas un repère");
+}

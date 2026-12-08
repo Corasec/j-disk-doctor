@@ -26,6 +26,7 @@ Format : chaque décision a un statut **🟡 ouverte** ou **✅ prise**, les opt
 | D-29 | Panier, corbeille et libération en **trois branches** : `feat/panier`, `feat/corbeille`, `feat/liberer` ; protection des dépôts git (E4-4) dès le panier (✅ les trois sont faites) | 2026-12-07 |
 | D-14 | Doublons : **xxh3 (128 bits)** pour la recherche, puis **comparaison octet par octet** juste avant d'agir ; recherche à partir de 1 Mo, petits fichiers en option pour un dossier choisi (voir détail) | 2026-12-07 |
 | D-25 | Nouveau module **Applications** : logiciels et jeux installés, avec la bonne méthode de suppression (SCOPE module 9, E10) | 2026-12-07 |
+| D-15 | Projets : **tous ceux de l'index, sans configuration** : un dossier contenant `.git` ou un fichier repère de projet (noté au scan, index v3), où qu'il soit ; le plus haut l'emporte en cas d'imbrication ; ni le dossier personnel ni les zones exclues (exclusions personnelles : E1-9) | 2026-12-08 |
 
 ### D-10 · Stack technique — détail
 **Choix : Rust + Ratatui (TUI).** Objectifs de l'utilisateur : qualité, légèreté, interface terminal lisible et utilisable comme une vraie interface graphique (défilement, clics), et apprendre un nouveau langage.
@@ -131,11 +132,6 @@ Compatible avec la corbeille du bureau (fichiers `.trashinfo`), donc restaurable
 
 ### D-26 · Où afficher les Applications
 La barre des 9 onglets occupe déjà 98 colonnes sur 100. Onglet dédié (en raccourcissant les libellés), sous-vue de l'onglet Dev, ou colonne « Appli » dans l'Explorateur ? À trancher en attaquant E10.
-
-### D-15 · Dossiers de projets à cartographier
-`~/projets-dev` par défaut. Faut-il aussi détecter automatiquement tous les dépôts git du disque (`~/Dev`, `~/Downloads`…) ?
-- **A.** Détection automatique de tous les dépôts git + liste configurable *(recommandée)*
-- B. Seulement les dossiers configurés
 
 ### D-16 · Stockage du snapshot (module 8)
 Où stocker la sauvegarde des configs et comment protéger les secrets (clés SSH/GPG, tokens) ?

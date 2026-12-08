@@ -271,7 +271,7 @@ fn exclu(chemin: &Path, regles: &Regles, home: Option<&Path>) -> bool {
 /// Le dossier est-il (ou est-il dans) une zone jamais examinée : système,
 /// dossier caché, dossier d'outil, données snap ? Sert aux fichiers (leur
 /// dossier) et aux dossiers identiques (le dossier lui-même).
-fn zone_exclue(dossier: &Path, home: Option<&Path>) -> bool {
+pub(crate) fn zone_exclue(dossier: &Path, home: Option<&Path>) -> bool {
     const DOSSIERS_SYSTEME: [&str; 29] = [
         "/usr",
         "/opt",

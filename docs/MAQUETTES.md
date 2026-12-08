@@ -299,6 +299,8 @@ Trois sous-onglets : **Outils installés**, **Projets**, **Inutilisés**.
 
 Un projet avec du travail **non commité ou non poussé** est signalé par `⚠`. Ses dossiers ne sont pas proposés tant que ce travail n'est pas réglé (principe 5, E4-4).
 
+Réalisé (2026-12-08) : les dossiers régénérables se cochent **dans la liste**, en dépliant le projet (→), comme les copies dans l'onglet Doublons ; la fiche les détaille avec la façon de les recréer. Un dossier suivi par git (un `vendor/` commité) n'est jamais pris.
+
 ### 6c. Inutilisés
 
 C'est la liste à plat de tout ce qui est installé mais n'est utilisé par aucun projet, triée par taille. C'est la vue « gain rapide » du module : versions Node, system-images Android, distributions Gradle, venvs orphelins, images Docker.

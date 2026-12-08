@@ -263,7 +263,7 @@ fn examiner(depot: &Path) -> Result<Option<String>, Refus> {
 }
 
 /// Lance une commande git en lecture seule dans le dépôt et renvoie sa sortie.
-fn git(depot: &Path, arguments: &[&str]) -> Result<String, Refus> {
+pub(crate) fn git(depot: &Path, arguments: &[&str]) -> Result<String, Refus> {
     let refus = |raison: String| Refus::DepotGit {
         depot: depot.to_path_buf(),
         raison,

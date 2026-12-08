@@ -512,6 +512,7 @@ mod tests {
             illisible: false,
             peripherique: 0,
             inode: 0,
+            reperes: Default::default(),
         })
     }
 

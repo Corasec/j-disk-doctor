@@ -17,6 +17,7 @@ use std::collections::HashSet;
 use std::ffi::OsString;
 use std::fs::{self, Metadata};
 use std::io;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -229,6 +230,11 @@ fn scanner_dossier(chemin: &Path, nom: OsString, meta: &Metadata, ctx: &Contexte
 impl Dossier {
     /// Compte un fichier (tout ce qui n'est pas un dossier) de ce dossier.
     fn ajouter_fichier(&mut self, nom: OsString, meta: &Metadata, ctx: &Contexte) {
+        // Un lien nommé `package.json` ne compte pas : seul un vrai fichier
+        // fait d'un dossier un projet.
+        if meta.is_file() {
+            self.reperes.noter(nom.as_bytes());
+        }
         let (taille_apparente, taille_disque) = ctx.tailles_a_compter(meta);
         let totaux = Totaux {
             fichiers: 1,

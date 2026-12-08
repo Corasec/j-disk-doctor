@@ -100,8 +100,8 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 
 | ID | Tâche | Prio | Statut |
 |---|---|---|---|
-| E5-1 | Détection des projets (dépôts git) | P0 | 🟡 D-15 |
-| E5-2 | Fiche projet : dernier commit, état git, dossiers régénérables et leur taille | P0 | ⬜ |
+| E5-1 | Détection des projets (dépôts git) | P0 | ✅ D-15 : tous les projets de l'index (`.git` ou repère noté au scan, schéma v3), le plus haut en cas d'imbrication ; `dev/projets.rs` |
+| E5-2 | Fiche projet : dernier commit, état git, dossiers régénérables et leur taille | P0 | ✅ sous-onglet Projets (onglet 5) : activité, état git analysé en arrière-plan (lecture seule), dossiers régénérables reconnus selon le projet (node_modules, .next…, target, venv, build Gradle/Dart, vendor Composer, CACHEDIR.TAG) |
 | E5-3 | Inventaire Node : versions nvm, paquets globaux npm/yarn | P0 | ⬜ |
 | E5-4 | Inventaire Android : platforms, build-tools, system-images, NDK, AVD | P0 | ⬜ |
 | E5-5 | Inventaire Gradle : distributions wrapper, caches | P0 | ⬜ |
@@ -110,7 +110,7 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 | E5-8 | Extraction des besoins par projet : Node, Gradle, compileSdk/buildTools/NDK, Python, images Docker | P0 | ⬜ |
 | E5-9 | Vue croisée « outil/version → projets utilisateurs » | P0 | ⬜ |
 | E5-10 | Vue « installé mais utilisé par aucun projet » | P0 | ⬜ |
-| E5-11 | Projets inactifs : proposer de supprimer `node_modules`, `venv`, `build`… | P0 | ⬜ |
+| E5-11 | Projets inactifs : proposer de supprimer `node_modules`, `venv`, `build`… | P0 | 🔄 dossiers régénérables au panier (un ou tous ceux d'un projet), jamais si le travail git n'est pas poussé ni si le dossier est suivi par git ; reste à mettre en avant les projets inactifs (tri ou filtre par activité) |
 | E5-12 | Commande de réinstallation affichée pour chaque élément supprimé | P1 | ⬜ |
 
 ## E6 · Docker
