@@ -7,6 +7,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph};
 
 use super::app::App;
+use super::colonne;
 use super::vue::ligne_cliquable;
 use super::vue_explorateur::ajuster;
 use super::vue_panier::{abreger, bouton};
@@ -99,7 +100,7 @@ fn ligne(
     let debut = format!(
         " {date:<LARGEUR_DATE$}  {:<LARGEUR_ACTION$}{}  {:>LARGEUR_TAILLE$}  ",
         ajuster(&entree.action, LARGEUR_ACTION),
-        ajuster(&abreger(&entree.chemin, home), largeur_nom),
+        colonne::chemin(&abreger(&entree.chemin, home), largeur_nom, app.decalage),
         format::taille(entree.taille)
     );
     let resultat = match &entree.resultat {

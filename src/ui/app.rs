@@ -120,6 +120,15 @@ pub struct App {
     /// premier besoin : fiche de l'Explorateur, ajout au panier hors du
     /// dossier personnel.
     pub paquets: LecturePaquets,
+    /// Défilement horizontal des colonnes de noms (E9-4), en colonnes ; le
+    /// même pour toutes les lignes de la liste affichée.
+    pub decalage: usize,
+    /// La vue où ce décalage a été choisi : il revient à zéro quand elle
+    /// change (onglet, sous-onglet, dossier, fenêtre).
+    pub(super) decalage_vue: u64,
+    /// De combien le plus long texte de l'écran dépassait de sa colonne, au
+    /// dernier dessin.
+    pub depassement: usize,
     /// Où chercher les programmes des commandes ; `None` : la variable `PATH`.
     /// Les tests y mettent un dossier jetable.
     pub chemins_programmes: Option<OsString>,
@@ -257,6 +266,9 @@ impl Default for App {
             lot_a_lancer: None,
             appli_en_desinstallation: None,
             paquets: LecturePaquets::default(),
+            decalage: 0,
+            decalage_vue: 0,
+            depassement: 0,
             chemins_programmes: None,
             session_graphique: crate::ouvrir::session_graphique(),
             journal: Vec::new(),
@@ -817,6 +829,19 @@ impl App {
     /// qu'à ce moment personne d'autre ne la lit ou ne la modifie.
     pub fn gerer_touche(&mut self, touche: KeyEvent) {
         let ctrl = touche.modifiers.contains(KeyModifiers::CONTROL);
+
+        // Défilement horizontal (E9-4), partout, fenêtres comprises.
+        if touche.modifiers.contains(KeyModifiers::SHIFT) && !ctrl {
+            match touche.code {
+                KeyCode::Right => return self.defiler_horizontalement(true),
+                KeyCode::Left => return self.defiler_horizontalement(false),
+                KeyCode::Home => {
+                    self.decalage = 0;
+                    return;
+                }
+                _ => {}
+            }
+        }
 
         if self.fenetre.is_some() && !ctrl {
             self.gerer_touche_fenetre(touche.code);
@@ -1723,6 +1748,69 @@ impl App {
         Ok(self.panier.ajouter(element))
     }
 
+    // --- Défilement horizontal (E9-4) --------------------------------------------
+
+    /// Une empreinte de ce qui est affiché : onglet, sous-onglets, dossier
+    /// de l'Explorateur, fenêtre ouverte.
+    fn empreinte_vue(&self) -> u64 {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut h = DefaultHasher::new();
+        format!(
+            "{:?} {:?} {:?} {:?}",
+            self.onglet_actif,
+            self.dev.sous_onglet,
+            self.docker.sous_onglet,
+            self.applis.sous_onglet
+        )
+        .hash(&mut h);
+        self.explorateur
+            .dossier_courant()
+            .map(|(c, _)| c)
+            .hash(&mut h);
+        // `discriminant` : quelle sorte de fenêtre, sans son contenu.
+        self.fenetre
+            .as_ref()
+            .map(std::mem::discriminant)
+            .hash(&mut h);
+        h.finish()
+    }
+
+    /// Avant de dessiner : le décalage revient à zéro si la vue a changé.
+    pub fn preparer_defilement(&mut self) {
+        let vue = self.empreinte_vue();
+        if vue != self.decalage_vue {
+            self.decalage_vue = vue;
+            self.decalage = 0;
+        }
+        super::colonne::nouvel_ecran();
+    }
+
+    /// Après le dessin : on retient de combien les textes dépassent, et le
+    /// décalage ne va pas au-delà (une liste raccourcie, une fenêtre élargie).
+    pub fn terminer_defilement(&mut self) {
+        self.depassement = super::colonne::depassement();
+        self.decalage = self.decalage.min(self.decalage_maximum());
+    }
+
+    /// Assez pour lire la fin du plus long texte : son dépassement, plus la
+    /// colonne de `…` placée devant.
+    fn decalage_maximum(&self) -> usize {
+        if self.depassement == 0 {
+            0
+        } else {
+            self.depassement + 1
+        }
+    }
+
+    /// `Maj+→` (vers la fin des noms) ou `Maj+←` : d'un pas.
+    pub fn defiler_horizontalement(&mut self, vers_la_fin: bool) {
+        self.decalage = if vers_la_fin {
+            (self.decalage + super::colonne::PAS).min(self.decalage_maximum())
+        } else {
+            self.decalage.saturating_sub(super::colonne::PAS)
+        };
+    }
+
     // --- Fichiers des paquets (S-13) ---------------------------------------------
 
     /// Le chemin tel que le connaissent les bases de paquets, ou `None` s'il
@@ -2572,12 +2660,19 @@ impl App {
             Some(Cible::Contenu | Cible::Ligne(_) | Cible::Bloc(_))
         );
 
+        let maj = souris.modifiers.contains(KeyModifiers::SHIFT);
         match souris.kind {
             MouseEventKind::Down(MouseButton::Left) => {
                 if let Some(cible) = cible {
                     self.cliquer(cible);
                 }
             }
+            // Défilement horizontal (E9-4) : molette horizontale (pavé
+            // tactile, souris à molette inclinable), ou molette avec Maj.
+            MouseEventKind::ScrollRight => self.defiler_horizontalement(true),
+            MouseEventKind::ScrollLeft => self.defiler_horizontalement(false),
+            MouseEventKind::ScrollDown if maj => self.defiler_horizontalement(true),
+            MouseEventKind::ScrollUp if maj => self.defiler_horizontalement(false),
             // Clic droit dans l'Explorateur : remonter d'un niveau.
             MouseEventKind::Down(MouseButton::Right)
                 if sur_contenu && (self.explorateur_actif() || self.treemap_actif()) =>
@@ -2722,6 +2817,8 @@ impl App {
             Cible::Action(Action::OngletSuivant) => self.ouvrir(self.onglet_actif.suivant()),
             Cible::Action(Action::Aide) => self.ouvrir(Onglet::Aide),
             Cible::Action(Action::Quitter) => self.doit_quitter = true,
+            Cible::Action(Action::DefilerGauche) => self.defiler_horizontalement(false),
+            Cible::Action(Action::DefilerDroite) => self.defiler_horizontalement(true),
             Cible::Action(Action::LancerScan) => {
                 // Depuis le bilan d'une commande : on le ferme d'abord.
                 self.fenetre = None;

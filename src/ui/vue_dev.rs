@@ -8,6 +8,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Padding, Paragraph, Wrap};
 
 use super::app::App;
+use super::colonne;
 use super::onglet_dev::{Git, LigneDev, LigneOutil, SousOnglet};
 use super::vue_explorateur::{Case, ajuster, largeur_fiche, span_case};
 use super::vue_panier::abreger;
@@ -209,7 +210,7 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
                         span_case(case, app.palette),
                         Span::raw(format!(" {fleche} ")),
                         Span::styled(
-                            ajuster(&format::nom_affichable(&projet.nom()), place_nom),
+                            colonne::nom(&projet.nom(), place_nom, app.decalage),
                             Style::new().bold(),
                         ),
                         // Un projet inactif ressort : ses dossiers sont les
@@ -256,7 +257,7 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
                         Span::raw("    "),
                         span_case(case, app.palette),
                         Span::raw("  "),
-                        Span::raw(ajuster(&format::nom_affichable(&relatif), place)),
+                        Span::raw(colonne::chemin(&relatif, place, app.decalage)),
                         Span::raw(format!(
                             "{:>LARGEUR_TAILLE$}",
                             format::taille(reg.taille_disque)
@@ -476,7 +477,10 @@ fn dessiner_outils(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zon
                 }
                 vec![
                     Span::raw(format!(" {fleche} ")),
-                    Span::styled(ajuster(&titre, place + 2), Style::new().bold()),
+                    Span::styled(
+                        colonne::nom(&titre, place + 2, app.decalage),
+                        Style::new().bold(),
+                    ),
                     Span::raw(format!(
                         "{:>LARGEUR_TAILLE$}",
                         format::taille(groupe.taille())
@@ -491,7 +495,7 @@ fn dessiner_outils(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zon
                 }
                 vec![
                     Span::raw("     "),
-                    Span::raw(ajuster(&nom, place)),
+                    Span::raw(colonne::nom(&nom, place, app.decalage)),
                     Span::raw(format!(
                         "{:>LARGEUR_TAILLE$}  ",
                         format::taille(version.taille_disque)
@@ -772,9 +776,10 @@ fn dessiner_inutilises(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut
             Span::raw(" "),
             span_case(case, app.palette),
             Span::raw("   "),
-            Span::raw(ajuster(
-                &format::nom_affichable(&version.libelle),
+            Span::raw(colonne::nom(
+                &version.libelle,
                 place.saturating_sub(1),
+                app.decalage,
             )),
             Span::raw(" "),
             Span::styled(ajuster(&groupe.titre(), LARGEUR_OUTIL), Style::new().dim()),

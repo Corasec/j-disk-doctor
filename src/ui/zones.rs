@@ -51,6 +51,9 @@ pub enum Action {
     OngletSuivant,
     Aide,
     Quitter,
+    /// Défilement horizontal des noms coupés (E9-4).
+    DefilerGauche,
+    DefilerDroite,
     LancerScan,
     AnnulerScan,
     /// Entrer dans le dossier sélectionné.

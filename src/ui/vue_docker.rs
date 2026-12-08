@@ -9,6 +9,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Padding, Paragraph, Wrap};
 
 use super::app::App;
+use super::colonne;
 use super::onglet_docker::{Lecture, LigneImage, SousOngletDocker};
 use super::vue_explorateur::{ajuster, largeur_fiche};
 use super::zones::{Cible, Zones};
@@ -252,7 +253,10 @@ fn dessiner_images(
         .into_iter()
         .map(|ligne| match ligne {
             LigneImage::Depot(depot) => Line::from(Span::styled(
-                format!(" ▾ {}", ajuster(&depot, place + LARGEUR_TAILLE)),
+                format!(
+                    " ▾ {}",
+                    colonne::nom(&depot, place + LARGEUR_TAILLE, app.decalage)
+                ),
                 Style::new().bold(),
             )),
             LigneImage::Image(i) => {
@@ -268,7 +272,7 @@ fn dessiner_images(
                         image.gardee.is_none(),
                         &Choix::Image(image.reference()),
                     ),
-                    Span::raw(ajuster(&nom, place)),
+                    Span::raw(colonne::nom(&nom, place, app.decalage)),
                     Span::raw(format!(
                         "{:>LARGEUR_TAILLE$}  ",
                         format::taille(image.taille)
@@ -315,7 +319,7 @@ fn dessiner_conteneurs(
         .map(|c| {
             Line::from(vec![
                 case(app, c.gardee.is_none(), &Choix::Conteneur(c.id.clone())),
-                Span::raw(ajuster(&c.nom, place)),
+                Span::raw(colonne::nom(&c.nom, place, app.decalage)),
                 Span::styled(ajuster(&c.image, LARGEUR_IMAGE), Style::new().dim()),
                 Span::raw(format!("{:>LARGEUR_TAILLE$}  ", format::taille(c.taille))),
                 statut(app, c.gardee.as_deref(), true),
@@ -361,7 +365,11 @@ fn dessiner_volumes(
         .map(|v| {
             Line::from(vec![
                 case(app, v.gardee.is_none(), &Choix::Volume(v.nom.clone())),
-                Span::raw(ajuster(&nom_volume(&v.nom, v.anonyme), place)),
+                Span::raw(colonne::nom(
+                    &nom_volume(&v.nom, v.anonyme),
+                    place,
+                    app.decalage,
+                )),
                 Span::raw(format!("{:>LARGEUR_TAILLE$}  ", format::taille(v.taille))),
                 statut(app, v.gardee.as_deref(), true),
             ])

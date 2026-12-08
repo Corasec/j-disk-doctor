@@ -12,6 +12,7 @@
 
 mod aide;
 mod app;
+mod colonne;
 pub mod curseur;
 pub mod explorateur;
 pub mod gros_fichiers;

@@ -7,6 +7,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Padding, Paragraph, Wrap};
 
 use super::app::App;
+use super::colonne;
 use super::gros_fichiers::{GrosFichier, SEUILS_AGE, SEUILS_TAILLE};
 use super::vue::ligne_cliquable;
 use super::vue_explorateur::{
@@ -120,7 +121,11 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
             Span::raw(" "),
             span_case(case, app.palette),
             Span::raw(" "),
-            Span::raw(ajuster(&gros.fichier.nom.to_string_lossy(), largeur_nom)),
+            Span::raw(colonne::nom(
+                &gros.fichier.nom.to_string_lossy(),
+                largeur_nom,
+                app.decalage,
+            )),
             Span::raw(format!(
                 "{:>LARGEUR_TAILLE$}  {:<LARGEUR_AGE$}",
                 format::taille(gros.fichier.taille_disque),
@@ -130,7 +135,10 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
                 ajuster(gros.type_fichier.libelle(), LARGEUR_TYPE),
                 Style::new().dim(),
             ),
-            Span::styled(ajuster(&dossier, largeur_dossier), Style::new().dim()),
+            Span::styled(
+                colonne::chemin(&dossier, largeur_dossier, app.decalage),
+                Style::new().dim(),
+            ),
         ];
         let cible = Cible::Ligne(i);
         let style = if i == g.curseur.selection {

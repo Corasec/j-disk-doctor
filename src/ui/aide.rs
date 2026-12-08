@@ -17,6 +17,10 @@ const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
             ("↑ ↓", "défiler d'une ligne (ou molette)"),
             ("PgUp PgDn", "défiler d'une page"),
             ("Début Fin", "aller en haut / en bas"),
+            (
+                "Maj+← →",
+                "faire défiler les noms coupés (ou Maj+molette, molette horizontale) ; Maj+Début : revenir",
+            ),
             ("q, Ctrl+C", "quitter"),
         ],
     ),

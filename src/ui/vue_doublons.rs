@@ -9,12 +9,12 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Padding, Paragraph, Wrap};
-use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use super::app::App;
+use super::colonne;
 use super::onglet_doublons::LigneDoublons;
 use super::vue::ligne_cliquable;
-use super::vue_explorateur::{Case, ajuster, date, largeur_fiche, span_case};
+use super::vue_explorateur::{Case, date, largeur_fiche, span_case};
 use super::vue_panier::{abreger, bouton};
 use super::zones::{Action, Cible, Zones};
 use crate::doublons::Groupe;
@@ -255,7 +255,7 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
                         Span::raw(" "),
                         span_case(case, app.palette),
                         Span::raw(format!(" {fleche} ")),
-                        Span::styled(ajuster(&nom, place), Style::new().bold()),
+                        Span::styled(colonne::nom(&nom, place, app.decalage), Style::new().bold()),
                         Span::styled(format!(" ×{:<4}", groupe.copies.len()), Style::new().dim()),
                         Span::raw(gain),
                     ],
@@ -286,7 +286,7 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
                         Span::raw("    "),
                         marque,
                         Span::raw(" "),
-                        Span::raw(ajuster_milieu(&chemin, place)),
+                        Span::raw(colonne::chemin(&chemin, place, app.decalage)),
                         Span::raw(format!(
                             "{:>LARGEUR_TAILLE$} ",
                             format::taille(copie.taille_disque)
@@ -331,7 +331,11 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
                         Span::raw("     "),
                         Span::raw(format!("{fleche} ")),
                         Span::styled(
-                            ajuster(&format!("{}/ ↔ {}/", nom(&r.a), nom(&r.b)), place),
+                            colonne::nom(
+                                &format!("{}/ ↔ {}/", nom(&r.a), nom(&r.b)),
+                                place,
+                                app.decalage,
+                            ),
                             Style::new().bold(),
                         ),
                         Span::raw(commun),
@@ -359,7 +363,7 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
                         Span::raw("    "),
                         span_case(case, app.palette),
                         Span::raw(" "),
-                        Span::raw(ajuster_milieu(&chemin, place)),
+                        Span::raw(colonne::chemin(&chemin, place, app.decalage)),
                         Span::raw(tailles),
                     ],
                     case,
@@ -730,56 +734,4 @@ pub fn dessiner_perdus(
         ],
         zones,
     );
-}
-
-/// Ajuste un chemin à `largeur` colonnes en le coupant **au milieu** : le
-/// début (où il commence) et la fin (dossier et nom) restent lisibles.
-fn ajuster_milieu(texte: &str, largeur: usize) -> String {
-    if texte.width() <= largeur || largeur < 5 {
-        return ajuster(texte, largeur);
-    }
-    let fin_max = (largeur - 1) * 3 / 5;
-    let debut_max = largeur - 1 - fin_max;
-    let mut debut = String::new();
-    let mut occupe = 0;
-    for c in texte.chars() {
-        let w = c.width().unwrap_or(0);
-        if occupe + w > debut_max {
-            break;
-        }
-        debut.push(c);
-        occupe += w;
-    }
-    let mut fin: Vec<char> = Vec::new();
-    let mut occupe_fin = 0;
-    for c in texte.chars().rev() {
-        let w = c.width().unwrap_or(0);
-        if occupe_fin + w > fin_max {
-            break;
-        }
-        fin.push(c);
-        occupe_fin += w;
-    }
-    let fin: String = fin.into_iter().rev().collect();
-    ajuster(&format!("{debut}…{fin}"), largeur)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn un_chemin_trop_long_est_coupe_au_milieu() {
-        let coupe = ajuster_milieu("~/Documents/projet-a/archives/rapport final.pdf", 30);
-
-        assert_eq!(coupe.width(), 30);
-        assert!(coupe.starts_with("~/Documents"), "{coupe}");
-        assert!(coupe.trim_end().ends_with("rapport final.pdf"), "{coupe}");
-        assert!(coupe.contains('…'), "{coupe}");
-    }
-
-    #[test]
-    fn un_chemin_court_reste_entier() {
-        assert_eq!(ajuster_milieu("~/a.pdf", 10), "~/a.pdf   ");
-    }
 }
