@@ -110,6 +110,10 @@ const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
                 "un dossier, ou tous ceux du projet, au panier (jamais si le travail git n'est pas poussé)",
             ),
             ("o / O", "ouvrir le projet ou le dossier / le montrer"),
+            (
+                "s",
+                "trier : plus gros régénérable, ou projets inactifs (6 mois et plus) d'abord",
+            ),
         ],
     ),
     (

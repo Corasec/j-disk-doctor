@@ -521,6 +521,11 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
         actions.extend([
             ("Espace", "panier".to_string(), Action::BasculerPanier),
             ("→", "déplier".to_string(), Action::Ouvrir),
+            (
+                "s",
+                format!("tri : {}", app.dev.tri.libelle()),
+                Action::TriDev,
+            ),
             ("o", "ouvrir".to_string(), Action::OuvrirAppli),
             ("O", "dossier".to_string(), Action::OuvrirDossier),
         ]);
