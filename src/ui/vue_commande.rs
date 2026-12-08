@@ -142,3 +142,157 @@ pub fn dessiner_bilan(
         zones,
     );
 }
+
+/// « Nettoyer Docker ? » : chaque commande exacte et ce qu'elle fait perdre.
+/// Étape des volumes : chacun est nommé, avec l'avertissement (D-33).
+#[allow(clippy::too_many_arguments)]
+pub fn dessiner_confirmation_docker(
+    frame: &mut Frame,
+    interieur: Rect,
+    app: &App,
+    lot: &[Demande],
+    volumes: &[String],
+    etape_volumes: bool,
+    confirmer_choisi: bool,
+    zones: &mut Zones,
+) {
+    let attention = Style::new().fg(app.palette.couleur_risque(Risque::AVerifier));
+    let mut lignes = Vec::new();
+    if etape_volumes {
+        lignes.push(Line::from(Span::styled(
+            format!(" Supprimer définitivement {} volume(s) ?", volumes.len()),
+            attention.bold(),
+        )));
+        lignes.push(Line::default());
+        for v in volumes {
+            lignes.push(Line::from(Span::styled(
+                format!("   • {v}"),
+                Style::new().bold(),
+            )));
+        }
+        lignes.push(Line::default());
+        lignes.push(Line::from(Span::styled(
+            " Un volume peut contenir les données d'une base. Rien ne permet de le récupérer.",
+            attention,
+        )));
+    } else {
+        lignes.push(Line::from(Span::styled(
+            " Lancer ces commandes de nettoyage ?",
+            Style::new().bold(),
+        )));
+        lignes.push(Line::default());
+        for demande in lot {
+            lignes.push(Line::from(vec![
+                Span::raw("   $ "),
+                Span::styled(demande.texte(), Style::new().bold()),
+            ]));
+            lignes.push(Line::from(Span::styled(
+                format!("     {} · on perd : {}", demande.nom, demande.on_perd),
+                Style::new().dim(),
+            )));
+        }
+        lignes.push(Line::default());
+        lignes.push(Line::from(Span::styled(
+            format!(
+                " ≈ {} libérés (estimation).",
+                format::taille(app.docker.gain_selection(format::maintenant()))
+            ),
+            Style::new().bold(),
+        )));
+        lignes.push(Line::from(Span::styled(
+            " C'est définitif : rien ne passe par la corbeille.",
+            attention,
+        )));
+        lignes.push(Line::from(
+            " Le moteur refuse de lui-même de retirer ce qui sert encore.",
+        ));
+        if !volumes.is_empty() {
+            lignes.push(Line::from(
+                " Les volumes seront confirmés un par un à l'étape suivante.",
+            ));
+        }
+    }
+    let [texte, boutons] =
+        Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(interieur);
+    frame.render_widget(Paragraph::new(lignes).wrap(Wrap { trim: false }), texte);
+    let libelle = if !etape_volumes && !volumes.is_empty() {
+        "Continuer"
+    } else {
+        "Lancer le nettoyage"
+    };
+    ligne_cliquable(
+        frame,
+        boutons,
+        vec![
+            (Span::raw(" "), None),
+            bouton(app, "Annuler", Action::AnnulerCommande, !confirmer_choisi),
+            (Span::raw("  "), None),
+            bouton(app, libelle, Action::ConfirmerCommande, confirmer_choisi),
+        ],
+        zones,
+    );
+}
+
+/// Ce qu'a donné chaque commande du nettoyage, et l'espace gagné en tout.
+pub fn dessiner_bilan_docker(
+    frame: &mut Frame,
+    interieur: Rect,
+    app: &App,
+    bilans: &[Bilan],
+    zones: &mut Zones,
+) {
+    let attention = Style::new().fg(app.palette.couleur_risque(Risque::AVerifier));
+    let reussies = bilans.iter().filter(|b| b.issue == Issue::Reussie).count();
+    let mut lignes = vec![
+        Line::from(Span::styled(
+            format!(
+                " Nettoyage terminé : {reussies}/{} commande(s) réussie(s).",
+                bilans.len()
+            ),
+            Style::new().bold(),
+        )),
+        Line::default(),
+    ];
+    for b in bilans {
+        let (marque, style) = match b.issue {
+            Issue::Reussie => ("✓", Style::new()),
+            _ => ("✗", attention),
+        };
+        lignes.push(Line::from(Span::styled(
+            format!("   {marque} $ {}", b.demande.texte()),
+            style,
+        )));
+        if let Some(raison) = b.raison_echec() {
+            lignes.push(Line::from(Span::styled(
+                format!("     {raison}"),
+                attention,
+            )));
+        } else {
+            lignes.push(Line::default());
+        }
+    }
+    let avant = bilans.first().and_then(|b| b.avant);
+    let apres = bilans.last().and_then(|b| b.apres);
+    lignes.push(Line::from(Span::styled(
+        match (avant, apres) {
+            (Some(a), Some(p)) => format!(
+                " Espace gagné sur la partition : {}",
+                format::taille(p.saturating_sub(a))
+            ),
+            _ => " Espace gagné : non mesurable sur cette partition.".to_string(),
+        },
+        Style::new().bold(),
+    )));
+    let [texte, boutons] =
+        Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(interieur);
+    frame.render_widget(Paragraph::new(lignes).wrap(Wrap { trim: false }), texte);
+    ligne_cliquable(
+        frame,
+        boutons,
+        vec![
+            (Span::raw(" "), None),
+            bouton(app, "Fermer", Action::FermerCompteRendu, true),
+        ],
+        zones,
+    );
+}

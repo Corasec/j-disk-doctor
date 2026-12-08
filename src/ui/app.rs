@@ -101,6 +101,9 @@ pub struct App {
     /// Commande confirmée, à lancer par la boucle principale : elle seule
     /// peut mettre l'interface en pause pour rendre le terminal à la commande.
     pub commande_a_lancer: Option<Demande>,
+    /// Le nettoyage Docker confirmé : la boucle principale le lance hors de
+    /// l'interface, commande après commande.
+    pub lot_a_lancer: Option<Vec<Demande>>,
     /// Où chercher les programmes des commandes ; `None` : la variable `PATH`.
     /// Les tests y mettent un dossier jetable.
     pub chemins_programmes: Option<OsString>,
@@ -151,6 +154,16 @@ pub enum Fenetre {
     },
     /// Ce qu'a donné la commande : réussite, espace mesuré.
     BilanCommande(commande::Bilan),
+    /// « Nettoyer Docker ? » : les commandes exactes ; s'il y a des volumes,
+    /// une seconde étape les nomme un par un (D-33).
+    ConfirmerDocker {
+        lot: Vec<Demande>,
+        volumes: Vec<String>,
+        etape_volumes: bool,
+        confirmer_choisi: bool,
+    },
+    /// Ce qu'a donné chaque commande du nettoyage Docker.
+    BilanDocker(Vec<commande::Bilan>),
     /// La liste complète des fichiers que perdrait un dossier presque
     /// identique (E7-9) : paire, dossier (`a` ou non), première ligne montrée.
     Perdus {
@@ -212,6 +225,7 @@ impl Default for App {
             contexte_corbeille: None,
             selection_panier: 0,
             commande_a_lancer: None,
+            lot_a_lancer: None,
             chemins_programmes: None,
             session_graphique: crate::ouvrir::session_graphique(),
             journal: Vec::new(),
@@ -902,6 +916,8 @@ impl App {
             KeyCode::Tab => return self.docker.sous_onglet_suivant(),
             KeyCode::BackTab => return self.docker.sous_onglet_precedent(),
             KeyCode::Char('a') => self.charger_docker(),
+            KeyCode::Char(' ') => self.message = Some(self.docker.basculer()),
+            KeyCode::Char('x') => self.demander_nettoyage_docker(),
             KeyCode::Char('j') if self.docker.sous_onglet == SousOngletDocker::Cache => {
                 self.docker.retention_suivante()
             }
@@ -1257,6 +1273,21 @@ impl App {
                 KeyCode::Esc | KeyCode::Enter | KeyCode::Char('d' | 'q') => self.fenetre = None,
                 _ => {}
             },
+            Some(Fenetre::ConfirmerDocker {
+                confirmer_choisi, ..
+            }) => match code {
+                KeyCode::Tab | KeyCode::BackTab | KeyCode::Left | KeyCode::Right => {
+                    *confirmer_choisi = !*confirmer_choisi;
+                }
+                KeyCode::Enter if *confirmer_choisi => self.confirmer_commande(),
+                KeyCode::Enter | KeyCode::Esc => self.fenetre = None,
+                _ => {}
+            },
+            Some(Fenetre::BilanDocker(_)) => {
+                if matches!(code, KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q')) {
+                    self.fenetre = None;
+                }
+            }
             Some(Fenetre::BilanCommande(_)) => match code {
                 KeyCode::Char('r') => {
                     self.fenetre = None;
@@ -1933,10 +1964,134 @@ impl App {
     }
 
     /// Confirmée : la boucle principale lancera la commande au prochain tour.
+    /// Nettoyage Docker avec des volumes : la première confirmation mène à
+    /// la seconde, qui les nomme ; Annuler y est de nouveau choisi.
     pub fn confirmer_commande(&mut self) {
-        if let Some(Fenetre::ConfirmerCommande { demande, .. }) = self.fenetre.take() {
-            self.commande_a_lancer = Some(demande);
+        match self.fenetre.take() {
+            Some(Fenetre::ConfirmerCommande { demande, .. }) => {
+                self.commande_a_lancer = Some(demande);
+            }
+            Some(Fenetre::ConfirmerDocker {
+                lot,
+                volumes,
+                etape_volumes: false,
+                ..
+            }) if !volumes.is_empty() => {
+                self.fenetre = Some(Fenetre::ConfirmerDocker {
+                    lot,
+                    volumes,
+                    etape_volumes: true,
+                    confirmer_choisi: false,
+                });
+            }
+            Some(Fenetre::ConfirmerDocker { lot, .. }) => self.lot_a_lancer = Some(lot),
+            autre => self.fenetre = autre,
         }
+    }
+
+    /// `x` dans l'onglet Docker : prépare les commandes de la sélection et
+    /// demande confirmation.
+    pub fn demander_nettoyage_docker(&mut self) {
+        let Some(moteur) = self.docker.moteur.clone() else {
+            return;
+        };
+        if self.docker.inventaire().is_none() {
+            return;
+        }
+        let lot = crate::docker::commandes(&moteur.nom, &self.docker.choisis);
+        if lot.is_empty() {
+            self.message = Some(
+                "Rien de sélectionné : Espace sur une ligne proposée (ou sur le build cache)."
+                    .into(),
+            );
+            return;
+        }
+        let donnees = self
+            .environnement
+            .as_ref()
+            .map(|e| e.donnees.clone())
+            .unwrap_or_default();
+        let racine = crate::docker::racine(&moteur, &donnees);
+        let lot = lot
+            .into_iter()
+            .map(|arguments| {
+                let (nom, on_perd) = match arguments.get(1).map(String::as_str) {
+                    Some("container") => (
+                        "Conteneurs arrêtés",
+                        "les fichiers écrits dans ces conteneurs (pas leurs volumes)",
+                    ),
+                    Some("image") => (
+                        "Images",
+                        "rien, elles se retéléchargent ou se reconstruisent",
+                    ),
+                    Some("volume") => ("Volumes", "leurs données, définitivement"),
+                    _ => (
+                        "Cache de construction",
+                        "rien, les prochaines constructions seront plus lentes",
+                    ),
+                };
+                Demande {
+                    nom: nom.into(),
+                    programme: moteur.programme.clone(),
+                    arguments,
+                    on_perd: on_perd.into(),
+                    chemin: racine.clone(),
+                    taille_estimee: 0,
+                }
+            })
+            .collect();
+        let volumes = self
+            .docker
+            .choisis
+            .iter()
+            .filter_map(|c| match c {
+                crate::docker::Choix::Volume(n) => Some(n.clone()),
+                _ => None,
+            })
+            .map(|n| {
+                // Chaque volume nommé avec sa taille, pour la seconde étape.
+                let taille = self
+                    .docker
+                    .inventaire()
+                    .and_then(|inv| inv.volumes.iter().find(|v| v.nom == n))
+                    .map(|v| v.taille)
+                    .unwrap_or(0);
+                format!("{n} · {}", crate::format::taille(taille))
+            })
+            .collect();
+        self.fenetre = Some(Fenetre::ConfirmerDocker {
+            lot,
+            volumes,
+            etape_volumes: false,
+            confirmer_choisi: false,
+        });
+    }
+
+    /// Le nettoyage Docker est fini : chaque commande au journal, la
+    /// sélection vidée, le moteur réinterrogé, le bilan montré.
+    pub fn lot_docker_termine(&mut self, bilans: Vec<commande::Bilan>) {
+        match self.ouvrir_journal() {
+            Ok(journal) => {
+                for b in &bilans {
+                    let resultat = match b.raison_echec() {
+                        None => Ok(None),
+                        Some(raison) => Err(raison),
+                    };
+                    self.noter(
+                        &journal,
+                        "docker",
+                        PathBuf::from(b.demande.texte()),
+                        b.gagne().unwrap_or(0),
+                        resultat,
+                    );
+                }
+                self.relire_journal();
+            }
+            Err(erreur) => self.message = Some(format!("Journal inaccessible : {erreur:#}")),
+        }
+        self.docker.choisis.clear();
+        self.charger_docker();
+        self.fenetre = Some(Fenetre::BilanDocker(bilans));
     }
 
     /// La commande est finie : on la note au journal et on montre le bilan.
@@ -2121,6 +2276,13 @@ impl App {
                 cible,
                 Cible::Action(Action::FermerCompteRendu | Action::LancerScan)
             ),
+            Some(Fenetre::ConfirmerDocker { .. }) => matches!(
+                cible,
+                Cible::Action(Action::ConfirmerCommande | Action::AnnulerCommande)
+            ),
+            Some(Fenetre::BilanDocker(_)) => {
+                matches!(cible, Cible::Action(Action::FermerCompteRendu))
+            }
             Some(Fenetre::Perdus { .. }) => matches!(cible, Cible::Action(Action::FermerPerdus)),
         };
         if !autorisee {
@@ -2170,6 +2332,9 @@ impl App {
                 if self.dev_actif() && self.dev.sous_onglet == SousOnglet::Inutilises =>
             {
                 self.demander_desinstallation()
+            }
+            Cible::Action(Action::LancerCommande) if self.docker_actif() => {
+                self.demander_nettoyage_docker()
             }
             Cible::Action(Action::LancerCommande) => self.demander_commande(),
             Cible::Action(Action::ConfirmerCommande) => self.confirmer_commande(),
@@ -2229,6 +2394,10 @@ impl App {
                     self.dev.aller(ligne);
                     self.basculer_dev();
                 }
+                Onglet::Docker => {
+                    self.docker.aller(ligne);
+                    self.message = Some(self.docker.basculer());
+                }
                 _ => {
                     self.explorateur.selectionner(ligne);
                     self.basculer_panier();
@@ -2259,6 +2428,7 @@ impl App {
                 Onglet::GrosFichiers => self.basculer_gros(),
                 Onglet::Caches => self.basculer_cache(),
                 Onglet::Dev => self.basculer_dev(),
+                Onglet::Docker => self.message = Some(self.docker.basculer()),
                 _ => self.basculer_panier(),
             },
             Cible::Action(

@@ -629,8 +629,145 @@ pub fn evaluer(
     }
 }
 
+/// Un élément sélectionné pour le nettoyage (E6, D-33). Identifié par ce
+/// qui reste stable d'une lecture du moteur à l'autre.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Choix {
+    /// Identifiant court.
+    Conteneur(String),
+    /// `depot:tag`, ou l'identifiant d'une image sans nom.
+    Image(String),
+    Volume(String),
+    /// Le cache de construction, en gardant ce qui a servi depuis moins de
+    /// ce nombre de jours.
+    Cache(i64),
+}
+
+/// Un nom venu du moteur, passé en argument : jamais s'il pourrait passer
+/// pour une option ou contient un caractère de contrôle.
+fn argument_sur(nom: &str) -> bool {
+    !nom.is_empty() && !nom.starts_with('-') && commande::caractere_interdit(nom).is_none()
+}
+
+/// Les commandes qui réalisent la sélection, dans l'ordre sûr : conteneurs,
+/// puis images, puis volumes (un conteneur retiré libère ses images et ses
+/// volumes), puis le cache. Jamais `--force` sur un conteneur ou une image :
+/// le moteur refuse alors de retirer ce qui sert encore. `--` sépare les
+/// options des noms. Le cache n'existe qu'avec Docker (BuildKit).
+pub fn commandes(nom_moteur: &str, choix: &[Choix]) -> Vec<Vec<String>> {
+    let mut conteneurs = Vec::new();
+    let mut images = Vec::new();
+    let mut volumes = Vec::new();
+    let mut cache = None;
+    for c in choix {
+        match c {
+            Choix::Conteneur(id) if argument_sur(id) => conteneurs.push(id.clone()),
+            Choix::Image(r) if argument_sur(r) => images.push(r.clone()),
+            Choix::Volume(n) if argument_sur(n) => volumes.push(n.clone()),
+            Choix::Cache(jours) if nom_moteur == "docker" => cache = Some((*jours).max(0)),
+            _ => {}
+        }
+    }
+    let mut lot = Vec::new();
+    for (objet, noms) in [
+        ("container", conteneurs),
+        ("image", images),
+        ("volume", volumes),
+    ] {
+        if !noms.is_empty() {
+            let mut arguments = vec![
+                nom_moteur.to_string(),
+                objet.into(),
+                "rm".into(),
+                "--".into(),
+            ];
+            arguments.extend(noms);
+            lot.push(arguments);
+        }
+    }
+    if let Some(jours) = cache {
+        lot.push(
+            [
+                nom_moteur,
+                "builder",
+                "prune",
+                "--all",
+                "--force",
+                "--filter",
+                &format!("until={}h", jours * 24),
+            ]
+            .iter()
+            .map(|a| a.to_string())
+            .collect(),
+        );
+    }
+    lot
+}
+
+/// Où le moteur range ses données, pour mesurer l'espace gagné sur la
+/// bonne partition : mode sans root (`~/.local/share/docker`,
+/// `~/.local/share/containers`) s'il existe, sinon le dossier du système.
+pub fn racine(moteur: &Moteur, donnees_utilisateur: &Path) -> PathBuf {
+    let (perso, systeme) = if moteur.nom == "podman" {
+        ("containers", "/var/lib/containers")
+    } else {
+        ("docker", "/var/lib/docker")
+    };
+    let perso = donnees_utilisateur.join(perso);
+    if perso.exists() {
+        perso
+    } else {
+        PathBuf::from(systeme)
+    }
+}
+
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn les_commandes_suivent_l_ordre_sur_et_ne_forcent_jamais() {
+        // Préparer : dans le désordre.
+        let choix = [
+            Choix::Volume("vieux-vol".into()),
+            Choix::Image("postgres:14".into()),
+            Choix::Cache(7),
+            Choix::Conteneur("1111aaaa2222".into()),
+            Choix::Image("dddd00000000".into()),
+        ];
+
+        // Agir
+        let lot = commandes("docker", &choix);
+
+        // Vérifier
+        let textes: Vec<String> = lot.iter().map(|a| commande::texte_shell(a)).collect();
+        assert_eq!(
+            textes,
+            [
+                "docker container rm -- 1111aaaa2222",
+                "docker image rm -- postgres:14 dddd00000000",
+                "docker volume rm -- vieux-vol",
+                "docker builder prune --all --force --filter until=168h",
+            ]
+        );
+    }
+
+    #[test]
+    fn un_nom_qui_ressemble_a_une_option_n_est_jamais_passe() {
+        let lot = commandes(
+            "docker",
+            &[Choix::Volume("--all".into()), Choix::Image("a\nb".into())],
+        );
+        assert!(lot.is_empty(), "{lot:?}");
+    }
+
+    #[test]
+    fn podman_n_a_pas_de_cache_buildkit() {
+        assert!(commandes("podman", &[Choix::Cache(7)]).is_empty());
+        assert_eq!(
+            commandes("podman", &[Choix::Image("x:1".into())])[0][0],
+            "podman"
+        );
+    }
     use super::*;
 
     #[test]

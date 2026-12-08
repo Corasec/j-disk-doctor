@@ -108,6 +108,11 @@ fn proteger_souris_en_cas_de_plantage() {
 fn boucle(terminal: &mut DefaultTerminal, app: &mut App) -> anyhow::Result<()> {
     while !app.doit_quitter {
         // Une commande confirmée : l'interface s'efface le temps qu'elle tourne.
+        if let Some(lot) = app.lot_a_lancer.take() {
+            let bilans = lancer_lot_hors_interface(terminal, &lot)?;
+            app.lot_docker_termine(bilans);
+            continue;
+        }
         if let Some(demande) = app.commande_a_lancer.take() {
             let bilan = lancer_hors_interface(terminal, &demande)?;
             app.commande_terminee(bilan);
@@ -179,6 +184,37 @@ fn lancer_hors_interface(
     execute!(stdout(), EnterAlternateScreen, EnableMouseCapture)?;
     terminal.clear()?;
     Ok(bilan)
+}
+
+/// Comme [`lancer_hors_interface`], pour une suite de commandes : chacune
+/// est lancée même si la précédente a échoué (une image refusée n'empêche
+/// pas de vider le cache).
+fn lancer_lot_hors_interface(
+    terminal: &mut DefaultTerminal,
+    lot: &[Demande],
+) -> anyhow::Result<Vec<commande::Bilan>> {
+    execute!(stdout(), DisableMouseCapture, LeaveAlternateScreen)?;
+    disable_raw_mode()?;
+    println!(
+        "\nJ Disk Doctor · nettoyage Docker ({} commande(s))",
+        lot.len()
+    );
+    let mut bilans = Vec::new();
+    for demande in lot {
+        println!("\n· {}\n$ {}\n", demande.nom, demande.texte());
+        let bilan = commande::executer(demande);
+        if let Some(raison) = bilan.raison_echec() {
+            println!("{raison}.");
+        }
+        bilans.push(bilan);
+    }
+    print!("\nTerminé. Entrée pour revenir à J Disk Doctor… ");
+    let _ = stdout().flush();
+    let _ = std::io::stdin().lock().read_line(&mut String::new());
+    enable_raw_mode()?;
+    execute!(stdout(), EnterAlternateScreen, EnableMouseCapture)?;
+    terminal.clear()?;
+    Ok(bilans)
 }
 
 #[cfg(test)]

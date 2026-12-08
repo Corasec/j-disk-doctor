@@ -7,7 +7,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use super::curseur::Curseur;
 use crate::dev::projets::Projet;
-use crate::docker::{self, Inventaire, Moteur, Reference};
+use crate::docker::{self, Choix, Inventaire, Moteur, Reference};
 
 /// Les sous-onglets, dans l'ordre de `Tab`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -68,6 +68,9 @@ pub struct OngletDocker {
     pub jours_cache: i64,
     pub references: Vec<Reference>,
     pub noms_projets: Vec<String>,
+    /// La sélection de nettoyage, séparée du panier (D-33) : ces
+    /// suppressions ne passent pas par la corbeille.
+    pub choisis: Vec<Choix>,
 }
 
 impl Default for OngletDocker {
@@ -81,6 +84,7 @@ impl Default for OngletDocker {
             jours_cache: 7,
             references: Vec::new(),
             noms_projets: Vec::new(),
+            choisis: Vec::new(),
         }
     }
 }
@@ -121,6 +125,8 @@ impl OngletDocker {
                     &self.noms_projets,
                     self.garder,
                 );
+                // Ne reste choisi que ce qui existe encore et reste proposé.
+                self.choisis.retain(|c| proposable(&inventaire, c));
                 Lecture::Prete(inventaire)
             }
             Err(raison) => Lecture::Echec(raison),
@@ -232,13 +238,153 @@ impl OngletDocker {
         }
     }
 
-    /// Rétention suivante du cache (1, 7, 30, 90 jours).
+    /// Rétention suivante du cache (1, 7, 30, 90 jours). Un cache déjà
+    /// choisi suit la nouvelle durée.
     pub fn retention_suivante(&mut self) {
         let i = RETENTIONS
             .iter()
             .position(|j| *j == self.jours_cache)
             .map_or(0, |i| (i + 1) % RETENTIONS.len());
         self.jours_cache = RETENTIONS[i];
+        for c in &mut self.choisis {
+            if let Choix::Cache(jours) = c {
+                *jours = self.jours_cache;
+            }
+        }
+    }
+
+    pub fn est_choisi(&self, choix: &Choix) -> bool {
+        self.choisis.contains(choix)
+    }
+
+    /// `Espace` : ajoute ou retire la ligne choisie de la sélection (un
+    /// dépôt : toutes ses images proposées). Renvoie le message à afficher.
+    pub fn basculer(&mut self) -> String {
+        let Some(inv) = self.inventaire() else {
+            return "Docker n'a pas encore répondu.".into();
+        };
+        let selection = self.selection();
+        let (choix, nom): (Vec<Choix>, String) = match self.sous_onglet {
+            SousOngletDocker::Images => match self.lignes_images().get(selection) {
+                Some(LigneImage::Image(i)) => {
+                    let image = &inv.images[*i];
+                    if let Some(r) = &image.gardee {
+                        return format!(
+                            "« {} » est gardée : {}.",
+                            image.nom(),
+                            r.trim_start_matches("★ ")
+                        );
+                    }
+                    (vec![Choix::Image(image.reference())], image.nom())
+                }
+                Some(LigneImage::Depot(depot)) => (
+                    inv.images
+                        .iter()
+                        .filter(|i| i.depot == *depot && i.gardee.is_none())
+                        .map(|i| Choix::Image(i.reference()))
+                        .collect(),
+                    depot.clone(),
+                ),
+                None => return String::new(),
+            },
+            SousOngletDocker::Conteneurs => match inv.conteneurs.get(selection) {
+                Some(c) if c.gardee.is_some() => {
+                    return format!(
+                        "« {} » est gardé : {}.",
+                        c.nom,
+                        c.gardee.as_deref().unwrap_or_default()
+                    );
+                }
+                Some(c) => (vec![Choix::Conteneur(c.id.clone())], c.nom.clone()),
+                None => return String::new(),
+            },
+            SousOngletDocker::Volumes => match inv.volumes.get(selection) {
+                Some(v) if v.gardee.is_some() => {
+                    return format!(
+                        "Ce volume est gardé : {}.",
+                        v.gardee.as_deref().unwrap_or_default()
+                    );
+                }
+                Some(v) => (vec![Choix::Volume(v.nom.clone())], "le volume".into()),
+                None => return String::new(),
+            },
+            SousOngletDocker::Cache => {
+                if self.moteur.as_ref().is_some_and(|m| m.nom != "docker") {
+                    return "Ce moteur n'a pas de cache de construction BuildKit.".into();
+                }
+                let deja = self.choisis.iter().any(|c| matches!(c, Choix::Cache(_)));
+                self.choisis.retain(|c| !matches!(c, Choix::Cache(_)));
+                if deja {
+                    return "Cache de construction retiré de la sélection.".into();
+                }
+                self.choisis.push(Choix::Cache(self.jours_cache));
+                return format!(
+                    "Cache de construction sélectionné (garder {} jour(s)). x pour nettoyer.",
+                    self.jours_cache
+                );
+            }
+        };
+        if choix.is_empty() {
+            return format!("Rien à proposer dans « {nom} » : tout y est gardé.");
+        }
+        if choix.iter().all(|c| self.choisis.contains(c)) {
+            self.choisis.retain(|c| !choix.contains(c));
+            format!("« {nom} » retiré de la sélection.")
+        } else {
+            for c in choix {
+                if !self.choisis.contains(&c) {
+                    self.choisis.push(c);
+                }
+            }
+            format!("« {nom} » sélectionné. x pour nettoyer.")
+        }
+    }
+
+    /// La place que libérerait la sélection (estimation).
+    pub fn gain_selection(&self, maintenant: i64) -> u64 {
+        let Some(inv) = self.inventaire() else {
+            return 0;
+        };
+        self.choisis
+            .iter()
+            .map(|c| match c {
+                Choix::Image(r) => inv
+                    .images
+                    .iter()
+                    .position(|i| i.reference() == *r)
+                    .map_or(0, |i| inv.gain_image(i)),
+                Choix::Conteneur(id) => inv
+                    .conteneurs
+                    .iter()
+                    .find(|c| c.id == *id)
+                    .map_or(0, |c| c.taille),
+                Choix::Volume(n) => inv
+                    .volumes
+                    .iter()
+                    .find(|v| v.nom == *n)
+                    .map_or(0, |v| v.taille),
+                Choix::Cache(jours) => inv.cache_liberable(*jours, maintenant),
+            })
+            .sum()
+    }
+}
+
+/// Ce choix désigne-t-il un élément présent et proposé ?
+fn proposable(inv: &Inventaire, choix: &Choix) -> bool {
+    match choix {
+        Choix::Image(r) => inv
+            .images
+            .iter()
+            .any(|i| i.reference() == *r && i.gardee.is_none()),
+        Choix::Conteneur(id) => inv
+            .conteneurs
+            .iter()
+            .any(|c| c.id == *id && c.gardee.is_none()),
+        Choix::Volume(n) => inv
+            .volumes
+            .iter()
+            .any(|v| v.nom == *n && v.gardee.is_none()),
+        Choix::Cache(_) => true,
     }
 }
 

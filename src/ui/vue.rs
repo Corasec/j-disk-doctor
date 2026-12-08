@@ -436,6 +436,12 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
                 ("Échap", "annuler"),
             ],
             Fenetre::BilanCommande(_) => &[("r", "rescanner"), ("Entrée", "fermer")],
+            Fenetre::ConfirmerDocker { .. } => &[
+                ("Tab", "changer de bouton"),
+                ("Entrée", "valider"),
+                ("Échap", "annuler"),
+            ],
+            Fenetre::BilanDocker(_) => &[("Entrée", "fermer")],
         };
         for (i, (touche, description)) in touches.iter().enumerate() {
             if i > 0 {
@@ -525,6 +531,12 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
     }
     if app.docker_actif() {
         actions.push(("Tab", "sous-onglet".to_string(), Action::OngletSuivant));
+        actions.push(("Espace", "sélection".to_string(), Action::BasculerPanier));
+        actions.push((
+            "x",
+            format!("nettoyer ({})", app.docker.choisis.len()),
+            Action::LancerCommande,
+        ));
         actions.push(("a", "actualiser".to_string(), Action::ActualiserDocker));
         if app.docker.sous_onglet == super::onglet_docker::SousOngletDocker::Cache {
             actions.push((
