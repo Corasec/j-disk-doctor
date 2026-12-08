@@ -49,6 +49,9 @@ pub const REPERES: [&str; 28] = [
 /// Les repères `0..PROJETS` font d'un dossier un projet.
 const PROJETS: usize = 23;
 
+/// Le masque des repères de projet (pour chercher dans l'index).
+pub const MASQUE_PROJETS: u64 = (1 << PROJETS) - 1;
+
 /// Un ensemble de repères (le masque d'un dossier).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct Reperes(pub u64);
@@ -76,7 +79,7 @@ impl Reperes {
 
     /// Un repère de projet est-il présent ?
     pub fn est_un_projet(self) -> bool {
-        self.0 & ((1 << PROJETS) - 1) != 0
+        self.0 & MASQUE_PROJETS != 0
     }
 
     /// Les repères présents, dans l'ordre de [`REPERES`].

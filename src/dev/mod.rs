@@ -2,6 +2,8 @@
 //! régénérables, puis les outils installés et qui les utilise.
 //!
 //! - `reperes` : les fichiers qui disent ce qu'est un dossier (projet Node,
-//!   Rust, site WordPress, environnement Python…), notés pendant le scan.
+//!   Rust, site WordPress, environnement Python…), notés pendant le scan ;
+//! - `projets` : les projets, leurs dossiers régénérables et leur état git.
 
+pub mod projets;
 pub mod reperes;

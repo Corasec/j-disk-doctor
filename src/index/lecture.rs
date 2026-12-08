@@ -280,6 +280,27 @@ impl Index {
         parents.into_iter().map(|p| self.chemin(p)).collect()
     }
 
+    /// Les dossiers qui sont peut-être des projets (E5-1, D-15) : ceux dont
+    /// le masque de repères croise `masque`, ou qui contiennent un
+    /// sous-dossier `.git`. Avec, pour chacun, s'il contient `.git`.
+    pub fn projets_candidats(&self, masque: u64) -> anyhow::Result<Vec<(LigneDossier, bool)>> {
+        let mut stmt = self.connexion.prepare(&format!(
+            "SELECT {}, EXISTS (SELECT 1 FROM dossiers g WHERE g.parent_id = d.id AND g.nom = ?2)
+             FROM dossiers d
+             WHERE (d.reperes & ?1) != 0
+                OR EXISTS (SELECT 1 FROM dossiers g WHERE g.parent_id = d.id AND g.nom = ?2)",
+            prefixer("d", COLONNES_DOSSIER)
+        ))?;
+        // Le masque tient sur 63 bits (`dev::reperes`) : la conversion en
+        // entier signé de SQLite est sans perte.
+        let masque = i64::try_from(masque).unwrap_or(i64::MAX);
+        let lignes = stmt.query_map(params![masque, b".git".as_slice()], |r| {
+            // 14 colonnes de dossier (0 à 13), puis la présence de `.git`.
+            Ok((ligne_dossier(r, 0)?, r.get(14)?))
+        })?;
+        Ok(lignes.collect::<Result<_, _>>()?)
+    }
+
     /// Le chemin complet d'un dossier, reconstitué en remontant ses parents.
     pub fn chemin(&self, id: i64) -> anyhow::Result<PathBuf> {
         let mut noms: Vec<OsString> = Vec::new();
