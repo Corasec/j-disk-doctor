@@ -15,6 +15,7 @@ use super::app::{App, Fenetre};
 use super::onglet::Onglet;
 use super::onglet_doublons::LigneDoublons;
 use super::vue_caches;
+use super::vue_dev;
 use super::vue_doublons;
 use super::vue_explorateur;
 use super::vue_gros_fichiers;
@@ -327,6 +328,11 @@ fn dessiner_contenu(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zo
         vue_caches::dessiner(frame, zone, app, zones);
         return;
     }
+    if actif == Onglet::Dev && app.explorateur.est_charge() {
+        app.defilement_max = 0;
+        vue_dev::dessiner(frame, zone, app, zones);
+        return;
+    }
     if actif == Onglet::Explorer {
         app.defilement_max = 0;
         let lignes = panneau_accueil(app);
@@ -511,6 +517,14 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
     if app.caches_actif() {
         actions.push(("Espace", "panier".to_string(), Action::BasculerPanier));
     }
+    if app.dev_actif() {
+        actions.extend([
+            ("Espace", "panier".to_string(), Action::BasculerPanier),
+            ("→", "déplier".to_string(), Action::Ouvrir),
+            ("o", "ouvrir".to_string(), Action::OuvrirAppli),
+            ("O", "dossier".to_string(), Action::OuvrirDossier),
+        ]);
+    }
     if (explorateur || app.caches_actif() || app.treemap_actif()) && app.a_une_commande() {
         actions.push((
             "x",
@@ -522,7 +536,8 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
         || app.gros_actif()
         || app.caches_actif()
         || app.treemap_actif()
-        || app.doublons_actif();
+        || app.doublons_actif()
+        || app.dev_actif();
     if app.scan.is_some() {
         actions.push(("Échap", "annuler le scan".to_string(), Action::AnnulerScan));
     } else if explorateur {

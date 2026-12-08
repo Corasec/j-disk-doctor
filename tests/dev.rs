@@ -246,3 +246,23 @@ fn l_etat_git_donne_le_dernier_commit_et_le_travail_en_danger() {
         "{apres:?}"
     );
 }
+
+#[test]
+fn un_dossier_suivi_par_git_est_reconnu() {
+    // Préparer : `vendor/` commité, `node_modules/` ignoré.
+    let tmp = TempDir::new().unwrap();
+    let depot = tmp.path().join("app");
+    ecrire(&depot.join("vendor/lib.php"), "<?php");
+    ecrire(&depot.join("node_modules/x/i.js"), "x");
+    ecrire(&depot.join(".gitignore"), "node_modules/\n");
+    if !git(&depot, &["init", "-b", "main"])
+        || !git(&depot, &["add", "."])
+        || !git(&depot, &["commit", "-m", "premier"])
+    {
+        return; // git absent : rien à tester
+    }
+
+    // Agir / vérifier
+    assert!(projets::suivi_par_git(&depot, &depot.join("vendor")));
+    assert!(!projets::suivi_par_git(&depot, &depot.join("node_modules")));
+}

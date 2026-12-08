@@ -251,3 +251,17 @@ pub fn etat_git(depot: &Path) -> EtatGit {
         probleme,
     }
 }
+
+/// Le dépôt `depot` suit-il des fichiers dans `dossier` ? Un dossier suivi
+/// (un `vendor/` commité, par exemple) n'est pas régénérable : le retirer
+/// modifierait le dépôt. En cas de doute (git muet), on répond oui.
+pub fn suivi_par_git(depot: &Path, dossier: &Path) -> bool {
+    let Ok(relatif) = dossier.strip_prefix(depot) else {
+        return true;
+    };
+    let relatif = relatif.to_string_lossy();
+    match git(depot, &["ls-files", "--", &relatif]) {
+        Ok(sortie) => !sortie.trim().is_empty(),
+        Err(_) => true,
+    }
+}

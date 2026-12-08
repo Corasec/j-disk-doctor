@@ -99,6 +99,20 @@ const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
+        "Dev",
+        &[
+            (
+                "→ Entrée",
+                "déplier un projet : ses dossiers régénérables (node_modules, target, venv…)",
+            ),
+            (
+                "Espace",
+                "un dossier, ou tous ceux du projet, au panier (jamais si le travail git n'est pas poussé)",
+            ),
+            ("o / O", "ouvrir le projet ou le dossier / le montrer"),
+        ],
+    ),
+    (
         "Gros fichiers et Caches",
         &[
             (

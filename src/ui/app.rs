@@ -15,6 +15,7 @@ use super::explorateur::Explorateur;
 use super::gros_fichiers::GrosFichiers;
 use super::onglet::Onglet;
 use super::onglet_caches::{self, OngletCaches};
+use super::onglet_dev::{LigneDev, OngletDev};
 use super::onglet_doublons::{LigneDoublons, OngletDoublons, Recherche};
 use super::tache_scan::TacheScan;
 use super::theme::Palette;
@@ -74,6 +75,8 @@ pub struct App {
     pub caches: OngletCaches,
     /// Onglet Doublons.
     pub doublons: OngletDoublons,
+    /// L'onglet Dev : les projets (E5).
+    pub dev: OngletDev,
     /// Ce que dit la couleur des blocs de la treemap.
     pub couleur_treemap: Coloration,
     /// La bande de treemap en bas de l'Explorateur est-elle affichée (`t`) ?
@@ -194,6 +197,7 @@ impl Default for App {
             gros: GrosFichiers::default(),
             caches: OngletCaches::default(),
             doublons: OngletDoublons::default(),
+            dev: OngletDev::default(),
             couleur_treemap: Coloration::default(),
             bande_treemap: true,
             fenetre: None,
@@ -265,6 +269,8 @@ impl App {
                 if let Some(index) = self.explorateur.index() {
                     self.gros.charger(index);
                     self.caches.charger(index, &self.regles);
+                    let home = Environnement::actuel().map(|e| e.home);
+                    self.dev.charger(index, home.as_deref());
                 }
                 // Les doublons trouvés portaient sur l'index précédent.
                 self.doublons.oublier();
@@ -280,6 +286,14 @@ impl App {
     /// L'onglet Gros fichiers est-il à l'écran et utilisable ?
     pub fn gros_actif(&self) -> bool {
         self.onglet_actif == Onglet::GrosFichiers
+            && self.scan.is_none()
+            && self.fenetre.is_none()
+            && self.explorateur.est_charge()
+    }
+
+    /// L'onglet Dev est-il à l'écran et utilisable ?
+    pub fn dev_actif(&self) -> bool {
+        self.onglet_actif == Onglet::Dev
             && self.scan.is_none()
             && self.fenetre.is_none()
             && self.explorateur.est_charge()
@@ -731,6 +745,9 @@ impl App {
         if self.caches_actif() && !ctrl && self.gerer_touche_caches(touche.code) {
             return;
         }
+        if self.dev_actif() && !ctrl && self.gerer_touche_dev(touche.code) {
+            return;
+        }
 
         match touche.code {
             KeyCode::Char('q') => self.doit_quitter = true,
@@ -843,6 +860,104 @@ impl App {
             _ => return false,
         }
         true
+    }
+
+    /// Les touches de l'onglet Dev. Renvoie `true` si la touche a servi.
+    fn gerer_touche_dev(&mut self, code: KeyCode) -> bool {
+        let page = isize::try_from(self.dev.curseur.hauteur.max(1)).unwrap_or(1);
+        match code {
+            KeyCode::Down => self.dev.deplacer(1),
+            KeyCode::Up => self.dev.deplacer(-1),
+            KeyCode::PageDown => self.dev.deplacer(page),
+            KeyCode::PageUp => self.dev.deplacer(-page),
+            KeyCode::Home => self.dev.aller(0),
+            KeyCode::End => self.dev.aller(usize::MAX),
+            KeyCode::Right | KeyCode::Left | KeyCode::Enter => self.dev.basculer_depli(),
+            KeyCode::Char(' ') => self.basculer_dev(),
+            KeyCode::Char('o') => self.ouvrir_element(crate::ouvrir::Mode::Ouvrir),
+            KeyCode::Char('O') => self.ouvrir_element(crate::ouvrir::Mode::MontrerDansLeDossier),
+            _ => return false,
+        }
+        true
+    }
+
+    /// `Espace` dans l'onglet Dev : un dossier régénérable, ou tous ceux du
+    /// projet, entrent au panier ou en sortent (E5-11). Jamais tant que le
+    /// projet a du travail git en danger (principe 5), ni un dossier suivi
+    /// par git (le retirer modifierait le dépôt).
+    pub fn basculer_dev(&mut self) {
+        let Some(ligne) = self.dev.selection() else {
+            return;
+        };
+        let (p, rangs): (usize, Vec<usize>) = match ligne {
+            LigneDev::Projet(p) => (p, (0..self.dev.projets[p].regenerables.len()).collect()),
+            LigneDev::Regenerable(p, r) => (p, vec![r]),
+        };
+        let projet = &self.dev.projets[p];
+        let nom = format::nom_affichable(&projet.nom());
+        if rangs.is_empty() {
+            self.message = Some(format!("« {nom} » n'a aucun dossier régénérable."));
+            return;
+        }
+        let chemins: Vec<PathBuf> = rangs
+            .iter()
+            .map(|&r| projet.regenerables[r].chemin.clone())
+            .collect();
+        if chemins.iter().all(|c| self.panier.etat(c) != Etat::Absent) {
+            for c in &chemins {
+                self.panier.retirer(c);
+            }
+            self.message = Some(format!("Dossiers de « {nom} » retirés du panier."));
+            return;
+        }
+        if let Some(raison) = self.dev.blocage(p) {
+            self.message = Some(format!("« {nom} » : pas de panier, {raison}."));
+            return;
+        }
+        let depot = projet.git.then(|| projet.chemin.clone());
+        let mut ajoutes = 0;
+        let mut octets = 0;
+        let mut refus: Option<String> = None;
+        for r in rangs {
+            let reg = self.dev.projets[p].regenerables[r].clone();
+            if self.panier.etat(&reg.chemin) != Etat::Absent {
+                continue;
+            }
+            if let Some(depot) = &depot
+                && crate::dev::projets::suivi_par_git(depot, &reg.chemin)
+            {
+                refus = Some(format!(
+                    "« {} » est suivi par git",
+                    reg.chemin.file_name().unwrap_or_default().to_string_lossy()
+                ));
+                continue;
+            }
+            let candidat = Candidat {
+                chemin: reg.chemin.clone(),
+                identite: Some(reg.identite),
+                taille: reg.taille_disque,
+                est_dossier: true,
+                id_dossier: Some(reg.id),
+                est_partition: false,
+                est_petits_fichiers: false,
+            };
+            match self.ajouter_candidat(candidat) {
+                Ok(Ajout::Ajoute { .. }) => {
+                    ajoutes += 1;
+                    octets += reg.taille_disque;
+                }
+                Ok(_) => {}
+                Err(r) => refus = Some(r.explication()),
+            }
+        }
+        let mut texte = format!(
+            "{ajoutes} dossier(s) de « {nom} » ajouté(s) au panier ({}).",
+            format::taille(octets)
+        );
+        if let Some(r) = refus {
+            texte.push_str(&format!(" Refusé : {r}."));
+        }
+        self.message = Some(texte);
     }
 
     /// Les touches de l'onglet Gros fichiers. Renvoie `true` si la touche a servi.
@@ -1247,6 +1362,7 @@ impl App {
         self.gros.masquer(&partis);
         self.caches.masquer(&partis);
         self.doublons.masquer(&partis);
+        self.dev.masquer(&partis);
         self.explorateur.masquer(partis);
         self.selection_panier = 0;
         self.message = Some(format!(
@@ -1510,6 +1626,12 @@ impl App {
                 LigneDoublons::Section => None,
             },
             Onglet::GrosFichiers => self.gros.selection().map(|g| g.chemin.clone()),
+            Onglet::Dev => match self.dev.selection()? {
+                LigneDev::Projet(p) => Some(self.dev.projets[p].chemin.clone()),
+                LigneDev::Regenerable(p, r) => {
+                    Some(self.dev.projets[p].regenerables[r].chemin.clone())
+                }
+            },
             Onglet::Explorer | Onglet::Treemap => self.explorateur.chemin_selection(),
             _ => None,
         }
@@ -1867,6 +1989,9 @@ impl App {
             Cible::Action(Action::ConfirmerCommande) => self.confirmer_commande(),
             Cible::Action(Action::AnnulerCommande) => self.fenetre = None,
             Cible::Action(Action::AnnulerScan) => self.annuler_scan(),
+            Cible::Action(Action::Ouvrir) if self.onglet_actif == Onglet::Dev => {
+                self.dev.basculer_depli()
+            }
             Cible::Action(Action::Ouvrir) => self.explorateur.ouvrir_selection(),
             Cible::Action(Action::Remonter) => self.explorateur.remonter(),
             Cible::Action(Action::TriSuivant) => {
@@ -1884,6 +2009,7 @@ impl App {
                 Onglet::GrosFichiers => self.gros.aller(ligne),
                 Onglet::Doublons => self.doublons.aller(ligne),
                 Onglet::Caches => self.caches.aller(ligne),
+                Onglet::Dev => self.dev.aller(ligne),
                 _ => self.explorateur.selectionner(ligne),
             },
             Cible::Fil(profondeur) => self.explorateur.aller_a(profondeur),
@@ -1909,6 +2035,10 @@ impl App {
                 Onglet::Caches => {
                     self.caches.aller(ligne);
                     self.basculer_cache();
+                }
+                Onglet::Dev => {
+                    self.dev.aller(ligne);
+                    self.basculer_dev();
                 }
                 _ => {
                     self.explorateur.selectionner(ligne);
@@ -1936,6 +2066,7 @@ impl App {
                 Onglet::Doublons => self.basculer_doublon(),
                 Onglet::GrosFichiers => self.basculer_gros(),
                 Onglet::Caches => self.basculer_cache(),
+                Onglet::Dev => self.basculer_dev(),
                 _ => self.basculer_panier(),
             },
             Cible::Action(
