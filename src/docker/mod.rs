@@ -607,7 +607,13 @@ pub fn evaluer(
         } else if image.depot != "<none>" {
             let rang = rangs.entry(image.depot.clone()).or_insert(0);
             *rang += 1;
-            (*rang <= garder).then(|| "★ la plus récente du dépôt".to_string())
+            (*rang <= garder).then(|| {
+                if garder == 1 {
+                    "★ la plus récente du dépôt".to_string()
+                } else {
+                    format!("★ parmi les {garder} plus récentes du dépôt")
+                }
+            })
         } else {
             None
         };

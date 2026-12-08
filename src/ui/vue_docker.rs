@@ -233,7 +233,13 @@ fn dessiner_images(
         zone_entete,
         format!(
             "     {:<place$}{:>LARGEUR_TAILLE$}  {:<LARGEUR_AGE$}{:<LARGEUR_STATUT$}",
-            "Image", "Taille", "Créée", "Statut"
+            format!(
+                "Image · ★ : {} plus récente(s) par dépôt (g)",
+                app.docker.garder
+            ),
+            "Taille",
+            "Créée",
+            "Statut"
         ),
     );
     let maintenant = format::maintenant();

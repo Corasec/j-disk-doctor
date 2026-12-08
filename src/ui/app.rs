@@ -921,6 +921,9 @@ impl App {
             KeyCode::Char('j') if self.docker.sous_onglet == SousOngletDocker::Cache => {
                 self.docker.retention_suivante()
             }
+            KeyCode::Char('g') if self.docker.sous_onglet == SousOngletDocker::Images => {
+                self.docker.tags_suivants()
+            }
             _ => return false,
         }
         true
@@ -2410,6 +2413,7 @@ impl App {
             Cible::Action(Action::TriDev) => self.dev.trier(),
             Cible::Action(Action::ActualiserDocker) => self.charger_docker(),
             Cible::Action(Action::RetentionCache) => self.docker.retention_suivante(),
+            Cible::Action(Action::TagsGardes) => self.docker.tags_suivants(),
             Cible::Action(Action::OuvrirPanier) => self.ouvrir_panier(),
             Cible::Action(Action::ChercherDoublons) => self.chercher_doublons(),
             Cible::Action(Action::AnnulerDoublons) => {

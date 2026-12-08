@@ -538,6 +538,13 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
             Action::LancerCommande,
         ));
         actions.push(("a", "actualiser".to_string(), Action::ActualiserDocker));
+        if app.docker.sous_onglet == super::onglet_docker::SousOngletDocker::Images {
+            actions.push((
+                "g",
+                format!("garder {} tag(s)/dépôt", app.docker.garder),
+                Action::TagsGardes,
+            ));
+        }
         if app.docker.sous_onglet == super::onglet_docker::SousOngletDocker::Cache {
             actions.push((
                 "j",

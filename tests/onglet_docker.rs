@@ -284,3 +284,51 @@ fn le_cache_se_nettoie_avec_la_retention_choisie() {
         "builder prune --all --force --filter until=720h\n"
     );
 }
+
+#[test]
+fn garder_deux_tags_par_depot_protege_l_avant_derniere_et_la_retire_de_la_selection() {
+    // Préparer : postgres:14 sélectionnée. postgres:15 est déjà gardée par
+    // son conteneur : avec 2 tags, la 14 devient la seconde ★ du dépôt.
+    let (mut app, _bin) = banc();
+    for _ in 0..3 {
+        touche(&mut app, KeyCode::Down);
+    }
+    touche(&mut app, KeyCode::Char(' '));
+
+    // Agir
+    touche(&mut app, KeyCode::Char('g'));
+    let texte = rendu(&mut app);
+
+    // Vérifier
+    assert_eq!(app.docker.garder, 2);
+    assert!(
+        app.docker.choisis.is_empty(),
+        "devenue gardée : désélectionnée"
+    );
+    let ligne_14 = texte.lines().find(|l| l.contains("     14 ")).unwrap();
+    assert!(ligne_14.contains("★ gardée"), "{texte}");
+    assert!(texte.contains("★ : 2 plus récente(s) par dépôt"), "{texte}");
+    assert!(
+        texte.contains("Gardée : parmi les 2 plus"),
+        "fiche : {texte}"
+    );
+}
+
+#[test]
+fn le_nombre_de_tags_gardes_revient_a_un_apres_cinq() {
+    // Préparer
+    let (mut app, _bin) = banc();
+
+    // Agir : 1 → 2 → 3 → 5 → 1.
+    let mut vus = Vec::new();
+    for _ in 0..4 {
+        touche(&mut app, KeyCode::Char('g'));
+        vus.push(app.docker.garder);
+    }
+
+    // Vérifier : et postgres:14 est de nouveau proposée.
+    assert_eq!(vus, [2, 3, 5, 1]);
+    let texte = rendu(&mut app);
+    let ligne_14 = texte.lines().find(|l| l.contains("] 14 ")).unwrap();
+    assert!(ligne_14.contains("proposée"), "{texte}");
+}
