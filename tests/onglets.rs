@@ -110,7 +110,11 @@ fn touche(app: &mut App, code: KeyCode) {
 }
 
 fn rendu(app: &mut App) -> String {
-    let mut terminal = Terminal::new(TestBackend::new(110, 24)).unwrap();
+    rendu_de_taille(app, 110, 24)
+}
+
+fn rendu_de_taille(app: &mut App, largeur: u16, hauteur: u16) -> String {
+    let mut terminal = Terminal::new(TestBackend::new(largeur, hauteur)).unwrap();
     terminal.draw(|frame| dessiner(frame, app)).unwrap();
     let buffer = terminal.backend().buffer();
     (0..buffer.area.height)
@@ -152,6 +156,19 @@ fn les_gros_fichiers_sont_listes_du_plus_gros_au_plus_petit() {
     assert!(avant(&texte, "ubuntu.iso", "sources.tar.gz"), "{texte}");
     assert!(texte.contains("Image disque"), "{texte}");
     assert!(texte.contains("Gros fichiers · 5 ·"), "{texte}");
+}
+
+#[test]
+fn a_80_colonnes_les_filtres_des_gros_fichiers_tiennent_sur_la_ligne() {
+    let mut banc = banc();
+    touche(&mut banc.app, KeyCode::Char('3'));
+
+    let texte = rendu_de_taille(&mut banc.app, 80, 24);
+
+    // Les quatre valeurs entières, libellés abrégés.
+    let ligne = texte.lines().find(|l| l.contains("[Tous]")).unwrap();
+    assert!(ligne.contains("[taille]"), "{ligne}");
+    assert!(ligne.contains("Âge [tous]"), "{ligne}");
 }
 
 #[test]

@@ -188,19 +188,36 @@ fn dessiner_filtres(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones)
         ]
     };
     let type_choisi = g.type_choisi.map_or("Tous", |t| t.libelle());
-    let mut morceaux = Vec::new();
-    morceaux.extend(filtre("Type", type_choisi, Action::FiltreType));
-    morceaux.extend(filtre(
-        "Taille ≥",
-        SEUILS_TAILLE[g.seuil_taille].1,
-        Action::FiltreTaille,
-    ));
-    morceaux.extend(filtre(
-        "Âge ≥",
-        SEUILS_AGE[g.seuil_age].1,
-        Action::FiltreAge,
-    ));
-    morceaux.extend(filtre("Tri", g.tri.libelle(), Action::TriGros));
+    let valeurs = [
+        (type_choisi, Action::FiltreType),
+        (SEUILS_TAILLE[g.seuil_taille].1, Action::FiltreTaille),
+        (SEUILS_AGE[g.seuil_age].1, Action::FiltreAge),
+        (g.tri.libelle(), Action::TriGros),
+    ];
+    // Les libellés, du plus clair au plus court : sur un petit écran, la
+    // ligne tient quand même (les valeurs restent cliquables).
+    let libelles: [[&str; 4]; 3] = [
+        ["Type", "Taille ≥", "Âge ≥", "Tri"],
+        ["Type", "≥", "Âge", "Tri"],
+        ["", "", "", ""],
+    ];
+    let construire = |noms: &[&str; 4]| {
+        let mut morceaux = Vec::new();
+        for (nom, (valeur, action)) in noms.iter().zip(valeurs) {
+            let mut m = filtre(nom, valeur, action);
+            if nom.is_empty() {
+                m[0].0 = Span::raw(" ");
+            }
+            morceaux.extend(m);
+        }
+        morceaux
+    };
+    let place = usize::from(zone.width);
+    let morceaux = libelles
+        .iter()
+        .map(construire)
+        .find(|m| m.iter().map(|(s, _)| s.width()).sum::<usize>() <= place)
+        .unwrap_or_else(|| construire(&libelles[2]));
     ligne_cliquable(frame, zone, morceaux, zones);
 }
 

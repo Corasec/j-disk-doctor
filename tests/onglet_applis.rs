@@ -24,7 +24,11 @@ fn touche(app: &mut App, code: KeyCode) {
 }
 
 fn rendu(app: &mut App) -> String {
-    let mut terminal = Terminal::new(TestBackend::new(130, 30)).unwrap();
+    rendu_de_taille(app, 130, 30)
+}
+
+fn rendu_de_taille(app: &mut App, largeur: u16, hauteur: u16) -> String {
+    let mut terminal = Terminal::new(TestBackend::new(largeur, hauteur)).unwrap();
     terminal.draw(|frame| dessiner(frame, app)).unwrap();
     let buffer = terminal.backend().buffer();
     (0..buffer.area.height)
@@ -91,6 +95,20 @@ fn la_touche_9_ouvre_les_paquets_du_menu_avec_leur_fiche() {
     assert!(texte.contains("~/.config/GIMP"), "{texte}");
     assert!(texte.contains("sudo dpkg --remove gimp"), "{texte}");
     assert!(texte.contains("x : lancer, après"), "{texte}");
+}
+
+#[test]
+fn a_80_colonnes_le_nom_des_paquets_reste_lisible() {
+    let (mut app, _s) = banc();
+
+    let texte = rendu_de_taille(&mut app, 80, 24);
+
+    // Les sous-onglets tiennent ; la colonne Traces s'efface, le nom passe.
+    let titres = texte.lines().find(|l| l.contains("[Paquets")).unwrap();
+    assert!(titres.contains("À la main"), "{titres}");
+    let entete = texte.lines().find(|l| l.contains("Taille")).unwrap();
+    assert!(!entete.contains("Traces"), "{entete}");
+    assert!(texte.contains("GIMP "), "{texte}");
 }
 
 #[test]

@@ -7,11 +7,12 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Padding, Paragraph, Wrap};
+use unicode_width::UnicodeWidthStr;
 
 use super::app::App;
 use super::colonne;
 use super::onglet_docker::{Lecture, LigneImage, SousOngletDocker};
-use super::vue_explorateur::{ajuster, largeur_fiche};
+use super::vue_explorateur::{NOM_MAX, ajuster, largeur_fiche};
 use super::zones::{Cible, Zones};
 use crate::docker::{Choix, Inventaire};
 use crate::format;
@@ -93,24 +94,53 @@ fn dessiner_sous_onglets(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Z
         return;
     };
     let volumes: u64 = inv.volumes.iter().map(|v| v.taille).sum();
-    let titres = [
-        (
-            SousOngletDocker::Images,
-            format!("Images {}", format::taille(inv.taille_images())),
-        ),
-        (
-            SousOngletDocker::Conteneurs,
-            format!("Conteneurs ({})", inv.conteneurs.len()),
-        ),
-        (
-            SousOngletDocker::Volumes,
-            format!("Volumes {}", format::taille(volumes)),
-        ),
-        (
-            SousOngletDocker::Cache,
-            format!("Build cache {}", format::taille(inv.taille_cache())),
-        ),
+    let titre = |sous_onglet: SousOngletDocker, court: bool| -> String {
+        match (sous_onglet, court) {
+            (SousOngletDocker::Images, false) => {
+                format!("Images {}", format::taille(inv.taille_images()))
+            }
+            (SousOngletDocker::Images, true) => "Images".into(),
+            (SousOngletDocker::Conteneurs, false) => {
+                format!("Conteneurs ({})", inv.conteneurs.len())
+            }
+            (SousOngletDocker::Conteneurs, true) => "Conteneurs".into(),
+            (SousOngletDocker::Volumes, false) => format!("Volumes {}", format::taille(volumes)),
+            (SousOngletDocker::Volumes, true) => "Volumes".into(),
+            (SousOngletDocker::Cache, false) => {
+                format!("Build cache {}", format::taille(inv.taille_cache()))
+            }
+            (SousOngletDocker::Cache, true) => "Cache".into(),
+        }
+    };
+    let ordre = [
+        SousOngletDocker::Images,
+        SousOngletDocker::Conteneurs,
+        SousOngletDocker::Volumes,
+        SousOngletDocker::Cache,
     ];
+    // Sur un petit écran, les autres sous-onglets perdent leurs chiffres,
+    // puis le choisi aussi.
+    let titres = |autres: bool, choisi: bool| -> Vec<(SousOngletDocker, String)> {
+        ordre
+            .iter()
+            .map(|&o| {
+                let court = if o == app.docker.sous_onglet {
+                    choisi
+                } else {
+                    autres
+                };
+                (o, titre(o, court))
+            })
+            .collect()
+    };
+    let largeur_de = |t: &[(SousOngletDocker, String)]| -> usize {
+        1 + t.iter().map(|(_, s)| s.width() + 3).sum::<usize>()
+    };
+    let titres = [(false, false), (true, false), (true, true)]
+        .iter()
+        .map(|&(a, c)| titres(a, c))
+        .find(|t| largeur_de(t) <= usize::from(zone.width))
+        .unwrap_or_else(|| titres(true, true));
     let mut spans = vec![Span::raw(" ")];
     let mut x = zone.x + 1;
     for (sous_onglet, titre) in titres {
@@ -120,7 +150,7 @@ fn dessiner_sous_onglets(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Z
         } else {
             format!(" {titre} ")
         };
-        let largeur = u16::try_from(texte.chars().count()).unwrap_or(0);
+        let largeur = u16::try_from(texte.width()).unwrap_or(0);
         if x + largeur <= zone.right() {
             zones.ajouter(
                 Rect::new(x, zone.y, largeur, 1),
@@ -227,19 +257,34 @@ fn dessiner_images(
     app: &mut App,
     zones: &mut Zones,
 ) {
+    // Sur un petit écran, la colonne Créée (redite dans la fiche) s'efface
+    // pour laisser 16 colonnes au tag ; sur un grand, le tag est borné.
     let largeur = usize::from(corps.width);
-    let place = largeur.saturating_sub(5 + LARGEUR_TAILLE + LARGEUR_AGE + LARGEUR_STATUT + 2);
+    let dispo = largeur.saturating_sub(5 + LARGEUR_TAILLE + LARGEUR_STATUT + 2);
+    let age = if dispo >= 16 + LARGEUR_AGE {
+        LARGEUR_AGE
+    } else {
+        0
+    };
+    let place = (dispo - age).min(NOM_MAX);
+    let garder = app.docker.garder;
+    let rappel = format!(
+        "Image · ★ : {garder} plus récente{} par dépôt (g)",
+        if garder > 1 { "s" } else { "" }
+    );
+    let titre = if rappel.width() <= place {
+        rappel.as_str()
+    } else {
+        "Image"
+    };
     entete(
         frame,
         zone_entete,
         format!(
-            "     {:<place$}{:>LARGEUR_TAILLE$}  {:<LARGEUR_AGE$}{:<LARGEUR_STATUT$}",
-            format!(
-                "Image · ★ : {} plus récente(s) par dépôt (g)",
-                app.docker.garder
-            ),
+            "     {}{:>LARGEUR_TAILLE$}  {}{:<LARGEUR_STATUT$}",
+            ajuster(titre, place),
             "Taille",
-            "Créée",
+            ajuster("Créée", age),
             "Statut"
         ),
     );
@@ -278,10 +323,7 @@ fn dessiner_images(
                         format::taille(image.taille)
                     )),
                     Span::styled(
-                        format!(
-                            "{:<LARGEUR_AGE$}",
-                            format::age_court(image.creee, maintenant)
-                        ),
+                        ajuster(&format::age_court(image.creee, maintenant), age),
                         Style::new().dim(),
                     ),
                     statut(app, image.gardee.as_deref(), false),
@@ -299,15 +341,22 @@ fn dessiner_conteneurs(
     app: &mut App,
     zones: &mut Zones,
 ) {
-    const LARGEUR_IMAGE: usize = 22;
+    // La colonne Image se réduit sur un petit écran (le nom garde 14
+    // colonnes, l'image est redite dans la fiche).
     let largeur = usize::from(corps.width);
-    let place = largeur.saturating_sub(5 + LARGEUR_IMAGE + LARGEUR_TAILLE + LARGEUR_STATUT + 2);
+    let dispo = largeur.saturating_sub(5 + LARGEUR_TAILLE + LARGEUR_STATUT + 2);
+    let largeur_image = dispo.saturating_sub(14).min(22);
+    let largeur_image = if largeur_image < 6 { 0 } else { largeur_image };
+    let place = (dispo - largeur_image).min(NOM_MAX);
     entete(
         frame,
         zone_entete,
         format!(
-            "     {:<place$}{:<LARGEUR_IMAGE$}{:>LARGEUR_TAILLE$}  {:<LARGEUR_STATUT$}",
-            "Conteneur", "Image", "Taille", "Statut"
+            "     {}{}{:>LARGEUR_TAILLE$}  {:<LARGEUR_STATUT$}",
+            ajuster("Conteneur", place),
+            ajuster("Image", largeur_image),
+            "Taille",
+            "Statut"
         ),
     );
     let Some(inv) = app.docker.inventaire() else {
@@ -320,7 +369,7 @@ fn dessiner_conteneurs(
             Line::from(vec![
                 case(app, c.gardee.is_none(), &Choix::Conteneur(c.id.clone())),
                 Span::raw(colonne::nom(&c.nom, place, app.decalage)),
-                Span::styled(ajuster(&c.image, LARGEUR_IMAGE), Style::new().dim()),
+                Span::styled(ajuster(&c.image, largeur_image), Style::new().dim()),
                 Span::raw(format!("{:>LARGEUR_TAILLE$}  ", format::taille(c.taille))),
                 statut(app, c.gardee.as_deref(), true),
             ])
@@ -347,13 +396,17 @@ fn dessiner_volumes(
     zones: &mut Zones,
 ) {
     let largeur = usize::from(corps.width);
-    let place = largeur.saturating_sub(5 + LARGEUR_TAILLE + LARGEUR_STATUT + 2);
+    let place = largeur
+        .saturating_sub(5 + LARGEUR_TAILLE + LARGEUR_STATUT + 2)
+        .min(NOM_MAX);
     entete(
         frame,
         zone_entete,
         format!(
-            "     {:<place$}{:>LARGEUR_TAILLE$}  {:<LARGEUR_STATUT$}",
-            "Volume", "Taille", "Statut"
+            "     {}{:>LARGEUR_TAILLE$}  {:<LARGEUR_STATUT$}",
+            ajuster("Volume", place),
+            "Taille",
+            "Statut"
         ),
     );
     let Some(inv) = app.docker.inventaire() else {
@@ -402,7 +455,10 @@ fn lignes_cache(app: &App) -> Vec<Line<'static>> {
         Line::default(),
         Line::from(vec![
             Span::raw(" Garder ce qui a servi depuis moins de "),
-            Span::styled(format!("{jours} jour(s)"), Style::new().bold()),
+            Span::styled(
+                format!("{jours} jour{}", if jours > 1 { "s" } else { "" }),
+                Style::new().bold(),
+            ),
             Span::raw(" (j pour changer) :"),
         ]),
         Line::from(Span::styled(
@@ -450,7 +506,11 @@ fn lignes_fiche(app: &App) -> Vec<Line<'static>> {
                 let images: Vec<_> = inv.images.iter().filter(|i| i.depot == *depot).collect();
                 vec![
                     Line::from(Span::styled(depot.clone(), Style::new().bold())),
-                    Line::from(format!("{} image(s)", images.len())),
+                    Line::from(format!(
+                        "{} image{}",
+                        images.len(),
+                        if images.len() > 1 { "s" } else { "" }
+                    )),
                     Line::default(),
                     Line::from(Span::styled(
                         if app.docker.garder == 1 {

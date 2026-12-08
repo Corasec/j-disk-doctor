@@ -185,6 +185,23 @@ fn la_recherche_trouve_le_groupe_et_garde_la_copie_rangee() {
 }
 
 #[test]
+fn a_80_colonnes_le_resume_et_ses_boutons_tiennent_sur_la_ligne() {
+    let mut banc = banc();
+    chercher(&mut banc);
+
+    let texte = rendu_de_taille(&mut banc.app, 80, 24);
+    let ligne = texte.lines().find(|l| l.contains("1 groupe")).unwrap();
+    assert!(ligne.contains("[Relancer]"), "{ligne}");
+    assert!(ligne.contains("[Tout au panier]"), "{ligne}");
+
+    // Tout au panier : le libellé court « Tout retirer » tient aussi.
+    touche(&mut banc.app, KeyCode::Char('A'));
+    let texte = rendu_de_taille(&mut banc.app, 80, 24);
+    let ligne = texte.lines().find(|l| l.contains("1 groupe")).unwrap();
+    assert!(ligne.contains("[Tout retirer]"), "{ligne}");
+}
+
+#[test]
 fn espace_sur_un_groupe_met_ses_copies_au_panier_sauf_l_exemplaire_garde() {
     let mut banc = banc();
     chercher(&mut banc);

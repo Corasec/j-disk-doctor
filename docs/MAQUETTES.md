@@ -88,7 +88,7 @@ Panier ─► Confirmation ─► Exécution ─► Journal
 
 Tous les onglets alimentent **un seul panier global**.
 
-**Selon la taille du terminal (D-39).** Les maquettes sont dessinées pour environ 100 colonnes. À 80 colonnes, la barre des onglets passe aux noms de 5 lettres, l'onglet actif garde son nom (`1 Explo 2 Tree 3 Gros 4 Cache 5 Dev …`), et les colonnes secondaires (barre de proportion, Type, Activité, Dossiers) s'effacent pour laisser au nom au moins 20 colonnes. Sur un grand écran, le nom s'arrête à 60 colonnes et la fiche s'élargit (jusqu'à 70 colonnes). La barre du bas retire d'abord les touches les moins utiles ; `? aide` et `q quitter` restent toujours, et le dernier message garde la moitié droite.
+**Selon la taille du terminal (D-39).** Les maquettes sont dessinées pour environ 100 colonnes. À 80 colonnes, la barre des onglets passe aux noms de 5 lettres, l'onglet actif garde son nom (`1 Explo 2 Tree 3 Gros 4 Cache 5 Dev …`), et les colonnes secondaires (barre de proportion, Type, Activité, Dossiers) s'effacent pour laisser au nom au moins 20 colonnes. Sur un grand écran, le nom s'arrête à 60 colonnes et la fiche s'élargit (jusqu'à 70 colonnes). La barre du bas retire d'abord les touches les moins utiles ; `? aide` et `q quitter` restent toujours, et le dernier message prend la place restante (au moins le tiers droit).
 
 ---
 

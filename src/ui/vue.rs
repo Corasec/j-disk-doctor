@@ -598,7 +598,11 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
         if app.docker.sous_onglet == super::onglet_docker::SousOngletDocker::Images {
             actions.push((
                 "g",
-                format!("garder {} tag(s)/dépôt", app.docker.garder),
+                format!(
+                    "garder {} tag{}/dépôt",
+                    app.docker.garder,
+                    if app.docker.garder > 1 { "s" } else { "" }
+                ),
                 Action::TagsGardes,
             ));
         }
@@ -694,15 +698,18 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
     actions.push(("q", "quitter".to_string(), Action::Quitter));
 
     // Le dernier message (fin de scan…), hors de l'Explorateur qui l'affiche
-    // déjà : il garde sa place à droite, la moitié de la barre au plus.
+    // déjà. Les touches passent d'abord ; le message prend la place qui
+    // reste à droite, mais garde au moins le tiers de la barre.
     let message = app
         .message
         .as_deref()
         .filter(|_| app.onglet_actif != Onglet::Explorer);
     let place = usize::from(zone.width).saturating_sub(1);
-    let largeur_message = message.map_or(0, |m| (m.width() + 3).min(place / 2));
+    let voulu = message.map_or(0, |m| m.width() + 3);
     let suffixe = if explorateur { "" } else { " · 1…9 onglets" };
-    let actions = actions_qui_tiennent(actions, place - largeur_message);
+    let actions = actions_qui_tiennent(actions, place - voulu.min(place / 3));
+    let largeur_actions = 1 + largeur_actions(&actions);
+    let largeur_message = voulu.min(place.saturating_sub(largeur_actions));
 
     for (i, (touche, description, action)) in actions.into_iter().enumerate() {
         if i > 0 {
@@ -737,6 +744,14 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
     }
 }
 
+/// La largeur des actions de la barre du bas, séparateurs compris.
+fn largeur_actions(a: &[(&str, String, Action)]) -> usize {
+    a.iter()
+        .map(|(t, d, _)| t.width() + 1 + d.width())
+        .sum::<usize>()
+        + 3 * a.len().saturating_sub(1)
+}
+
 /// Les actions de la barre du bas qui tiennent dans `place` colonnes. Les
 /// moins utiles s'effacent d'abord : `,` réglages, `r`, puis les touches
 /// propres à l'onglet, en partant de la fin ; le défilement (en tête), `?`
@@ -745,12 +760,7 @@ fn actions_qui_tiennent(
     mut actions: Vec<(&'static str, String, Action)>,
     place: usize,
 ) -> Vec<(&'static str, String, Action)> {
-    let largeur = |a: &[(&str, String, Action)]| -> usize {
-        a.iter()
-            .map(|(t, d, _)| t.width() + 1 + d.width())
-            .sum::<usize>()
-            + 3 * a.len().saturating_sub(1)
-    };
+    let largeur = largeur_actions;
     let gardee = |action: &Action| {
         matches!(
             action,

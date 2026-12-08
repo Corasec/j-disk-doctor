@@ -23,7 +23,11 @@ fn touche(app: &mut App, code: KeyCode) {
 }
 
 fn rendu(app: &mut App) -> String {
-    let mut terminal = Terminal::new(TestBackend::new(120, 30)).unwrap();
+    rendu_de_taille(app, 120, 30)
+}
+
+fn rendu_de_taille(app: &mut App, largeur: u16, hauteur: u16) -> String {
+    let mut terminal = Terminal::new(TestBackend::new(largeur, hauteur)).unwrap();
     terminal.draw(|frame| dessiner(frame, app)).unwrap();
     let buffer = terminal.backend().buffer();
     (0..buffer.area.height)
@@ -104,6 +108,24 @@ fn les_images_sont_groupees_par_depot_avec_le_dernier_tag_garde() {
 }
 
 #[test]
+fn a_80_colonnes_les_images_gardent_leur_taille_et_leur_statut() {
+    let (mut app, _bin) = banc();
+
+    let texte = rendu_de_taille(&mut app, 80, 24);
+
+    // Les quatre sous-onglets sur la ligne, la colonne Créée effacée.
+    let titres = texte.lines().find(|l| l.contains("[Images")).unwrap();
+    assert!(titres.contains(" Cache "), "{titres}");
+    let entete = texte.lines().find(|l| l.contains("Taille")).unwrap();
+    assert!(
+        entete.contains("Statut") && !entete.contains("Créée"),
+        "{entete}"
+    );
+    let ligne = texte.lines().find(|l| l.contains("] 14 ")).unwrap();
+    assert!(ligne.contains("proposée"), "{ligne}");
+}
+
+#[test]
 fn les_volumes_orphelins_sont_a_verifier_avec_un_avertissement() {
     // Préparer
     let (mut app, _bin) = banc();
@@ -135,7 +157,7 @@ fn le_cache_montre_ce_que_libere_la_retention_choisie() {
 
     // Vérifier
     assert_eq!(app.docker.jours_cache, 30);
-    assert!(texte.contains("moins de 30 jour(s)"), "{texte}");
+    assert!(texte.contains("moins de 30 jours"), "{texte}");
     assert!(texte.contains("until=720h"), "{texte}");
     // Tab après le dernier sous-onglet : l'onglet suivant.
     touche(&mut app, KeyCode::Tab);
@@ -307,7 +329,7 @@ fn garder_deux_tags_par_depot_protege_l_avant_derniere_et_la_retire_de_la_select
     );
     let ligne_14 = texte.lines().find(|l| l.contains("     14 ")).unwrap();
     assert!(ligne_14.contains("★ gardée"), "{texte}");
-    assert!(texte.contains("★ : 2 plus récente(s) par dépôt"), "{texte}");
+    assert!(texte.contains("★ : 2 plus récentes par dépôt"), "{texte}");
     assert!(
         texte.contains("Gardée : parmi les 2 plus"),
         "fiche : {texte}"
