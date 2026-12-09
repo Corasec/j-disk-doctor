@@ -264,7 +264,11 @@ fn lignes_fiche(gros: &GrosFichier, app: &App) -> Vec<Line<'static>> {
             )
         )),
         Line::from(format!("Modifié {}", date(f.modifie))),
-        Line::from(format!("Ouvert {}", date(f.accede))),
+        // E1-10 : ce que vaut la date d'ouverture sur cette partition.
+        Line::from(format!(
+            "Ouvert {}",
+            app.atime.pour(&gros.chemin).texte(&date(f.accede))
+        )),
     ];
     if f.liens > 1 {
         lignes.push(Line::default());

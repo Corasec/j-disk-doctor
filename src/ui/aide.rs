@@ -292,6 +292,15 @@ const SECURITE: &[&str] = &[
     "lit les zones réservées, et en lecture seule.",
 ];
 
+/// Ce qu'il faut savoir pour bien lire les fiches (un paragraphe chacun).
+const BON_A_SAVOIR: &[&str] = &[
+    "Date d'ouverture d'un fichier (« Ouvert ») : Linux la note au plus une fois \
+     par jour sur la plupart des partitions (« à un jour près »), jamais sur une \
+     partition montée en noatime (« inconnu »). Une sauvegarde, un antivirus ou \
+     l'indexation du bureau qui lit un fichier compte aussi comme une ouverture. \
+     jdd lui-même lit vos fichiers sans changer cette date.",
+];
+
 /// Construit les lignes de l'aide.
 ///
 /// `Line<'static>` : les textes viennent de constantes du programme, ils vivent
@@ -340,6 +349,14 @@ pub fn lignes(palette: Palette, largeur: usize) -> Vec<Line<'static>> {
     lignes.push(Line::from(Span::styled("Sécurité", titre)));
     for regle in SECURITE {
         for morceau in couper(regle, largeur.saturating_sub(2)) {
+            lignes.push(Line::from(format!("  {morceau}")));
+        }
+    }
+    lignes.push(Line::default());
+
+    lignes.push(Line::from(Span::styled("Bon à savoir", titre)));
+    for paragraphe in BON_A_SAVOIR {
+        for morceau in couper(paragraphe, largeur.saturating_sub(2)) {
             lignes.push(Line::from(format!("  {morceau}")));
         }
     }
@@ -414,6 +431,13 @@ mod tests {
             couper("un deux trois quatre", 10),
             ["un deux", "trois", "quatre"]
         );
+    }
+
+    #[test]
+    fn l_aide_explique_la_date_d_ouverture() {
+        let texte = texte();
+        assert!(texte.contains("noatime"), "{texte}");
+        assert!(texte.contains("antivirus"), "{texte}");
     }
 
     #[test]

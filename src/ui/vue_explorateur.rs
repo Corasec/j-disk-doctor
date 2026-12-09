@@ -156,6 +156,11 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
             })
             .zip(app.explorateur.index())
             .and_then(|(id, index)| index.rescanne_le(id).ok().flatten());
+        // E1-10 : ce que vaut la date d'ouverture sur la partition du fichier.
+        let atime = app
+            .explorateur
+            .chemin_selection()
+            .map_or(crate::atime::Fiabilite::Inconnue, |c| app.atime.pour(&c));
         dessiner_fiche(
             frame,
             fiche,
@@ -168,6 +173,7 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
                 exclusion,
                 paquet,
                 repartition,
+                atime,
             },
         );
     }
@@ -705,6 +711,8 @@ struct Complements {
     exclusion: Option<EtatExclusion>,
     paquet: Option<String>,
     repartition: Option<crate::caches::Repartition>,
+    /// Ce que vaut la date d'ouverture de l'élément (E1-10).
+    atime: crate::atime::Fiabilite,
 }
 
 fn dessiner_fiche(
@@ -721,6 +729,7 @@ fn dessiner_fiche(
         exclusion,
         paquet,
         repartition,
+        atime,
     } = complements;
     let cadre = Block::bordered()
         .title(" Fiche ")
@@ -728,7 +737,7 @@ fn dessiner_fiche(
     let largeur = usize::from(cadre.inner(zone).width);
     let lignes = match ex.ligne_selectionnee() {
         Some(ligne) => {
-            let mut lignes = lignes_fiche(ex, ligne, largeur, regles, palette);
+            let mut lignes = lignes_fiche(ex, ligne, largeur, regles, palette, atime);
             if let Some(date_rescan) = rescanne {
                 lignes.push(Line::from(Span::styled(
                     format!("↻ Rescanné {}", date(date_rescan)),
@@ -816,6 +825,7 @@ pub fn lignes_fiche(
     largeur: usize,
     regles: &Regles,
     palette: Palette,
+    atime: crate::atime::Fiabilite,
 ) -> Vec<Line<'static>> {
     let risque = risque_de(ex, regles, ligne);
     let maintenant = format::maintenant();
@@ -896,8 +906,8 @@ pub fn lignes_fiche(
             Ligne::Fichier(f) => {
                 champ("Apparente", format::taille(f.taille_apparente));
                 champ("Modifié", date(f.modifie));
-                // L'heure d'accès est souvent figée (option `noatime`) : on le dit.
-                champ("Accédé", format!("{} (peu fiable)", date(f.accede)));
+                // E1-10 : selon le montage, à un jour près, ou inconnue.
+                champ("Ouvert", atime.texte(&date(f.accede)));
                 if f.liens > 1 {
                     champ("Liens", format!("{} noms pour ce fichier", f.liens));
                 }

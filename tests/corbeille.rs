@@ -198,6 +198,7 @@ fn un_dossier_contenant_un_point_de_montage_est_laisse_en_place() {
         point: banc.chemin("media/cle"),
         type_fs: "vfat".into(),
         source: "/dev/sdb1".into(),
+        options: "rw,relatime".into(),
     });
 
     let resultat = corbeille::mettre(&element(&banc.chemin("media")), &banc.ctx);

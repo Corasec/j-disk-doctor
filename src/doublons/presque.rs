@@ -544,13 +544,10 @@ impl Rapprochement {
     }
 }
 
-/// Ouvre un fichier ordinaire de `taille` octets, sans suivre de lien.
+/// Ouvre un fichier ordinaire de `taille` octets, sans suivre de lien ni
+/// changer sa date d'ouverture quand c'est permis (E1-10).
 fn ouvrir_fichier(chemin: &Path, taille: u64) -> io::Result<std::fs::File> {
-    use std::os::unix::fs::OpenOptionsExt;
-    let fichier = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32)
-        .open(chemin)?;
+    let fichier = crate::atime::ouvrir_sans_trace(chemin)?;
     let infos = fichier.metadata()?;
     if !infos.is_file() || infos.len() != taille {
         return Err(io::Error::other("le fichier a changé"));

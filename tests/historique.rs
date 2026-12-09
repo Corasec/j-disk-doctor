@@ -82,6 +82,7 @@ fn une_partition_entiere_est_mesuree_comme_df() {
             point: arbre.path().to_path_buf(),
             type_fs: "ext4".into(),
             source: "/dev/sda1".into(),
+            options: "rw,relatime".into(),
         }],
         ..Selection::default()
     };
