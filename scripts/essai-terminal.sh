@@ -558,4 +558,46 @@ for taille in "80 24" "120 32" "200 50"; do
   echo "----- premiers pas ${taille/ /×} : OK"
 done
 
+# --- Scénario : après une restauration (AUDIT A-5), corbeille hors de Gros fichiers (A-11)
+# La corbeille personnelle est cette fois dans le dossier factice (XDG_DATA_HOME
+# dans HOME, comme par défaut) : elle est scannée, mais Gros fichiers n'en
+# montre rien ; ce qui est restauré réapparaît sans relancer jdd.
+for taille in "80 24" "120 32" "200 50"; do
+  preparer
+  mkdir -p "$H/.local/share/Trash/files" "$H/.local/share/Trash/info"
+  head -c 1572864 /dev/zero > "$H/.local/share/Trash/files/vieille-image.iso"
+  printf '[Trash Info]\nPath=%s\nDeletionDate=2026-11-02T10:15:00\n' "$H/vieille-image.iso" \
+    > "$H/.local/share/Trash/info/vieille-image.iso.trashinfo"
+  # shellcheck disable=SC2086
+  ENV_JDD="XDG_DATA_HOME=$H/.local/share" lancer_jdd $taille
+  touches r;  attendre "Scan terminé"
+  touches 3;  attendre "sauvegarde.tar"
+  tmux capture-pane -p -t "$SESSION" | grep -qF "vieille-image" \
+    && { echo "!!! ÉCHEC ($taille) : un fichier de la corbeille dans Gros fichiers"; ecran "état"; exit 1; }
+  ecran "restauration 1. Gros fichiers sans la corbeille ${taille/ /×}"
+  touches 1; touches Home; attendre "▸ archives"
+  touches Space; touches p; attendre "Exécuter"
+  touches Enter; attendre "[Annuler]"; touches Tab; touches Enter; attendre "Compte rendu"
+  touches Escape
+  touches 3
+  for _ in $(seq 1 50); do
+    tmux capture-pane -p -t "$SESSION" | grep -qF "sauvegarde.tar" || break; sleep 0.2
+  done
+  tmux capture-pane -p -t "$SESSION" | grep -qF "sauvegarde.tar" \
+    && { echo "!!! ÉCHEC ($taille) : sauvegarde.tar encore listé après la corbeille"; ecran "état"; exit 1; }
+  touches 8; touches c; attendre "~/archives"
+  # La corbeille est triée par date : l'élément du jour est en haut.
+  touches Home; touches r
+  # (le message « restauré » est caché par la fenêtre : AUDIT C-13)
+  for _ in $(seq 1 50); do
+    tmux capture-pane -p -t "$SESSION" | grep -qF "~/archives" || break; sleep 0.2
+  done
+  touches Escape
+  touches 3;  attendre "sauvegarde.tar"
+  ecran "restauration 2. de retour dans Gros fichiers ${taille/ /×}"
+  touches 1;  attendre "▸ archives"
+  arreter_jdd
+  echo "----- restauration ${taille/ /×} : OK"
+done
+
 echo "----- tous les scénarios sont passés"

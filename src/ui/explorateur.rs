@@ -419,6 +419,19 @@ impl Explorateur {
         self.assurer_visible();
     }
 
+    /// Montrer de nouveau `chemin` (restauré depuis la corbeille) et ce qu'il
+    /// contient : sans cela, il resterait masqué partout jusqu'à la relance
+    /// (AUDIT A-5). Les autres onglets reprennent les masques d'ici à chaque
+    /// rechargement de l'index.
+    pub fn demasquer(&mut self, chemin: &Path) {
+        let avant = self.masques.len();
+        self.masques.retain(|m| !m.starts_with(chemin));
+        if self.masques.len() != avant {
+            self.relire();
+            self.assurer_visible();
+        }
+    }
+
     /// Les éléments masqués (partis à la corbeille depuis le scan).
     pub fn masques(&self) -> &[PathBuf] {
         &self.masques

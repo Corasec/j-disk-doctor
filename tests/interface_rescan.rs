@@ -248,3 +248,88 @@ fn deux_demandes_rapprochees_sont_toutes_les_deux_faites() {
     assert!(taille_de(&banc.app, "Musique") >= 5 * MO);
     assert!(taille_de(&banc.app, "Videos") >= 8 * MO);
 }
+
+// --- Après une restauration (AUDIT A-5) et contenu des corbeilles (A-11) ------------
+
+#[test]
+fn un_element_restaure_reapparait_partout_sans_relancer() {
+    // Préparer : film.mkv mis à la corbeille, tailles mises à jour
+    let mut banc = banc();
+    selectionner(&mut banc.app, "Videos");
+    touche(&mut banc.app, KeyCode::Enter);
+    selectionner(&mut banc.app, "film.mkv");
+    touche(&mut banc.app, KeyCode::Char(' '));
+    banc.app.confirmer();
+    attendre_les_rescans(&mut banc.app);
+    banc.app.fenetre = None; // le compte rendu
+    assert!(!dans_gros_fichiers(&banc.app, "film.mkv"));
+
+    // Agir : le restaurer depuis la vue corbeille
+    banc.app.ouvrir_corbeille();
+    touche(&mut banc.app, KeyCode::Char('r'));
+    let message = banc.app.message.clone().unwrap_or_default();
+    assert!(message.contains("restauré"), "{message}");
+    attendre_les_rescans(&mut banc.app);
+    banc.app.fenetre = None;
+
+    // Vérifier : de retour sur le disque, dans l'Explorateur et dans Gros fichiers
+    assert!(banc.arbre.path().join("Videos/film.mkv").exists());
+    assert!(
+        banc.app
+            .explorateur
+            .lignes
+            .iter()
+            .any(|l| l.nom() == "film.mkv"),
+        "film.mkv toujours masqué dans l'Explorateur"
+    );
+    assert!(
+        dans_gros_fichiers(&banc.app, "film.mkv"),
+        "film.mkv toujours masqué dans Gros fichiers"
+    );
+}
+
+/// Un fichier de ce nom est-il dans la liste visible de Gros fichiers ?
+fn dans_gros_fichiers(app: &App, nom: &str) -> bool {
+    (0..app.gros.visibles.len())
+        .filter_map(|i| app.gros.ligne(i))
+        .any(|g| g.chemin.file_name().is_some_and(|n| n == nom))
+}
+
+#[test]
+fn gros_fichiers_ne_liste_pas_le_contenu_de_la_corbeille() {
+    // Préparer : une corbeille personnelle dans l'arborescence scannée, avec
+    // un gros fichier dedans
+    let arbre = TempDir::new().unwrap();
+    let corbeille = arbre.path().join(".local/share/Trash");
+    fichier(&corbeille.join("files/vieille-image.iso"), 3 * MO);
+    fichier(&arbre.path().join("Videos/film.mkv"), 2 * MO);
+    let rapport = scanner(arbre.path(), &Options::default(), &Progression::default()).unwrap();
+    let donnees = TempDir::new().unwrap();
+    let scan = Scan {
+        rapports: std::slice::from_ref(&rapport),
+        selection: None,
+        duree: Duration::from_millis(1),
+        privilegie: false,
+        seuil_gros_fichier: SEUIL_GROS_FICHIER,
+    };
+    enregistrer(&donnees.path().join("index.sqlite"), &scan, None).unwrap();
+    let mut app = App::avec_config(Config {
+        destination: Destination {
+            dossier: donnees.path().to_path_buf(),
+            proprietaire: None,
+        },
+        racine_scan: None,
+    });
+    app.contexte_corbeille = Some(Contexte {
+        personnelle: corbeille.clone(),
+        regles: Default::default(),
+        montages: Vec::new(),
+    });
+    app.charger_index();
+
+    // Vérifier : le film oui, l'image de la corbeille non ; l'Explorateur,
+    // lui, montre toujours le dossier caché qui la contient
+    assert!(dans_gros_fichiers(&app, "film.mkv"));
+    assert!(!dans_gros_fichiers(&app, "vieille-image.iso"));
+    assert!(app.explorateur.lignes.iter().any(|l| l.nom() == ".local"));
+}

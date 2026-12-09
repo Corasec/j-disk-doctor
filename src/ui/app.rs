@@ -442,6 +442,13 @@ impl App {
                 // Les autres onglets lisent le même index (un seul est ouvert).
                 if let Some(index) = self.explorateur.index() {
                     self.gros.charger(index);
+                    if let Ok(ctx) = self.contexte() {
+                        let corbeilles = contenu::corbeilles_connues(&ctx)
+                            .into_iter()
+                            .map(|c| c.dossier)
+                            .collect();
+                        self.gros.ignorer_corbeilles(corbeilles);
+                    }
                     self.caches.charger(index, &self.regles);
                     self.dev.charger(index, self.environnement.as_ref());
                     self.repartitions = self.construire_repartitions(index);
@@ -3154,6 +3161,7 @@ impl App {
             Err(raison) => format!("« {nom} » n'a pas été restauré : {raison}."),
         });
         if let Ok(origine) = &resultat {
+            self.explorateur.demasquer(origine);
             let parent = origine.parent().map(Path::to_path_buf);
             self.rescanner_apres(
                 parent

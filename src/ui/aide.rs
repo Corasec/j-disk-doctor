@@ -221,6 +221,10 @@ const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
                 "gros fichiers : filtre type, taille, âge (ou clic sur [ ])",
             ),
             ("s", "gros fichiers : ordre (taille, âge, nom)"),
+            (
+                "",
+                "gros fichiers : ceux de la corbeille n'y figurent pas (onglet Journal, c)",
+            ),
             ("Espace", "caches : tous les dossiers du cache au panier"),
             ("x", "lancer la commande officielle (après confirmation)"),
         ],
