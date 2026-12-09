@@ -476,6 +476,7 @@ fn copie_de(copie: &Path, garde: &Path) -> Element {
             chemin: g.chemin,
             identite: g.identite,
             presque: None,
+            image: false,
         }),
         ..element(copie)
     }

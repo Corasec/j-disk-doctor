@@ -59,6 +59,10 @@ pub struct ExemplaireGarde {
     /// confirmation et la revérification avant la corbeille. `Arc` : partagé
     /// sans recopie quand le panier est cloné.
     pub presque: Option<Arc<Verification>>,
+    /// Images similaires (E7-5) : on ne peut pas comparer octet par octet
+    /// des fichiers différents ; avant la corbeille, les deux images sont
+    /// redécodées et doivent toujours se ressembler.
+    pub image: bool,
 }
 
 /// Où en est un chemin par rapport au panier.
@@ -219,6 +223,7 @@ mod tests {
                 chemin: PathBuf::from(garde),
                 identite: Identite::default(),
                 presque: None,
+                image: false,
             }),
             ..element(chemin, 4)
         }

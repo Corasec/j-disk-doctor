@@ -15,6 +15,7 @@ path = "src/main.rs"
 anyhow = "1.0.105"                                    # erreurs avec contexte lisible
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] } # date locale des fichiers .trashinfo (corbeille freedesktop)
 clap = { version = "4.6.10", features = ["derive"] }  # ligne de commande
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp", "gif", "tiff", "bmp"] } # images similaires (E7-5) : décodeurs en Rust pur
 nix = { version = "0.32.0", default-features = false, features = ["user", "signal"] } # comptes utilisateurs (dossier personnel après sudo), signaux (Ctrl+C pendant une commande)
 ratatui = { version = "0.30.2", features = ["unstable-rendered-line-info"] } # interface terminal (inclut crossterm) ; `line_count` : hauteur d'un texte replié, pour faire défiler les fenêtres
 rayon = "1.12.0"                                      # parcours du disque en parallèle
@@ -26,8 +27,27 @@ tempfile = "3.27.0"                                   # dossiers jetables (tests
 toml = "1.2.3"                                        # format des fichiers de règles (D-24)
 unicode-width = "0.2.3"                               # largeur affichée d'un texte (accents, idéogrammes)
 xxhash-rust = { version = "0.8.21", features = ["xxh3"] } # empreintes rapides des fichiers pour les doublons (D-14)
+zune-core = "0.5.4"                                   # options de zune-jpeg
+zune-jpeg = "0.5.15"                                  # JPEG décodé directement en niveaux de gris : 4 fois plus rapide pour les images similaires (E7-5) ; déjà le décodeur JPEG d'`image`
 
 [profile.release]
 lto = true          # optimisation sur tout le programme : binaire plus petit et plus rapide
 codegen-units = 1
 strip = true        # retire les symboles de débogage du binaire final
+
+# Décodeurs d'images optimisés même en développement : sans cela, les tests
+# des images similaires (E7-5) décodent et encodent dix fois plus lentement.
+[profile.dev.package.image]
+opt-level = 3
+[profile.dev.package.zune-core]
+opt-level = 3
+[profile.dev.package.zune-jpeg]
+opt-level = 3
+[profile.dev.package.png]
+opt-level = 3
+[profile.dev.package.fdeflate]
+opt-level = 3
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+[profile.dev.package.crc32fast]
+opt-level = 3

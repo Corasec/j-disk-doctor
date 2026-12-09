@@ -105,6 +105,11 @@ fn proteger_souris_en_cas_de_plantage() {
     // `Box::new(move |info| …)` : une fonction anonyme (« closure ») qui
     // emporte avec elle (`move`) le gestionnaire précédent, appelé ensuite.
     std::panic::set_hook(Box::new(move |info| {
+        // Un décodeur d'image qui plante est rattrapé (E7-5) : l'image est
+        // écartée, l'interface continue. Rien à rendre au terminal.
+        if crate::doublons::images::plantage_rattrape() {
+            return;
+        }
         let _ = execute!(stdout(), DisableMouseCapture);
         precedent(info);
     }));
