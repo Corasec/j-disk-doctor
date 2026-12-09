@@ -320,3 +320,24 @@ fn sur_un_petit_ecran_la_bande_laisse_la_place_au_tableau() {
     let videos = Cible::Bloc(rang(&banc.app, "Videos"));
     assert!(banc.app.zones.rect_de(videos).is_none());
 }
+
+#[test]
+fn la_molette_passe_au_bloc_suivant_ou_precedent() {
+    let mut banc = banc();
+    banc.app.explorateur.selectionner(rang(&banc.app, "Videos"));
+    rendu(&mut banc.app);
+    let rect = banc.app.zones.rect_de(Cible::Bloc(0)).expect("un bloc");
+    let molette = |app: &mut App, kind| {
+        app.gerer_souris(MouseEvent {
+            kind,
+            column: rect.x + 1,
+            row: rect.y,
+            modifiers: KeyModifiers::NONE,
+        })
+    };
+
+    molette(&mut banc.app, MouseEventKind::ScrollDown);
+    assert_eq!(banc.app.explorateur.selection, rang(&banc.app, "Downloads"));
+    molette(&mut banc.app, MouseEventKind::ScrollUp);
+    assert_eq!(banc.app.explorateur.selection, rang(&banc.app, "Videos"));
+}

@@ -582,3 +582,28 @@ fn une_version_desinstallee_dit_comment_la_reinstaller() {
         Some("fnm install v14.21.3")
     );
 }
+
+#[test]
+fn la_molette_deplace_la_selection_dans_la_liste() {
+    use j_disk_doctor::ui::Cible;
+    use ratatui::crossterm::event::{MouseEvent, MouseEventKind};
+    let Some(mut banc) = banc(depot_non_pousse) else {
+        return;
+    };
+    rendu(&mut banc.app);
+    let rect = banc.app.zones.rect_de(Cible::Ligne(0)).expect("une ligne");
+    let molette = |app: &mut App, kind| {
+        app.gerer_souris(MouseEvent {
+            kind,
+            column: rect.x + 2,
+            row: rect.y,
+            modifiers: KeyModifiers::NONE,
+        })
+    };
+
+    // Deux projets : la molette s'arrête au dernier.
+    molette(&mut banc.app, MouseEventKind::ScrollDown);
+    assert_eq!(banc.app.dev.curseur.selection, 1);
+    molette(&mut banc.app, MouseEventKind::ScrollUp);
+    assert_eq!(banc.app.dev.curseur.selection, 0);
+}

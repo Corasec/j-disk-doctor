@@ -3644,9 +3644,11 @@ impl App {
 
     fn traiter_souris(&mut self, souris: MouseEvent) {
         let cible = self.zones.cible_en(souris.column, souris.row);
+        // La colonne des cases à cocher fait partie de la liste : la
+        // molette y agit aussi.
         let sur_contenu = matches!(
             cible,
-            Some(Cible::Contenu | Cible::Ligne(_) | Cible::Bloc(_))
+            Some(Cible::Contenu | Cible::Ligne(_) | Cible::Bloc(_) | Cible::Case(_))
         );
 
         let maj = souris.modifiers.contains(KeyModifiers::SHIFT);
@@ -3696,6 +3698,31 @@ impl App {
             }
             MouseEventKind::ScrollUp if sur_contenu && self.caches_actif() => {
                 self.caches.deplacer(-(LIGNES_PAR_CRAN as isize));
+            }
+            // Dans la Treemap, la molette passe au bloc suivant ou précédent.
+            MouseEventKind::ScrollDown if sur_contenu && self.treemap_actif() => {
+                self.deplacer_dans_treemap(1);
+            }
+            MouseEventKind::ScrollUp if sur_contenu && self.treemap_actif() => {
+                self.deplacer_dans_treemap(-1);
+            }
+            MouseEventKind::ScrollDown if sur_contenu && self.dev_actif() => {
+                self.dev.deplacer(LIGNES_PAR_CRAN as isize);
+            }
+            MouseEventKind::ScrollUp if sur_contenu && self.dev_actif() => {
+                self.dev.deplacer(-(LIGNES_PAR_CRAN as isize));
+            }
+            MouseEventKind::ScrollDown if sur_contenu && self.docker_actif() => {
+                self.docker.deplacer(LIGNES_PAR_CRAN as isize);
+            }
+            MouseEventKind::ScrollUp if sur_contenu && self.docker_actif() => {
+                self.docker.deplacer(-(LIGNES_PAR_CRAN as isize));
+            }
+            MouseEventKind::ScrollDown if sur_contenu && self.applis_actif() => {
+                self.applis.deplacer(LIGNES_PAR_CRAN as isize);
+            }
+            MouseEventKind::ScrollUp if sur_contenu && self.applis_actif() => {
+                self.applis.deplacer(-(LIGNES_PAR_CRAN as isize));
             }
             MouseEventKind::Moved => self.survol = cible,
             // La molette ne fait défiler que si la souris est sur le contenu.

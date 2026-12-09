@@ -385,3 +385,25 @@ fn c_majuscule_copie_les_commandes_de_la_selection_une_par_ligne() {
     assert!(app.fenetre.is_none());
     assert_eq!(appels(&bin), "", "copier n'exécute rien");
 }
+
+#[test]
+fn la_molette_deplace_la_selection_dans_la_liste() {
+    use j_disk_doctor::ui::Cible;
+    use ratatui::crossterm::event::{MouseEvent, MouseEventKind};
+    let (mut app, _bin) = banc();
+    rendu(&mut app);
+    let rect = app.zones.rect_de(Cible::Ligne(0)).expect("une ligne");
+    let molette = |app: &mut App, kind| {
+        app.gerer_souris(MouseEvent {
+            kind,
+            column: rect.x + 2,
+            row: rect.y,
+            modifiers: KeyModifiers::NONE,
+        })
+    };
+
+    molette(&mut app, MouseEventKind::ScrollDown);
+    assert_eq!(app.docker.selection(), 3);
+    molette(&mut app, MouseEventKind::ScrollUp);
+    assert_eq!(app.docker.selection(), 0);
+}
