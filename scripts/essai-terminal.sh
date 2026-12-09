@@ -619,4 +619,35 @@ for taille in "80 24" "120 32" "200 50"; do
   echo "----- caches ${taille/ /×} : OK"
 done
 
+# --- Scénario : Journal sur petit écran (AUDIT A-8) ----------------------------------
+# Deux node_modules de projets différents à la corbeille : dans le Journal, on
+# distingue les deux projets à chaque taille (coupe au milieu, colonne Élément
+# élargie, date courte à 80 colonnes).
+for taille in "80 24" "120 32" "200 50"; do
+  preparer
+  for p in site-vitrine vieux-prototype; do
+    mkdir -p "$H/Projets/$p/node_modules/lib"; echo '{}' > "$H/Projets/$p/package.json"
+  done
+  head -c 1258291 /dev/zero > "$H/Projets/site-vitrine/node_modules/lib/index.js"
+  head -c 1153433 /dev/zero > "$H/Projets/vieux-prototype/node_modules/lib/index.js"
+  # shellcheck disable=SC2086
+  lancer_jdd $taille
+  touches r;  attendre "Scan terminé"
+  touches Home; touches Enter; attendre "▸ site-vitrine"
+  touches Home; touches Enter; attendre "▸ node_modules"; touches Space
+  touches BSpace; attendre "▸ vieux-prototype"; touches Down; touches Enter
+  attendre "▸ node_modules"; touches Space
+  touches p; attendre "2 éléments"; touches Enter; attendre "[Annuler]"
+  touches Tab; touches Enter; attendre "Compte rendu"; touches Escape
+  touches 8;  attendre "~/Projets/site"
+  attendre "~/Projets/vieu"
+  if [ "$taille" = "80 24" ]; then
+    tmux capture-pane -p -t "$SESSION" | grep -qE "/20[0-9]{2} " \
+      && { echo "!!! ÉCHEC : date longue à 80 colonnes"; ecran "état"; exit 1; }
+  fi
+  ecran "journal ${taille/ /×}"
+  arreter_jdd
+  echo "----- journal ${taille/ /×} : OK"
+done
+
 echo "----- tous les scénarios sont passés"

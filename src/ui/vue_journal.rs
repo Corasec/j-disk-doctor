@@ -19,8 +19,72 @@ use crate::regles::Environnement;
 use crate::risque::Risque;
 
 const LARGEUR_DATE: usize = 16;
+/// La date courte d'un écran étroit : `09/12 22:29`, ou `09/12/25`.
+const LARGEUR_DATE_COURTE: usize = 11;
 const LARGEUR_ACTION: usize = 12;
 const LARGEUR_TAILLE: usize = 10;
+/// Liste plus étroite que ceci (terminal de moins de 98 colonnes, cadre
+/// compris) : date courte, Résultat au plus court (AUDIT A-8).
+const ETROIT: usize = 96;
+/// La colonne Résultat : assez pour « fait » sur un écran étroit ; sinon un
+/// tiers de la place qu'elle partage avec Élément.
+const RESULTAT_MIN: usize = 8;
+
+/// Les largeurs des colonnes du Journal pour une liste de `largeur` colonnes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Colonnes {
+    date: usize,
+    nom: usize,
+    resultat: usize,
+}
+
+impl Colonnes {
+    fn pour(largeur: usize) -> Self {
+        let date = if largeur < ETROIT {
+            LARGEUR_DATE_COURTE
+        } else {
+            LARGEUR_DATE
+        };
+        // Espace de tête, puis deux espaces entre les colonnes.
+        let fixe = 1 + date + 2 + LARGEUR_ACTION + 2 + LARGEUR_TAILLE + 2 + 2;
+        let reste = largeur.saturating_sub(fixe).max(10 + RESULTAT_MIN);
+        let resultat = if largeur < ETROIT {
+            RESULTAT_MIN
+        } else {
+            (reste / 3).max(RESULTAT_MIN)
+        };
+        Self {
+            date,
+            nom: reste - resultat,
+            resultat,
+        }
+    }
+
+    fn etroit(self) -> bool {
+        self.date == LARGEUR_DATE_COURTE
+    }
+}
+
+/// La date d'une entrée, à l'heure locale. Écran étroit : sans l'année pour
+/// l'année en cours (`09/12 22:29`), sans l'heure avant (`09/12/25`).
+fn date_affichee(date: i64, etroit: bool, maintenant: i64) -> String {
+    use chrono::Datelike;
+    let local =
+        |t: i64| chrono::DateTime::from_timestamp(t, 0).map(|d| d.with_timezone(&chrono::Local));
+    let Some(d) = local(date) else {
+        return String::new();
+    };
+    if !etroit {
+        return d.format(format::FORMAT_DATE_HEURE).to_string();
+    }
+    let meme_annee = local(maintenant).is_some_and(|m| m.year() == d.year());
+    d.format(if meme_annee {
+        "%d/%m %H:%M"
+    } else {
+        "%d/%m/%y"
+    })
+    .to_string()
+}
 
 pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones) {
     // Évolution : une fiche à droite, comme dans les autres onglets.
@@ -50,14 +114,12 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
     .areas(reste);
 
     let largeur = usize::from(liste.width);
-    let largeur_nom = largeur
-        .saturating_sub(1 + LARGEUR_DATE + 2 + LARGEUR_ACTION + 2 + LARGEUR_TAILLE + 2 + 2)
-        .max(10)
-        / 2;
+    let cols = Colonnes::pour(largeur);
+    let (largeur_date, largeur_nom) = (cols.date, cols.nom);
     frame.render_widget(
         Line::from(Span::styled(
             format!(
-                " {:<LARGEUR_DATE$}  {:<LARGEUR_ACTION$}  {}  {:>LARGEUR_TAILLE$}  Résultat",
+                " {:<largeur_date$}  {:<LARGEUR_ACTION$}  {}  {:>LARGEUR_TAILLE$}  Résultat",
                 "Date",
                 "Action",
                 ajuster("Élément", largeur_nom),
@@ -88,7 +150,7 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
                     .map(|commande| {
                         Line::from(Span::styled(
                             format!(
-                                " {:LARGEUR_DATE$}  $ {}",
+                                " {:largeur_date$}  $ {}",
                                 "",
                                 format::nom_affichable(commande)
                             ),
@@ -98,7 +160,7 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
                 let recette = match (&e.resultat, &e.reinstaller) {
                     (Resultat::Fait { .. }, Some(commande)) => Some(Line::from(Span::styled(
                         format!(
-                            " {:LARGEUR_DATE$}  ↻ {}",
+                            " {:largeur_date$}  ↻ {}",
                             "",
                             format::nom_affichable(commande)
                         ),
@@ -106,7 +168,7 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
                     ))),
                     _ => None,
                 };
-                std::iter::once(ligne(e, largeur_nom, home.as_deref(), app))
+                std::iter::once(ligne(e, cols, home.as_deref(), app))
                     .chain(lancee)
                     .chain(recette)
             })
@@ -175,21 +237,16 @@ fn dessiner_sous_onglets(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Z
 /// Une ligne : date locale, action, élément, taille, résultat.
 fn ligne(
     entree: &Entree,
-    largeur_nom: usize,
+    cols: Colonnes,
     home: Option<&std::path::Path>,
     app: &App,
 ) -> Line<'static> {
-    let date = chrono::DateTime::from_timestamp(entree.date, 0)
-        .map(|d| {
-            d.with_timezone(&chrono::Local)
-                .format(format::FORMAT_DATE_HEURE)
-                .to_string()
-        })
-        .unwrap_or_default();
+    let date = date_affichee(entree.date, cols.etroit(), format::maintenant());
+    let largeur_date = cols.date;
     let debut = format!(
-        " {date:<LARGEUR_DATE$}  {:<LARGEUR_ACTION$}  {}  {:>LARGEUR_TAILLE$}  ",
+        " {date:<largeur_date$}  {:<LARGEUR_ACTION$}  {}  {:>LARGEUR_TAILLE$}  ",
         ajuster(&entree.action, LARGEUR_ACTION),
-        colonne::chemin(&abreger(&entree.chemin, home), largeur_nom, app.decalage),
+        colonne::chemin(&abreger(&entree.chemin, home), cols.nom, app.decalage),
         format::taille(entree.taille)
     );
     let resultat = match &entree.resultat {
@@ -197,10 +254,62 @@ fn ligne(
             "fait",
             Style::new().fg(app.palette.couleur_risque(Risque::Regenerable)),
         ),
+        // Coupé avec « … » à la largeur de la colonne : le motif complet est
+        // dans le compte rendu.
         Resultat::Refuse { raison } => Span::styled(
-            format!("refusé : {}", format::nom_affichable(raison)),
+            ajuster(
+                &format!("refusé : {}", format::nom_affichable(raison)),
+                cols.resultat,
+            ),
             Style::new().fg(app.palette.couleur_risque(Risque::AVerifier)),
         ),
     };
     Line::from(vec![Span::raw(debut), resultat])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_80_colonnes_l_element_prend_la_place_de_la_date_et_du_resultat() {
+        // AUDIT A-8 : 78 colonnes de liste dans un terminal de 80
+        let cols = Colonnes::pour(78);
+
+        assert_eq!(cols.date, LARGEUR_DATE_COURTE);
+        assert_eq!(cols.resultat, RESULTAT_MIN);
+        assert_eq!(cols.nom, 28);
+        // Assez pour distinguer deux projets : « ~/Projets/site…/node_modules »
+        let coupe = colonne::milieu("~/Projets/site-vitrine/node_modules", cols.nom);
+        assert!(coupe.starts_with("~/Projets/site"), "{coupe}");
+        assert!(coupe.ends_with("/node_modules"), "{coupe}");
+    }
+
+    #[test]
+    fn sur_un_ecran_large_date_complete_et_resultat_au_plus_un_tiers() {
+        let cols = Colonnes::pour(198);
+
+        assert_eq!(cols.date, LARGEUR_DATE);
+        assert!(!cols.etroit());
+        let reste = cols.nom + cols.resultat;
+        assert_eq!(cols.resultat, reste / 3);
+    }
+
+    #[test]
+    fn la_date_courte_omet_l_annee_en_cours_et_l_heure_des_annees_passees() {
+        // Mi-juin et mi-décembre, loin des changements d'année quel que soit
+        // le fuseau horaire.
+        let juin_2026 = 1_781_524_800; // 2026-06-15 12:00 UTC
+        let decembre_2026 = 1_796_817_600; // 2026-12-09 12:00 UTC
+        let juin_2025 = 1_749_988_800; // 2025-06-15 12:00 UTC
+
+        let cette_annee = date_affichee(juin_2026, true, decembre_2026);
+        let avant = date_affichee(juin_2025, true, decembre_2026);
+        let large = date_affichee(juin_2026, false, decembre_2026);
+
+        assert!(cette_annee.starts_with("15/06 "), "{cette_annee}");
+        assert_eq!(cette_annee.chars().count(), LARGEUR_DATE_COURTE);
+        assert_eq!(avant, "15/06/25");
+        assert!(large.starts_with("15/06/2026 "), "{large}");
+    }
 }
