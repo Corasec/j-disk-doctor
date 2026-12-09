@@ -60,7 +60,11 @@ Un chemin doit commencer par :
 
 `*` remplace n'importe quelle suite de caractères **dans un seul niveau** : `$XDG_CONFIG_HOME/*/Cache` couvre `~/.config/Slack/Cache`, mais pas `~/.config/a/b/Cache`. `..` est interdit.
 
-Une règle couvre son chemin et tout ce qu'il contient. Le contenu affiche le risque **hérité**, atténué.
+`**`, seul entre deux `/`, remplace **n'importe quel nombre de niveaux**, même aucun : `$XDG_CONFIG_HOME/**/GPUCache` couvre `~/.config/GPUCache`, `~/.config/appli-a/GPUCache` et `~/.config/appli-a/Partitions/compte-1/GPUCache`. Un seul `**` par chemin, jamais en dernier (`~/.config/**` est refusé), et au moins deux dossiers avant (`/**/Cache` désignerait tout le disque). À réserver aux noms sans ambiguïté : un `**/Cache` prendrait aussi le dossier « Cache » d'un projet.
+
+Pour qu'une règle marche sur toutes les distributions, penser aux autres places d'une même appli : en flatpak (`~/.var/app/<id>/config`, `…/cache`, `…/data`), en snap (`~/snap/<appli>/<révision>/.config`, `~/snap/<appli>/common`), et aux variables XDG, que certaines installations déplacent (écrire `$XDG_CONFIG_HOME` plutôt que `~/.config`).
+
+Une règle couvre son chemin et tout ce qu'il contient. Le contenu affiche le risque **hérité**, atténué. Quand plusieurs règles couvrent un chemin, une règle `protege` l'emporte toujours ; sinon celle dont le dossier reconnu est le plus profond (à égalité, un chemin écrit sans `**`).
 
 Les **exclusions des scans** (fenêtre Réglages, `[scan] exclusions` dans `preferences.toml`) s'écrivent de la même façon. Ne pas confondre : une règle `protege` laisse le dossier **parcouru et compté**, mais jamais proposé ; une exclusion le laisse **jamais parcouru** (rien de son contenu n'entre dans l'index). Voir D-38.
 

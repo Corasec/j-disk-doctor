@@ -22,7 +22,11 @@ nom = "Cache de Chrome / Chromium"
 famille = "Navigateurs"
 chemins = [
     "$XDG_CACHE_HOME/google-chrome",
+    "$XDG_CACHE_HOME/google-chrome-beta",
+    "$XDG_CACHE_HOME/google-chrome-unstable",
     "$XDG_CACHE_HOME/chromium",
+    "$XDG_CACHE_HOME/thorium",
+    "$XDG_CACHE_HOME/yandex-browser",
     "$XDG_CACHE_HOME/BraveSoftware",
     "$XDG_CACHE_HOME/vivaldi",
     "$XDG_CACHE_HOME/microsoft-edge",
@@ -40,10 +44,23 @@ nom = "Profil de navigateur Chromium"
 famille = "Navigateurs"
 chemins = [
     "$XDG_CONFIG_HOME/google-chrome",
+    "$XDG_CONFIG_HOME/google-chrome-beta",
+    "$XDG_CONFIG_HOME/google-chrome-unstable",
     "$XDG_CONFIG_HOME/chromium",
+    "$XDG_CONFIG_HOME/opera",
+    "$XDG_CONFIG_HOME/opera-beta",
+    "$XDG_CONFIG_HOME/thorium",
+    "$XDG_CONFIG_HOME/yandex-browser",
     "$XDG_CONFIG_HOME/BraveSoftware",
     "$XDG_CONFIG_HOME/vivaldi",
     "$XDG_CONFIG_HOME/microsoft-edge",
+    # En flatpak et en snap, le profil est ailleurs.
+    "~/.var/app/org.chromium.Chromium/config/chromium",
+    "~/.var/app/com.google.Chrome/config/google-chrome",
+    "~/.var/app/com.brave.Browser/config/BraveSoftware",
+    "~/.var/app/com.vivaldi.Vivaldi/config/vivaldi",
+    "~/.var/app/com.microsoft.Edge/config/microsoft-edge",
+    "~/snap/chromium/common/chromium",
 ]
 risque = "a-verifier"
 c_est_quoi = "Favoris, mots de passe, historique et extensions. Contient aussi des caches, signalés à part."

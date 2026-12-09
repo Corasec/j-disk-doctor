@@ -52,6 +52,66 @@ methode = "commande"
 commande = ["sudo", "zypper", "clean", "--all"]
 
 [[regle]]
+id = "yum-paquets"
+nom = "Cache de yum"
+famille = "Système"
+chemins = ["/var/cache/yum"]
+risque = "regenerable"
+c_est_quoi = "Paquets et métadonnées téléchargés par yum (CentOS 7, anciennes RHEL, Amazon Linux 2…)."
+on_perd = "Rien. Retéléchargés à la prochaine mise à jour."
+recuperer = "Rien à faire."
+methode = "commande"
+commande = ["sudo", "yum", "clean", "all"]
+
+[[regle]]
+id = "apk-paquets"
+nom = "Cache d'apk"
+famille = "Système"
+chemins = ["/var/cache/apk"]
+risque = "regenerable"
+c_est_quoi = "Paquets téléchargés par apk (Alpine, postmarketOS), gardés seulement si le cache est activé."
+on_perd = "Rien. Retéléchargés si besoin."
+recuperer = "Rien à faire."
+methode = "commande"
+commande = ["sudo", "apk", "cache", "clean"]
+
+[[regle]]
+id = "xbps-paquets"
+nom = "Cache de xbps"
+famille = "Système"
+chemins = ["/var/cache/xbps"]
+risque = "regenerable"
+c_est_quoi = "Paquets téléchargés par xbps (Void Linux)."
+on_perd = "Les anciennes versions des paquets : la commande retire celles qui ne sont plus installées."
+recuperer = "Retélécharger une version encore proposée par les dépôts."
+methode = "commande"
+commande = ["sudo", "xbps-remove", "-O"]
+
+[[regle]]
+id = "eopkg-paquets"
+nom = "Cache d'eopkg"
+famille = "Système"
+chemins = ["/var/cache/eopkg/packages"]
+risque = "regenerable"
+c_est_quoi = "Paquets téléchargés par eopkg (Solus)."
+on_perd = "Rien."
+recuperer = "Rien à faire."
+methode = "commande"
+commande = ["sudo", "eopkg", "delete-cache"]
+
+[[regle]]
+id = "gentoo-sources"
+nom = "Sources téléchargées par Portage"
+famille = "Système"
+chemins = ["/var/cache/distfiles"]
+risque = "regenerable"
+c_est_quoi = "Archives de sources téléchargées pour compiler les paquets (Gentoo). La commande retire celles des paquets qui ne sont plus installés (outil gentoolkit)."
+on_perd = "Rien pour les paquets installés : leurs sources sont gardées."
+recuperer = "Retéléchargées si besoin."
+methode = "commande"
+commande = ["sudo", "eclean-dist"]
+
+[[regle]]
 id = "journald"
 nom = "Journaux du système (journald)"
 famille = "Système"

@@ -23,6 +23,9 @@ pub enum LigneCaches {
 #[derive(Debug, Default)]
 pub struct OngletCaches {
     pub caches: Vec<Cache>,
+    /// Les données d'applis trouvées au même passage : pas affichées dans
+    /// l'onglet, elles servent à la fiche de l'Explorateur (E3-6).
+    pub donnees: Vec<Cache>,
     /// La sélection porte sur les caches (les titres de famille ne se
     /// sélectionnent pas) ; le défilement, sur les lignes affichées.
     pub curseur: Curseur,
@@ -33,13 +36,15 @@ pub struct OngletCaches {
 
 impl OngletCaches {
     pub fn charger(&mut self, index: &Index, regles: &Regles) {
-        match caches::detecter(index, regles) {
-            Ok(trouves) => {
+        match caches::detecter_tout(index, regles) {
+            Ok((trouves, donnees)) => {
                 self.caches = trouves;
+                self.donnees = donnees;
                 self.erreur = None;
             }
             Err(erreur) => {
                 self.caches.clear();
+                self.donnees.clear();
                 self.erreur = Some(format!("Lecture de l'index impossible : {erreur:#}"));
             }
         }

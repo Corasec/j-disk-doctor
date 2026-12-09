@@ -86,11 +86,13 @@ impl Exclusions {
                 .composants()
                 .last()
                 .is_some_and(|dernier| nom_correspond(dernier, nom))
-                && chemin
-                    .components()
-                    .filter(|c| matches!(c, Component::Normal(_)))
-                    .count()
-                    == *p
+                // Avec `**`, la profondeur varie : seul le chemin entier compte.
+                && (motif.a_joker()
+                    || chemin
+                        .components()
+                        .filter(|c| matches!(c, Component::Normal(_)))
+                        .count()
+                        == *p)
                 && motif.couvre(chemin) == Some(true)
         })
     }

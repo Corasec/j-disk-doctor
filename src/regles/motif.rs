@@ -4,6 +4,12 @@
 //! (`~/.gradle/caches`, `$XDG_CACHE_HOME/pip`). Au chargement, il devient un
 //! chemin absolu propre à la machine, découpé en composants, où chaque
 //! composant peut contenir des `*` (`$XDG_CONFIG_HOME/*/Cache`).
+//!
+//! Un composant `**` (seul entre deux `/`) remplace **n'importe quel nombre
+//! de niveaux**, même aucun : `$XDG_CONFIG_HOME/**/GPUCache` couvre
+//! `~/.config/appli-a/GPUCache` comme `~/.config/appli-a/Partitions/b/GPUCache`.
+//! Un seul par motif, jamais en dernier, et après au moins deux noms fixes
+//! (`/**/Cache` désignerait tout le disque).
 
 use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::OsStrExt;
@@ -50,11 +56,17 @@ impl Environnement {
     }
 }
 
-/// Un chemin de règle résolu : des composants dont chacun peut contenir des `*`.
+/// Un chemin de règle résolu : des composants dont chacun peut contenir des
+/// `*`, et au plus un composant `**`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Motif {
     composants: Vec<OsString>,
+    /// Le rang du composant `**`, s'il y en a un.
+    joker: Option<usize>,
 }
+
+/// Le composant qui remplace n'importe quel nombre de niveaux.
+pub const JOKER: &str = "**";
 
 impl Motif {
     /// Résout un chemin écrit dans une règle. Il doit commencer par `~`, par
@@ -97,7 +109,38 @@ impl Motif {
                 "« {texte} » : la racine / ne peut pas être une règle"
             ));
         }
-        Ok(Self { composants })
+        let mut joker = None;
+        for (rang, composant) in composants.iter().enumerate() {
+            let octets = composant.as_bytes();
+            if octets == JOKER.as_bytes() {
+                if joker.is_some() {
+                    return Err(format!("« {texte} » : un seul « ** » par chemin"));
+                }
+                joker = Some(rang);
+            } else if octets.windows(2).any(|w| w == b"**") {
+                return Err(format!(
+                    "« {texte} » : « ** » doit être seul entre deux / (par exemple ~/.config/**/Cache)"
+                ));
+            }
+        }
+        if let Some(rang) = joker {
+            if rang + 1 == composants.len() {
+                return Err(format!(
+                    "« {texte} » : « ** » ne peut pas terminer un chemin, il doit être suivi d'un nom"
+                ));
+            }
+            if rang < 2 {
+                return Err(format!(
+                    "« {texte} » : « ** » trop près de la racine (au moins deux dossiers avant)"
+                ));
+            }
+        }
+        Ok(Self { composants, joker })
+    }
+
+    /// Le motif contient-il `**` ?
+    pub fn a_joker(&self) -> bool {
+        self.joker.is_some()
     }
 
     /// Les noms qui composent le motif (sans la racine), `*` compris.
@@ -105,38 +148,76 @@ impl Motif {
         &self.composants
     }
 
-    /// Nombre de composants : plus il y en a, plus la règle est précise.
+    /// Nombre de noms fixes (sans `**`) : plus il y en a, plus la règle est
+    /// précise. Un motif sans `**` couvre exactement des chemins de cette
+    /// profondeur.
     pub fn profondeur(&self) -> usize {
-        self.composants.len()
+        self.composants.len() - usize::from(self.joker.is_some())
     }
 
     /// Le motif couvre-t-il ce chemin (le chemin lui-même ou un de ses
     /// ancêtres correspond au motif) ? `Some(true)` si c'est le chemin
     /// lui-même, `Some(false)` s'il est à l'intérieur, `None` sinon.
     pub fn couvre(&self, chemin: &Path) -> Option<bool> {
+        self.couverture(chemin).map(|(exacte, _)| exacte)
+    }
+
+    /// Comme [`couvre`](Self::couvre), avec en plus le nombre de niveaux du
+    /// dossier qui correspond au motif (le chemin lui-même, ou l'ancêtre le
+    /// plus profond qui correspond) : sert à choisir la règle la plus précise.
+    pub fn couverture(&self, chemin: &Path) -> Option<(bool, usize)> {
         let noms = noms(chemin);
-        if noms.len() < self.composants.len() {
+        let Some(rang) = self.joker else {
+            if noms.len() < self.composants.len() {
+                return None;
+            }
+            // `zip` avance dans les deux listes en même temps ; `all` vérifie
+            // que chaque paire correspond.
+            let correspond = self
+                .composants
+                .iter()
+                .zip(&noms)
+                .all(|(motif, nom)| correspond(motif, nom));
+            return correspond
+                .then_some((noms.len() == self.composants.len(), self.composants.len()));
+        };
+        let (avant, apres) = (&self.composants[..rang], &self.composants[rang + 1..]);
+        if noms.len() < avant.len() + apres.len()
+            || !avant.iter().zip(&noms).all(|(m, n)| correspond(m, n))
+        {
             return None;
         }
-        // `zip` avance dans les deux listes en même temps ; `all` vérifie
-        // que chaque paire correspond.
-        let correspond = self
-            .composants
-            .iter()
-            .zip(&noms)
-            .all(|(motif, nom)| correspond(motif, nom));
-        correspond.then_some(noms.len() == self.composants.len())
+        // `**` absorbe de zéro à autant de niveaux qu'il faut : on essaie
+        // chaque longueur, du chemin entier vers ses ancêtres. La première
+        // qui va est la plus profonde.
+        (avant.len() + apres.len()..=noms.len())
+            .rev()
+            .find(|&fin| {
+                apres
+                    .iter()
+                    .zip(&noms[fin - apres.len()..fin])
+                    .all(|(m, n)| correspond(m, n))
+            })
+            .map(|fin| (fin == noms.len(), fin))
     }
 
     /// Le motif désigne-t-il quelque chose **à l'intérieur** de ce chemin ?
     /// (Pour savoir si un dossier contient un élément protégé.)
     pub fn est_dans(&self, chemin: &Path) -> bool {
         let noms = noms(chemin);
-        noms.len() < self.composants.len()
-            && noms
-                .iter()
-                .zip(&self.composants)
-                .all(|(nom, motif)| correspond(motif, nom))
+        let Some(rang) = self.joker else {
+            return noms.len() < self.composants.len()
+                && noms
+                    .iter()
+                    .zip(&self.composants)
+                    .all(|(nom, motif)| correspond(motif, nom));
+        };
+        // Avec `**`, tout dossier qui prolonge la partie fixe du début peut
+        // contenir l'élément désigné : réponse prudente.
+        noms.iter()
+            .zip(&self.composants[..rang])
+            .all(|(nom, motif)| correspond(motif, nom))
+            && self.couvre(chemin) != Some(true)
     }
 }
 
@@ -264,6 +345,56 @@ mod tests {
             Some(true)
         );
         assert_eq!(m.couvre(Path::new("/home/ana/.config/a/b/Cache")), None);
+    }
+
+    #[test]
+    fn le_double_etoile_remplace_n_importe_quel_nombre_de_niveaux() {
+        let m = motif("$XDG_CONFIG_HOME/**/GPUCache");
+        let p = |s: &str| PathBuf::from(format!("/home/ana/.config/{s}"));
+
+        assert_eq!(m.couvre(&p("GPUCache")), Some(true), "aucun niveau");
+        assert_eq!(m.couvre(&p("appli-a/GPUCache")), Some(true));
+        assert_eq!(m.couvre(&p("appli-a/Partitions/b/GPUCache")), Some(true));
+        assert_eq!(m.couvre(&p("appli-a/GPUCache/data_0")), Some(false));
+        assert_eq!(m.couvre(&p("appli-a/Cache")), None);
+        assert_eq!(m.couvre(Path::new("/home/ana/autre/GPUCache")), None);
+    }
+
+    #[test]
+    fn le_double_etoile_donne_la_profondeur_du_dossier_reconnu() {
+        let m = motif("$XDG_CONFIG_HOME/**/Service Worker/CacheStorage");
+        let chemin = Path::new("/home/ana/.config/appli-a/Service Worker/CacheStorage/x/y");
+
+        // /home/ana/.config/appli-a/Service Worker/CacheStorage : 6 niveaux.
+        assert_eq!(m.couverture(chemin), Some((false, 6)));
+        assert_eq!(m.profondeur(), 5, "noms fixes, sans **");
+    }
+
+    #[test]
+    fn le_double_etoile_mal_place_est_refuse() {
+        let env = env_test(&[]);
+        for texte in [
+            "~/.config/**",        // en dernier
+            "/**/Cache",           // trop près de la racine
+            "/home/**/Cache",      // idem
+            "~/**/a/**/Cache",     // deux fois
+            "~/.config/a**/Cache", // collé à un nom
+        ] {
+            assert!(Motif::analyser(texte, &env).is_err(), "{texte} accepté");
+        }
+        assert!(Motif::analyser("~/**/node_modules", &env).is_ok());
+    }
+
+    #[test]
+    fn un_dossier_peut_contenir_ce_que_designe_un_double_etoile() {
+        let m = motif("~/.config/**/Cache");
+        assert!(m.est_dans(Path::new("/home/ana/.config/appli-a")));
+        assert!(m.est_dans(Path::new("/home/ana")));
+        assert!(!m.est_dans(Path::new("/home/bob")));
+        assert!(
+            !m.est_dans(Path::new("/home/ana/.config/appli-a/Cache")),
+            "lui-même"
+        );
     }
 
     #[test]

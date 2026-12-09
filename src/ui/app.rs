@@ -80,6 +80,9 @@ pub struct App {
     pub gros: GrosFichiers,
     /// Onglet Caches.
     pub caches: OngletCaches,
+    /// Caches et données d'applis de l'index : la répartition d'un dossier
+    /// dans la fiche de l'Explorateur (E3-6).
+    pub contenus: crate::caches::Contenus,
     /// Onglet Doublons.
     pub doublons: OngletDoublons,
     /// L'onglet Dev : les projets (E5).
@@ -295,6 +298,7 @@ impl Default for App {
             panier: Panier::default(),
             gros: GrosFichiers::default(),
             caches: OngletCaches::default(),
+            contenus: Default::default(),
             doublons: OngletDoublons::default(),
             dev: OngletDev::default(),
             docker: OngletDocker::default(),
@@ -393,6 +397,8 @@ impl App {
                 if let Some(index) = self.explorateur.index() {
                     self.gros.charger(index);
                     self.caches.charger(index, &self.regles);
+                    self.contenus =
+                        crate::caches::Contenus::depuis(&self.caches.caches, &self.caches.donnees);
                     self.dev.charger(index, self.environnement.as_ref());
                 }
                 // Les doublons trouvés portaient sur l'index précédent.

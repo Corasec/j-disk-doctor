@@ -198,25 +198,30 @@ impl Regles {
 
     /// La règle qui s'applique à ce chemin, s'il y en a une.
     pub fn pour(&self, chemin: &Path) -> Option<Correspondance<'_>> {
-        // Toutes les règles qui couvrent le chemin, avec la profondeur du motif.
+        // Toutes les règles qui couvrent le chemin, avec la profondeur du
+        // dossier reconnu et la présence d'un `**`.
         let candidates = self.regles.iter().flat_map(|regle| {
             regle.motifs.iter().filter_map(move |motif| {
                 motif
-                    .couvre(chemin)
-                    .map(|exacte| (regle, exacte, motif.profondeur()))
+                    .couverture(chemin)
+                    .map(|(exacte, profondeur)| (regle, exacte, profondeur, motif.a_joker()))
             })
         });
-        // Le meilleur candidat : protégé d'abord, puis le plus profond. La
-        // comparaison stricte `>` garde le premier défini en cas d'égalité.
-        // Comparer deux tuples compare le premier élément, puis le second.
-        let mut meilleure: Option<(&Regle, bool, usize)> = None;
+        // Le meilleur candidat : protégé d'abord, puis le dossier reconnu le
+        // plus profond, puis, à égalité, le motif sans `**` (écrit pour ce
+        // dossier précis). La comparaison stricte `>` garde le premier défini
+        // en cas d'égalité. Comparer deux tuples compare le premier élément,
+        // puis le second, etc.
+        let mut meilleure: Option<(&Regle, bool, usize, bool)> = None;
         for candidate in candidates {
-            let cle = |(r, _, p): (&Regle, bool, usize)| (r.risque == Risque::Protege, p);
+            let cle = |(r, _, p, joker): (&Regle, bool, usize, bool)| {
+                (r.risque == Risque::Protege, p, !joker)
+            };
             if meilleure.is_none_or(|m| cle(candidate) > cle(m)) {
                 meilleure = Some(candidate);
             }
         }
-        meilleure.map(|(regle, exacte, _)| Correspondance { regle, exacte })
+        meilleure.map(|(regle, exacte, _, _)| Correspondance { regle, exacte })
     }
 
     /// Une règle protégée qui désigne quelque chose **à l'intérieur** de ce
@@ -756,6 +761,58 @@ c_est_quoi = "x"
     }
 
     #[test]
+    fn les_profils_mozilla_sont_proteges_quelle_que_soit_l_installation() {
+        let r = Regles::integrees(&env());
+        for chemin in [
+            "/home/ana/.mozilla/firefox",
+            "/home/ana/.config/mozilla/firefox",
+            "/home/ana/.var/app/org.mozilla.firefox/.mozilla/firefox",
+            "/home/ana/snap/firefox/common/.mozilla/firefox",
+            "/home/ana/.var/app/org.mozilla.Thunderbird/.thunderbird",
+            "/home/ana/.librewolf",
+        ] {
+            assert_eq!(regle_de(&r, chemin).0, "profils-mozilla", "{chemin}");
+        }
+        // Même un nom de cache Chromium dans un profil Firefox reste protégé.
+        assert_eq!(
+            regle_de(&r, "/home/ana/.config/mozilla/firefox/x/GPUCache").0,
+            "profils-mozilla"
+        );
+    }
+
+    #[test]
+    fn les_caches_chromium_sont_reconnus_sous_un_xdg_config_home_deplace() {
+        // Certaines installations (NixOS avec home-manager, comptes sur un
+        // disque réseau…) déplacent ~/.config : la variable XDG est suivie.
+        let env = Environnement::depuis(Path::new("/home/ana"), |v| {
+            (v == "XDG_CONFIG_HOME").then(|| "/data/ana/conf".into())
+        });
+        let r = Regles::integrees(&env);
+
+        assert_eq!(
+            regle_de(&r, "/data/ana/conf/appli-a/Partitions/b/GPUCache").0,
+            "electron-caches"
+        );
+        assert_eq!(
+            regle_de(&r, "/data/ana/conf/Code - OSS/CachedData").0,
+            "vscode-caches"
+        );
+        assert_eq!(
+            regle_de(&r, "/data/ana/conf/google-chrome-beta").0,
+            "chromium-profils"
+        );
+        assert_eq!(
+            regle_de(&r, "/data/ana/conf/google-chrome-beta/Default/Code Cache").0,
+            "electron-caches",
+            "le cache dans un profil est plus précis que le profil"
+        );
+        assert_eq!(
+            regle_de(&r, "/data/ana/conf/google-chrome-beta/Default/IndexedDB").0,
+            "donnees-applis"
+        );
+    }
+
+    #[test]
     fn les_dossiers_systeme_passent_par_la_commande_officielle_de_chaque_distribution() {
         let r = Regles::integrees(&env());
         for (chemin, programme) in [
@@ -763,6 +820,11 @@ c_est_quoi = "x"
             ("/var/cache/dnf", "dnf"),
             ("/var/cache/pacman/pkg", "paccache"),
             ("/var/cache/zypp/packages", "zypper"),
+            ("/var/cache/yum", "yum"),
+            ("/var/cache/apk", "apk"),
+            ("/var/cache/xbps", "xbps-remove"),
+            ("/var/cache/eopkg/packages", "eopkg"),
+            ("/var/cache/distfiles", "eclean-dist"),
             ("/var/log/journal", "journalctl"),
             ("/var/lib/snapd/snaps", "snap"),
         ] {
