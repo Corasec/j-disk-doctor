@@ -119,9 +119,43 @@ fn les_familles_sont_rangees_de_la_plus_lourde_a_la_plus_legere() {
     let trouves = caches::detecter(&index, &regles).unwrap();
 
     let familles: Vec<&str> = trouves.iter().map(|c| c.regle.famille.as_str()).collect();
-    // Bureau : ~/.cache (≈ 400 Ko) + Electron (≈ 250 Ko) ; Développement : pip (≈ 300 Ko).
+    // Bureau : ~/.cache sans pip (≈ 100 Ko) + Electron (≈ 250 Ko) ;
+    // Développement : pip (≈ 300 Ko). Dans une famille, la plus grosse
+    // taille propre d'abord (AUDIT A-7).
     assert_eq!(familles, vec!["Bureau", "Bureau", "Développement"]);
-    assert_eq!(trouves[0].regle.id, "cache-test");
+    assert_eq!(trouves[0].regle.id, "electron-test");
+    assert_eq!(trouves[1].regle.id, "cache-test");
+}
+
+#[test]
+fn la_taille_propre_d_un_cache_ne_compte_pas_ceux_listes_a_part() {
+    let (_home, _donnees, index, regles) = preparer();
+    let trouves = caches::detecter(&index, &regles).unwrap();
+    let cache = |id: &str| trouves.iter().find(|c| c.regle.id == id).unwrap();
+
+    let propre = cache("cache-test").taille_propre(&trouves);
+
+    // ~/.cache sans ~/.cache/pip, qui a sa propre ligne
+    assert_eq!(
+        propre,
+        cache("cache-test").taille() - cache("pip-test").taille()
+    );
+    assert_eq!(
+        cache("cache-test").liste_a_part(&trouves),
+        cache("pip-test").taille()
+    );
+    assert_eq!(cache("pip-test").liste_a_part(&trouves), 0);
+}
+
+#[test]
+fn les_tailles_propres_s_additionnent_pour_donner_le_total() {
+    // AUDIT A-7 : sous-totaux des familles et total de l'en-tête d'accord
+    let (_home, _donnees, index, regles) = preparer();
+    let trouves = caches::detecter(&index, &regles).unwrap();
+
+    let somme: u64 = trouves.iter().map(|c| c.taille_propre(&trouves)).sum();
+
+    assert_eq!(somme, caches::total(&trouves));
 }
 
 #[test]
@@ -264,4 +298,23 @@ fn les_donnees_les_reglages_et_les_noms_ambigus_ne_sont_pas_des_caches() {
             .expect("une règle couvre ~/.config");
         assert_eq!(regle.regle.risque, Risque::AVerifier, "{chemin}");
     }
+}
+
+#[test]
+fn dans_l_onglet_les_sous_totaux_des_familles_font_le_total() {
+    use j_disk_doctor::ui::onglet_caches::{LigneCaches, OngletCaches};
+    let (_home, _donnees, index, regles) = preparer();
+    let mut onglet = OngletCaches::default();
+    onglet.charger(&index, &regles);
+
+    let familles: u64 = onglet
+        .lignes()
+        .iter()
+        .map(|l| match l {
+            LigneCaches::Famille { taille, .. } => *taille,
+            LigneCaches::Cache(_) => 0,
+        })
+        .sum();
+
+    assert_eq!(familles, onglet.total());
 }

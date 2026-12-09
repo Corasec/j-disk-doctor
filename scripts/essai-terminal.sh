@@ -600,4 +600,23 @@ for taille in "80 24" "120 32" "200 50"; do
   echo "----- restauration ${taille/ /×} : OK"
 done
 
+# --- Scénario : sous-totaux des Caches (AUDIT A-7) ---------------------------------
+# ~/.cache contient le cache de pip, listé à part : la ligne de ~/.cache ne le
+# compte plus (« le reste ») et sa fiche le dit.
+for taille in "80 24" "120 32" "200 50"; do
+  preparer
+  mkdir -p "$H/.cache/pip/http" "$H/.cache/appli-a"
+  head -c 1572864 /dev/zero > "$H/.cache/pip/http/paquet.whl"
+  head -c 1048576 /dev/zero > "$H/.cache/appli-a/donnees"
+  # shellcheck disable=SC2086
+  ENV_JDD="XDG_CACHE_HOME=$H/.cache" lancer_jdd $taille
+  touches r;  attendre "Scan terminé"
+  touches 4;  attendre "Cache de pip"
+  touches Down; attendre "Sans les"
+  ecran "caches 1. le reste de ~/.cache ${taille/ /×}"
+  if [ "$taille" != "80 24" ]; then attendre "(le reste)"; fi
+  arreter_jdd
+  echo "----- caches ${taille/ /×} : OK"
+done
+
 echo "----- tous les scénarios sont passés"
