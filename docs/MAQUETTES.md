@@ -180,6 +180,44 @@ Au lancement, l'appli affiche le dernier scan s'il en existe un, sinon elle prop
 
 ---
 
+### Répartition de l'espace (E2-7, D-50)
+
+Dans la fiche d'un dossier (ou d'une partition), avant l'état du panier : ses plus grosses parts, autant que la place le permet (5 au plus ; à défaut, la seule ligne « Répartition : touche g »).
+
+```
+│ Répartition (g) :          │      │ Répartition (g) :                │
+│ Vidéos ███████▉   120,0 Go │      │ Vidéos           ██████  120,0 Go│
+│ Caches ██▍         35,2 Go │      │ Caches           ██▍      35,2 Go│
+│ Dev ré.█▊          27,0 Go │      │ Dev régénérable  █▊       27,0 Go│
+│ + 6 autres : 48,1 Go       │      │ + 6 autres : 48,1 Go             │
+```
+
+`g` (Explorateur, Treemap, ou le bouton de la barre du bas) ouvre la liste complète par-dessus l'écran :
+
+```
+┌ Répartition de l'espace ─────────────────────────────────────────────────────────────────────┐
+│ ~ · 230,3 Go                                                                                 │
+│                                                                                              │
+│ Vidéos           ████████████████▋        120,0 Go   52 %                                    │
+│ Caches           ████▉                     35,2 Go   15 %  14 dossiers · onglet 4 Caches     │
+│ Dev régénérable  ███▊                      27,0 Go   12 %  23 dossiers · onglet 5 Dev        │
+│ Images           ██▊                       20,1 Go    9 %                                    │
+│ Corbeille        █▍                        10,0 Go    4 %  1 dossier · touche c              │
+│ …                                                                                            │
+│ Ce que jdd reconnaît par son usage (caches, Dev, corbeille, données d'applis)                │
+│ d'abord ; le reste par type de fichier (d'après l'extension).                                │
+│ [Fermer]  ↑↓ molette · Échap fermer                                                          │
+└──────────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+- Usages reconnus : caches (règles), dossiers régénérables des projets, outils de dev (SDK, versions), corbeilles, données d'applis. Un usage dans un autre garde sa part (un cache dans des données d'applis).
+- Le reste par type de fichier : vidéos, audio, images, archives, images disque, paquets, bases de données, documents, autres (la place des dossiers eux-mêmes compte dans « Autres »).
+- Dans un dossier reconnu en entier (un cache), la répartition se fait par type seulement : « Caches ; par type : ».
+- Dossiers de 1 Mo et plus seulement ; sinon `g` le dit dans la barre d'état. Index d'avant la version 7 : `g` demande un nouveau scan complet.
+- La colonne des précisions (nombre de dossiers, où les voir) s'efface quand la fenêtre est étroite.
+
+---
+
 ## 3. Treemap (onglet)
 
 ```

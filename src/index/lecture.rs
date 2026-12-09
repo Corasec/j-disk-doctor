@@ -381,6 +381,16 @@ impl Index {
         Ok(None)
     }
 
+    /// La place sur le disque d'un dossier, sous-dossiers compris.
+    pub fn taille_disque(&self, id: i64) -> anyhow::Result<u64> {
+        let taille: i64 = self.connexion.query_row(
+            "SELECT taille_disque FROM dossiers WHERE id = ?1",
+            params![id],
+            |r| r.get(0),
+        )?;
+        Ok(u64::try_from(taille).unwrap_or(0))
+    }
+
     /// La date du rescan ciblé le plus récent qui a mis ce dossier à jour (le
     /// sien ou celui d'un parent), s'il y en a eu un depuis le scan complet.
     pub fn rescanne_le(&self, id: i64) -> anyhow::Result<Option<i64>> {
@@ -396,6 +406,37 @@ impl Index {
              SELECT MAX(r.date) FROM rescans r JOIN lignee ON r.dossier_id = lignee.id",
         )?;
         Ok(stmt.query_row(params![id], |r| r.get(0))?)
+    }
+
+    /// Les totaux par type de tous les dossiers qui en ont (1 Mo et plus,
+    /// et les racines), par identifiant. Pour la répartition (E2-7) : lus
+    /// une fois avec l'index, ils tiennent en mémoire (quelques Mo).
+    pub fn types_des_dossiers(
+        &self,
+    ) -> anyhow::Result<std::collections::HashMap<i64, crate::types::TaillesParType>> {
+        let mut stmt = self
+            .connexion
+            .prepare("SELECT dossier_id, type, taille FROM types")?;
+        let mut resultat: std::collections::HashMap<i64, crate::types::TaillesParType> =
+            std::collections::HashMap::new();
+        let lignes = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, i64>(2)?,
+            ))
+        })?;
+        for ligne in lignes {
+            let (id, code, taille) = ligne?;
+            // Un numéro inconnu (index d'une autre version) est ignoré.
+            if let Some(t) = crate::types::TypeFichier::depuis_code(code) {
+                resultat
+                    .entry(id)
+                    .or_default()
+                    .ajouter(t, u64::try_from(taille).unwrap_or(0));
+            }
+        }
+        Ok(resultat)
     }
 
     /// Les `nombre` plus gros dossiers jusqu'à `profondeur` niveaux sous

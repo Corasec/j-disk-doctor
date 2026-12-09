@@ -42,6 +42,7 @@ mod vue_explorateur;
 mod vue_gros_fichiers;
 mod vue_journal;
 mod vue_panier;
+mod vue_repartition;
 mod vue_treemap;
 mod zones;
 

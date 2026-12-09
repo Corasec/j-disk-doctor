@@ -266,6 +266,8 @@ pub(super) fn inserer_arbre(
              proprietaire, inode, liens, peripherique)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
     )?;
+    let mut stmt_type =
+        tx.prepare("INSERT INTO types (dossier_id, type, taille) VALUES (?1, ?2, ?3)")?;
 
     // Pile de (dossier à insérer, identifiant de son parent).
     let mut pile: Vec<(&Dossier, Option<i64>)> = vec![(racine, None)];
@@ -342,6 +344,13 @@ pub(super) fn inserer_arbre(
                 entier(f.liens),
                 entier(f.peripherique),
             ])?;
+        }
+
+        // E2-7 : le scan n'a gardé les types que des dossiers qui comptent.
+        if let Some(types) = &dossier.types {
+            for (type_fichier, taille) in types.non_nuls() {
+                stmt_type.execute(params![id, type_fichier.code(), entier(taille)])?;
+            }
         }
 
         // `rev()` : pour que les sous-dossiers sortent de la pile dans leur ordre.

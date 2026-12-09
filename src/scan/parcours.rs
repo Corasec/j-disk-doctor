@@ -25,8 +25,9 @@ use std::sync::Mutex;
 
 use rayon::prelude::*;
 
-use super::arbre::{Dossier, Fichier, Totaux};
+use super::arbre::{Dossier, Fichier, SEUIL_TYPES, Totaux};
 use super::progression::Progression;
+use crate::types::TypeFichier;
 
 /// Seuil par défaut à partir duquel un fichier est enregistré individuellement.
 pub const SEUIL_GROS_FICHIER: u64 = 1024 * 1024;
@@ -237,10 +238,17 @@ fn scanner_dossier(chemin: &Path, nom: OsString, meta: &Metadata, ctx: &Contexte
         .collect();
     sous_dossiers.append(&mut exclus);
 
-    for sous in &sous_dossiers {
+    for sous in &mut sous_dossiers {
         dossier.totaux += sous.totaux;
         dossier.totaux.dossiers += 1;
         dossier.plus_recent = dossier.plus_recent.max(sous.plus_recent);
+        if let Some(types) = &sous.types {
+            **dossier.types.get_or_insert_with(Default::default) += &**types;
+            // Comptés chez le parent : un petit dossier n'a plus besoin des siens.
+            if sous.totaux.taille_disque < SEUIL_TYPES {
+                sous.types = None;
+            }
+        }
     }
     dossier.sous_dossiers = sous_dossiers;
 
@@ -273,6 +281,11 @@ impl Dossier {
 
         self.totaux += totaux;
         self.plus_recent = self.plus_recent.max(meta.mtime());
+        if taille_disque > 0 {
+            self.types
+                .get_or_insert_with(Default::default)
+                .ajouter(TypeFichier::de_octets(nom.as_bytes()), taille_disque);
+        }
 
         if taille_disque >= ctx.options.seuil_gros_fichier {
             self.gros_fichiers.push(Fichier {

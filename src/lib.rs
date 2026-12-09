@@ -24,6 +24,7 @@ pub mod panier;
 pub mod preferences;
 pub mod presse_papiers;
 pub mod regles;
+pub mod repartition;
 pub mod risque;
 pub mod scan;
 pub mod types;

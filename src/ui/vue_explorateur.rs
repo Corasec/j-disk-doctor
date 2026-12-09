@@ -135,15 +135,13 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
             .explorateur
             .ligne_selectionnee()
             .and_then(|l| etat_exclusion(&app.exclusions_resolues, &app.explorateur, l));
-        // E3-6 : ce que contient le dossier choisi (caches, données d'applis).
+        // E2-7 : la répartition du dossier choisi (pas d'un fichier).
         let repartition = app
             .explorateur
             .ligne_selectionnee()
             .filter(|l| matches!(l, Ligne::Dossier(_) | Ligne::Partition { .. }))
-            .and_then(|l| {
-                let chemin = app.explorateur.chemin_de(l)?;
-                app.contenus.repartition(&chemin, l.taille())
-            });
+            .and_then(|_| app.repartition_selection())
+            .map(|(_, r)| r);
         // E1-7 : le dossier (ou celui du fichier) a-t-il été rescanné seul ?
         let rescanne = app
             .explorateur
@@ -710,7 +708,7 @@ struct Complements {
     rescanne: Option<i64>,
     exclusion: Option<EtatExclusion>,
     paquet: Option<String>,
-    repartition: Option<crate::caches::Repartition>,
+    repartition: Option<crate::repartition::Repartition>,
     /// Ce que vaut la date d'ouverture de l'élément (E1-10).
     atime: crate::atime::Fiabilite,
 }
@@ -744,10 +742,6 @@ fn dessiner_fiche(
                     Style::new().dim(),
                 )));
             }
-            if let Some(r) = repartition {
-                lignes.push(Line::default());
-                lignes.extend(lignes_repartition(r, palette));
-            }
             if let Some(exclusion) = exclusion {
                 lignes.push(Line::default());
                 lignes.push(Line::from(exclusion.phrase()));
@@ -767,6 +761,22 @@ fn dessiner_fiche(
             }
             lignes.push(Line::default());
             lignes.push(etat_panier(ex, ligne, regles, panier, palette));
+            // E2-7 : la répartition, avant l'état du panier, avec autant de
+            // parts (5 au plus) que la place laissée par le reste en permet ;
+            // l'état du panier doit rester visible.
+            let hauteur = usize::from(cadre.inner(zone).height);
+            let occupees: usize = lignes.iter().map(|l| lignes_occupees(l, largeur)).sum();
+            // Au moins la ligne vide et le titre (qui rappelle `g`).
+            if let Some(r) = repartition.filter(|_| hauteur >= occupees + 2) {
+                // Titre, ligne vide avant, « + n autres ».
+                let nombre = hauteur.saturating_sub(occupees + 3).min(5);
+                let mut ajout = vec![Line::default()];
+                ajout.extend(super::vue_repartition::lignes_fiche(
+                    &r, largeur, nombre, palette,
+                ));
+                let position = lignes.len() - 2;
+                lignes.splice(position..position, ajout);
+            }
             lignes
         }
         None => Vec::new(),
@@ -777,44 +787,29 @@ fn dessiner_fiche(
     frame.render_widget(texte, zone);
 }
 
-/// Ce que contient un dossier (E3-6) : caches reconnus, données d'applis,
-/// et le reste.
-pub fn lignes_repartition(r: crate::caches::Repartition, palette: Palette) -> Vec<Line<'static>> {
-    let dossiers = |n: usize| format!("{} dossier{}", format::nombre(n as u64), format::pluriel(n));
-    let mut lignes = vec![Line::from(Span::styled(
-        "Contenu reconnu :",
-        Style::new().bold(),
-    ))];
-    if r.nombre_caches > 0 {
-        lignes.push(Line::from(vec![
-            Span::styled(
-                "● ",
-                Style::new().fg(palette.couleur_risque(Risque::Regenerable)),
-            ),
-            Span::raw(format!(
-                "{} de caches ({}, onglet 4 Caches)",
-                format::taille(r.caches),
-                dossiers(r.nombre_caches)
-            )),
-        ]));
+/// Le nombre de lignes d'écran qu'occupe `ligne` une fois coupée entre les
+/// mots à `largeur` colonnes, comme le fait `Paragraph` avec `Wrap`.
+fn lignes_occupees(ligne: &Line, largeur: usize) -> usize {
+    let largeur = largeur.max(1);
+    let texte: String = ligne.spans.iter().map(|s| s.content.as_ref()).collect();
+    let mut lignes = 1;
+    let mut colonne = 0;
+    for mot in texte.split(' ') {
+        let w = mot.width();
+        if colonne == 0 {
+            // Un mot plus long que la ligne est coupé où il faut.
+            lignes += w.saturating_sub(1) / largeur;
+            colonne = w % largeur;
+            if w > 0 && colonne == 0 {
+                colonne = largeur;
+            }
+        } else if colonne + 1 + w <= largeur {
+            colonne += 1 + w;
+        } else {
+            lignes += 1 + w.saturating_sub(1) / largeur;
+            colonne = w % largeur;
+        }
     }
-    if r.nombre_donnees > 0 {
-        lignes.push(Line::from(vec![
-            Span::styled(
-                "▲ ",
-                Style::new().fg(palette.couleur_risque(Risque::AVerifier)),
-            ),
-            Span::raw(format!(
-                "{} de données d'applis ({})",
-                format::taille(r.donnees),
-                dossiers(r.nombre_donnees)
-            )),
-        ]));
-    }
-    lignes.push(Line::from(format!(
-        "  {} pour le reste (réglages, fichiers…)",
-        format::taille(r.reste)
-    )));
     lignes
 }
 
@@ -1165,6 +1160,49 @@ pub fn barre(proportion: f64, largeur: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn le_compte_des_lignes_coupees_suit_le_rendu_de_ratatui() {
+        use ratatui::Terminal;
+        use ratatui::backend::TestBackend;
+        let textes = [
+            "",
+            "court",
+            "Pas de panier : contient un élément protégé (Profils Firefox et Thunderbird) : choisissez plutôt ses sous-dossiers.",
+            "■ Contient un élément protégé (Clés SSH) : ne pourra pas aller au panier en entier.",
+            "/tmp/un-chemin-tres-long-sans-espaces-qui-depasse-la-largeur/et/encore",
+            "exactement vingt-six colon",
+            "Dossier de 4 fichiers, modifié à l'instant.",
+        ];
+        for largeur in [26_u16, 34, 62] {
+            for texte in textes {
+                let mut terminal = Terminal::new(TestBackend::new(largeur, 20)).unwrap();
+                terminal
+                    .draw(|f| {
+                        f.render_widget(
+                            Paragraph::new(vec![Line::from(texte), Line::from("FIN")])
+                                .wrap(Wrap { trim: false }),
+                            f.area(),
+                        )
+                    })
+                    .unwrap();
+                let buffer = terminal.backend().buffer();
+                let rang_fin = (0..20)
+                    .find(|&y| {
+                        (0..largeur)
+                            .map(|x| buffer[(x, y)].symbol())
+                            .collect::<String>()
+                            .starts_with("FIN")
+                    })
+                    .unwrap();
+                assert_eq!(
+                    lignes_occupees(&Line::from(texte), usize::from(largeur)),
+                    usize::from(rang_fin),
+                    "{largeur} : {texte}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn a_80_colonnes_le_nom_passe_avant_la_barre() {

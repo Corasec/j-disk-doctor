@@ -123,6 +123,9 @@ pub enum Action {
     FermerCompteRendu,
     /// Fermer la liste des fichiers qu'une version perdrait (E7-9).
     FermerPerdus,
+    /// Ouvrir la répartition complète du dossier choisi (E2-7).
+    Repartition,
+    FermerRepartition,
     /// Changer le tri des projets (onglet Dev).
     TriDev,
     /// Réinterroger le moteur de conteneurs (onglet Docker).

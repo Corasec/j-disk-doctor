@@ -68,6 +68,11 @@ const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
                  l'index est mis à jour sans tout relire, et aussi tout seul après la corbeille",
             ),
             (
+                "g",
+                "Explorateur, Treemap : répartition de l'espace du dossier choisi (caches, Dev, \
+                 corbeille, données d'applis, puis vidéos, images, archives…) ; dossiers de 1 Mo et plus",
+            ),
+            (
                 "Échap",
                 "annuler le scan en cours (l'index précédent est gardé)",
             ),

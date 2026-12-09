@@ -85,9 +85,6 @@ pub struct App {
     pub gros: GrosFichiers,
     /// Onglet Caches.
     pub caches: OngletCaches,
-    /// Caches et données d'applis de l'index : la répartition d'un dossier
-    /// dans la fiche de l'Explorateur (E3-6).
-    pub contenus: crate::caches::Contenus,
     /// Onglet Doublons.
     pub doublons: OngletDoublons,
     /// L'onglet Dev : les projets (E5).
@@ -179,6 +176,8 @@ pub struct App {
     /// Ce que vaut la date d'ouverture des fichiers, partition par partition
     /// (E1-10). Vide (« peu fiable ») sauf dans le vrai programme.
     pub atime: crate::atime::Montages,
+    /// De quoi répartir l'espace de n'importe quel dossier (E2-7).
+    pub repartitions: crate::repartition::Repartitions,
     /// Le dernier clic (sa cible et son heure), pour reconnaître un double-clic.
     /// `pub(super)` : visible dans le module `ui` (la vue et ses tests), pas au-delà.
     pub(super) dernier_clic: Option<(Cible, Instant)>,
@@ -251,6 +250,12 @@ pub enum Fenetre {
         paire: usize,
         part_a: bool,
     },
+    /// La répartition complète d'un dossier par catégorie (E2-7). La
+    /// première ligne montrée est `App::defilement_fenetre`.
+    Repartition {
+        chemin: PathBuf,
+        repartition: crate::repartition::Repartition,
+    },
     /// Les réglages (E9-9), et celui qui est choisi.
     Reglages {
         selection: usize,
@@ -312,7 +317,6 @@ impl Default for App {
             panier: Panier::default(),
             gros: GrosFichiers::default(),
             caches: OngletCaches::default(),
-            contenus: Default::default(),
             doublons: OngletDoublons::default(),
             dev: OngletDev::default(),
             docker: OngletDocker::default(),
@@ -347,6 +351,7 @@ impl Default for App {
             sous_onglet_journal: Default::default(),
             evolution: Default::default(),
             atime: Default::default(),
+            repartitions: Default::default(),
             dernier_clic: None,
         }
     }
@@ -424,9 +429,8 @@ impl App {
                 if let Some(index) = self.explorateur.index() {
                     self.gros.charger(index);
                     self.caches.charger(index, &self.regles);
-                    self.contenus =
-                        crate::caches::Contenus::depuis(&self.caches.caches, &self.caches.donnees);
                     self.dev.charger(index, self.environnement.as_ref());
+                    self.repartitions = self.construire_repartitions(index);
                 }
                 // Les doublons trouvés portaient sur l'index précédent.
                 self.doublons.oublier();
@@ -434,9 +438,67 @@ impl App {
             Err(erreur) => {
                 self.resume = None;
                 self.explorateur = Explorateur::default();
+                self.repartitions = Default::default();
                 self.message = Some(format!("Index illisible : {erreur:#}"));
             }
         }
+    }
+
+    /// Les zones reconnues par leur usage et les totaux par type de l'index,
+    /// pour la répartition (E2-7). Les onglets Caches et Dev sont déjà
+    /// chargés ; les corbeilles sont cherchées dans l'index.
+    fn construire_repartitions(
+        &self,
+        index: &crate::index::Index,
+    ) -> crate::repartition::Repartitions {
+        use crate::repartition::{Repartitions, Usage, Zone};
+        let mut zones = Vec::new();
+        for (liste, usage) in [
+            (&self.caches.caches, Usage::Caches),
+            (&self.caches.donnees, Usage::DonneesApplis),
+        ] {
+            for e in liste.iter().flat_map(|c| &c.emplacements) {
+                zones.push(Zone {
+                    chemin: e.chemin.clone(),
+                    id: Some(e.dossier.id),
+                    usage,
+                    taille: e.dossier.totaux.taille_disque,
+                });
+            }
+        }
+        for r in self.dev.projets.iter().flat_map(|p| &p.regenerables) {
+            zones.push(Zone {
+                chemin: r.chemin.clone(),
+                id: Some(r.id),
+                usage: Usage::DevRegenerable,
+                taille: r.taille_disque,
+            });
+        }
+        for v in self.dev.outils.iter().flat_map(|g| &g.versions) {
+            zones.push(Zone {
+                chemin: v.chemin.clone(),
+                id: Some(v.id),
+                usage: Usage::OutilsDev,
+                taille: v.taille_disque,
+            });
+        }
+        if let Ok(ctx) = self.contexte() {
+            for corbeille in contenu::corbeilles_connues(&ctx) {
+                // La corbeille entière : ses fichiers et leurs fiches.
+                let dossier = corbeille.dossier;
+                if let Ok(Some((id, _))) = index.retrouver(&dossier)
+                    && let Ok(taille) = index.taille_disque(id)
+                {
+                    zones.push(Zone {
+                        chemin: dossier,
+                        id: Some(id),
+                        usage: Usage::Corbeille,
+                        taille,
+                    });
+                }
+            }
+        }
+        Repartitions::nouvelles(zones, index.types_des_dossiers().unwrap_or_default())
     }
 
     /// L'onglet Gros fichiers est-il à l'écran et utilisable ?
@@ -942,6 +1004,48 @@ impl App {
 
     /// `d` sur un dossier presque identique : la liste complète de ce qu'il
     /// perdrait. Sur la ligne de la paire : celle du premier dossier.
+    /// La répartition du dossier choisi dans l'Explorateur ou la Treemap
+    /// (celui qu'on regarde, si c'est un fichier qui est choisi) : son
+    /// chemin et ses parts. `None` sous 1 Mo, ou sans totaux par type.
+    pub fn repartition_selection(&self) -> Option<(PathBuf, crate::repartition::Repartition)> {
+        let ex = &self.explorateur;
+        let (chemin, dossier) = match ex.ligne_selectionnee() {
+            Some(l @ (Ligne::Dossier(d) | Ligne::Partition { dossier: d, .. })) => {
+                (ex.chemin_de(l)?, d)
+            }
+            _ => {
+                let (chemin, d) = ex.dossier_courant()?;
+                (chemin.clone(), d)
+            }
+        };
+        let r = self
+            .repartitions
+            .pour(&chemin, dossier.id, dossier.totaux.taille_disque)?;
+        Some((chemin, r))
+    }
+
+    /// `g` : la répartition complète dans une fenêtre (E2-7).
+    fn ouvrir_repartition(&mut self) {
+        match self.repartition_selection() {
+            Some((chemin, repartition)) => {
+                self.fenetre = Some(Fenetre::Repartition {
+                    chemin,
+                    repartition,
+                });
+            }
+            None if self.repartitions.a_des_types() => {
+                self.message =
+                    Some("Pas de répartition pour un dossier de moins de 1 Mo.".to_string());
+            }
+            None => {
+                self.message = Some(
+                    "Répartition inconnue : relancez un scan complet (r) pour la calculer."
+                        .to_string(),
+                );
+            }
+        }
+    }
+
     fn montrer_perdus(&mut self) {
         let (paire, part_a) = match self.doublons.selection() {
             Some(LigneDoublons::Version(p, part_a)) => (p, part_a),
@@ -1425,6 +1529,7 @@ impl App {
             KeyCode::Char('t') => self.bande_treemap = !self.bande_treemap,
             KeyCode::Char('e') => self.basculer_exclusion(),
             KeyCode::Char('R') => self.rescanner_selection(),
+            KeyCode::Char('g') => self.ouvrir_repartition(),
             KeyCode::Char('o') => self.ouvrir_element(crate::ouvrir::Mode::Ouvrir),
             KeyCode::Char('O') => self.ouvrir_element(crate::ouvrir::Mode::MontrerDansLeDossier),
             _ => return false,
@@ -1444,6 +1549,7 @@ impl App {
             KeyCode::Char('c') => self.couleur_treemap = self.couleur_treemap.suivante(),
             KeyCode::Char('e') => self.basculer_exclusion(),
             KeyCode::Char('R') => self.rescanner_selection(),
+            KeyCode::Char('g') => self.ouvrir_repartition(),
             KeyCode::Char('d') => self.explorateur.basculer_details(),
             KeyCode::Char(' ') => self.basculer_panier(),
             KeyCode::Char('x') => self.demander_commande(),
@@ -2109,6 +2215,10 @@ impl App {
             },
             Some(Fenetre::Perdus { .. }) => match code {
                 KeyCode::Esc | KeyCode::Enter | KeyCode::Char('d' | 'q') => self.fenetre = None,
+                _ => {}
+            },
+            Some(Fenetre::Repartition { .. }) => match code {
+                KeyCode::Esc | KeyCode::Enter | KeyCode::Char('g' | 'q') => self.fenetre = None,
                 _ => {}
             },
             Some(Fenetre::ConfirmerDocker {
@@ -3955,6 +4065,9 @@ impl App {
                 matches!(cible, Cible::Action(Action::FermerCompteRendu))
             }
             Some(Fenetre::Perdus { .. }) => matches!(cible, Cible::Action(Action::FermerPerdus)),
+            Some(Fenetre::Repartition { .. }) => {
+                matches!(cible, Cible::Action(Action::FermerRepartition))
+            }
             Some(Fenetre::Reglages { .. }) => matches!(
                 cible,
                 Cible::LigneReglage(_)
@@ -4159,8 +4272,12 @@ impl App {
                 _ => self.basculer_panier(),
             },
             Cible::Action(
-                Action::FermerPanier | Action::FermerCompteRendu | Action::FermerPerdus,
+                Action::FermerPanier
+                | Action::FermerCompteRendu
+                | Action::FermerPerdus
+                | Action::FermerRepartition,
             ) => self.fenetre = None,
+            Cible::Action(Action::Repartition) => self.ouvrir_repartition(),
             Cible::Action(Action::Confirmer) => self.confirmer(),
             Cible::Action(Action::Liberer) => self.demander_liberation(),
             Cible::Action(Action::ConfirmerLiberation) => self.liberer(),
