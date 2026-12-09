@@ -56,6 +56,7 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
     let largeur = usize::from(corps.width);
     let derniere_colonne = match sous_onglet {
         SousOngletApplis::Jeux => "Dernière partie",
+        SousOngletApplis::Restes => "Modifié",
         _ => "Traces",
     };
     // Sur un petit écran, le nom garde 14 colonnes : la dernière colonne
@@ -115,7 +116,11 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
                 let derniere_valeur = match sous_onglet {
                     SousOngletApplis::Jeux => a
                         .derniere_partie
-                        .map(|t| format!("il y a {}", format::age_court(t, maintenant)))
+                        .map(|t| format::il_y_a(t, maintenant))
+                        .unwrap_or_default(),
+                    SousOngletApplis::Restes => a
+                        .modifie
+                        .map(|t| format::il_y_a(t, maintenant))
                         .unwrap_or_default(),
                     _ if a.traces.is_empty() => String::new(),
                     _ => format::taille(a.taille_traces()),
@@ -205,6 +210,10 @@ fn message_vide(app: &App) -> String {
             " Rien d'installé à la main (/opt, ~/Applications, AppImage, lanceurs sans paquet)."
                 .into()
         }
+        SousOngletApplis::Restes => {
+            " Aucun reste d'appli désinstallée de plus de 1 Mo dans ~/.config, ~/.cache et ~/.local/share."
+                .into()
+        }
     }
 }
 
@@ -223,7 +232,28 @@ fn dessiner_sous_onglets(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Z
                 app.applis.liste(SousOngletApplis::Manuelles).len()
             ),
         ),
+        (
+            SousOngletApplis::Restes,
+            format!(
+                "Restes ({})",
+                app.applis.liste(SousOngletApplis::Restes).len()
+            ),
+        ),
     ];
+    // Trop large (petit écran) : le nombre seulement pour le sous-onglet
+    // choisi, les autres réduits à leur nom.
+    let largeur_totale: usize = 1 + titres
+        .iter()
+        .map(|(_, t)| t.chars().count() + 3)
+        .sum::<usize>();
+    let titres = titres.map(|(sous_onglet, titre)| {
+        if largeur_totale > usize::from(zone.width) && sous_onglet != app.applis.sous_onglet {
+            let court = titre.split(" (").next().unwrap_or(&titre).to_string();
+            (sous_onglet, court)
+        } else {
+            (sous_onglet, titre)
+        }
+    });
     let mut spans = vec![Span::raw(" ")];
     let mut x = zone.x + 1;
     for (sous_onglet, titre) in titres {
@@ -319,6 +349,46 @@ fn case_appli(app: &App, appli: &Appli) -> Case {
     }
 }
 
+/// La fiche d'un reste d'appli désinstallée (E3-6, partie C) : une
+/// supposition, qui se vérifie avant de cocher.
+fn fiche_reste(app: &App, appli: &Appli, mut lignes: Vec<Line<'static>>) -> Vec<Line<'static>> {
+    let maintenant = format::maintenant();
+    let attention = Style::new().fg(app.palette.couleur_risque(crate::risque::Risque::AVerifier));
+    if let Some(t) = appli.modifie {
+        lignes.push(Line::from(format!(
+            "modifié {}",
+            format::il_y_a(t, maintenant)
+        )));
+    }
+    lignes.push(Line::default());
+    lignes.push(Line::from(vec![
+        Span::styled("▲ ", attention),
+        Span::raw(format!("Supposé : {}.", appli.raison)),
+    ]));
+    lignes.push(Line::from(Span::styled(
+        "Un logiciel que l'inventaire ne voit pas (compilé, lancé par un script…) peut encore s'en servir. Une modification récente le laisse penser.",
+        Style::new().dim(),
+    )));
+    lignes.push(Line::default());
+    lignes.push(Line::from(format!(
+        "Dossiers ({}) :",
+        format::taille(appli.taille_traces())
+    )));
+    for t in &appli.traces {
+        lignes.push(Line::from(vec![
+            Span::styled(format!("{} ", t.risque.symbole()), attention),
+            Span::raw(format!("{} ({})", format::taille(t.taille), t.nature)),
+        ]));
+        lignes.push(Line::from(format!("  {}", court(app, &t.chemin))));
+    }
+    lignes.push(Line::default());
+    lignes.push(Line::from(Span::styled(
+        "→ puis Espace sur un dossier : au panier (rien n'est coché d'avance) ; o : l'ouvrir pour regarder.",
+        Style::new().dim(),
+    )));
+    lignes
+}
+
 /// Un chemin, avec `~` pour le dossier personnel.
 fn court(app: &App, chemin: &Path) -> String {
     match app
@@ -378,12 +448,15 @@ fn fiche(app: &App, appli: &Appli) -> Vec<Line<'static>> {
     }
     if let Some(t) = appli.derniere_partie {
         lignes.push(Line::from(format!(
-            "dernière partie il y a {}",
-            format::age_court(t, maintenant)
+            "dernière partie {}",
+            format::il_y_a(t, maintenant)
         )));
     }
     if let Some(c) = &appli.chemin {
         lignes.push(Line::from(Span::styled(court(app, c), Style::new().dim())));
+    }
+    if appli.origine == Origine::Reste {
+        return fiche_reste(app, appli, lignes);
     }
     lignes.push(Line::default());
     lignes.push(Line::from(format!("Reconnue : {}.", appli.raison)));

@@ -464,3 +464,77 @@ fn les_autres_lanceurs_et_les_installations_a_la_main_ne_lancent_rien() {
         Ok(Desinstallation::Panier)
     );
 }
+
+// --- Restes d'applis désinstallées (E3-6, partie C) -----------------------------
+
+/// Le faux système, avec en plus des dossiers de configuration, de cache et
+/// de données : restes, dossiers du bureau, dossiers d'outils installés.
+fn inventaire_avec_restes() -> (commun::systeme_factice::Systeme, Inventaire) {
+    let systeme = construire();
+    let h = systeme.home();
+    let mo = |n: usize| vec![1u8; n * 1024 * 1024];
+    // Un reste, en configuration et en cache : un seul reste, deux dossiers.
+    ecrire(&h.join(".config/Appli-Z/reglages.json"), &mo(2));
+    ecrire(&h.join(".cache/appli-z/vignettes"), &mo(1));
+    // Un reste en données seulement.
+    ecrire(&h.join(".local/share/jeu-oublie/sauvegarde"), &mo(1));
+    // Trop petit pour compter.
+    ecrire(&h.join(".config/petit-reste/x"), b"x");
+    // Du bureau : jamais un reste.
+    ecrire(&h.join(".config/dconf/user"), &mo(2));
+    ecrire(&h.join(".local/share/gnome-shell/x"), &mo(2));
+    // Au nom de la dépendance libfoo (installée, non listée).
+    ecrire(&h.join(".config/foo/x"), &mo(2));
+    // Au nom d'un programme du PATH.
+    executable(&systeme.racine().join("bin/outil-cli"), "#!/bin/sh\n");
+    ecrire(&h.join(".config/outil-cli/x"), &mo(2));
+    // Expliqué par une règle (cache de pip).
+    ecrire(&h.join(".cache/pip/http/x"), &mo(2));
+    // Trace de GIMP, installé (le faux système a déjà ~/.config/GIMP).
+    ecrire(&h.join(".config/GIMP/greffons"), &mo(2));
+    let inventaire = applis::inventorier(&systeme.sources());
+    (systeme, inventaire)
+}
+
+#[test]
+fn un_reste_regroupe_ses_dossiers_de_meme_nom_et_reste_a_verifier() {
+    // Agir
+    let (s, inv) = inventaire_avec_restes();
+    let h = s.home();
+
+    // Vérifier
+    let z = trouver(&inv.restes, "Appli-Z");
+    assert_eq!(z.origine, Origine::Reste);
+    let mut chemins: Vec<_> = z.traces.iter().map(|t| t.chemin.clone()).collect();
+    chemins.sort();
+    assert_eq!(
+        chemins,
+        [h.join(".cache/appli-z"), h.join(".config/Appli-Z")]
+    );
+    assert!(z.traces.iter().all(|t| t.risque == Risque::AVerifier));
+    assert!(z.taille >= 3 * 1024 * 1024);
+    assert!(z.modifie.is_some(), "date de modification");
+    // Rien ne part d'office : chaque dossier se coche à la main.
+    assert!(applis::d_office(z).is_empty());
+    assert_eq!(
+        applis::methode(z, std::ffi::OsStr::new("")),
+        Methode::Corbeille
+    );
+}
+
+#[test]
+fn seuls_les_dossiers_que_rien_ne_reclame_sont_des_restes() {
+    // Agir
+    let (_s, inv) = inventaire_avec_restes();
+
+    // Vérifier : ni petit, ni du bureau, ni dépendance, ni programme, ni
+    // règle, ni trace d'une appli installée.
+    assert_eq!(ids(&inv.restes), ["Appli-Z", "jeu-oublie"]);
+}
+
+#[test]
+fn le_plus_gros_reste_vient_en_premier() {
+    let (_s, inv) = inventaire_avec_restes();
+
+    assert_eq!(inv.restes[0].id, "Appli-Z");
+}

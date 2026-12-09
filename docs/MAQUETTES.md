@@ -480,7 +480,7 @@ Avant chaque action, l'élément est **revérifié** : s'il a changé depuis le 
 └─────────────────────────────────────────────────────────┘└────────────────────────────┘
 ```
 
-Réalisé (2026-12-08, lecture seule) : trois sous-onglets, Jeux avec la colonne « Dernière partie », À la main avec la raison (« rangé dans /opt ; le lanceur « … » pointe dessus ; n'appartient à aucun paquet »). Méthodes : commande officielle, lanceur du jeu, ou corbeille.
+Réalisé (2026-12-08, lecture seule) : trois sous-onglets (un quatrième, « Restes », le 2026-12-09, D-46 : dossiers de configuration, de cache et de données qu'aucune appli installée ne réclame), Jeux avec la colonne « Dernière partie », À la main avec la raison (« rangé dans /opt ; le lanceur « … » pointe dessus ; n'appartient à aucun paquet »). Méthodes : commande officielle, lanceur du jeu, ou corbeille.
 
 Réalisé (2026-12-08, désinstallation, D-35) : `→` déplie une appli sur ses traces, chacune avec sa case `[ ]` du panier (`Espace`). Les applis à la main (et préfixes Wine, Minecraft, restes Steam) ont leur case : `Espace` met le dossier, son lanceur du menu et les caches ● au panier, et déplie l'appli pour montrer les traces ▲ à cocher une à une. `x` lance la commande officielle d'un paquet (fenêtre de confirmation, `sudo` dans le terminal) ; s'il réussit, le paquet reste affiché « (désinstallé) », déplié, ses traces non cochées. Sur un jeu Steam, `x` ouvre `steam://uninstall/<id>`. Les restes des jeux Steam désinstallés (préfixe Proton, cache de shaders) sont des lignes « reste Steam » du sous-onglet Jeux.
 

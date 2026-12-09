@@ -1,6 +1,6 @@
 //! État de l'onglet Applications (E10, D-26, D-35) : l'inventaire est lu
-//! dans un autre fil à la première ouverture (ou sur `a`) ; trois
-//! sous-onglets : Paquets, Jeux, À la main. Une appli se déplie (→) sur
+//! dans un autre fil à la première ouverture (ou sur `a`) ; quatre
+//! sous-onglets : Paquets, Jeux, À la main, Restes (d'applis désinstallées). Une appli se déplie (→) sur
 //! ses traces, chacune avec sa case du panier. Un paquet désinstallé par
 //! sa commande reste affiché, déplié, pour proposer ses traces.
 
@@ -24,16 +24,18 @@ pub enum SousOngletApplis {
     Paquets,
     Jeux,
     Manuelles,
+    Restes,
 }
 
 impl SousOngletApplis {
-    pub const TOUS: [SousOngletApplis; 3] = [
+    pub const TOUS: [SousOngletApplis; 4] = [
         SousOngletApplis::Paquets,
         SousOngletApplis::Jeux,
         SousOngletApplis::Manuelles,
+        SousOngletApplis::Restes,
     ];
 
-    /// Sa place parmi les sous-onglets (0, 1, 2).
+    /// Sa place parmi les sous-onglets (0, 1, 2, 3).
     pub fn rang(self) -> usize {
         Self::TOUS.iter().position(|s| *s == self).unwrap_or(0)
     }
@@ -51,12 +53,12 @@ pub enum LectureApplis {
 pub struct OngletApplis {
     pub lecture: LectureApplis,
     pub sous_onglet: SousOngletApplis,
-    pub curseurs: [Curseur; 3],
+    pub curseurs: [Curseur; 4],
     /// Paquets : tous ceux installés à la demande, pas seulement ceux qui
     /// apportent un lanceur au menu (`t`).
     pub tous_les_paquets: bool,
     /// Les applis dépliées, par sous-onglet (rang dans la liste complète).
-    pub deplies: [HashSet<usize>; 3],
+    pub deplies: [HashSet<usize>; 4],
     /// Les paquets désinstallés par leur commande pendant la session (rang
     /// dans la liste des paquets) : ils restent pour leurs traces.
     pub desinstalles: HashSet<usize>,
@@ -64,10 +66,10 @@ pub struct OngletApplis {
 
 impl OngletApplis {
     /// Lance la lecture de l'inventaire en arrière-plan.
-    pub fn charger(&mut self, sources: Sources) {
+    pub fn charger(&mut self, sources: Sources, regles: crate::regles::Regles) {
         let (envoi, reception) = channel();
         std::thread::spawn(move || {
-            let _ = envoi.send(applis::inventorier(&sources));
+            let _ = envoi.send(applis::inventorier_avec(&sources, &regles));
         });
         self.lecture = LectureApplis::EnCours(reception);
     }
@@ -110,6 +112,7 @@ impl OngletApplis {
             SousOngletApplis::Paquets => &inv.paquets,
             SousOngletApplis::Jeux => &inv.jeux,
             SousOngletApplis::Manuelles => &inv.manuelles,
+            SousOngletApplis::Restes => &inv.restes,
         }
     }
 

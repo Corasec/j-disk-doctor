@@ -12,11 +12,11 @@ pub mod lanceurs;
 pub mod manuelles;
 pub mod paquets;
 pub mod proprietaires;
+pub mod restes;
 pub mod vdf;
 
 use std::ffi::OsString;
 use std::fs;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use crate::regles::Environnement;
@@ -48,6 +48,9 @@ pub enum Origine {
     /// Ce qu'un jeu Steam désinstallé a laissé : son préfixe Proton
     /// (`compatdata/<id>`) et son cache de shaders (`shadercache/<id>`).
     RestesSteam,
+    /// Dossiers de configuration, de cache ou de données qu'aucune appli
+    /// installée ne réclame (E3-6, partie C).
+    Reste,
 }
 
 impl Origine {
@@ -70,6 +73,7 @@ impl Origine {
             Origine::Minecraft => "Minecraft",
             Origine::Manuelle => "à la main",
             Origine::RestesSteam => "reste Steam",
+            Origine::Reste => "reste",
         }
     }
 
@@ -77,7 +81,11 @@ impl Origine {
     pub fn par_corbeille(self) -> bool {
         matches!(
             self,
-            Origine::Wine | Origine::Minecraft | Origine::Manuelle | Origine::RestesSteam
+            Origine::Wine
+                | Origine::Minecraft
+                | Origine::Manuelle
+                | Origine::RestesSteam
+                | Origine::Reste
         )
     }
 }
@@ -118,6 +126,8 @@ pub struct Appli {
     pub note: Option<String>,
     /// Dernière partie (date Unix), quand le lanceur la note (Steam, Lutris).
     pub derniere_partie: Option<i64>,
+    /// Pour un reste : la modification la plus récente de son contenu.
+    pub modifie: Option<i64>,
     pub traces: Vec<Trace>,
 }
 
@@ -136,6 +146,7 @@ impl Appli {
             raison,
             note: None,
             derniere_partie: None,
+            modifie: None,
             traces: Vec::new(),
         }
     }
@@ -176,6 +187,8 @@ pub struct Inventaire {
     pub paquets: Vec<Appli>,
     pub jeux: Vec<Appli>,
     pub manuelles: Vec<Appli>,
+    /// Restes d'applis désinstallées (E3-6, partie C).
+    pub restes: Vec<Appli>,
     /// Ce qui n'a pas pu être lu (une base illisible…), en clair.
     pub avertissements: Vec<String>,
     /// Les gestionnaires de paquets trouvés sur la machine.
@@ -183,11 +196,30 @@ pub struct Inventaire {
 }
 
 /// Lit tout. Peut prendre quelques secondes (tailles mesurées) : à lancer
-/// dans un autre fil.
+/// dans un autre fil. Les restes sont jugés avec les règles intégrées.
 pub fn inventorier(sources: &Sources) -> Inventaire {
+    inventorier_avec(sources, &crate::regles::Regles::integrees(&sources.env))
+}
+
+/// Comme [`inventorier`], avec les règles chargées (celles de
+/// l'utilisateur comprises) pour écarter des restes ce qu'elles expliquent.
+pub fn inventorier_avec(sources: &Sources, regles: &crate::regles::Regles) -> Inventaire {
     let lanceurs = lanceurs::tous(sources);
     let mut inventaire = Inventaire::default();
-    let bases = paquets::lire(sources, &lanceurs, &mut inventaire);
+    let mut installes = restes::Installes::default();
+    let bases = paquets::lire(sources, &lanceurs, &mut inventaire, &mut installes);
+    for lanceur in &lanceurs {
+        installes.ajouter(&lanceur.nom);
+        for nom in lanceur.programme.iter().chain(&lanceur.classe) {
+            // `Exec=/opt/appli-a/bin/appli-a` : le nom du programme.
+            installes.ajouter(
+                &Path::new(nom)
+                    .file_name()
+                    .map_or_else(|| nom.clone(), |n| n.to_string_lossy().into_owned()),
+            );
+        }
+    }
+    installes.ajouter_path(&sources.path);
     inventaire.jeux = jeux::lire(sources, &mut inventaire.avertissements);
     inventaire.manuelles = manuelles::lire(sources, &lanceurs, &bases);
     let repertoire = Repertoire::lire(&sources.env);
@@ -200,6 +232,17 @@ pub fn inventorier(sources: &Sources) -> Inventaire {
         let autres = traces(sources, &repertoire, appli);
         appli.traces.extend(autres);
     }
+    let applis: Vec<&Appli> = inventaire
+        .paquets
+        .iter()
+        .chain(&inventaire.jeux)
+        .chain(&inventaire.manuelles)
+        .collect();
+    for appli in &applis {
+        installes.ajouter(&appli.id);
+        installes.ajouter(&appli.nom);
+    }
+    inventaire.restes = restes::trouver(&repertoire, &applis, &installes, regles);
     for liste in [
         &mut inventaire.paquets,
         &mut inventaire.jeux,
@@ -268,9 +311,11 @@ pub fn methode(appli: &Appli, path: &std::ffi::OsStr) -> Methode {
         Origine::Heroic => Methode::Lanceur("dans Heroic : page du jeu › Désinstaller".into()),
         Origine::Bottles => Methode::Lanceur("dans Bottles : la bouteille › Supprimer".into()),
         Origine::Itch => Methode::Lanceur("dans itch : le jeu › Gérer › Désinstaller".into()),
-        Origine::Wine | Origine::Minecraft | Origine::Manuelle | Origine::RestesSteam => {
-            Methode::Corbeille
-        }
+        Origine::Wine
+        | Origine::Minecraft
+        | Origine::Manuelle
+        | Origine::RestesSteam
+        | Origine::Reste => Methode::Corbeille,
     }
 }
 
@@ -388,32 +433,12 @@ pub fn d_office(appli: &Appli) -> Vec<Trace> {
 /// Place occupée par un fichier ou un dossier et tout son contenu, sans
 /// suivre de lien ni changer de disque.
 pub fn taille(chemin: &Path) -> u64 {
-    let Ok(infos) = fs::symlink_metadata(chemin) else {
-        return 0;
-    };
-    let mut total = infos.blocks() * 512;
-    if infos.is_dir() {
-        let disque = infos.dev();
-        let mut pile = vec![chemin.to_path_buf()];
-        while let Some(dossier) = pile.pop() {
-            let Ok(entrees) = fs::read_dir(&dossier) else {
-                continue;
-            };
-            for entree in entrees.flatten() {
-                let Ok(m) = entree.metadata() else { continue };
-                total += m.blocks() * 512;
-                if m.is_dir() && m.dev() == disque {
-                    pile.push(entree.path());
-                }
-            }
-        }
-    }
-    total
+    restes::mesurer(chemin).0
 }
 
 /// Un nom réduit à ses lettres et chiffres, en minuscules : `Google
 /// Chrome`, `google-chrome` et `GoogleChrome` se rejoignent.
-fn reduit(nom: &str) -> String {
+pub(crate) fn reduit(nom: &str) -> String {
     nom.chars()
         .filter(|c| c.is_alphanumeric())
         .flat_map(char::to_lowercase)
@@ -545,6 +570,7 @@ pub fn traces(sources: &Sources, repertoire: &Repertoire, appli: &Appli) -> Vec<
             | Origine::Itch
             | Origine::Minecraft
             | Origine::RestesSteam
+            | Origine::Reste
     );
     if !jeu {
         let noms = noms_de_traces(appli);
