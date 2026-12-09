@@ -104,6 +104,9 @@ pub struct GrosFichiers {
     pub erreur: Option<String>,
     /// Fichiers partis à la corbeille depuis le scan.
     masques: Vec<PathBuf>,
+    /// Les dossiers des corbeilles : leur contenu n'est jamais listé, il se
+    /// gère dans la vue corbeille (AUDIT A-11).
+    corbeilles: Vec<PathBuf>,
 }
 
 impl GrosFichiers {
@@ -124,6 +127,12 @@ impl GrosFichiers {
     }
 
     /// Recalcule la liste visible selon les filtres et le tri.
+    /// Ne plus lister ce qui est dans ces corbeilles.
+    pub fn ignorer_corbeilles(&mut self, dossiers: Vec<PathBuf>) {
+        self.corbeilles = dossiers;
+        self.filtrer();
+    }
+
     pub fn filtrer(&mut self) {
         let maintenant = crate::format::maintenant();
         let taille_min = SEUILS_TAILLE[self.seuil_taille].0;
@@ -135,6 +144,7 @@ impl GrosFichiers {
                     && g.fichier.taille_disque >= taille_min
                     && maintenant.saturating_sub(g.fichier.modifie) >= age_min
                     && !self.masques.iter().any(|m| g.chemin.starts_with(m))
+                    && !self.corbeilles.iter().any(|c| g.chemin.starts_with(c))
             })
             .collect();
         let tous = &self.tous;
