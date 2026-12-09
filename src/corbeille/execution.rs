@@ -49,6 +49,7 @@ pub fn executer(elements: &[Element], ctx: &Contexte, journal: &Journal) -> Comp
             chemin: element.chemin.clone(),
             taille: element.taille,
             reinstaller: element.reinstaller.clone(),
+            commande: None,
             resultat: match &resultat {
                 Ok(destination) => Resultat::Fait {
                     destination: Some(destination.clone()),
@@ -143,6 +144,7 @@ pub fn liberer(compte_rendu: &CompteRendu, journal: &Journal) -> Liberation {
             chemin: issue.element.chemin.clone(),
             taille: issue.element.taille,
             reinstaller: issue.element.reinstaller.clone(),
+            commande: None,
             resultat: match &resultat {
                 Ok(_) => Resultat::Fait { destination: None },
                 Err(raison) => Resultat::Refuse {

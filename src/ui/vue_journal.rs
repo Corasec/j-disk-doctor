@@ -75,10 +75,26 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
         ))]
     } else {
         let home = Environnement::actuel().map(|e| e.home);
-        // Sous une action faite, la commande qui la défait (E5-12).
+        // Sous une commande, son texte (E3-11) ; sous une action faite, la
+        // commande qui la défait (E5-12).
         app.journal
             .iter()
             .flat_map(|e| {
+                // Docker note déjà la commande comme élément : pas deux fois.
+                let lancee = e
+                    .commande
+                    .as_ref()
+                    .filter(|c| e.chemin.as_os_str() != c.as_str())
+                    .map(|commande| {
+                        Line::from(Span::styled(
+                            format!(
+                                " {:LARGEUR_DATE$}  $ {}",
+                                "",
+                                format::nom_affichable(commande)
+                            ),
+                            Style::new().dim(),
+                        ))
+                    });
                 let recette = match (&e.resultat, &e.reinstaller) {
                     (Resultat::Fait { .. }, Some(commande)) => Some(Line::from(Span::styled(
                         format!(
@@ -90,7 +106,9 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
                     ))),
                     _ => None,
                 };
-                std::iter::once(ligne(e, largeur_nom, home.as_deref(), app)).chain(recette)
+                std::iter::once(ligne(e, largeur_nom, home.as_deref(), app))
+                    .chain(lancee)
+                    .chain(recette)
             })
             .collect()
     };

@@ -228,6 +228,10 @@ fn une_ancienne_image_est_retiree_par_la_commande_du_moteur_apres_confirmation()
         entree.chemin.to_string_lossy(),
         "docker image rm -- postgres:14"
     );
+    assert_eq!(
+        entree.commande.as_deref(),
+        Some("docker image rm -- postgres:14")
+    );
     assert!(matches!(entree.resultat, Resultat::Fait { .. }));
 }
 

@@ -491,12 +491,16 @@ Avant chaque action, l'élément est **revérifié** : s'il a changé depuis le 
 ├──────────────────────────────────────────────────────────┬───────────────────────────────────────┤
 │ Date          Action       Élément              Taille   │ 07/12 15:42 · corbeille               │
 │ 07/12 15:42   corbeille    ~/.gradle/caches     9,8 Go   │ ~/.gradle/caches · 9,8 Go             │
+│ 07/12 15:41   commande     ~/go/pkg/mod         2,1 Go   │                                       │
+│               $ go clean -modcache                       │                                       │
 │ 07/12 15:42   docker rmi   postgres:15.3        412 Mo   │                                       │
 │ 07/12 15:40   ignoré       ~/Downloads/x.zip       —     │ [Restaurer depuis la corbeille]       │
 ├──────────────────────────────────────────────────────────┴───────────────────────────────────────┤
 │ Corbeille : 10,2 Go   [Voir la corbeille]  [Vider la corbeille…]   d détails            ? · q    │
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
+
+Sous une commande officielle (réussie ou non), la ligne « $ … » donne son texte exact (E3-11, D-51) ; sous une action faite qui se défait, « ↻ … » donne la commande qui recrée (E5-12).
 
 ---
 
