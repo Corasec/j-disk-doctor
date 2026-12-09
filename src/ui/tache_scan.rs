@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use crate::index::Greffe;
 use crate::index::emplacement::Destination;
 use crate::scan::arbre::Totaux;
 use crate::scan::progression::Progression;
@@ -26,6 +27,19 @@ pub struct Bilan {
     pub interrompu: bool,
     /// L'index écrit, si le scan est allé au bout.
     pub index: Option<IndexEnregistre>,
+    /// Rescan ciblé : ce que la greffe a changé dans l'index.
+    pub greffe: Option<Greffe>,
+}
+
+/// Ce que le fil fait du résultat.
+#[derive(Debug, Clone)]
+pub enum Ecriture {
+    /// Rien (essais).
+    Aucune,
+    /// Scan complet : l'index est remplacé.
+    Index(Destination),
+    /// Rescan ciblé (E1-7) : les dossiers sont greffés dans l'index existant.
+    Greffe(Destination),
 }
 
 /// Un scan en cours.
@@ -38,6 +52,8 @@ pub struct TacheScan {
     /// Espace occupé estimé, pour le pourcentage d'avancement (0 = inconnu).
     pub espace_estime: u64,
     pub racines: Vec<PathBuf>,
+    /// Rescan ciblé (l'interface reste utilisable pendant ce temps).
+    pub cible: bool,
     fil: JoinHandle<anyhow::Result<Bilan>>,
 }
 
@@ -45,20 +61,33 @@ impl TacheScan {
     /// Lance le scan dans un nouveau fil. Si `destination` est donnée,
     /// l'index y est enregistré à la fin.
     pub fn demarrer(plan: Plan, destination: Option<Destination>) -> Self {
+        let ecriture = destination.map_or(Ecriture::Aucune, Ecriture::Index);
+        Self::lancer(plan, ecriture)
+    }
+
+    /// Lance un rescan ciblé (E1-7) : le résultat est greffé dans l'index.
+    pub fn demarrer_rescan(plan: Plan, destination: Destination) -> Self {
+        Self::lancer(plan, Ecriture::Greffe(destination))
+    }
+
+    fn lancer(plan: Plan, ecriture: Ecriture) -> Self {
         let progression = Arc::new(Progression::default());
-        let espace_estime = plan.espace_occupe();
+        let cible = matches!(ecriture, Ecriture::Greffe(_));
+        // L'espace occupé de la partition n'a pas de sens pour un dossier.
+        let espace_estime = if cible { 0 } else { plan.espace_occupe() };
         let racines = plan.racines.clone();
 
         let pour_le_fil = Arc::clone(&progression);
-        // `move` : la closure prend possession de `plan`, `destination` et
+        // `move` : la closure prend possession de `plan`, `ecriture` et
         // `pour_le_fil`, qui partent avec le nouveau fil.
-        let fil = std::thread::spawn(move || executer(&plan, destination.as_ref(), &pour_le_fil));
+        let fil = std::thread::spawn(move || executer(&plan, &ecriture, &pour_le_fil));
 
         Self {
             progression,
             debut: Instant::now(),
             espace_estime,
             racines,
+            cible,
             fil,
         }
     }
@@ -91,10 +120,11 @@ impl TacheScan {
     }
 }
 
-/// Le travail du fil : parcourir, puis enregistrer l'index si le scan est complet.
+/// Le travail du fil : parcourir, puis enregistrer l'index (ou y greffer
+/// les dossiers rescannés) si le parcours est allé au bout.
 pub fn executer(
     plan: &Plan,
-    destination: Option<&Destination>,
+    ecriture: &Ecriture,
     progression: &Progression,
 ) -> anyhow::Result<Bilan> {
     let debut = Instant::now();
@@ -107,15 +137,20 @@ pub fn executer(
     }
     let interrompu = progression.est_annule() || rapports.iter().any(|r| r.interrompu);
 
-    let index = match destination {
-        Some(destination) if !interrompu => Some(scan::enregistrer_index(
-            destination,
-            &rapports,
-            plan.selection.as_ref(),
-            duree,
-            false,
-        )?),
-        _ => None,
+    let (index, greffe) = match ecriture {
+        _ if interrompu => (None, None),
+        Ecriture::Aucune => (None, None),
+        Ecriture::Index(destination) => (
+            Some(scan::enregistrer_index(
+                destination,
+                &rapports,
+                plan.selection.as_ref(),
+                duree,
+                false,
+            )?),
+            None,
+        ),
+        Ecriture::Greffe(destination) => (None, Some(scan::greffer_index(destination, &rapports)?)),
     };
 
     Ok(Bilan {
@@ -125,6 +160,7 @@ pub fn executer(
         exclus: rapports.iter().map(|r| r.exclus.len()).sum::<usize>() + plan.racines_exclues.len(),
         interrompu,
         index,
+        greffe,
     })
 }
 
@@ -148,7 +184,7 @@ mod tests {
         progression.annuler();
 
         // Agir
-        let bilan = executer(&plan, Some(&destination), &progression).unwrap();
+        let bilan = executer(&plan, &Ecriture::Index(destination.clone()), &progression).unwrap();
 
         // Vérifier
         assert!(bilan.interrompu);
@@ -164,7 +200,7 @@ mod tests {
         let a_scanner = TempDir::new().unwrap();
         let plan = scan::planifier(Some(a_scanner.path())).unwrap();
 
-        let bilan = executer(&plan, None, &Progression::default()).unwrap();
+        let bilan = executer(&plan, &Ecriture::Aucune, &Progression::default()).unwrap();
 
         assert!(!bilan.interrompu);
         assert!(bilan.index.is_none());

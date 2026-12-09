@@ -279,4 +279,31 @@ for taille in "80 24" "120 32" "200 50"; do
   echo "----- restes ${taille/ /×} : OK"
 done
 
+# --- Scénario : rescan ciblé (E1-7) ------------------------------------------
+# Après le scan, un fichier de 3 Mo apparaît dans archives/2019 : R sur ce
+# dossier le relit seul ; on reste à la même place, la fiche le dit, le
+# dossier parent est à jour, et l'index est remplacé proprement (aucun
+# fichier temporaire laissé).
+for taille in "80 24" "120 32" "200 50"; do
+  preparer
+  # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
+  lancer_jdd $taille
+  touches r;     attendre "Scan terminé"
+  touches Enter; attendre "2019"                         # dans archives
+  head -c 3145728 /dev/zero > "$H/archives/2019/nouvelle.tar"
+  touches R;     attendre "rescanné";                    ecran "rescan 1. R sur 2019 ${taille/ /×}"
+  attendre "3,0 Mo de plus"
+  if [ "$taille" != "80 24" ]; then
+    attendre "↻ Rescanné"                                # la fiche (absente à 80 colonnes)
+    tmux capture-pane -p -t "$SESSION" | tail -1 | grep -qF "R rescanner" \
+      || { echo "!!! ÉCHEC ($taille) : R absent de la barre du bas"; ecran "état"; exit 1; }
+  fi
+  touches Left;  attendre "5,0 Mo";                      ecran "rescan 2. archives à jour ${taille/ /×}"
+  arreter_jdd
+  if ls "$T/donnees/j-disk-doctor/" | grep -q "tmp"; then
+    echo "!!! ÉCHEC : fichier temporaire laissé à côté de l'index"; exit 1
+  fi
+  echo "----- rescan ${taille/ /×} : OK"
+done
+
 echo "----- tous les scénarios sont passés"

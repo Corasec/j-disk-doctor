@@ -1,7 +1,7 @@
 //! Consultation de l'index, en lecture seule.
 
 use std::ffi::OsString;
-use std::os::unix::ffi::OsStringExt;
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, bail};
@@ -355,6 +355,44 @@ impl Index {
         Ok(lignes.collect::<Result<_, _>>()?)
     }
 
+    /// Le dossier de l'index à ce chemin : son identifiant, et s'il est
+    /// exclu. `None` s'il n'est pas dans l'index.
+    pub fn retrouver(&self, chemin: &Path) -> anyhow::Result<Option<(i64, bool)>> {
+        Ok(trouver_dossier(&self.connexion, chemin)?)
+    }
+
+    /// Le dossier à rescanner pour mettre à jour `chemin` : lui-même s'il est
+    /// dans l'index, sinon son plus proche parent qui y est (un dossier créé
+    /// depuis le scan, ou un fichier). `None` hors des zones scannées. Les
+    /// exclusions ne sont pas regardées ici : ce sont celles des Réglages
+    /// actuels qui comptent, pas celles du scan.
+    pub fn cible_de_rescan(&self, chemin: &Path) -> anyhow::Result<Option<PathBuf>> {
+        // `ancestors()` : le chemin, puis son parent, et ainsi de suite jusqu'à `/`.
+        for ancetre in chemin.ancestors() {
+            if trouver_dossier(&self.connexion, ancetre)?.is_some() {
+                return Ok(Some(ancetre.to_path_buf()));
+            }
+        }
+        Ok(None)
+    }
+
+    /// La date du rescan ciblé le plus récent qui a mis ce dossier à jour (le
+    /// sien ou celui d'un parent), s'il y en a eu un depuis le scan complet.
+    pub fn rescanne_le(&self, id: i64) -> anyhow::Result<Option<i64>> {
+        // Une requête récursive qui **remonte** : on part du dossier et on
+        // ajoute à chaque tour le parent du dernier trouvé.
+        let mut stmt = self.connexion.prepare_cached(
+            "WITH RECURSIVE lignee(id) AS (
+                 SELECT ?1
+                 UNION ALL
+                 SELECT d.parent_id FROM dossiers d JOIN lignee ON d.id = lignee.id
+                 WHERE d.parent_id IS NOT NULL
+             )
+             SELECT MAX(r.date) FROM rescans r JOIN lignee ON r.dossier_id = lignee.id",
+        )?;
+        Ok(stmt.query_row(params![id], |r| r.get(0))?)
+    }
+
     /// Le chemin complet d'un dossier, reconstitué en remontant ses parents.
     pub fn chemin(&self, id: i64) -> anyhow::Result<PathBuf> {
         let mut noms: Vec<OsString> = Vec::new();
@@ -372,6 +410,51 @@ impl Index {
         // Les noms ont été collectés du dossier vers la racine : on les remet dans l'ordre.
         Ok(noms.into_iter().rev().collect())
     }
+}
+
+/// Cherche un dossier par son chemin : on part de la partition (ou du
+/// dossier scanné) qui le contient, puis on descend nom par nom.
+pub(super) fn trouver_dossier(
+    connexion: &Connection,
+    chemin: &Path,
+) -> rusqlite::Result<Option<(i64, bool)>> {
+    // La racine scannée la plus longue qui contient le chemin : `/home` gagne
+    // sur `/` si les deux sont des partitions.
+    let mut stmt = connexion.prepare_cached("SELECT chemin, dossier_id FROM racines")?;
+    let racines = stmt
+        .query_map([], |r| {
+            Ok((
+                PathBuf::from(octets_vers_os(r.get(0)?)),
+                r.get::<_, i64>(1)?,
+            ))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    let Some((racine, mut id)) = racines
+        .into_iter()
+        .filter(|(racine, _)| chemin.starts_with(racine))
+        .max_by_key(|(racine, _)| racine.components().count())
+    else {
+        return Ok(None);
+    };
+    let mut exclu: bool = connexion
+        .prepare_cached("SELECT exclu FROM dossiers WHERE id = ?1")?
+        .query_row(params![id], |r| r.get(0))?;
+
+    let reste = chemin.strip_prefix(&racine).unwrap_or(Path::new(""));
+    let mut enfant = connexion
+        .prepare_cached("SELECT id, exclu FROM dossiers WHERE parent_id = ?1 AND nom = ?2")?;
+    for nom in reste.components() {
+        match enfant
+            .query_row(params![id, nom.as_os_str().as_bytes()], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .optional()?
+        {
+            Some((suivant, est_exclu)) => (id, exclu) = (suivant, est_exclu),
+            None => return Ok(None),
+        }
+    }
+    Ok(Some((id, exclu)))
 }
 
 /// `"id, nom"` → `"d.id, d.nom"`.

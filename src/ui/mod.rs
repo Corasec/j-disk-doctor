@@ -147,6 +147,7 @@ fn boucle(terminal: &mut DefaultTerminal, app: &mut App) -> anyhow::Result<()> {
         // On attend un événement, mais pas indéfiniment : pendant un scan, on
         // redessine 10 fois par seconde pour animer la progression.
         let attente = if app.scan.is_some()
+            || app.rescan.is_some()
             || app.doublons.recherche.is_some()
             || app.dev.analyse_en_cours()
             || app.docker.en_cours()

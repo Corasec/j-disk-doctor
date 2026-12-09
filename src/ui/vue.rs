@@ -539,6 +539,7 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
             ("Espace", "panier".to_string(), Action::BasculerPanier),
             ("s", "tri".to_string(), Action::TriSuivant),
             ("d", mode.to_string(), Action::Details),
+            ("R", "rescanner".to_string(), Action::Rescanner),
         ]);
     }
     if app.treemap_actif() {
@@ -553,6 +554,7 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
             ("Espace", "panier".to_string(), Action::BasculerPanier),
             ("c", "couleur".to_string(), Action::CouleurTreemap),
             ("d", mode.to_string(), Action::Details),
+            ("R", "rescanner".to_string(), Action::Rescanner),
         ]);
     }
     if app.doublons_actif() && app.doublons.resultats() && !app.doublons.cherche() {
