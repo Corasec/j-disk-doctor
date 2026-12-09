@@ -42,11 +42,38 @@ pub fn chemin(config: &Path) -> PathBuf {
     config.join("j-disk-doctor").join(NOM_FICHIER)
 }
 
+/// Le thème choisi dans les Réglages (E9-1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ChoixTheme {
+    /// D'après le fond du terminal (et `NO_COLOR`).
+    #[default]
+    Automatique,
+    Sombre,
+    Clair,
+    SansCouleur,
+}
+
+impl ChoixTheme {
+    pub const TOUS: [ChoixTheme; 4] = [
+        ChoixTheme::Automatique,
+        ChoixTheme::Sombre,
+        ChoixTheme::Clair,
+        ChoixTheme::SansCouleur,
+    ];
+
+    pub fn suivant(self) -> Self {
+        let i = Self::TOUS.iter().position(|&c| c == self).unwrap_or(0);
+        Self::TOUS[(i + 1) % Self::TOUS.len()]
+    }
+}
+
 /// Les réglages retenus.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Preferences {
     /// `Maj+←/→` et la molette horizontale font défiler les noms coupés (E9-4).
     pub defilement_horizontal: bool,
+    /// Thème de couleurs (E9-1).
+    pub theme: ChoixTheme,
     pub explorateur_detaille: bool,
     pub explorateur_tri: Tri,
     /// `None` : tous les types.
@@ -67,6 +94,7 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             defilement_horizontal: true,
+            theme: ChoixTheme::Automatique,
             explorateur_detaille: false,
             explorateur_tri: Tri::Taille,
             gros_type: None,
@@ -87,6 +115,12 @@ const TRIS_EXPLORATEUR: [(Tri, &str); 4] = [
     (Tri::Nom, "nom"),
     (Tri::Fichiers, "fichiers"),
     (Tri::Recent, "recent"),
+];
+const THEMES: [(ChoixTheme, &str); 4] = [
+    (ChoixTheme::Automatique, "auto"),
+    (ChoixTheme::Sombre, "sombre"),
+    (ChoixTheme::Clair, "clair"),
+    (ChoixTheme::SansCouleur, "sans_couleur"),
 ];
 const TRIS_GROS: [(TriGros, &str); 3] = [
     (TriGros::Taille, "taille"),
@@ -121,7 +155,7 @@ fn ages_jours() -> Vec<i64> {
 
 /// Les sections et leurs clés connues.
 const CLES: [(&str, &[&str]); 5] = [
-    ("affichage", &["defilement_horizontal"]),
+    ("affichage", &["defilement_horizontal", "theme"]),
     ("explorateur", &["detaille", "tri"]),
     (
         "gros_fichiers",
@@ -252,6 +286,9 @@ fn interpreter(table: &Table) -> (Preferences, Vec<String>) {
     if let Some((nom, v)) = lire("affichage", "defilement_horizontal") {
         p.defilement_horizontal =
             booleen(&nom, v, defaut.defilement_horizontal, &mut avertissements);
+    }
+    if let Some((nom, v)) = lire("affichage", "theme") {
+        p.theme = choix(&nom, v, &THEMES, defaut.theme, &mut avertissements);
     }
     if let Some((nom, v)) = lire("explorateur", "detaille") {
         p.explorateur_detaille = booleen(&nom, v, defaut.explorateur_detaille, &mut avertissements);
@@ -407,12 +444,13 @@ impl Fichier {
         }
         let mut table = self.table.clone();
         table.insert("version".into(), Value::Integer(VERSION));
-        let valeurs: [(&str, &str, Value); 10] = [
+        let valeurs: [(&str, &str, Value); 11] = [
             (
                 "affichage",
                 "defilement_horizontal",
                 Value::Boolean(p.defilement_horizontal),
             ),
+            ("affichage", "theme", mot(&THEMES, p.theme)),
             (
                 "explorateur",
                 "detaille",
@@ -497,6 +535,7 @@ fn entete() -> String {
          # défaut, avec un message. Les commentaires ajoutés ici ne sont pas gardés.\n\
          #\n\
          # [affichage]      defilement_horizontal : true ou false\n\
+         #                  theme : {}\n\
          # [explorateur]    detaille : true ou false\n\
          #                  tri : {}\n\
          # [gros_fichiers]  tri : {}\n\
@@ -508,6 +547,7 @@ fn entete() -> String {
          # [scan]           exclusions : dossiers jamais parcourus, écrits comme dans les\n\
          #                  règles : [\"~/Archives\", \"/mnt/sauvegardes\", \"~/VMs/*/disques\"]\n\
          #                  (refusés : /, le dossier personnel entier, un chemin relatif)\n",
+        mots(&THEMES.map(|(_, m)| m)),
         mots(&TRIS_EXPLORATEUR.map(|(_, m)| m)),
         mots(&TRIS_GROS.map(|(_, m)| m)),
         mots(&TYPES.map(|(_, m)| m)),

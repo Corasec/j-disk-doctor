@@ -8,9 +8,11 @@ use std::time::Duration;
 use j_disk_doctor::index::emplacement::Destination;
 use j_disk_doctor::index::{Scan, enregistrer};
 use j_disk_doctor::regles::{Environnement, Regles, analyser};
+use j_disk_doctor::risque::Risque;
 use j_disk_doctor::scan::parcours::{Options, SEUIL_GROS_FICHIER, scanner};
 use j_disk_doctor::scan::progression::Progression;
 use j_disk_doctor::ui::explorateur::Tri;
+use j_disk_doctor::ui::theme::Theme;
 use j_disk_doctor::ui::treemap::Coloration;
 use j_disk_doctor::ui::{Action, App, Cible, Config, Onglet, dessiner};
 use ratatui::Terminal;
@@ -18,6 +20,7 @@ use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::{
     KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
+use ratatui::style::Color;
 use tempfile::TempDir;
 
 const MO: usize = 1024 * 1024;
@@ -340,4 +343,55 @@ fn la_molette_passe_au_bloc_suivant_ou_precedent() {
     assert_eq!(banc.app.explorateur.selection, rang(&banc.app, "Downloads"));
     molette(&mut banc.app, MouseEventKind::ScrollUp);
     assert_eq!(banc.app.explorateur.selection, rang(&banc.app, "Videos"));
+}
+
+/// Les couleurs (texte, fond) de chaque case de l'écran.
+fn couleurs(app: &mut App) -> Vec<(Color, Color)> {
+    let mut terminal = Terminal::new(TestBackend::new(110, 30)).unwrap();
+    terminal.draw(|frame| dessiner(frame, app)).unwrap();
+    terminal
+        .backend()
+        .buffer()
+        .content()
+        .iter()
+        .map(|c| (c.fg, c.bg))
+        .collect()
+}
+
+#[test]
+fn sans_couleur_la_treemap_n_a_aucune_couleur_et_garde_ses_blocs() {
+    // Préparer
+    let mut b = banc();
+    b.app.palette = b.app.palette.avec_theme(Theme::SansCouleur);
+
+    // Agir
+    let cases = couleurs(&mut b.app);
+    let texte = rendu(&mut b.app);
+
+    // Vérifier : ni texte ni fond colorés ; les noms et le symbole du risque
+    // restent.
+    assert!(
+        cases
+            .iter()
+            .all(|&(t, f)| t == Color::Reset && f == Color::Reset)
+    );
+    assert!(texte.contains("Videos/") && texte.contains("●"), "{texte}");
+}
+
+#[test]
+fn en_theme_clair_le_texte_des_blocs_de_risque_est_blanc() {
+    // Préparer : le bloc du cache régénérable, en vert foncé.
+    let mut b = banc();
+    b.app.palette = b.app.palette.avec_theme(Theme::Clair);
+    let vert = b.app.palette.couleur_risque(Risque::Regenerable);
+
+    // Agir
+    let cases = couleurs(&mut b.app);
+
+    // Vérifier
+    assert!(
+        cases.contains(&(Color::White, vert)),
+        "aucun texte blanc sur {vert:?}"
+    );
+    assert!(!cases.contains(&(Color::Black, vert)));
 }

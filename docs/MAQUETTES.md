@@ -591,6 +591,7 @@ Une fenêtre par-dessus l'écran. Chaque changement est enregistré aussitôt da
 
 ```
 ┌ Réglages ────────────────────────────────────────────────────────────────────┐
+│ Affichage · thème                           ‹ automatique (sombre) ›         │
 │ Affichage · défilement des noms coupés      ‹ activé ›                       │
 │ Explorateur · mode                          ‹ épuré ›                        │
 │ Explorateur · tri                           ‹ taille ›                       │
@@ -612,6 +613,8 @@ Une fenêtre par-dessus l'écran. Chaque changement est enregistré aussitôt da
 │ [Fermer]  Entrée ou clic : valeur suivante · Échap fermer                    │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
+
+Le thème (E9-1, D-52) : automatique → sombre → clair → sans couleur. En automatique, la parenthèse dit ce qui a été trouvé : « (sombre) », « (clair) », ou « (NO_COLOR : sans couleur) ». Sans couleur, la Treemap montre ses blocs en vidéo inverse et le bloc choisi en gras souligné, sans inversion.
 
 Les exclusions (E1-9, D-38) : `Suppr` ou un clic sur `[✕]` en retire une ; une entrée refusée (`/`, dossier personnel entier, chemin relatif) est signalée par une ligne « ⚠ ». Dans l'Explorateur, un dossier exclu reste visible, sans taille :
 

@@ -14,10 +14,12 @@ use super::vue::ligne_cliquable;
 use super::vue_explorateur::ajuster;
 use super::vue_panier::{abreger, bouton};
 use super::zones::{Action, Cible, Zones};
+use crate::preferences::ChoixTheme;
 
 /// Un réglage de la fenêtre.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reglage {
+    Theme,
     Defilement,
     ExplorateurMode,
     ExplorateurTri,
@@ -31,7 +33,8 @@ pub enum Reglage {
 
 impl Reglage {
     /// Tous les réglages, dans l'ordre de la fenêtre.
-    pub const TOUS: [Reglage; 9] = [
+    pub const TOUS: [Reglage; 10] = [
+        Reglage::Theme,
         Reglage::Defilement,
         Reglage::ExplorateurMode,
         Reglage::ExplorateurTri,
@@ -46,6 +49,7 @@ impl Reglage {
     /// Le groupe (onglet) et le nom du réglage.
     pub fn libelle(self) -> (&'static str, &'static str) {
         match self {
+            Reglage::Theme => ("Affichage", "thème"),
             Reglage::Defilement => ("Affichage", "défilement des noms coupés"),
             Reglage::ExplorateurMode => ("Explorateur", "mode"),
             Reglage::ExplorateurTri => ("Explorateur", "tri"),
@@ -61,6 +65,19 @@ impl Reglage {
     /// La valeur actuelle, telle qu'affichée.
     pub fn valeur(self, app: &App) -> String {
         match self {
+            // En automatique, le thème trouvé (ou « sans couleur » si
+            // NO_COLOR est posée).
+            Reglage::Theme => match app.choix_theme {
+                ChoixTheme::Automatique if app.no_color => {
+                    "automatique (NO_COLOR : sans couleur)".into()
+                }
+                ChoixTheme::Automatique => {
+                    format!("automatique ({})", app.theme_terminal.libelle())
+                }
+                ChoixTheme::Sombre => "sombre".into(),
+                ChoixTheme::Clair => "clair".into(),
+                ChoixTheme::SansCouleur => "sans couleur".into(),
+            },
             Reglage::Defilement => if app.defilement_horizontal {
                 "activé"
             } else {
@@ -92,6 +109,10 @@ impl App {
     /// son onglet.
     pub fn changer_reglage(&mut self, reglage: Reglage) {
         match reglage {
+            Reglage::Theme => {
+                self.choix_theme = self.choix_theme.suivant();
+                self.appliquer_theme();
+            }
             Reglage::Defilement => {
                 self.defilement_horizontal = !self.defilement_horizontal;
                 if !self.defilement_horizontal {

@@ -178,6 +178,13 @@ pub struct App {
     pub atime: crate::atime::Montages,
     /// De quoi répartir l'espace de n'importe quel dossier (E2-7).
     pub repartitions: crate::repartition::Repartitions,
+    /// Le thème choisi dans les Réglages (E9-1).
+    pub choix_theme: prefs::ChoixTheme,
+    /// Le thème qui convient au fond du terminal, demandé au lancement.
+    pub theme_terminal: super::theme::Theme,
+    /// La variable `NO_COLOR` est posée (et non vide) : pas de couleurs en
+    /// automatique.
+    pub no_color: bool,
     /// Le dernier clic (sa cible et son heure), pour reconnaître un double-clic.
     /// `pub(super)` : visible dans le module `ui` (la vue et ses tests), pas au-delà.
     pub(super) dernier_clic: Option<(Cible, Instant)>,
@@ -301,7 +308,7 @@ impl Default for App {
         Self {
             onglet_actif: Onglet::Explorer,
             doit_quitter: false,
-            palette: Palette::Couleurs256,
+            palette: Palette::COULEURS_256,
             survol: None,
             zones: Zones::default(),
             defilement: 0,
@@ -352,6 +359,9 @@ impl Default for App {
             evolution: Default::default(),
             atime: Default::default(),
             repartitions: Default::default(),
+            choix_theme: Default::default(),
+            theme_terminal: Default::default(),
+            no_color: false,
             dernier_clic: None,
         }
     }
@@ -370,6 +380,10 @@ impl App {
         };
         let mut app = Self::avec_config(config);
         app.palette = Palette::detecter();
+        // https://no-color.org : posée et non vide, elle demande de se passer
+        // de couleurs.
+        app.no_color = std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty());
+        app.appliquer_theme();
         app.atime = crate::atime::Montages::actuels();
         // Les règles fournies, plus celles de l'utilisateur.
         if let Some(env) = Environnement::actuel() {
@@ -2593,10 +2607,25 @@ impl App {
         self.preferences = Some(chargement.fichier);
     }
 
+    /// Met la palette au thème choisi (E9-1) : celui des Réglages, ou en
+    /// automatique celui du fond du terminal, sauf si `NO_COLOR` est posée.
+    pub fn appliquer_theme(&mut self) {
+        let theme =
+            super::theme::Theme::resoudre(self.choix_theme, self.theme_terminal, self.no_color);
+        self.palette = self.palette.avec_theme(theme);
+    }
+
+    /// Faut-il demander au terminal la couleur de son fond ? Seulement en
+    /// automatique, et sans `NO_COLOR`.
+    pub fn doit_interroger_le_terminal(&self) -> bool {
+        self.choix_theme == prefs::ChoixTheme::Automatique && !self.no_color
+    }
+
     /// Les réglages tels qu'ils sont en ce moment dans l'interface.
     pub fn preferences_actuelles(&self) -> prefs::Preferences {
         prefs::Preferences {
             defilement_horizontal: self.defilement_horizontal,
+            theme: self.choix_theme,
             explorateur_detaille: self.explorateur.detaille,
             explorateur_tri: self.explorateur.tri,
             gros_type: self.gros.type_choisi,
@@ -2611,6 +2640,8 @@ impl App {
 
     fn appliquer_preferences(&mut self, p: &prefs::Preferences) {
         self.defilement_horizontal = p.defilement_horizontal;
+        self.choix_theme = p.theme;
+        self.appliquer_theme();
         self.explorateur.detaille = p.explorateur_detaille;
         self.explorateur.trier_par(p.explorateur_tri);
         self.gros.type_choisi = p.gros_type;

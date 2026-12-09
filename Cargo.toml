@@ -20,7 +20,7 @@ nix = { version = "0.32.0", default-features = false, features = ["user", "signa
 ratatui = { version = "0.30.2", features = ["unstable-rendered-line-info"] } # interface terminal (inclut crossterm) ; `line_count` : hauteur d'un texte replié, pour faire défiler les fenêtres
 rayon = "1.12.0"                                      # parcours du disque en parallèle
 rusqlite = { version = "0.43.0", features = ["bundled"] } # index SQLite (SQLite intégré au binaire)
-rustix = { version = "1.1.6", features = ["fs", "process"] } # appels système sûrs (identité, droits)
+rustix = { version = "1.1.6", features = ["fs", "process", "event", "time"] } # appels système sûrs (identité, droits, attente sur le terminal)
 serde = { version = "1.0.229", features = ["derive"] } # lecture des fichiers de règles vers nos types
 serde_json = "1.0.157"                                # lecture des réponses JSON de docker / podman (onglet Docker)
 tempfile = "3.27.0"                                   # dossiers jetables (tests, brouillon de l'index)

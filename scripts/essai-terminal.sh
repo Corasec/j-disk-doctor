@@ -56,7 +56,7 @@ lancer_jdd() { # [largeur hauteur], 120×30 par défaut
     env -i HOME="$H" PATH="${CHEMINS:-/usr/bin:/bin}" TERM=xterm-256color COLORTERM=truecolor LANG=C.UTF-8 \
     XDG_CONFIG_HOME="$T/config" XDG_DATA_HOME="$T/donnees" \
     XDG_CACHE_HOME="$T/cache" XDG_STATE_HOME="$T/etat" \
-    JDD_RACINE_SCAN="$H" "$J"
+    JDD_RACINE_SCAN="$H" ${ENV_JDD:-} "$J"
   attendre "aucun scan"
 }
 
@@ -449,6 +449,44 @@ for taille in "80 24" "120 32" "200 50"; do
   arreter_jdd
   [ -f "$H/go/pkg/mod/exemple.org/module@v1/a.zip" ] || { echo "!!! ÉCHEC : cache touché"; exit 1; }
   echo "----- journal-commande ${taille/ /×} : OK"
+done
+
+# --- Scénario : thème (E9-1) ---------------------------------------------------
+# Au lancement, jdd demande au terminal (ici tmux) la couleur de son fond :
+# le lancement ne doit pas attendre, et rien de la réponse ne doit s'afficher.
+# Réglages : automatique → sombre → clair → sans couleur, gardé pour la
+# session suivante ; sans couleur, l'écran n'a plus aucune séquence de
+# couleur. Puis NO_COLOR=1 : sans couleur d'emblée, et les Réglages le disent.
+couleurs_a_l_ecran() { tmux capture-pane -p -e -t "$SESSION" | grep -cE $'\e\\[[0-9;]*(38|48);[25];' || true; }
+for taille in "80 24" "120 32" "200 50"; do
+  preparer
+  debut=$(date +%s%N)
+  # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
+  lancer_jdd $taille
+  echo "lancement en $(( ($(date +%s%N) - debut) / 1000000 )) ms"
+  if tmux capture-pane -p -t "$SESSION" | grep -qE 'rgb:|\[\?[0-9]+;'; then
+    echo "!!! ÉCHEC : la réponse du terminal s'affiche"; ecran "état"; exit 1
+  fi
+  [ "$(couleurs_a_l_ecran)" -gt 0 ] || { echo "!!! ÉCHEC : pas de couleur en automatique"; exit 1; }
+  touches ,;      attendre "automatique (";   ecran "theme 1. Réglages ${taille/ /×}"
+  touches Enter;  attendre "‹ sombre ›"
+  touches Enter;  attendre "‹ clair ›";        ecran "theme 2. clair ${taille/ /×}"
+  touches Enter;  attendre "‹ sans couleur ›"
+  [ "$(couleurs_a_l_ecran)" -eq 0 ] || { echo "!!! ÉCHEC : il reste des couleurs"; exit 1; }
+  arreter_jdd
+  grep -q 'theme = "sans_couleur"' "$T/config/j-disk-doctor/preferences.toml" \
+    || { echo "!!! ÉCHEC : thème non enregistré"; exit 1; }
+  # shellcheck disable=SC2086
+  lancer_jdd $taille
+  [ "$(couleurs_a_l_ecran)" -eq 0 ] || { echo "!!! ÉCHEC : couleurs à la session suivante"; exit 1; }
+  arreter_jdd
+  preparer
+  # shellcheck disable=SC2086
+  ENV_JDD="NO_COLOR=1" lancer_jdd $taille
+  [ "$(couleurs_a_l_ecran)" -eq 0 ] || { echo "!!! ÉCHEC : NO_COLOR ignorée"; exit 1; }
+  touches ,;      attendre "NO_COLOR";         ecran "theme 3. NO_COLOR ${taille/ /×}"
+  arreter_jdd
+  echo "----- theme ${taille/ /×} : OK"
 done
 
 echo "----- tous les scénarios sont passés"
