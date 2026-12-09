@@ -255,7 +255,7 @@ fn panneau_scan(app: &App) -> Vec<LignePanneau> {
 }
 
 /// L'accueil de l'Explorateur quand il n'y a pas encore d'index : invitation à scanner.
-fn panneau_accueil(app: &App) -> Vec<LignePanneau> {
+fn panneau_accueil(app: &App, actif: Onglet) -> Vec<LignePanneau> {
     let mut lignes = Vec::new();
     if let Some(message) = &app.message {
         lignes.push(LignePanneau::Texte(Line::from(Span::styled(
@@ -265,8 +265,22 @@ fn panneau_accueil(app: &App) -> Vec<LignePanneau> {
         lignes.push(LignePanneau::Texte(Line::default()));
     }
 
+    lignes.push(LignePanneau::Texte(Line::from(
+        "Aucun scan pour l'instant.",
+    )));
+    // Ce que l'onglet montrera, une fois le scan fait (AUDIT A-1).
+    let apres = match actif {
+        Onglet::Treemap => Some("La carte de l'espace occupé s'affichera après le scan."),
+        Onglet::GrosFichiers => Some("Les plus gros fichiers s'afficheront après le scan."),
+        Onglet::Caches => Some("Les caches reconnus s'afficheront après le scan."),
+        Onglet::Dev => Some("Les projets et outils de développement s'afficheront après le scan."),
+        Onglet::Doublons => Some("La recherche de doublons se fait sur l'index du scan."),
+        _ => None,
+    };
+    if let Some(apres) = apres {
+        lignes.push(LignePanneau::Texte(Line::from(apres)));
+    }
     lignes.extend([
-        LignePanneau::Texte(Line::from("Aucun scan pour l'instant.")),
         LignePanneau::Texte(Line::from(
             "Le scan parcourt toutes les partitions locales, en lecture seule.",
         )),
@@ -385,9 +399,19 @@ fn dessiner_contenu(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zo
         vue_dev::dessiner(frame, zone, app, zones);
         return;
     }
-    if actif == Onglet::Explorer {
+    // Sans index (aucun scan, ou index illisible) : l'accueil, dans chaque
+    // onglet qui en dépend (AUDIT A-1).
+    if matches!(
+        actif,
+        Onglet::Explorer
+            | Onglet::Treemap
+            | Onglet::GrosFichiers
+            | Onglet::Caches
+            | Onglet::Dev
+            | Onglet::Doublons
+    ) {
         app.defilement_max = 0;
-        let lignes = panneau_accueil(app);
+        let lignes = panneau_accueil(app, actif);
         dessiner_panneau(
             frame,
             zone,
@@ -408,7 +432,7 @@ fn dessiner_contenu(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zo
 
     let lignes = match actif {
         Onglet::Aide => aide::lignes(app.palette, usize::from(zone.width.saturating_sub(2))),
-        _ => vec![Line::from(format!("Onglet « {} » : à venir.", actif.titre())).centered()],
+        _ => vec![Line::from("Aucun scan pour l'instant : r pour scanner.").centered()],
     };
 
     // Limite de défilement : nombre de lignes moins la hauteur visible
@@ -1006,7 +1030,40 @@ mod tests {
 
         // Vérifier
         assert_eq!(app.onglet_actif, Onglet::Doublons);
-        assert!(texte.contains("Onglet « Doublons »"));
+        assert!(texte.contains("┌ Doublons "), "{texte}");
+    }
+
+    #[test]
+    fn avant_le_premier_scan_chaque_onglet_invite_a_scanner() {
+        // AUDIT A-1 : plus de « à venir », qui faisait croire la fonction
+        // absente ; chaque onglet dit ce qu'il montrera et propose le scan.
+        for (onglet, phrase) in [
+            (Onglet::Treemap, "La carte de l'espace"),
+            (Onglet::GrosFichiers, "Les plus gros fichiers"),
+            (Onglet::Caches, "Les caches reconnus"),
+            (Onglet::Dev, "Les projets et outils"),
+            (Onglet::Doublons, "La recherche de doublons"),
+        ] {
+            let mut app = App {
+                onglet_actif: onglet,
+                ..Default::default()
+            };
+
+            let texte = rendu_texte(&mut app, 100, 20);
+
+            assert!(!texte.contains("à venir"), "{onglet:?} :\n{texte}");
+            assert!(
+                texte.contains("Aucun scan pour l'instant."),
+                "{onglet:?} :\n{texte}"
+            );
+            assert!(texte.contains(phrase), "{onglet:?} :\n{texte}");
+            assert!(
+                app.zones
+                    .rect_de(Cible::Action(Action::LancerScan))
+                    .is_some(),
+                "{onglet:?} : pas de bouton « Lancer un scan »"
+            );
+        }
     }
 
     #[test]

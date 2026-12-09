@@ -219,6 +219,15 @@ impl Palette {
             .add_modifier(Modifier::UNDERLINED)
     }
 
+    /// Style du bouton choisi d'une fenêtre (celui qu'Entrée valide) : en
+    /// vidéo inverse, comme la ligne sélectionnée, donc lisible même sans
+    /// couleur ; le survol de la souris, lui, souligne (AUDIT A-6).
+    pub fn bouton_choisi(self) -> Style {
+        Style::new()
+            .fg(self.accent())
+            .add_modifier(Modifier::REVERSED | Modifier::BOLD)
+    }
+
     /// Style de la ligne sélectionnée dans un tableau.
     pub fn selection(self) -> Style {
         Style::new().add_modifier(Modifier::REVERSED)
@@ -475,5 +484,24 @@ mod tests {
         assert_eq!(theme_de_colorfgbg("15;0"), Some(Theme::Sombre));
         assert_eq!(theme_de_colorfgbg("12;default;7"), Some(Theme::Clair));
         assert_eq!(theme_de_colorfgbg("n'importe quoi"), None);
+    }
+
+    #[test]
+    fn le_bouton_choisi_est_en_video_inverse_et_se_distingue_sans_couleur() {
+        // AUDIT A-6 : le choix ne doit pas se lire à l'envers (souligné
+        // contre gras) ; la vidéo inverse se voit même sans couleur.
+        let toutes = palettes_en_couleur()
+            .into_iter()
+            .chain([Palette::VRAIES_COULEURS.avec_theme(Theme::SansCouleur)]);
+        for palette in toutes {
+            let choisi = palette.bouton_choisi();
+
+            assert!(
+                choisi.add_modifier.contains(Modifier::REVERSED),
+                "{palette:?}"
+            );
+            assert_ne!(choisi, palette.touche(), "{palette:?}");
+            assert_ne!(choisi, palette.survol(), "{palette:?}");
+        }
     }
 }

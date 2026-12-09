@@ -523,4 +523,39 @@ for taille in "80 24" "120 32" "200 50"; do
   echo "----- risques ${taille/ /×} : OK"
 done
 
+# --- Scénario : premiers pas (AUDIT A-1, A-6) ----------------------------------------
+# Avant le scan, chaque onglet invite à scanner (plus de « à venir ») ; dans la
+# confirmation, le bouton choisi est en vidéo inverse (code 7), « Annuler »
+# d'abord, puis l'action après Tab.
+inverse_sur() { # le bouton $1 est-il en vidéo inverse ?
+  # Les codes de style juste avant le texte (\e[…m) : l'un d'eux contient-il 7 ?
+  local ligne avant
+  ligne="$(tmux capture-pane -e -p -t "$SESSION" | grep -F "$1" | head -1)"
+  [ -n "$ligne" ] || return 1
+  avant="${ligne%%"$1"*}"
+  grep -oE $'(\e\\[[0-9;]*m)+$' <<< "$avant" | grep -qE '[[;]7[;m]'
+}
+for taille in "80 24" "120 32" "200 50"; do
+  preparer
+  # shellcheck disable=SC2086
+  lancer_jdd $taille
+  for o in "2:La carte de l" "3:Les plus gros fichiers" "4:Les caches reconnus" "5:Les projets et outils" "7:La recherche de doublons"; do
+    touches "${o%%:*}"; attendre "${o#*:}"
+    tmux capture-pane -p -t "$SESSION" | grep -qF "à venir" \
+      && { echo "!!! ÉCHEC ($taille) : « à venir » dans l'onglet ${o%%:*}"; ecran "état"; exit 1; }
+  done
+  ecran "premiers pas 1. onglet Doublons sans scan ${taille/ /×}"
+  touches 1; touches r; attendre "Scan terminé"
+  touches Home; touches Space; touches p; attendre "Exécuter"
+  touches Enter; attendre "[Annuler]"
+  inverse_sur "[Annuler]" || { echo "!!! ÉCHEC ($taille) : « Annuler » choisi mais pas en inverse"; ecran "état"; exit 1; }
+  inverse_sur "[Mettre" && { echo "!!! ÉCHEC ($taille) : l'action en inverse sans être choisie"; ecran "état"; exit 1; }
+  ecran "premiers pas 2. confirmation ${taille/ /×}"
+  touches Tab
+  inverse_sur "[Mettre" || { echo "!!! ÉCHEC ($taille) : après Tab, l'action n'est pas en inverse"; ecran "état"; exit 1; }
+  touches Escape; touches Escape
+  arreter_jdd
+  echo "----- premiers pas ${taille/ /×} : OK"
+done
+
 echo "----- tous les scénarios sont passés"
