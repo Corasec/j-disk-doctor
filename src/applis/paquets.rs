@@ -32,7 +32,12 @@ impl Bases {
 
 /// Lit tous les gestionnaires présents ; remplit `inventaire.paquets` et
 /// renvoie ce que savent les bases.
-pub fn lire(sources: &Sources, lanceurs: &[Lanceur], inventaire: &mut Inventaire) -> Bases {
+pub fn lire(
+    sources: &Sources,
+    lanceurs: &[Lanceur],
+    inventaire: &mut Inventaire,
+    installes: &mut super::restes::Installes,
+) -> Bases {
     let bases = Bases {
         proprietaires: Proprietaires::lire(sources),
     };
@@ -82,6 +87,11 @@ pub fn lire(sources: &Sources, lanceurs: &[Lanceur], inventaire: &mut Inventaire
     paquets.extend(nix);
     // Les dépendances ne sont pas listées : elles partent avec
     // `autoremove` (ou équivalent) quand plus rien n'en dépend.
+    // Leurs noms comptent pour les restes : un dossier au nom d'une
+    // dépendance installée n'est pas un reste.
+    for p in &paquets {
+        installes.ajouter(&p.id);
+    }
     inventaire.paquets = paquets.into_iter().filter(|p| p.demande).collect();
     bases
 }

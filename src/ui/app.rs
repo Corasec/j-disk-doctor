@@ -461,11 +461,14 @@ impl App {
                 Some("Dossier personnel inconnu ($HOME) : applications non lues.".into());
             return;
         };
-        self.applis.charger(crate::applis::Sources {
-            racine: self.racine_systeme.clone(),
-            env,
-            path,
-        });
+        self.applis.charger(
+            crate::applis::Sources {
+                racine: self.racine_systeme.clone(),
+                env,
+                path,
+            },
+            self.regles.clone(),
+        );
     }
 
     /// L'onglet Caches est-il à l'écran et utilisable ?
@@ -1400,20 +1403,23 @@ impl App {
         };
         let pieces = crate::applis::d_office(&appli);
         if pieces.is_empty() {
-            self.message = Some(
-                if self.applis.desinstalle(self.applis.sous_onglet, i) || appli.traces.is_empty() {
-                    if appli.traces.is_empty() {
-                        format!("« {nom} » : aucune trace à mettre au panier.")
-                    } else {
-                        format!("« {nom} » : ses traces se cochent une à une (→, puis Espace).")
-                    }
+            self.message = Some(if appli.origine == crate::applis::Origine::Reste {
+                format!(
+                    "« {nom} » : ses dossiers se cochent un à un, après vérification (→, puis Espace)."
+                )
+            } else if self.applis.desinstalle(self.applis.sous_onglet, i) || appli.traces.is_empty()
+            {
+                if appli.traces.is_empty() {
+                    format!("« {nom} » : aucune trace à mettre au panier.")
                 } else {
-                    format!(
-                        "« {nom} » se désinstalle par x. Ses traces se cochent une à une \
+                    format!("« {nom} » : ses traces se cochent une à une (→, puis Espace).")
+                }
+            } else {
+                format!(
+                    "« {nom} » se désinstalle par x. Ses traces se cochent une à une \
                          (→, puis Espace)."
-                    )
-                },
-            );
+                )
+            });
             return;
         }
         if pieces

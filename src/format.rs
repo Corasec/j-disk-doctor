@@ -89,6 +89,17 @@ pub fn age_court(date: i64, maintenant: i64) -> String {
     }
 }
 
+/// Ancienneté courte précédée de « il y a », sauf aujourd'hui et hier :
+/// `aujourd'hui`, `hier`, `il y a 3 j`, `il y a 2 ans`.
+pub fn il_y_a(date: i64, maintenant: i64) -> String {
+    match age_court(date, maintenant).as_str() {
+        "auj." => "aujourd'hui".to_string(),
+        "hier" => "hier".to_string(),
+        "—" => "—".to_string(),
+        age => format!("il y a {age}"),
+    }
+}
+
 /// Un nombre en 5 caractères au plus, pour une colonne : `950`, `9 999`,
 /// `12 k`, `184 k`, `2,1 M`.
 pub fn nombre_court(n: u64) -> String {
@@ -195,6 +206,16 @@ mod tests {
             "été 日本",
             "les accents restent"
         );
+    }
+
+    #[test]
+    fn il_y_a_dit_aujourd_hui_et_hier_sans_il_y_a() {
+        const JOUR: i64 = 24 * 60 * 60;
+        let maintenant = 1_000 * JOUR;
+        assert_eq!(il_y_a(maintenant - 60, maintenant), "aujourd'hui");
+        assert_eq!(il_y_a(maintenant - JOUR, maintenant), "hier");
+        assert_eq!(il_y_a(maintenant - 3 * JOUR, maintenant), "il y a 3 j");
+        assert_eq!(il_y_a(0, maintenant), "—");
     }
 
     #[test]

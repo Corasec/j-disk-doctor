@@ -8,7 +8,7 @@ mod commun;
 
 use std::time::{Duration, Instant};
 
-use commun::systeme_factice::{Systeme, construire, executable};
+use commun::systeme_factice::{Systeme, construire, ecrire, executable};
 use j_disk_doctor::commande;
 use j_disk_doctor::corbeille::Contexte;
 use j_disk_doctor::index::emplacement::Destination;
@@ -43,7 +43,13 @@ fn rendu_de_taille(app: &mut App, largeur: u16, hauteur: u16) -> String {
 
 /// L'application sur le faux système, onglet 9 ouvert et lu.
 fn banc() -> (App, Systeme) {
+    banc_avec(|_| {})
+}
+
+/// Comme [`banc`], le faux système complété par `completer` avant la lecture.
+fn banc_avec(completer: impl FnOnce(&Systeme)) -> (App, Systeme) {
     let systeme = construire();
+    completer(&systeme);
     let sources = systeme.sources();
     // Journal et corbeille dans le faux système, jamais ceux de l'utilisateur.
     let donnees = systeme.racine().join("donnees-jdd");
@@ -106,6 +112,7 @@ fn a_80_colonnes_le_nom_des_paquets_reste_lisible() {
     // Les sous-onglets tiennent ; la colonne Traces s'efface, le nom passe.
     let titres = texte.lines().find(|l| l.contains("[Paquets")).unwrap();
     assert!(titres.contains("À la main"), "{titres}");
+    assert!(titres.contains("Restes"), "{titres}");
     let entete = texte.lines().find(|l| l.contains("Taille")).unwrap();
     assert!(!entete.contains("Traces"), "{entete}");
     assert!(texte.contains("GIMP "), "{texte}");
@@ -127,7 +134,7 @@ fn t_montre_aussi_les_paquets_sans_lanceur() {
 }
 
 #[test]
-fn tab_parcourt_jeux_et_installations_a_la_main_puis_quitte_l_onglet() {
+fn tab_parcourt_jeux_installations_a_la_main_et_restes_puis_quitte_l_onglet() {
     // Préparer
     let (mut app, _s) = banc();
 
@@ -137,6 +144,9 @@ fn tab_parcourt_jeux_et_installations_a_la_main_puis_quitte_l_onglet() {
     // À la main.
     touche(&mut app, KeyCode::Tab);
     let manuelles = rendu(&mut app);
+    // Restes.
+    touche(&mut app, KeyCode::Tab);
+    let restes = rendu(&mut app);
     touche(&mut app, KeyCode::Tab);
 
     // Vérifier
@@ -151,6 +161,8 @@ fn tab_parcourt_jeux_et_installations_a_la_main_puis_quitte_l_onglet() {
         manuelles.contains("à la corbeille par le panier"),
         "{manuelles}"
     );
+    assert!(restes.contains("[Restes (0)]"), "{restes}");
+    assert!(restes.contains("Aucun reste"), "{restes}");
     assert_ne!(app.onglet_actif, Onglet::Applis);
 }
 
@@ -473,4 +485,41 @@ fn c_majuscule_copie_la_commande_de_desinstallation() {
 
     assert_eq!(app.a_copier, Some(vec!["sudo apt remove gimp".to_string()]));
     assert!(app.fenetre.is_none() && app.commande_a_lancer.is_none());
+}
+
+#[test]
+fn les_restes_se_cochent_dossier_par_dossier_jamais_d_office() {
+    // Préparer : un reste inventé, en configuration et en cache.
+    let (mut app, s) = banc_avec(|s| {
+        let h = s.home();
+        ecrire(
+            &h.join(".config/appli-z/reglages"),
+            &vec![1u8; 2 * 1024 * 1024],
+        );
+        ecrire(&h.join(".cache/appli-z/x"), &vec![1u8; 1024 * 1024]);
+    });
+    app.applis.sous_onglet = SousOngletApplis::Restes;
+    choisir(&mut app, "appli-z");
+    let texte = rendu(&mut app);
+
+    // Agir : Espace sur le reste, puis sur son premier dossier.
+    touche(&mut app, KeyCode::Char(' '));
+    let message = app.message.clone().unwrap();
+    let vide = app.panier.is_empty();
+    touche(&mut app, KeyCode::Right);
+    touche(&mut app, KeyCode::Down);
+    touche(&mut app, KeyCode::Char(' '));
+
+    // Vérifier
+    assert!(texte.contains("[Restes (1)]"), "{texte}");
+    assert!(texte.contains("Modifié"), "{texte}");
+    assert!(texte.contains("Supposé :"), "{texte}");
+    assert!(texte.contains("aujourd'hui"), "{texte}");
+    assert!(vide, "rien d'office");
+    assert!(message.contains("un à un"), "{message}");
+    let au_panier = panier(&app, &s);
+    assert_eq!(au_panier.len(), 1, "{au_panier:?}");
+    assert!(au_panier[0].contains("appli-z"), "{au_panier:?}");
+    let element = &app.panier.elements()[0];
+    assert_eq!(element.risque, Some(Risque::AVerifier));
 }

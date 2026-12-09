@@ -253,4 +253,30 @@ for taille in "80 24" "120 32" "200 50"; do
   echo "----- config ${taille/ /×} : OK"
 done
 
+# --- Scénario : restes d'applis désinstallées (E3-6, partie C) ---------------
+# Un dossier de configuration et un de cache au nom d'une appli inventée,
+# que rien n'installe : sous-onglet Restes de l'onglet 9, fiche, Espace sur
+# un dossier ; rien ne part sans qu'on le coche, rien n'est déplacé.
+for taille in "80 24" "120 32" "200 50"; do
+  preparer
+  mkdir -p "$T/config/appli-inventee-z" "$T/cache/appli-inventee-z"
+  head -c 2000000 /dev/urandom > "$T/config/appli-inventee-z/base.db"
+  head -c 1200000 /dev/urandom > "$T/cache/appli-inventee-z/vignettes"
+  # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
+  lancer_jdd $taille
+  touches 9;  attendre "Paquets ("
+  touches Tab; touches Tab; touches Tab
+  attendre "Restes (";            attendre "appli-inventee-z"
+  attendre "Supposé";                                     ecran "restes 1. sous-onglet ${taille/ /×}"
+  touches Space   # sur le reste lui-même : rien ne part d'office
+  tmux capture-pane -p -t "$SESSION" | head -1 | grep -qF "Panier vide" \
+    || { echo "!!! ÉCHEC : Espace sur le reste a rempli le panier"; ecran "état"; exit 1; }
+  touches Right; touches Down; touches Space
+  touches p;  attendre "appli-inventee-z";                ecran "restes 2. panier ${taille/ /×}"
+  touches Escape
+  arreter_jdd
+  [ -f "$T/config/appli-inventee-z/base.db" ] || { echo "!!! ÉCHEC : dossier déplacé"; exit 1; }
+  echo "----- restes ${taille/ /×} : OK"
+done
+
 echo "----- tous les scénarios sont passés"
