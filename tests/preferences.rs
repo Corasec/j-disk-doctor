@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use j_disk_doctor::preferences;
 use j_disk_doctor::ui::explorateur::Tri;
 use j_disk_doctor::ui::onglet_docker::SousOngletDocker;
+use j_disk_doctor::ui::theme::Theme;
 use j_disk_doctor::ui::{Action, App, Cible, Fenetre, Onglet, dessiner};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
@@ -102,10 +103,11 @@ fn un_reglage_change_est_retrouve_a_la_session_suivante() {
     let config = tempfile::tempdir().unwrap();
     let mut app = session(config.path());
 
-    // Agir : fenêtre Réglages, troisième ligne (tri de l'Explorateur).
+    // Agir : fenêtre Réglages, quatrième ligne (tri de l'Explorateur).
     touche(&mut app, KeyCode::Char(','));
-    touche(&mut app, KeyCode::Down);
-    touche(&mut app, KeyCode::Down);
+    for _ in 0..3 {
+        touche(&mut app, KeyCode::Down);
+    }
     touche(&mut app, KeyCode::Enter);
     let suivante = session(config.path());
 
@@ -136,8 +138,9 @@ fn le_fichier_ecrit_explique_ses_cles_et_porte_sa_version() {
     let config = tempfile::tempdir().unwrap();
     let mut app = session(config.path());
 
-    // Agir
+    // Agir : la deuxième ligne (défilement des noms coupés).
     touche(&mut app, KeyCode::Char(','));
+    touche(&mut app, KeyCode::Down);
     touche(&mut app, KeyCode::Enter);
     let texte = lire(config.path());
 
@@ -148,7 +151,7 @@ fn le_fichier_ecrit_explique_ses_cles_et_porte_sa_version() {
     );
     assert!(texte.contains("version = 1"), "{texte}");
     assert!(
-        texte.contains("[affichage]\ndefilement_horizontal = false"),
+        texte.contains("[affichage]\ndefilement_horizontal = false\ntheme = \"auto\""),
         "{texte}"
     );
     assert!(
@@ -383,8 +386,8 @@ fn un_clic_sur_un_reglage_le_change_et_echap_ferme() {
     touche(&mut app, KeyCode::Char(','));
     rendu(&mut app);
 
-    // Agir : la ligne des tags Docker (8e).
-    cliquer(&mut app, Cible::LigneReglage(7));
+    // Agir : la ligne des tags Docker (9e).
+    cliquer(&mut app, Cible::LigneReglage(8));
     let apres_clic = app.docker.garder;
     let texte = rendu(&mut app);
     touche(&mut app, KeyCode::Esc);
@@ -413,4 +416,69 @@ fn le_defilement_desactive_ne_decale_plus_et_le_dit() {
     assert_eq!(app.decalage, 0);
     let message = app.message.unwrap();
     assert!(message.contains("Réglages"), "{message}");
+}
+
+#[test]
+fn le_theme_se_choisit_dans_les_reglages_et_se_retrouve_a_la_session_suivante() {
+    // Préparer
+    let config = tempfile::tempdir().unwrap();
+    let mut app = session(config.path());
+
+    // Agir : première ligne, trois fois (automatique → sombre → clair →
+    // sans couleur), puis une session suivante.
+    touche(&mut app, KeyCode::Char(','));
+    touche(&mut app, KeyCode::Enter);
+    touche(&mut app, KeyCode::Enter);
+    let en_clair = (app.palette.theme, rendu(&mut app));
+    touche(&mut app, KeyCode::Enter);
+    let suivante = session(config.path());
+
+    // Vérifier
+    assert_eq!(en_clair.0, Theme::Clair);
+    assert!(en_clair.1.contains("‹ clair ›"), "{}", en_clair.1);
+    assert_eq!(app.palette.theme, Theme::SansCouleur);
+    assert!(lire(config.path()).contains("theme = \"sans_couleur\""));
+    assert_eq!(suivante.palette.theme, Theme::SansCouleur);
+}
+
+#[test]
+fn no_color_retire_les_couleurs_en_automatique_et_le_dit() {
+    // Préparer
+    let config = tempfile::tempdir().unwrap();
+    let mut app = session(config.path());
+
+    // Agir
+    app.no_color = true;
+    app.appliquer_theme();
+    touche(&mut app, KeyCode::Char(','));
+    let texte = rendu(&mut app);
+
+    // Vérifier
+    assert_eq!(app.palette.theme, Theme::SansCouleur);
+    assert!(texte.contains("NO_COLOR"), "{texte}");
+    assert!(!app.doit_interroger_le_terminal());
+}
+
+#[test]
+fn un_theme_inconnu_dans_le_fichier_reprend_l_automatique_avec_un_message() {
+    // Préparer
+    let config = tempfile::tempdir().unwrap();
+    ecrire(
+        config.path(),
+        "version = 1\n[affichage]\ntheme = \"violet\"\n",
+    );
+
+    // Agir
+    let app = session(config.path());
+
+    // Vérifier
+    assert_eq!(app.choix_theme, preferences::ChoixTheme::Automatique);
+    assert!(
+        app.message
+            .as_deref()
+            .unwrap_or("")
+            .contains("affichage.theme"),
+        "{:?}",
+        app.message
+    );
 }

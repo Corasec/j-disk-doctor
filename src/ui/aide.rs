@@ -304,6 +304,11 @@ const BON_A_SAVOIR: &[&str] = &[
      partition montée en noatime (« inconnu »). Une sauvegarde, un antivirus ou \
      l'indexation du bureau qui lit un fichier compte aussi comme une ouverture. \
      jdd lui-même lit vos fichiers sans changer cette date.",
+    "Couleurs : jdd choisit son thème d'après le fond du terminal (clair ou \
+     sombre) ; les Réglages (,) le fixent, ou le passent sans couleur. La variable \
+     NO_COLOR, si elle est posée, retire les couleurs en automatique. Sans \
+     couleur, les risques se lisent à leurs symboles : ● régénérable, ▲ à vérifier, \
+     ■ protégé.",
 ];
 
 /// Construit les lignes de l'aide.
@@ -397,7 +402,7 @@ mod tests {
 
     /// Le texte brut de toutes les lignes, pour chercher dedans.
     fn texte() -> String {
-        lignes(Palette::Couleurs256, 500)
+        lignes(Palette::COULEURS_256, 500)
             .iter()
             .map(|l| l.to_string())
             .collect::<Vec<_>>()
@@ -416,7 +421,7 @@ mod tests {
 
     #[test]
     fn une_description_trop_longue_continue_sous_son_debut() {
-        let lignes: Vec<String> = lignes(Palette::Couleurs256, 60)
+        let lignes: Vec<String> = lignes(Palette::COULEURS_256, 60)
             .iter()
             .map(|l| l.to_string())
             .collect();
@@ -443,6 +448,13 @@ mod tests {
         let texte = texte();
         assert!(texte.contains("noatime"), "{texte}");
         assert!(texte.contains("antivirus"), "{texte}");
+    }
+
+    #[test]
+    fn l_aide_explique_les_couleurs_et_no_color() {
+        let texte = texte();
+        assert!(texte.contains("NO_COLOR"), "{texte}");
+        assert!(texte.contains("sans couleur"), "{texte}");
     }
 
     #[test]

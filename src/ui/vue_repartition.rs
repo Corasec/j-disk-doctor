@@ -307,7 +307,7 @@ mod tests {
             dans: None,
         };
         for largeur in [26, 40, 60] {
-            let lignes = lignes_fiche(&r, largeur, 2, Palette::Couleurs256);
+            let lignes = lignes_fiche(&r, largeur, 2, Palette::COULEURS_256);
             for l in &lignes {
                 assert!(l.width() <= largeur, "{largeur} : {l:?}");
             }
@@ -315,9 +315,9 @@ mod tests {
             assert_eq!(lignes.len(), 4);
             assert!(lignes[3].to_string().starts_with("+ 1 autre :"));
         }
-        let etroite = lignes_fiche(&r, 26, 3, Palette::Couleurs256);
+        let etroite = lignes_fiche(&r, 26, 3, Palette::COULEURS_256);
         assert!(etroite[2].to_string().starts_with("Applis"));
-        let large = lignes_fiche(&r, 40, 3, Palette::Couleurs256);
+        let large = lignes_fiche(&r, 40, 3, Palette::COULEURS_256);
         assert!(large[2].to_string().starts_with("Données d'applis"));
     }
 }

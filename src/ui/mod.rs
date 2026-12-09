@@ -27,7 +27,7 @@ pub mod onglet_doublons;
 pub mod onglet_journal;
 pub mod reglages;
 mod tache_scan;
-mod theme;
+pub mod theme;
 pub mod treemap;
 mod vue;
 mod vue_applis;
@@ -74,6 +74,12 @@ pub fn lancer() -> anyhow::Result<()> {
     // `init` passe le terminal en plein écran et installe une protection qui
     // le remet en état si le programme plante.
     let mut terminal = ratatui::init();
+    // E9-1 : la couleur du fond, demandée en mode brut, avant de lire le
+    // clavier et la souris.
+    if app.doit_interroger_le_terminal() {
+        app.theme_terminal = theme::theme_du_terminal();
+        app.appliquer_theme();
+    }
     // Demande au terminal de nous envoyer les clics, la molette et les mouvements.
     execute!(stdout(), EnableMouseCapture)?;
     proteger_souris_en_cas_de_plantage();

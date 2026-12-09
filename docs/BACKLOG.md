@@ -167,7 +167,7 @@ Reconnaître les logiciels et jeux installés, et la bonne méthode pour les enl
 
 | ID | Tâche | Prio | Statut |
 |---|---|---|---|
-| E9-1 | Thème sombre / clair | P1 | ⬜ |
+| E9-1 | Thème sombre / clair | P1 | ✅ D-52 : automatique (fond du terminal, OSC 11), sombre, clair, sans couleur (`NO_COLOR`), réglage `affichage.theme` |
 | E9-2 | Scans planifiés et alerte « disque presque plein » | P2 | 🟡 D-18 |
 | E9-3 | Export des rapports (CSV / Markdown) | P2 | ⬜ |
 | E9-4 | Défilement horizontal quand le contenu dépasse la largeur (noms et chemins tronqués, fiche, tableaux) : Maj+molette, Maj+←/→, indicateur « ◂ ▸ » ; option à activer ou non, pour s'adapter aux petits écrans | P1 | ✅ `Maj+←/→`, Maj+molette, molette horizontale, `Maj+Début` ; toutes les lignes d'un bloc, colonnes de taille et de risque fixes ; repères `◂ ▸` cliquables en tête de la barre ; remise à zéro en changeant de vue ; chemins coupés au milieu (`~/.cache/…/fichier`) ; réglage pour l'activer ou non : fenêtre Réglages (E9-9) |

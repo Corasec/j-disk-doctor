@@ -6,7 +6,7 @@
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph};
 
@@ -213,13 +213,22 @@ fn dessiner_bloc(
         ),
     };
 
-    // Texte clair sur fond sombre, foncé sur fond vif (couleurs de risque).
+    // Texte clair sur fond sombre ; sur une couleur de risque, celui que le
+    // thème demande (E9-1).
     let texte = match (ctx.couleur, risque) {
-        (Coloration::Risque, Some(_)) => Color::Black,
-        _ => Color::White,
+        (Coloration::Risque, Some(_)) => palette.texte_sur_risque(),
+        _ => palette.texte_sur_fond(),
     };
     let mut style = Style::new().bg(fond).fg(texte);
-    if choisi {
+    if palette.sans_couleur() {
+        // Sans couleur, les blocs sont en vidéo inverse ; le bloc choisi,
+        // seul à ne pas l'être, se repère tout de suite.
+        style = if choisi {
+            Style::new().add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
+        } else {
+            Style::new().add_modifier(Modifier::REVERSED)
+        };
+    } else if choisi {
         style = style.add_modifier(Modifier::REVERSED | Modifier::BOLD);
     }
     let place = usize::from(largeur.saturating_sub(1));
