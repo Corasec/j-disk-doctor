@@ -661,6 +661,39 @@ fn l_onglet_journal_liste_les_actions() {
     assert!(texte.contains(&annee), "{texte}");
 }
 
+#[test]
+fn a_80_colonnes_le_journal_montre_la_date_courte_et_l_element_entier() {
+    // AUDIT A-8 : sur un petit écran, la date perd l'année en cours et
+    // l'élément gagne la place
+    let mut banc = banc_apres_execution();
+    touche(&mut banc.app, KeyCode::Esc);
+    touche(&mut banc.app, KeyCode::Char('8'));
+
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    terminal
+        .draw(|frame| dessiner(frame, &mut banc.app))
+        .unwrap();
+    let buffer = terminal.backend().buffer();
+    let texte: String = (0..buffer.area.height)
+        .map(|y| {
+            (0..buffer.area.width)
+                .map(|x| buffer[(x, y)].symbol())
+                .collect::<String>()
+                + "\n"
+        })
+        .collect();
+
+    let courte = chrono::Local::now().format("%d/%m ").to_string();
+    let annee = chrono::Local::now().format("/%Y ").to_string();
+    let ligne = texte
+        .lines()
+        .find(|l| l.contains("Videos"))
+        .unwrap_or_else(|| panic!("{texte}"));
+    assert!(ligne.contains(&courte), "{ligne}");
+    assert!(!ligne.contains(&annee), "{ligne}");
+    assert!(ligne.contains("fait"), "{ligne}");
+}
+
 /// Exécution faite, compte rendu fermé, onglet Journal, vue corbeille ouverte.
 fn banc_en_corbeille() -> Banc {
     let mut banc = banc_apres_execution();
