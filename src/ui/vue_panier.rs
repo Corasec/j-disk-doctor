@@ -235,7 +235,9 @@ pub(super) fn bouton(
     choisi: bool,
 ) -> (Span<'static>, Option<Cible>) {
     let cible = Cible::Action(action);
-    let style = if choisi || app.survol == Some(cible) {
+    let style = if choisi {
+        app.palette.bouton_choisi()
+    } else if app.survol == Some(cible) {
         app.palette.survol()
     } else {
         app.palette.touche()

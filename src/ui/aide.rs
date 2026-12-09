@@ -285,7 +285,6 @@ const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
             ),
         ],
     ),
-    ("Affichage (à venir)", &[("/", "filtrer")]),
 ];
 
 /// Les règles de sécurité rappelées dans l'aide.
