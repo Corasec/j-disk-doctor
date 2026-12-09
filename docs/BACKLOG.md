@@ -51,12 +51,12 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 | ID | Tâche | Prio | Statut |
 |---|---|---|---|
 | E2-1 | Tableau triable des dossiers avec navigation (fil d'Ariane) | P0 | ✅ clavier, double-clic, clic droit, tri par en-tête, mode `d` |
-| E2-2 | Treemap interactive | P0 | 🔄 onglet 2 fait : disposition « squarified » corrigée pour les cases du terminal, même dossier et même sélection que l'Explorateur, clic pour entrer, clic droit pour remonter, couleur par risque ou par ancienneté, petits éléments regroupés, % en mode détaillé ; bande en bas de l'Explorateur (`t`, masquée sur petit écran) ; restent un niveau de sous-dossiers en mode détaillé et la couleur par type de contenu (demande des totaux par type dans l'index) |
+| E2-2 | Treemap interactive | P0 | 🔄 onglet 2 fait : disposition « squarified » corrigée pour les cases du terminal, même dossier et même sélection que l'Explorateur, clic pour entrer, clic droit pour remonter, couleur par risque ou par ancienneté, petits éléments regroupés, % en mode détaillé ; bande en bas de l'Explorateur (`t`, masquée sur petit écran) ; restent un niveau de sous-dossiers en mode détaillé et la couleur par type de contenu (les totaux par type sont dans l'index depuis D-50) |
 | E2-3 | Fiche d'un élément : taille, dates, nb fichiers, catégorie, risque, explication | P0 | ✅ risque, famille, c'est quoi, on perd, récupérer, méthode ; alerte si le dossier contient un protégé |
 | E2-4 | Top des plus gros fichiers avec filtres (type, âge, taille, emplacement) | P0 | ✅ onglet 3 : les 5 000 plus gros de l'index, filtres type/taille/âge cliquables, tri, panier ; filtre d'emplacement à faire |
 | E2-5 | Classification par type (vidéo, archive, ISO, APK, image disque, BDD…) | P0 | ✅ d'après l'extension (`types.rs`) |
 | E2-6 | Ouvrir dans le gestionnaire de fichiers | P1 | ✅ `O` : montre l'élément dans son dossier (sélectionné via D-Bus `FileManager1`, sinon dossier ouvert) ; `o` : ouvre avec l'application par défaut ; Explorateur, Treemap, Gros fichiers, Doublons |
-| E2-7 | Répartition de l'espace par catégorie (graphique) | P1 | ⬜ |
+| E2-7 | Répartition de l'espace par catégorie (graphique) | P1 | ✅ D-50 : totaux par type au scan (index v7), usages reconnus (caches, Dev, corbeille, données d'applis) puis types de fichiers ; fiche de l'Explorateur et fenêtre `g` |
 
 ## E3 · Caches d'applications
 

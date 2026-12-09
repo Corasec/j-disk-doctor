@@ -32,6 +32,7 @@ use super::ecriture::{self, entier};
 use super::emplacement::{self, Proprietaire};
 use super::lecture::trouver_dossier;
 use crate::scan::parcours::Rapport;
+use crate::types::{TaillesParType, TypeFichier};
 
 /// Ce que la greffe a changé.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -144,6 +145,25 @@ fn greffer_un(tx: &Transaction, rapport: &Rapport, date: i64) -> anyhow::Result<
         |r| Ok([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?]),
     )?;
 
+    // Ses anciens totaux par type (E2-7) ; un dossier de moins de 1 Mo n'en
+    // a pas : tout compte alors comme « autre » (l'erreur reste sous 1 Mo).
+    let mut types_avant = TaillesParType::default();
+    {
+        let mut stmt = tx.prepare("SELECT type, taille FROM types WHERE dossier_id = ?1")?;
+        let lignes = stmt.query_map(params![id], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))
+        })?;
+        for ligne in lignes {
+            let (code, taille) = ligne?;
+            if let Some(t) = TypeFichier::depuis_code(code) {
+                types_avant.ajouter(t, u64::try_from(taille).unwrap_or(0));
+            }
+        }
+    }
+    if types_avant.total() == 0 {
+        types_avant.ajouter(TypeFichier::Autre, u64::try_from(avant[3]).unwrap_or(0));
+    }
+
     // 1. Retirer l'ancien contenu. La liste des descendants est rangée dans
     //    une table temporaire (propre à cette connexion), puis on supprime ce
     //    qui en dépend.
@@ -167,6 +187,10 @@ fn greffer_un(tx: &Transaction, rapport: &Rapport, date: i64) -> anyhow::Result<
     )?;
     tx.execute(
         "DELETE FROM rescans WHERE dossier_id = ?1 OR dossier_id IN (SELECT id FROM a_retirer)",
+        params![id],
+    )?;
+    tx.execute(
+        "DELETE FROM types WHERE dossier_id = ?1 OR dossier_id IN (SELECT id FROM a_retirer)",
         params![id],
     )?;
     tx.execute(
@@ -237,6 +261,7 @@ fn greffer_un(tx: &Transaction, rapport: &Rapport, date: i64) -> anyhow::Result<
             rapport.racine.plus_recent
         ],
     )?;
+    corriger_types_des_parents(tx, id, &types_avant, rapport.racine.types.as_deref())?;
     tx.execute(
         "INSERT INTO rescans (dossier_id, date) VALUES (?1, ?2)",
         params![id, date],
@@ -247,4 +272,52 @@ fn greffer_un(tx: &Transaction, rapport: &Rapport, date: i64) -> anyhow::Result<
         avant: u64::try_from(avant[3]).unwrap_or(0),
         apres: t.taille_disque,
     }))
+}
+
+/// E2-7 : les totaux par type des parents de `id`, corrigés par différence.
+/// Un parent sans totaux (moins de 1 Mo) en reçoit pour les types qui
+/// grossissent ; un total ne descend jamais sous zéro.
+fn corriger_types_des_parents(
+    tx: &Transaction,
+    id: i64,
+    avant: &TaillesParType,
+    apres: Option<&TaillesParType>,
+) -> anyhow::Result<()> {
+    let apres = apres.copied().unwrap_or_default();
+    tx.execute_batch(
+        "CREATE TEMP TABLE IF NOT EXISTS parents_greffe (id INTEGER PRIMARY KEY);
+         DELETE FROM parents_greffe;",
+    )?;
+    tx.execute(
+        "INSERT INTO parents_greffe
+         WITH RECURSIVE parents(id) AS (
+             SELECT parent_id FROM dossiers WHERE id = ?1 AND parent_id IS NOT NULL
+             UNION ALL
+             SELECT d.parent_id FROM dossiers d JOIN parents ON d.id = parents.id
+             WHERE d.parent_id IS NOT NULL
+         )
+         SELECT id FROM parents",
+        params![id],
+    )?;
+    for t in TypeFichier::TOUS {
+        let ecart = i128::from(apres.de(t)) - i128::from(avant.de(t));
+        let ecart = i64::try_from(ecart).unwrap_or(0);
+        if ecart > 0 {
+            // `WHERE true` : la syntaxe d'SQLite le demande avant `ON CONFLICT`.
+            tx.execute(
+                "INSERT INTO types (dossier_id, type, taille)
+                 SELECT id, ?1, ?2 FROM parents_greffe WHERE true
+                 ON CONFLICT (dossier_id, type) DO UPDATE SET taille = taille + excluded.taille",
+                params![t.code(), ecart],
+            )?;
+        } else if ecart < 0 {
+            tx.execute(
+                "UPDATE types SET taille = max(0, taille + ?2)
+                 WHERE type = ?1 AND dossier_id IN (SELECT id FROM parents_greffe)",
+                params![t.code(), ecart],
+            )?;
+        }
+    }
+    tx.execute("DELETE FROM types WHERE taille = 0", [])?;
+    Ok(())
 }

@@ -233,7 +233,8 @@ done
 # --- Scénario : caches d'applis à toute profondeur, fiche détaillée (E3-6) -----
 # Une appli Electron inventée, installée en flatpak (~/.var/app) : ses caches,
 # dont un dans la partition d'un compte, apparaissent dans l'onglet Caches ;
-# la fiche de ~/.var montre la part des caches et des données d'applis.
+# la répartition de ~/.var (fiche, puis g) montre la part des caches et des
+# données d'applis.
 for taille in "80 24" "120 32" "200 50"; do
   preparer
   A="$H/.var/app/org.exemple.AppliA/config/appli-a"
@@ -245,8 +246,10 @@ for taille in "80 24" "120 32" "200 50"; do
   # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
   lancer_jdd $taille
   touches r;  attendre "Scan terminé"
-  attendre ".var";                attendre "Contenu reconnu"
-  attendre "de caches";           attendre "de données"; ecran "config 1. fiche de .var ${taille/ /×}"
+  attendre ".var";                attendre "Répartition"
+  touches g;  attendre "Répartition de l'espace"
+  attendre "Caches";              attendre "Données d'applis"; ecran "config 1. répartition de .var ${taille/ /×}"
+  touches Escape
   touches 4;  attendre "Electron"
   attendre "2 dossiers";                                      ecran "config 2. onglet Caches ${taille/ /×}"
   arreter_jdd
@@ -389,6 +392,38 @@ for taille in "80 24" "120 32" "200 50"; do
   touches Escape
   arreter_jdd
   echo "----- atime ${taille/ /×} : OK"
+done
+
+# --- Scénario : répartition de l'espace par catégorie (E2-7) ------------------
+# La fiche du dossier personnel factice montre ses plus grosses parts ; g ouvre
+# la répartition complète (usages reconnus puis types de fichiers), qui défile
+# au clavier et à la molette ; Échap la ferme ; g marche aussi dans la Treemap.
+for taille in "80 24" "120 32" "200 50"; do
+  preparer
+  # Un cache reconnu par sa règle (~/.npm/_cacache), où que soit XDG_CACHE_HOME.
+  mkdir -p "$H/.npm/_cacache/content-v2"
+  head -c 1572864 /dev/zero > "$H/.npm/_cacache/content-v2/paquet.tgz"
+  # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
+  lancer_jdd $taille
+  hauteur=${taille#* }
+  touches r;  attendre "Scan terminé"
+  touches BSpace;  attendre "Répartition"
+  ecran "répartition 1. fiche ${taille/ /×}"
+  touches g;  attendre "Répartition de l'espace"
+  attendre "Archives";  attendre "Caches";  attendre "Images disque";  attendre "%"
+  ecran "répartition 2. fenêtre ${taille/ /×}"
+  touches End;  sleep 0.3
+  tmux send-keys -t "$SESSION" -l "$(printf '\e[<64;10;%sM' $((hauteur / 2)))"; sleep 0.4
+  attendre "Répartition de l'espace"
+  touches Escape
+  if tmux capture-pane -p -t "$SESSION" | grep -qF "Répartition de l'espace"; then
+    echo "!!! ÉCHEC : la fenêtre ne se ferme pas (${taille/ /×})"; ecran "état"; exit 1
+  fi
+  touches 2;  touches g;  attendre "Répartition de l'espace"
+  ecran "répartition 3. depuis la Treemap ${taille/ /×}"
+  touches Escape
+  arreter_jdd
+  echo "----- répartition ${taille/ /×} : OK"
 done
 
 echo "----- tous les scénarios sont passés"

@@ -20,7 +20,7 @@ pub use lecture::{Index, Resume, SignatureDossier};
 
 /// Version du schéma. À augmenter à chaque changement de structure : un index
 /// d'une autre version est refusé, il suffit alors de relancer un scan.
-pub const VERSION_SCHEMA: i64 = 6;
+pub const VERSION_SCHEMA: i64 = 7;
 
 /// Structure de la base. Les tailles sont en octets, les dates en secondes
 /// depuis le 1er janvier 1970.
@@ -94,6 +94,17 @@ CREATE TABLE rescans (
     dossier_id INTEGER NOT NULL REFERENCES dossiers(id),
     date       INTEGER NOT NULL
 );
+
+-- L'espace de chaque type de fichier dans un dossier, sous-dossiers compris
+-- (version 7, E2-7 : la répartition) ; seulement pour les dossiers d'au
+-- moins 1 Mo et les racines, et les types présents. `type` : le numéro de
+-- `TypeFichier::code`.
+CREATE TABLE types (
+    dossier_id INTEGER NOT NULL REFERENCES dossiers(id),
+    type       INTEGER NOT NULL,
+    taille     INTEGER NOT NULL,
+    PRIMARY KEY (dossier_id, type)
+) WITHOUT ROWID;
 
 CREATE TABLE montages_ignores (
     point     BLOB NOT NULL,

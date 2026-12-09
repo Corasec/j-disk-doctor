@@ -465,7 +465,9 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
                 ("Échap", "revenir au compte rendu"),
             ],
             Fenetre::Liberation(_) => &[("Entrée", "fermer")],
-            Fenetre::Perdus { .. } => &[("↑↓ Page↑↓", "défiler"), ("Échap", "fermer")],
+            Fenetre::Perdus { .. } | Fenetre::Repartition { .. } => {
+                &[("↑↓ Page↑↓", "défiler"), ("Échap", "fermer")]
+            }
             Fenetre::Reglages { .. } => &[
                 ("↑↓", "choisir"),
                 ("Entrée", "valeur suivante"),
@@ -540,6 +542,7 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
             ("s", "tri".to_string(), Action::TriSuivant),
             ("d", mode.to_string(), Action::Details),
             ("R", "rescanner".to_string(), Action::Rescanner),
+            ("g", "répartition".to_string(), Action::Repartition),
         ]);
     }
     if app.treemap_actif() {
@@ -555,6 +558,7 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
             ("c", "couleur".to_string(), Action::CouleurTreemap),
             ("d", mode.to_string(), Action::Details),
             ("R", "rescanner".to_string(), Action::Rescanner),
+            ("g", "répartition".to_string(), Action::Repartition),
         ]);
     }
     if app.doublons_actif() && app.doublons.resultats() && !app.doublons.cherche() {

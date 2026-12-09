@@ -139,6 +139,23 @@ pub fn dessiner_fenetre(frame: &mut Frame, ecran: Rect, app: &App, zones: &mut Z
                 super::reglages::dessiner(frame, interieur, app, *selection, zones);
             }
         }
+        Some(Fenetre::Repartition {
+            chemin,
+            repartition,
+        }) => {
+            if let Some(interieur) =
+                cadre(frame, centrer(ecran, 96, 80), " Répartition de l'espace ")
+            {
+                super::vue_repartition::dessiner_fenetre(
+                    frame,
+                    interieur,
+                    app,
+                    chemin,
+                    repartition,
+                    zones,
+                );
+            }
+        }
         Some(Fenetre::Perdus { paire, part_a }) => {
             if let Some(r) = app.doublons.presque.get(*paire)
                 && let Some(interieur) = cadre(

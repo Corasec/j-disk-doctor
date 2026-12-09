@@ -78,7 +78,16 @@ pub struct Dossier {
     /// Les fichiers repères situés directement dans ce dossier
     /// (`package.json`, `Cargo.toml`…, voir `dev::reperes`).
     pub reperes: crate::dev::reperes::Reperes,
+    /// L'espace de chaque type de fichier, sous-dossiers compris (E2-7).
+    /// Gardé seulement pour les dossiers d'au moins `SEUIL_TYPES` et la
+    /// racine : une `Box` vide (`None`) ne coûte que 8 octets aux autres.
+    pub types: Option<Box<crate::types::TaillesParType>>,
 }
+
+/// En dessous de cette taille, un dossier ne garde pas ses totaux par type
+/// (ils comptent quand même dans ceux de ses parents) : leur répartition
+/// n'intéresse personne, et il y en a des centaines de milliers.
+pub const SEUIL_TYPES: u64 = 1024 * 1024;
 
 impl Dossier {
     /// Parcourt l'arbre en profondeur et appelle `visiteur` sur chaque dossier,
