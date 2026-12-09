@@ -446,6 +446,7 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
             Fenetre::Panier => &[
                 ("↑↓", "choisir"),
                 ("Espace", "retirer"),
+                ("s", "simuler"),
                 ("Entrée", "exécuter"),
                 ("Échap", "fermer"),
             ],
@@ -454,6 +455,7 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
                 ("Entrée", "valider"),
                 ("Échap", "revenir au panier"),
             ],
+            Fenetre::Simulation(_) => &[("Entrée", "exécuter…"), ("Échap", "revenir au panier")],
             Fenetre::CompteRendu(_) => {
                 &[("l", "libérer l'espace maintenant"), ("Entrée", "fermer")]
             }

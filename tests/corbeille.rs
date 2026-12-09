@@ -629,3 +629,155 @@ fn une_version_presque_identique_reste_si_l_autre_a_change_depuis() {
     assert!(matches!(blocage, Blocage::Doublon(_)), "{blocage:?}");
     assert!(banc.chemin("site_old/notes.txt").exists());
 }
+
+// --- Mode simulation (E4-8) ---------------------------------------------------------
+
+/// Tous les fichiers sous `dossier`, pour vérifier que rien n'a bougé.
+fn arborescence(dossier: &Path) -> Vec<PathBuf> {
+    let mut chemins: Vec<PathBuf> = walk(dossier);
+    chemins.sort();
+    chemins
+}
+
+fn walk(dossier: &Path) -> Vec<PathBuf> {
+    let Ok(entrees) = fs::read_dir(dossier) else {
+        return Vec::new();
+    };
+    entrees
+        .flatten()
+        .flat_map(|e| {
+            let chemin = e.path();
+            let mut sous = walk(&chemin);
+            sous.insert(0, chemin);
+            sous
+        })
+        .collect()
+}
+
+#[test]
+fn simuler_ne_touche_a_rien_et_annonce_la_corbeille_a_creer() {
+    // Préparer : un dossier, et pas encore de corbeille personnelle
+    let banc = Banc::nouveau();
+    ecrire(&banc.chemin("projet/cache/donnees"), "x");
+    let avant = arborescence(banc.arbre.path());
+
+    // Agir
+    let prevue = corbeille::simuler(&element(&banc.chemin("projet/cache")), &banc.ctx).unwrap();
+
+    // Vérifier : la corbeille personnelle, qui serait créée ; rien n'a bougé
+    assert_eq!(prevue.dossier, banc.ctx.personnelle);
+    assert!(prevue.a_creer);
+    assert!(!banc.ctx.personnelle.exists(), "aucune corbeille créée");
+    assert_eq!(arborescence(banc.arbre.path()), avant);
+}
+
+#[test]
+fn une_corbeille_existante_est_annoncee_sans_creation() {
+    let banc = Banc::nouveau();
+    ecrire(&banc.chemin("a"), "a");
+    ecrire(&banc.chemin("b"), "b");
+    corbeille::mettre(&element(&banc.chemin("a")), &banc.ctx).unwrap();
+
+    let prevue = corbeille::simuler(&element(&banc.chemin("b")), &banc.ctx).unwrap();
+
+    assert!(!prevue.a_creer);
+    assert!(banc.chemin("b").exists());
+}
+
+#[test]
+fn simuler_et_mettre_trouvent_les_memes_blocages() {
+    // Préparer : un élément disparu, un remplacé, un utilisé, un dont le
+    // programme « à fermer avant » tourne.
+    let banc = Banc::nouveau();
+    ecrire(&banc.chemin("disparu"), "x");
+    let disparu = element(&banc.chemin("disparu"));
+    fs::remove_file(banc.chemin("disparu")).unwrap();
+
+    ecrire(&banc.chemin("remplace"), "ancien");
+    let remplace = element(&banc.chemin("remplace"));
+    let _ancien = File::open(banc.chemin("remplace")).unwrap();
+    fs::remove_file(banc.chemin("remplace")).unwrap();
+    ecrire(&banc.chemin("remplace"), "nouveau");
+
+    ecrire(&banc.chemin("utilise/x"), "x");
+    let _programme = Programme::lancer_dans(&banc.chemin("utilise"));
+    let utilise = element(&banc.chemin("utilise"));
+
+    ecrire(&banc.chemin("profil/x"), "x");
+    let mut profil = element(&banc.chemin("profil"));
+    profil.fermer_avant = vec!["sleep".into()];
+
+    for note in [disparu, remplace, utilise, profil] {
+        // Agir : simuler, puis vraiment essayer
+        let simule = corbeille::simuler(&note, &banc.ctx);
+        let reel = corbeille::mettre(&note, &banc.ctx);
+
+        // Vérifier : le même blocage, rien n'est parti
+        let Err(blocage) = reel else {
+            panic!("{} aurait dû rester : {reel:?}", note.chemin.display());
+        };
+        // La liste des programmes peut varier d'un instant à l'autre : on
+        // compare la sorte de blocage.
+        assert_eq!(
+            std::mem::discriminant(&simule.clone().unwrap_err()),
+            std::mem::discriminant(&blocage),
+            "{} : {simule:?} / {blocage:?}",
+            note.chemin.display()
+        );
+    }
+    assert_eq!(
+        fs::read_to_string(banc.chemin("remplace")).unwrap(),
+        "nouveau"
+    );
+    assert!(banc.chemin("utilise/x").exists() && banc.chemin("profil/x").exists());
+}
+
+#[test]
+fn la_simulation_d_un_lot_compte_ce_qui_partirait() {
+    use j_disk_doctor::corbeille::execution;
+    let banc = Banc::nouveau();
+    ecrire(&banc.chemin("vieux/a"), "aaaa");
+    ecrire(&banc.chemin("encore"), "x");
+    let encore = element(&banc.chemin("encore"));
+    fs::remove_file(banc.chemin("encore")).unwrap();
+
+    let simulation = execution::simuler(&[element(&banc.chemin("vieux")), encore], &banc.ctx);
+
+    assert_eq!(simulation.partiraient().count(), 1);
+    assert_eq!(simulation.nombre_bloques(), 1);
+    assert!(banc.chemin("vieux/a").exists());
+}
+
+#[test]
+fn sur_une_autre_partition_la_simulation_ne_cree_pas_la_corbeille() {
+    // Même cas que plus haut, sur /dev/shm, mais simulé.
+    let shm = Path::new("/dev/shm");
+    let banc = Banc::nouveau();
+    let Ok(meta_shm) = fs::metadata(shm) else {
+        return;
+    };
+    if meta_shm.dev() == fs::metadata(banc.arbre.path()).unwrap().dev() {
+        return;
+    }
+    let uid = rustix::process::geteuid().as_raw();
+    let corbeille_shm = shm.join(format!(".Trash-{uid}"));
+    let existait = corbeille_shm.exists();
+    let dossier = tempfile::Builder::new()
+        .prefix("jdd-essai-")
+        .tempdir_in(shm)
+        .unwrap();
+    let fichier = dossier.path().join("essai.bin");
+    ecrire(&fichier, "x");
+
+    let prevue = corbeille::simuler(&element(&fichier), &banc.ctx).unwrap();
+
+    assert!(fichier.exists());
+    assert_eq!(corbeille_shm.exists(), existait, "rien de créé");
+    assert_eq!(prevue.a_creer, !existait);
+    // `.Trash/<uid>` partagé (rare sur /dev/shm) ou `.Trash-<uid>`.
+    assert!(
+        prevue.dossier == corbeille_shm || prevue.dossier.starts_with(shm.join(".Trash")),
+        "{}",
+        prevue.dossier.display()
+    );
+}

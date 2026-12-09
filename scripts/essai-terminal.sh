@@ -184,4 +184,23 @@ for taille in "80 24" "120 32" "200 50"; do
   echo "----- recréer ${taille/ /×} : OK"
 done
 
+# --- Scénario : simulation du panier (E4-8) -------------------------------------
+# Espace sur la première ligne de l'Explorateur (archives, la plus grosse),
+# panier, s : la fenêtre de simulation ; rien n'a bougé, pas de corbeille.
+for taille in "80 24" "120 32" "200 50"; do
+  preparer
+  # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
+  lancer_jdd $taille
+  touches r;  attendre "Scan terminé"
+  touches Space; attendre "ajouté au panier"
+  touches p;  attendre "[Simuler]"
+  touches s;  attendre "rien n'a été touché"; ecran "simulation ${taille/ /×}"
+  attendre "1 partirait"
+  touches Escape; attendre "[Simuler]"
+  arreter_jdd
+  [ -f "$H/archives/2019/sauvegarde.tar" ] || { echo "!!! ÉCHEC : fichier déplacé"; exit 1; }
+  [ ! -e "$T/donnees/Trash" ] || { echo "!!! ÉCHEC : corbeille créée"; exit 1; }
+  echo "----- simulation ${taille/ /×} : OK"
+done
+
 echo "----- tous les scénarios sont passés"

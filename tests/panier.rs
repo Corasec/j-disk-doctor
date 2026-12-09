@@ -748,3 +748,70 @@ fn vider_la_corbeille_depuis_le_journal() {
             .contains("Espace rendu au disque")
     );
 }
+
+// --- Mode simulation (E4-8) -------------------------------------------------------
+
+#[test]
+fn s_simule_l_execution_sans_rien_toucher() {
+    // Préparer : deux éléments, le panier ouvert ; Musique a disparu
+    let mut banc = banc_avec_deux_elements();
+    touche(&mut banc.app, KeyCode::Char('p'));
+    fs::remove_dir_all(banc.chemin("Musique")).unwrap();
+
+    // Agir
+    touche(&mut banc.app, KeyCode::Char('s'));
+    let texte = rendu(&mut banc.app);
+
+    // Vérifier : ce qui partirait, ce qui resterait ; rien n'a bougé
+    assert!(
+        matches!(banc.app.fenetre, Some(Fenetre::Simulation(_))),
+        "{:?}",
+        banc.app.fenetre
+    );
+    assert!(
+        texte.contains("Simulation · rien n'a été touché"),
+        "{texte}"
+    );
+    assert!(texte.contains("1 partirait"), "{texte}");
+    assert!(texte.contains("1 resterait en place"), "{texte}");
+    assert!(texte.contains("il n'existe plus"), "{texte}");
+    assert!(texte.contains("(serait créée)"), "{texte}");
+    assert!(banc.chemin("Videos/film.mkv").exists());
+    assert!(!banc.corbeille("files").exists(), "aucune corbeille créée");
+    assert_eq!(banc.app.panier.len(), 2, "le panier ne change pas");
+    let journal = Journal::ouvrir(banc._donnees.path()).unwrap();
+    assert!(journal.dernieres(10).unwrap().is_empty(), "rien au journal");
+}
+
+#[test]
+fn depuis_la_simulation_entree_mene_a_la_confirmation_et_echap_au_panier() {
+    let mut banc = banc_avec_deux_elements();
+    touche(&mut banc.app, KeyCode::Char('p'));
+    touche(&mut banc.app, KeyCode::Char('s'));
+
+    touche(&mut banc.app, KeyCode::Esc);
+    assert_eq!(banc.app.fenetre, Some(Fenetre::Panier));
+
+    touche(&mut banc.app, KeyCode::Char('s'));
+    touche(&mut banc.app, KeyCode::Enter);
+    assert_eq!(
+        banc.app.fenetre,
+        Some(Fenetre::Confirmation {
+            confirmer_choisi: false
+        }),
+        "la confirmation habituelle, Annuler choisi"
+    );
+    assert!(banc.chemin("Videos/film.mkv").exists());
+}
+
+#[test]
+fn le_bouton_simuler_du_panier_ouvre_la_simulation() {
+    let mut banc = banc_avec_deux_elements();
+    touche(&mut banc.app, KeyCode::Char('p'));
+    let texte = rendu(&mut banc.app);
+
+    clic(&mut banc.app, Cible::Action(Action::Simuler));
+
+    assert!(texte.contains("[Simuler]"), "{texte}");
+    assert!(matches!(banc.app.fenetre, Some(Fenetre::Simulation(_))));
+}

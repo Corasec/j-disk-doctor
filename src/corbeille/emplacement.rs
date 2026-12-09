@@ -45,6 +45,88 @@ pub fn pour(chemin: &Path, peripherique: u64, personnelle: &Path) -> anyhow::Res
     ouvrir_de_partition(&racine)
 }
 
+/// La corbeille qui recevrait un élément (mode simulation, E4-8).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Prevue {
+    pub dossier: PathBuf,
+    /// Elle n'existe pas encore : l'exécution la créerait.
+    pub a_creer: bool,
+}
+
+/// La corbeille que choisirait [`pour`], **sans rien créer** : mêmes
+/// règles (même système de fichiers, `.Trash` partagé avec bit collant,
+/// sinon `.Trash-<uid>`), mêmes refus (lien, autre propriétaire) ; une
+/// corbeille absente doit pouvoir être créée (droit d'écriture).
+pub fn prevoir(chemin: &Path, peripherique: u64, personnelle: &Path) -> anyhow::Result<Prevue> {
+    if peripherique_de(personnelle)? == peripherique {
+        return prevoir_dans(personnelle, true);
+    }
+    let racine = racine_du_systeme(chemin, peripherique)?;
+    let uid = rustix::process::geteuid().as_raw().to_string();
+    let fd_racine = ouvrir_dossier(&racine)?;
+    if let Ok(infos) = rustix::fs::statat(&fd_racine, ".Trash", AtFlags::SYMLINK_NOFOLLOW)
+        && FileType::from_raw_mode(infos.st_mode) == FileType::Directory
+        && infos.st_mode & 0o1000 != 0
+        && let Ok(prevue) = prevoir_dans(&racine.join(".Trash").join(&uid), false)
+    {
+        return Ok(prevue);
+    }
+    prevoir_dans(&racine.join(format!(".Trash-{uid}")), false).with_context(|| {
+        format!(
+            "pas de corbeille possible sur la partition {} (droits insuffisants ?)",
+            racine.display()
+        )
+    })
+}
+
+/// `dossier` existe et nous appartient (vrai dossier), ou peut être créé.
+/// `parents` : ses dossiers parents peuvent manquer aussi (corbeille
+/// personnelle, `create_dir_all`).
+fn prevoir_dans(dossier: &Path, parents: bool) -> anyhow::Result<Prevue> {
+    let parent = dossier.parent().context("corbeille sans dossier parent")?;
+    let nom = dossier.file_name().context("corbeille sans nom")?;
+    match ouvrir_dossier(parent) {
+        Ok(fd_parent) => match rustix::fs::statat(&fd_parent, nom, AtFlags::SYMLINK_NOFOLLOW) {
+            Ok(_) => {
+                ouvrir_a_nous(&fd_parent, nom, dossier)?;
+                Ok(Prevue {
+                    dossier: dossier.to_path_buf(),
+                    a_creer: false,
+                })
+            }
+            Err(Errno::NOENT) => {
+                rustix::fs::accessat(
+                    &fd_parent,
+                    ".",
+                    rustix::fs::Access::WRITE_OK,
+                    AtFlags::EACCESS,
+                )
+                .with_context(|| format!("création de {} impossible", dossier.display()))?;
+                Ok(Prevue {
+                    dossier: dossier.to_path_buf(),
+                    a_creer: true,
+                })
+            }
+            Err(e) => Err(e).with_context(|| format!("lecture de {}", dossier.display())),
+        },
+        // Les parents manquent : on vérifie qu'ils pourraient être créés
+        // depuis le plus proche qui existe.
+        Err(_) if parents => {
+            let existant = parent
+                .ancestors()
+                .find(|p| p.is_dir())
+                .context("aucun dossier parent existant")?;
+            rustix::fs::access(existant, rustix::fs::Access::WRITE_OK)
+                .with_context(|| format!("création de {} impossible", dossier.display()))?;
+            Ok(Prevue {
+                dossier: dossier.to_path_buf(),
+                a_creer: true,
+            })
+        }
+        Err(e) => Err(e),
+    }
+}
+
 /// Le numéro de système de fichiers d'un chemin, ou de son plus proche parent
 /// existant (la corbeille n'existe peut-être pas encore).
 fn peripherique_de(chemin: &Path) -> anyhow::Result<u64> {

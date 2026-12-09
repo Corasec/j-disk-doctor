@@ -30,7 +30,7 @@ use crate::applis::proprietaires::Proprietaires;
 use crate::commande::{self, Demande};
 use crate::corbeille::Contexte;
 use crate::corbeille::contenu::{self, EntreeCorbeille};
-use crate::corbeille::execution::{self, CompteRendu, Liberation};
+use crate::corbeille::execution::{self, CompteRendu, Liberation, Simulation};
 use crate::corbeille::vidage::{self, Bilan};
 use crate::doublons::Preferences;
 use crate::format;
@@ -193,6 +193,8 @@ pub enum Fenetre {
     },
     /// Ce qu'a donné l'exécution, élément par élément.
     CompteRendu(CompteRendu),
+    /// Ce que donnerait l'exécution (E4-8) : rien n'a été touché.
+    Simulation(Simulation),
     /// « Supprimer définitivement de la corbeille ce qu'on vient d'y mettre ? »
     /// (D-12). On garde le compte rendu pour y revenir si on annule.
     ConfirmerLiberation {
@@ -1596,6 +1598,12 @@ impl App {
                 KeyCode::Enter | KeyCode::Esc => self.fenetre = Some(Fenetre::Panier),
                 _ => {}
             },
+            Some(Fenetre::Simulation(_)) => match code {
+                KeyCode::Enter => self.executer(),
+                KeyCode::Char('C') => self.copier_commande(),
+                KeyCode::Esc | KeyCode::Char('q' | 's') => self.fenetre = Some(Fenetre::Panier),
+                _ => {}
+            },
             Some(Fenetre::CompteRendu(_)) => match code {
                 KeyCode::Char('l') => self.demander_liberation(),
                 KeyCode::Char('C') => self.copier_commande(),
@@ -1760,6 +1768,7 @@ impl App {
             KeyCode::End => self.selection_panier = dernier,
             KeyCode::Char(' ') | KeyCode::Delete | KeyCode::Backspace => self.retirer_du_panier(),
             KeyCode::Enter => self.executer(),
+            KeyCode::Char('s') => self.simuler(),
             _ => {}
         }
     }
@@ -2353,6 +2362,30 @@ impl App {
     }
 
     /// Demander confirmation avant d'exécuter le panier.
+    /// `s` dans le panier (E4-8) : les vérifications de l'exécution, sans
+    /// rien déplacer, créer ni noter ; le résultat dans une fenêtre.
+    pub fn simuler(&mut self) {
+        if self.panier.is_empty() {
+            return;
+        }
+        let ctx = match self.contexte() {
+            Ok(ctx) => ctx,
+            Err(erreur) => {
+                self.message = Some(format!("Corbeille introuvable : {erreur:#}"));
+                return;
+            }
+        };
+        let simulation = execution::simuler(self.panier.elements(), &ctx);
+        let partiraient = simulation.partiraient().count();
+        let bloques = simulation.nombre_bloques();
+        self.message = Some(format!(
+            "Simulation : {partiraient} partirai{}, {bloques} resterai{} en place. Rien n'a été touché.",
+            if partiraient > 1 { "ent" } else { "t" },
+            if bloques > 1 { "ent" } else { "t" },
+        ));
+        self.fenetre = Some(Fenetre::Simulation(simulation));
+    }
+
     fn executer(&mut self) {
         if !self.panier.is_empty() {
             self.fenetre = Some(Fenetre::Confirmation {
@@ -2652,7 +2685,14 @@ impl App {
             Some(Fenetre::ConfirmerDocker { lot, .. }) => {
                 return Some(lot.iter().map(Demande::texte).collect());
             }
-            // Après une suppression : les commandes qui recréent (E5-12).
+            // Avant ou après une suppression : les commandes qui recréent (E5-12).
+            Some(Fenetre::Simulation(simulation)) => {
+                let recettes: Vec<String> = simulation
+                    .partiraient()
+                    .filter_map(|e| e.reinstaller.clone())
+                    .collect();
+                return (!recettes.is_empty()).then_some(recettes);
+            }
             Some(Fenetre::CompteRendu(compte_rendu)) => {
                 let recettes: Vec<String> = compte_rendu
                     .reussis()
@@ -3234,7 +3274,12 @@ impl App {
                             | Action::RetirerDuPanier
                             | Action::ViderPanier
                             | Action::Executer
+                            | Action::Simuler
                     )
+            ),
+            Some(Fenetre::Simulation(_)) => matches!(
+                cible,
+                Cible::Action(Action::Executer | Action::AnnulerConfirmation)
             ),
             Some(Fenetre::Confirmation { .. }) => matches!(
                 cible,
@@ -3506,6 +3551,7 @@ impl App {
                 self.selection_panier = 0;
             }
             Cible::Action(Action::Executer) => self.executer(),
+            Cible::Action(Action::Simuler) => self.simuler(),
             Cible::LignePanier(ligne) => {
                 self.selection_panier = ligne.min(self.panier.len().saturating_sub(1));
             }
