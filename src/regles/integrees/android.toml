@@ -97,18 +97,75 @@ fermer_avant = ["java"]
 id = "vscode-caches"
 nom = "Caches de VS Code"
 famille = "Éditeurs"
+# VS Code et ses variantes : « Code » (Microsoft), « Code - OSS » (Arch Linux et
+# autres versions libres), VSCodium, Cursor ; aussi en flatpak et en snap.
 chemins = [
     "$XDG_CONFIG_HOME/Code/CachedData",
     "$XDG_CONFIG_HOME/Code/CachedExtensionVSIXs",
+    "$XDG_CONFIG_HOME/Code/CachedProfilesData",
     "$XDG_CONFIG_HOME/Code/logs",
+    "$XDG_CONFIG_HOME/Code - OSS/CachedData",
+    "$XDG_CONFIG_HOME/Code - OSS/CachedExtensionVSIXs",
+    "$XDG_CONFIG_HOME/Code - OSS/CachedProfilesData",
+    "$XDG_CONFIG_HOME/Code - OSS/logs",
+    "$XDG_CONFIG_HOME/Code - Insiders/CachedData",
+    "$XDG_CONFIG_HOME/Code - Insiders/CachedExtensionVSIXs",
+    "$XDG_CONFIG_HOME/Code - Insiders/CachedProfilesData",
+    "$XDG_CONFIG_HOME/Code - Insiders/logs",
     "$XDG_CONFIG_HOME/VSCodium/CachedData",
+    "$XDG_CONFIG_HOME/VSCodium/CachedExtensionVSIXs",
+    "$XDG_CONFIG_HOME/VSCodium/CachedProfilesData",
     "$XDG_CONFIG_HOME/VSCodium/logs",
+    "$XDG_CONFIG_HOME/Cursor/CachedData",
+    "$XDG_CONFIG_HOME/Cursor/CachedExtensionVSIXs",
+    "$XDG_CONFIG_HOME/Cursor/CachedProfilesData",
+    "$XDG_CONFIG_HOME/Cursor/logs",
+    "~/.var/app/*/config/Code/CachedData",
+    "~/.var/app/*/config/Code/CachedExtensionVSIXs",
+    "~/.var/app/*/config/Code/CachedProfilesData",
+    "~/.var/app/*/config/Code/logs",
+    "~/.var/app/*/config/Code - OSS/CachedData",
+    "~/.var/app/*/config/Code - OSS/CachedExtensionVSIXs",
+    "~/.var/app/*/config/Code - OSS/CachedProfilesData",
+    "~/.var/app/*/config/Code - OSS/logs",
+    "~/.var/app/*/config/Code - Insiders/CachedData",
+    "~/.var/app/*/config/Code - Insiders/CachedExtensionVSIXs",
+    "~/.var/app/*/config/Code - Insiders/CachedProfilesData",
+    "~/.var/app/*/config/Code - Insiders/logs",
+    "~/.var/app/*/config/VSCodium/CachedData",
+    "~/.var/app/*/config/VSCodium/CachedExtensionVSIXs",
+    "~/.var/app/*/config/VSCodium/CachedProfilesData",
+    "~/.var/app/*/config/VSCodium/logs",
+    "~/.var/app/*/config/Cursor/CachedData",
+    "~/.var/app/*/config/Cursor/CachedExtensionVSIXs",
+    "~/.var/app/*/config/Cursor/CachedProfilesData",
+    "~/.var/app/*/config/Cursor/logs",
+    "~/snap/*/*/.config/Code/CachedData",
+    "~/snap/*/*/.config/Code/CachedExtensionVSIXs",
+    "~/snap/*/*/.config/Code/CachedProfilesData",
+    "~/snap/*/*/.config/Code/logs",
+    "~/snap/*/*/.config/Code - OSS/CachedData",
+    "~/snap/*/*/.config/Code - OSS/CachedExtensionVSIXs",
+    "~/snap/*/*/.config/Code - OSS/CachedProfilesData",
+    "~/snap/*/*/.config/Code - OSS/logs",
+    "~/snap/*/*/.config/Code - Insiders/CachedData",
+    "~/snap/*/*/.config/Code - Insiders/CachedExtensionVSIXs",
+    "~/snap/*/*/.config/Code - Insiders/CachedProfilesData",
+    "~/snap/*/*/.config/Code - Insiders/logs",
+    "~/snap/*/*/.config/VSCodium/CachedData",
+    "~/snap/*/*/.config/VSCodium/CachedExtensionVSIXs",
+    "~/snap/*/*/.config/VSCodium/CachedProfilesData",
+    "~/snap/*/*/.config/VSCodium/logs",
+    "~/snap/*/*/.config/Cursor/CachedData",
+    "~/snap/*/*/.config/Cursor/CachedExtensionVSIXs",
+    "~/snap/*/*/.config/Cursor/CachedProfilesData",
+    "~/snap/*/*/.config/Cursor/logs",
 ]
 risque = "regenerable"
 c_est_quoi = "Code compilé de l'éditeur, paquets d'extensions déjà installées et journaux."
 on_perd = "Rien. Le premier démarrage suivant est un peu plus lent."
 recuperer = "Rien à faire."
-fermer_avant = ["code", "codium"]
+fermer_avant = ["code", "code-oss", "codium", "cursor"]
 
 [[regle]]
 id = "jetbrains-caches"

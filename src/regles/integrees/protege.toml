@@ -44,7 +44,24 @@ on_perd = "L'accès aux fonds, définitivement."
 id = "profils-mozilla"
 nom = "Profils Firefox et Thunderbird"
 famille = "Données personnelles"
-chemins = ["~/.mozilla", "~/.thunderbird"]
+# Aussi : la nouvelle place XDG de Firefox (~/.config/mozilla), les versions
+# flatpak et snap, et les dérivés courants (LibreWolf, Waterfox, Floorp, Zen).
+chemins = [
+    "~/.mozilla",
+    "~/.thunderbird",
+    "$XDG_CONFIG_HOME/mozilla",
+    "~/.var/app/org.mozilla.firefox/.mozilla",
+    "~/.var/app/org.mozilla.firefox/config/mozilla",
+    "~/.var/app/org.mozilla.Thunderbird/.thunderbird",
+    "~/.var/app/org.mozilla.thunderbird/.thunderbird",
+    "~/snap/firefox/common/.mozilla",
+    "~/snap/thunderbird/common/.thunderbird",
+    "~/.librewolf",
+    "~/.var/app/io.gitlab.librewolf-community/.librewolf",
+    "~/.waterfox",
+    "~/.floorp",
+    "~/.zen",
+]
 risque = "protege"
 c_est_quoi = "Favoris, mots de passe, historique, courriels. Le cache de Firefox est ailleurs (~/.cache/mozilla)."
 on_perd = "Vos profils de navigation et vos courriels."

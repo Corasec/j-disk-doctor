@@ -135,6 +135,15 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
             .explorateur
             .ligne_selectionnee()
             .and_then(|l| etat_exclusion(&app.exclusions_resolues, &app.explorateur, l));
+        // E3-6 : ce que contient le dossier choisi (caches, données d'applis).
+        let repartition = app
+            .explorateur
+            .ligne_selectionnee()
+            .filter(|l| matches!(l, Ligne::Dossier(_) | Ligne::Partition { .. }))
+            .and_then(|l| {
+                let chemin = app.explorateur.chemin_de(l)?;
+                app.contenus.repartition(&chemin, l.taille())
+            });
         dessiner_fiche(
             frame,
             fiche,
@@ -142,7 +151,11 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
             &app.regles,
             &app.panier,
             app.palette,
-            Complements { exclusion, paquet },
+            Complements {
+                exclusion,
+                paquet,
+                repartition,
+            },
         );
     }
 }
@@ -676,6 +689,7 @@ fn dessiner_entete(
 struct Complements {
     exclusion: Option<EtatExclusion>,
     paquet: Option<String>,
+    repartition: Option<crate::caches::Repartition>,
 }
 
 fn dessiner_fiche(
@@ -687,7 +701,11 @@ fn dessiner_fiche(
     palette: Palette,
     complements: Complements,
 ) {
-    let Complements { exclusion, paquet } = complements;
+    let Complements {
+        exclusion,
+        paquet,
+        repartition,
+    } = complements;
     let cadre = Block::bordered()
         .title(" Fiche ")
         .padding(Padding::horizontal(1));
@@ -695,6 +713,10 @@ fn dessiner_fiche(
     let lignes = match ex.ligne_selectionnee() {
         Some(ligne) => {
             let mut lignes = lignes_fiche(ex, ligne, largeur, regles, palette);
+            if let Some(r) = repartition {
+                lignes.push(Line::default());
+                lignes.extend(lignes_repartition(r, palette));
+            }
             if let Some(exclusion) = exclusion {
                 lignes.push(Line::default());
                 lignes.push(Line::from(exclusion.phrase()));
@@ -722,6 +744,47 @@ fn dessiner_fiche(
         .block(cadre)
         .wrap(Wrap { trim: false });
     frame.render_widget(texte, zone);
+}
+
+/// Ce que contient un dossier (E3-6) : caches reconnus, données d'applis,
+/// et le reste.
+pub fn lignes_repartition(r: crate::caches::Repartition, palette: Palette) -> Vec<Line<'static>> {
+    let dossiers = |n: usize| format!("{} dossier{}", format::nombre(n as u64), format::pluriel(n));
+    let mut lignes = vec![Line::from(Span::styled(
+        "Contenu reconnu :",
+        Style::new().bold(),
+    ))];
+    if r.nombre_caches > 0 {
+        lignes.push(Line::from(vec![
+            Span::styled(
+                "● ",
+                Style::new().fg(palette.couleur_risque(Risque::Regenerable)),
+            ),
+            Span::raw(format!(
+                "{} de caches ({}, onglet 4 Caches)",
+                format::taille(r.caches),
+                dossiers(r.nombre_caches)
+            )),
+        ]));
+    }
+    if r.nombre_donnees > 0 {
+        lignes.push(Line::from(vec![
+            Span::styled(
+                "▲ ",
+                Style::new().fg(palette.couleur_risque(Risque::AVerifier)),
+            ),
+            Span::raw(format!(
+                "{} de données d'applis ({})",
+                format::taille(r.donnees),
+                dossiers(r.nombre_donnees)
+            )),
+        ]));
+    }
+    lignes.push(Line::from(format!(
+        "  {} pour le reste (réglages, fichiers…)",
+        format::taille(r.reste)
+    )));
+    lignes
 }
 
 /// Le contenu de la fiche de l'élément sélectionné.

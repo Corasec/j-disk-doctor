@@ -8,6 +8,7 @@ use std::time::Duration;
 use j_disk_doctor::caches;
 use j_disk_doctor::index::{Index, Scan, enregistrer};
 use j_disk_doctor::regles::{Environnement, Regles, analyser};
+use j_disk_doctor::risque::Risque;
 use j_disk_doctor::scan::parcours::{Options, SEUIL_GROS_FICHIER, scanner};
 use j_disk_doctor::scan::progression::Progression;
 use tempfile::TempDir;
@@ -133,4 +134,178 @@ fn le_total_ne_compte_pas_deux_fois_un_cache_dans_un_autre() {
     let somme: u64 = trouves.iter().map(caches::Cache::taille).sum();
     let pip = trouves.iter().find(|c| c.regle.id == "pip-test").unwrap();
     assert_eq!(total, somme - pip.taille(), "pip est déjà dans ~/.cache");
+}
+
+// --- Caches rangés dans ~/.config, à toute profondeur (E3-6) ---------------------
+
+/// Un faux dossier personnel avec des applis inventées : installées
+/// normalement, en flatpak et en snap. Règles intégrées, `~` = ce dossier.
+fn preparer_config() -> (TempDir, TempDir, Index, Regles) {
+    let home = TempDir::new().unwrap();
+    let h = home.path();
+    for chemin in [
+        // Appli Electron : caches au premier niveau, dans une partition de
+        // compte (3 niveaux), journaux, rapports de plantage.
+        ".config/appli-a/GPUCache/data_0",
+        ".config/appli-a/Cache/Cache_Data/f_0001",
+        ".config/appli-a/Partitions/compte-1/Cache/Cache_Data/f_0002",
+        ".config/appli-a/Partitions/compte-1/Service Worker/CacheStorage/x/y",
+        ".config/appli-a/Crashpad/completed/r.dmp",
+        ".config/appli-a/IndexedDB/base.leveldb/000001.log",
+        ".config/appli-a/settings.json",
+        // Même appli en flatpak, et en snap.
+        ".var/app/org.exemple.AppliB/config/appli-b/Code Cache/js/index",
+        "snap/appli-c/42/.config/appli-c/GPUCache/data_0",
+        // Éditeur : VS Code version libre (nom d'Arch Linux).
+        ".config/Code - OSS/CachedData/abc/x",
+        ".config/Code - OSS/User/settings.json",
+        // Journaux d'une appli Electron connue, et d'une appli quelconque.
+        ".config/Signal/logs/app.log",
+        ".config/outil-z/logs/important.log",
+        // Un dossier « Cache » trop profond pour le nom générique.
+        ".config/outil-z/donnees/a/b/Cache/precieux",
+    ] {
+        fichier(&h.join(chemin), 20 * KO);
+    }
+    let rapport = scanner(h, &Options::default(), &Progression::default()).unwrap();
+    let donnees = TempDir::new().unwrap();
+    let chemin_index = donnees.path().join("index.sqlite");
+    let scan = Scan {
+        rapports: std::slice::from_ref(&rapport),
+        selection: None,
+        duree: Duration::from_millis(1),
+        privilegie: false,
+        seuil_gros_fichier: SEUIL_GROS_FICHIER,
+    };
+    enregistrer(&chemin_index, &scan, None).unwrap();
+    let env = Environnement::depuis(h, |_| None);
+    let index = Index::ouvrir(&chemin_index).unwrap();
+    (home, donnees, index, Regles::integrees(&env))
+}
+
+#[test]
+fn les_caches_d_applis_sont_trouves_a_toute_profondeur_et_hors_de_config() {
+    // Préparer
+    let (home, _donnees, index, regles) = preparer_config();
+
+    // Agir
+    let caches = caches::detecter(&index, &regles).unwrap();
+
+    // Vérifier : chaque cache attendu est trouvé, par la bonne règle
+    let trouves: Vec<(String, String)> = caches
+        .iter()
+        .flat_map(|c| {
+            c.emplacements.iter().map(|e| {
+                (
+                    e.chemin
+                        .strip_prefix(home.path())
+                        .unwrap()
+                        .to_string_lossy()
+                        .into_owned(),
+                    c.regle.id.clone(),
+                )
+            })
+        })
+        .collect();
+    let attendus = [
+        (".config/appli-a/GPUCache", "electron-caches"),
+        (".config/appli-a/Cache", "electron-caches"),
+        (
+            ".config/appli-a/Partitions/compte-1/Cache",
+            "electron-caches",
+        ),
+        (
+            ".config/appli-a/Partitions/compte-1/Service Worker/CacheStorage",
+            "electron-caches",
+        ),
+        (".config/appli-a/Crashpad", "electron-plantages"),
+        (
+            ".var/app/org.exemple.AppliB/config/appli-b/Code Cache",
+            "electron-caches",
+        ),
+        (
+            "snap/appli-c/42/.config/appli-c/GPUCache",
+            "electron-caches",
+        ),
+        (".config/Code - OSS/CachedData", "vscode-caches"),
+        (".config/Signal/logs", "electron-journaux"),
+    ];
+    for (chemin, regle) in attendus {
+        assert!(
+            trouves.iter().any(|(c, r)| c == chemin && r == regle),
+            "{chemin} ({regle}) absent de {trouves:#?}"
+        );
+    }
+}
+
+#[test]
+fn les_donnees_les_reglages_et_les_noms_ambigus_ne_sont_pas_des_caches() {
+    let (home, _donnees, index, regles) = preparer_config();
+
+    let caches = caches::detecter(&index, &regles).unwrap();
+
+    let h = home.path();
+    for chemin in [
+        ".config/appli-a/IndexedDB",
+        ".config/appli-a/settings.json",
+        ".config/Code - OSS/User",
+        ".config/outil-z/logs",
+        ".config/outil-z/donnees/a/b/Cache",
+    ] {
+        assert!(
+            !caches
+                .iter()
+                .flat_map(|c| &c.emplacements)
+                .any(|e| e.chemin == h.join(chemin)),
+            "{chemin} pris pour un cache"
+        );
+        let regle = regles
+            .pour(&h.join(chemin))
+            .expect("une règle couvre ~/.config");
+        assert_eq!(regle.regle.risque, Risque::AVerifier, "{chemin}");
+    }
+}
+
+#[test]
+fn la_repartition_d_un_dossier_separe_caches_donnees_et_reste() {
+    // Préparer
+    let (home, _donnees, index, regles) = preparer_config();
+    let caches = caches::detecter(&index, &regles).unwrap();
+    let donnees =
+        caches::trouver(&index, &regles, |r| r.id == caches::REGLE_DONNEES_APPLIS).unwrap();
+    let contenus = caches::Contenus::depuis(&caches, &donnees);
+    let appli = home.path().join(".config/appli-a");
+    let taille = taille_dans_l_index(&index, &appli);
+
+    // Agir
+    let r = contenus.repartition(&appli, taille).expect("répartition");
+
+    // Vérifier : GPUCache, Cache, Partitions/…/Cache, CacheStorage, Crashpad
+    assert_eq!(r.nombre_caches, 5);
+    assert_eq!(r.nombre_donnees, 1, "IndexedDB");
+    assert!(r.caches > 0 && r.donnees > 0 && r.reste > 0);
+    assert_eq!(r.caches + r.donnees + r.reste, taille);
+    // Un cache lui-même n'a pas de répartition : sa règle l'explique.
+    assert_eq!(contenus.repartition(&appli.join("GPUCache"), 1), None);
+    // Un dossier sans rien de reconnu non plus.
+    assert_eq!(
+        contenus.repartition(&home.path().join("snap/appli-c/42/.config/zzz"), 1),
+        None
+    );
+}
+
+/// La taille sur disque d'un dossier de l'index, trouvée en descendant
+/// depuis la racine du scan.
+fn taille_dans_l_index(index: &Index, chemin: &Path) -> u64 {
+    let racine = &index.racines().unwrap()[0];
+    let mut dossier = racine.dossier.clone();
+    for nom in chemin.strip_prefix(&racine.chemin).unwrap() {
+        dossier = index
+            .sous_dossiers(dossier.id)
+            .unwrap()
+            .into_iter()
+            .find(|d| d.nom == nom)
+            .expect("dossier indexé");
+    }
+    dossier.totaux.taille_disque
 }

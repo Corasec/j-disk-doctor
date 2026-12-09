@@ -23,21 +23,191 @@ on_perd = "Rien, les aperçus sont recréés en parcourant les dossiers."
 id = "electron-caches"
 nom = "Caches d'applis Electron et Chromium"
 famille = "Bureau"
+# Noms propres à Chromium et Electron : reconnus à toute profondeur (`**`),
+# aussi pour les applis en flatpak (~/.var/app/<id>/config) et en snap
+# (~/snap/<appli>/<révision>/.config). Le nom générique « Cache », plus
+# ambigu, seulement aux places que lui donne Electron (dossier de l'appli,
+# profil, partition d'un compte).
 chemins = [
+    "$XDG_CONFIG_HOME/**/Code Cache",
+    "$XDG_CONFIG_HOME/**/GPUCache",
+    "$XDG_CONFIG_HOME/**/DawnCache",
+    "$XDG_CONFIG_HOME/**/DawnGraphiteCache",
+    "$XDG_CONFIG_HOME/**/DawnWebGPUCache",
+    "$XDG_CONFIG_HOME/**/GrShaderCache",
+    "$XDG_CONFIG_HOME/**/GraphiteDawnCache",
+    "$XDG_CONFIG_HOME/**/ShaderCache",
+    "$XDG_CONFIG_HOME/**/Service Worker/CacheStorage",
+    "$XDG_CONFIG_HOME/**/Service Worker/ScriptCache",
+    "$XDG_CONFIG_HOME/**/component_crx_cache",
+    "$XDG_CONFIG_HOME/**/extensions_crx_cache",
+    "~/.var/app/*/config/**/Code Cache",
+    "~/.var/app/*/config/**/GPUCache",
+    "~/.var/app/*/config/**/DawnCache",
+    "~/.var/app/*/config/**/DawnGraphiteCache",
+    "~/.var/app/*/config/**/DawnWebGPUCache",
+    "~/.var/app/*/config/**/GrShaderCache",
+    "~/.var/app/*/config/**/GraphiteDawnCache",
+    "~/.var/app/*/config/**/ShaderCache",
+    "~/.var/app/*/config/**/Service Worker/CacheStorage",
+    "~/.var/app/*/config/**/Service Worker/ScriptCache",
+    "~/.var/app/*/config/**/component_crx_cache",
+    "~/.var/app/*/config/**/extensions_crx_cache",
+    "~/snap/*/*/.config/**/Code Cache",
+    "~/snap/*/*/.config/**/GPUCache",
+    "~/snap/*/*/.config/**/DawnCache",
+    "~/snap/*/*/.config/**/DawnGraphiteCache",
+    "~/snap/*/*/.config/**/DawnWebGPUCache",
+    "~/snap/*/*/.config/**/GrShaderCache",
+    "~/snap/*/*/.config/**/GraphiteDawnCache",
+    "~/snap/*/*/.config/**/ShaderCache",
+    "~/snap/*/*/.config/**/Service Worker/CacheStorage",
+    "~/snap/*/*/.config/**/Service Worker/ScriptCache",
+    "~/snap/*/*/.config/**/component_crx_cache",
+    "~/snap/*/*/.config/**/extensions_crx_cache",
+    "~/snap/chromium/common/chromium/**/Code Cache",
+    "~/snap/chromium/common/chromium/**/GPUCache",
+    "~/snap/chromium/common/chromium/**/DawnCache",
+    "~/snap/chromium/common/chromium/**/DawnGraphiteCache",
+    "~/snap/chromium/common/chromium/**/DawnWebGPUCache",
+    "~/snap/chromium/common/chromium/**/GrShaderCache",
+    "~/snap/chromium/common/chromium/**/GraphiteDawnCache",
+    "~/snap/chromium/common/chromium/**/ShaderCache",
+    "~/snap/chromium/common/chromium/**/Service Worker/CacheStorage",
+    "~/snap/chromium/common/chromium/**/Service Worker/ScriptCache",
+    "~/snap/chromium/common/chromium/**/component_crx_cache",
+    "~/snap/chromium/common/chromium/**/extensions_crx_cache",
     "$XDG_CONFIG_HOME/*/Cache",
-    "$XDG_CONFIG_HOME/*/Code Cache",
-    "$XDG_CONFIG_HOME/*/GPUCache",
-    "$XDG_CONFIG_HOME/*/DawnCache",
-    "$XDG_CONFIG_HOME/*/CachedData",
-    "$XDG_CONFIG_HOME/*/Service Worker/CacheStorage",
     "$XDG_CONFIG_HOME/*/*/Cache",
-    "$XDG_CONFIG_HOME/*/*/Code Cache",
-    "$XDG_CONFIG_HOME/*/*/GPUCache",
-    "$XDG_CONFIG_HOME/*/*/Service Worker/CacheStorage",
+    "$XDG_CONFIG_HOME/*/Partitions/*/Cache",
+    "$XDG_CONFIG_HOME/*/CachedData",
+    "~/.var/app/*/config/*/Cache",
+    "~/.var/app/*/config/*/*/Cache",
+    "~/.var/app/*/config/*/Partitions/*/Cache",
+    "~/.var/app/*/config/*/CachedData",
+    "~/snap/*/*/.config/*/Cache",
+    "~/snap/*/*/.config/*/*/Cache",
+    "~/snap/*/*/.config/*/Partitions/*/Cache",
+    "~/snap/*/*/.config/*/CachedData",
 ]
 risque = "regenerable"
-c_est_quoi = "Caches rangés dans ~/.config par les applis Electron (VS Code, Slack, Discord…) et les navigateurs Chromium."
+c_est_quoi = "Caches rangés dans ~/.config par les applis Electron (VS Code, Slack, Discord…) et les navigateurs Chromium : code compilé, shaders, pages gardées par les « service workers »."
 on_perd = "Rien, l'appli les recrée. Fermez-la avant."
+
+[[regle]]
+id = "electron-plantages"
+nom = "Rapports de plantage d'applis"
+famille = "Bureau"
+chemins = [
+    "$XDG_CONFIG_HOME/**/Crashpad",
+    "$XDG_CONFIG_HOME/**/Crash Reports",
+    "~/.var/app/*/config/**/Crashpad",
+    "~/.var/app/*/config/**/Crash Reports",
+    "~/snap/*/*/.config/**/Crashpad",
+    "~/snap/*/*/.config/**/Crash Reports",
+]
+risque = "regenerable"
+c_est_quoi = "Rapports de plantage que les applis Chromium et Electron gardent pour les envoyer à leur éditeur."
+on_perd = "Rien d'utile pour vous : seulement l'historique des plantages."
+
+[[regle]]
+id = "electron-journaux"
+nom = "Journaux d'applis Electron"
+famille = "Bureau"
+# Seulement des applis Electron connues : un dossier « logs » quelconque peut
+# compter pour son appli.
+chemins = [
+    "$XDG_CONFIG_HOME/Slack/logs",
+    "$XDG_CONFIG_HOME/discord/logs",
+    "$XDG_CONFIG_HOME/discordptb/logs",
+    "$XDG_CONFIG_HOME/discordcanary/logs",
+    "$XDG_CONFIG_HOME/Signal/logs",
+    "$XDG_CONFIG_HOME/Element/logs",
+    "$XDG_CONFIG_HOME/obsidian/logs",
+    "$XDG_CONFIG_HOME/Bitwarden/logs",
+    "$XDG_CONFIG_HOME/Mattermost/logs",
+    "$XDG_CONFIG_HOME/teams-for-linux/logs",
+    "$XDG_CONFIG_HOME/joplin-desktop/logs",
+    "$XDG_CONFIG_HOME/Postman/logs",
+    "$XDG_CONFIG_HOME/Insomnia/logs",
+    "$XDG_CONFIG_HOME/Ferdium/logs",
+    "$XDG_CONFIG_HOME/Rambox/logs",
+    "$XDG_CONFIG_HOME/1Password/logs",
+    "$XDG_CONFIG_HOME/GitHub Desktop/logs",
+    "~/.var/app/*/config/Slack/logs",
+    "~/.var/app/*/config/discord/logs",
+    "~/.var/app/*/config/discordptb/logs",
+    "~/.var/app/*/config/discordcanary/logs",
+    "~/.var/app/*/config/Signal/logs",
+    "~/.var/app/*/config/Element/logs",
+    "~/.var/app/*/config/obsidian/logs",
+    "~/.var/app/*/config/Bitwarden/logs",
+    "~/.var/app/*/config/Mattermost/logs",
+    "~/.var/app/*/config/teams-for-linux/logs",
+    "~/.var/app/*/config/joplin-desktop/logs",
+    "~/.var/app/*/config/Postman/logs",
+    "~/.var/app/*/config/Insomnia/logs",
+    "~/.var/app/*/config/Ferdium/logs",
+    "~/.var/app/*/config/Rambox/logs",
+    "~/.var/app/*/config/1Password/logs",
+    "~/.var/app/*/config/GitHub Desktop/logs",
+    "~/snap/*/*/.config/Slack/logs",
+    "~/snap/*/*/.config/discord/logs",
+    "~/snap/*/*/.config/discordptb/logs",
+    "~/snap/*/*/.config/discordcanary/logs",
+    "~/snap/*/*/.config/Signal/logs",
+    "~/snap/*/*/.config/Element/logs",
+    "~/snap/*/*/.config/obsidian/logs",
+    "~/snap/*/*/.config/Bitwarden/logs",
+    "~/snap/*/*/.config/Mattermost/logs",
+    "~/snap/*/*/.config/teams-for-linux/logs",
+    "~/snap/*/*/.config/joplin-desktop/logs",
+    "~/snap/*/*/.config/Postman/logs",
+    "~/snap/*/*/.config/Insomnia/logs",
+    "~/snap/*/*/.config/Ferdium/logs",
+    "~/snap/*/*/.config/Rambox/logs",
+    "~/snap/*/*/.config/1Password/logs",
+    "~/snap/*/*/.config/GitHub Desktop/logs",
+]
+risque = "regenerable"
+c_est_quoi = "Journaux de fonctionnement d'applis Electron (Slack, Discord, Signal, Element, Obsidian…)."
+on_perd = "Rien d'utile pour vous : l'appli en écrit de nouveaux."
+
+[[regle]]
+id = "donnees-applis"
+nom = "Données d'applis Electron et Chromium"
+famille = "Bureau"
+# Pas des caches : ce que les applis ont enregistré (sites, comptes,
+# extensions, espaces de travail de VS Code). Signalé à part dans la fiche.
+chemins = [
+    "$XDG_CONFIG_HOME/**/IndexedDB",
+    "$XDG_CONFIG_HOME/**/Local Storage",
+    "$XDG_CONFIG_HOME/**/Session Storage",
+    "$XDG_CONFIG_HOME/**/WebStorage",
+    "$XDG_CONFIG_HOME/**/File System",
+    "$XDG_CONFIG_HOME/**/blob_storage",
+    "$XDG_CONFIG_HOME/**/User/workspaceStorage",
+    "$XDG_CONFIG_HOME/**/User/globalStorage",
+    "~/.var/app/*/config/**/IndexedDB",
+    "~/.var/app/*/config/**/Local Storage",
+    "~/.var/app/*/config/**/Session Storage",
+    "~/.var/app/*/config/**/WebStorage",
+    "~/.var/app/*/config/**/File System",
+    "~/.var/app/*/config/**/blob_storage",
+    "~/.var/app/*/config/**/User/workspaceStorage",
+    "~/.var/app/*/config/**/User/globalStorage",
+    "~/snap/*/*/.config/**/IndexedDB",
+    "~/snap/*/*/.config/**/Local Storage",
+    "~/snap/*/*/.config/**/Session Storage",
+    "~/snap/*/*/.config/**/WebStorage",
+    "~/snap/*/*/.config/**/File System",
+    "~/snap/*/*/.config/**/blob_storage",
+    "~/snap/*/*/.config/**/User/workspaceStorage",
+    "~/snap/*/*/.config/**/User/globalStorage",
+]
+risque = "a-verifier"
+c_est_quoi = "Données enregistrées par une appli Electron ou un navigateur Chromium : bases des sites et des extensions, état des espaces de travail de VS Code."
+on_perd = "Selon l'appli : connexions, brouillons, données hors ligne, historique d'un espace de travail. Rien qu'un cache ne recrée."
 
 [[regle]]
 id = "config-utilisateur"

@@ -230,4 +230,27 @@ for taille in "80 24" "120 32" "200 50"; do
   echo "----- images ${taille/ /×} : OK"
 done
 
+# --- Scénario : caches d'applis à toute profondeur, fiche détaillée (E3-6) -----
+# Une appli Electron inventée, installée en flatpak (~/.var/app) : ses caches,
+# dont un dans la partition d'un compte, apparaissent dans l'onglet Caches ;
+# la fiche de ~/.var montre la part des caches et des données d'applis.
+for taille in "80 24" "120 32" "200 50"; do
+  preparer
+  A="$H/.var/app/org.exemple.AppliA/config/appli-a"
+  mkdir -p "$A/GPUCache" "$A/Partitions/compte-1/Cache" "$A/IndexedDB"
+  head -c 1500000 /dev/zero > "$A/GPUCache/data_0"
+  head -c 1000000 /dev/zero > "$A/Partitions/compte-1/Cache/f_0001"
+  head -c 600000 /dev/zero > "$A/IndexedDB/base.log"
+  head -c 500000 /dev/zero > "$A/reglages.json"
+  # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
+  lancer_jdd $taille
+  touches r;  attendre "Scan terminé"
+  attendre ".var";                attendre "Contenu reconnu"
+  attendre "de caches";           attendre "de données"; ecran "config 1. fiche de .var ${taille/ /×}"
+  touches 4;  attendre "Electron"
+  attendre "2 dossiers";                                      ecran "config 2. onglet Caches ${taille/ /×}"
+  arreter_jdd
+  echo "----- config ${taille/ /×} : OK"
+done
+
 echo "----- tous les scénarios sont passés"

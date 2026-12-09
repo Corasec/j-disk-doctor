@@ -165,10 +165,34 @@ impl Index {
 
     /// Les sous-dossiers directs d'un dossier, du plus lourd au plus léger.
     pub fn sous_dossiers(&self, id: i64) -> anyhow::Result<Vec<LigneDossier>> {
-        let mut stmt = self.connexion.prepare(&format!(
+        // `prepare_cached` garde la requête compilée dans la connexion : elle
+        // est appelée une fois par dossier visité.
+        let mut stmt = self.connexion.prepare_cached(&format!(
             "SELECT {COLONNES_DOSSIER} FROM dossiers WHERE parent_id = ?1 ORDER BY taille_disque DESC"
         ))?;
         let lignes = stmt.query_map(params![id], |r| ligne_dossier(r, 0))?;
+        Ok(lignes.collect::<Result<_, _>>()?)
+    }
+
+    /// Tous les dossiers sous `id` (pas lui-même), à toute profondeur, avec
+    /// l'id de leur parent, en une seule requête : `WITH RECURSIVE` part du
+    /// dossier et ajoute à chaque tour les enfants des dossiers trouvés.
+    /// L'ordre des lignes n'est pas garanti.
+    pub fn descendants(&self, id: i64) -> anyhow::Result<Vec<(i64, LigneDossier)>> {
+        let colonnes = COLONNES_DOSSIER
+            .split(',')
+            .map(|c| format!("d.{}", c.trim()))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let mut stmt = self.connexion.prepare(&format!(
+            "WITH RECURSIVE sous(id) AS (
+                 SELECT id FROM dossiers WHERE parent_id = ?1
+                 UNION ALL
+                 SELECT d.id FROM dossiers d JOIN sous ON d.parent_id = sous.id
+             )
+             SELECT d.parent_id, {colonnes} FROM dossiers d JOIN sous ON d.id = sous.id"
+        ))?;
+        let lignes = stmt.query_map(params![id], |r| Ok((r.get(0)?, ligne_dossier(r, 1)?)))?;
         Ok(lignes.collect::<Result<_, _>>()?)
     }
 
