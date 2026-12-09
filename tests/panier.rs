@@ -91,6 +91,7 @@ c_est_quoi = "À ne jamais toucher."
     // Une fausse corbeille personnelle, jetable : la vraie n'est jamais touchée.
     app.contexte_corbeille = Some(Contexte {
         personnelle: donnees.path().join("Trash"),
+        regles: Default::default(),
         montages: Vec::new(),
     });
 

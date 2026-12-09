@@ -62,6 +62,7 @@ fn banc_avec(completer: impl FnOnce(&Systeme)) -> (App, Systeme) {
     });
     app.contexte_corbeille = Some(Contexte {
         personnelle: donnees.join("Trash"),
+        regles: Default::default(),
         montages: Vec::new(),
     });
     app.session_graphique = false;

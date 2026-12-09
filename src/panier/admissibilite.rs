@@ -1,9 +1,10 @@
 //! Ce qui peut entrer dans le panier, et sinon pourquoi.
 //!
 //! Deux niveaux de vérification :
-//! - `refus_immediat` : ce que disent les règles et l'index, sans toucher au
-//!   disque. Assez rapide pour décider à chaque affichage si une ligne a une
-//!   case à cocher.
+//! - `refus_immediat` : ce que disent les règles et l'index, sans lire aucun
+//!   contenu (seulement, pour un dossier, l'existence des éléments protégés
+//!   qu'il pourrait contenir). Assez rapide pour décider à chaque affichage
+//!   si une ligne a une case à cocher.
 //! - `verifier_droits` et `probleme_depot` : interrogent le disque et `git`,
 //!   au moment de l'ajout seulement.
 
@@ -21,6 +22,9 @@ pub enum Refus {
     Protege { regle: String },
     /// Contient un élément protégé (règle S-6).
     ContientProtege { regle: String },
+    /// Une partie de l'historique d'un dépôt git (`.git/objects`…) : la
+    /// retirer abîmerait le dépôt (AUDIT A-2). `.git` entier reste possible.
+    DansHistoriqueGit,
     /// Une partition entière.
     Partition,
     /// Le résumé des petits fichiers d'un dossier.
@@ -56,6 +60,9 @@ impl Refus {
                     "contient un élément protégé ({regle}) : choisissez plutôt ses sous-dossiers"
                 )
             }
+            Refus::DansHistoriqueGit => "fait partie de l'historique d'un dépôt git : en retirer \
+                 une partie abîmerait le dépôt (git gc le compacte ; .git entier peut partir)"
+                .into(),
             Refus::Partition => "une partition entière ne va pas au panier".into(),
             Refus::PetitsFichiers => {
                 "les petits fichiers ne se choisissent pas un par un : prenez leur dossier".into()
@@ -107,6 +114,8 @@ pub struct Contexte<'a> {
     pub regle: Option<Correspondance<'a>>,
     /// Une règle protégée qui désigne quelque chose à l'intérieur.
     pub protege_dedans: Option<&'a Regle>,
+    /// À l'intérieur d'un dossier `.git` (pas `.git` lui-même).
+    pub dans_git: bool,
 }
 
 /// Ce qu'on propose d'ajouter au panier, quel que soit l'onglet d'où on vient
@@ -125,28 +134,34 @@ pub struct Candidat {
 }
 
 impl Candidat {
-    /// Le refus qui se décide sans toucher au disque (règles, nature).
+    /// Le refus qui se décide sans lire de contenu (règles, nature, et un
+    /// élément protégé présent dedans, AUDIT A-4).
     pub fn refus_immediat(&self, regles: &Regles) -> Option<Refus> {
         refus_immediat(&Contexte {
             est_partition: self.est_partition,
             est_petits_fichiers: self.est_petits_fichiers,
             regle: regles.pour(&self.chemin),
             protege_dedans: if self.est_dossier {
-                regles.protege_a_l_interieur(&self.chemin)
+                regles.protege_present_dedans(&self.chemin)
             } else {
                 None
             },
+            dans_git: crate::dev::projets::dans_historique_git(&self.chemin)
+                .is_some_and(|(_, exact)| !exact),
         })
     }
 }
 
-/// Le refus qui se décide sans toucher au disque, s'il y en a un.
+/// Le refus qui se décide sans lire de contenu, s'il y en a un.
 pub fn refus_immediat(c: &Contexte) -> Option<Refus> {
     if c.est_partition {
         return Some(Refus::Partition);
     }
     if c.est_petits_fichiers {
         return Some(Refus::PetitsFichiers);
+    }
+    if c.dans_git {
+        return Some(Refus::DansHistoriqueGit);
     }
     if let Some(correspondance) = c.regle {
         let regle = correspondance.regle;
@@ -364,6 +379,7 @@ commande = ["go", "clean", "-modcache"]
             est_petits_fichiers: false,
             regle: r.pour(Path::new(chemin)),
             protege_dedans: r.protege_a_l_interieur(Path::new(chemin)),
+            dans_git: false,
         }
     }
 

@@ -82,6 +82,7 @@ fn banc_avec(autres: &[(&str, Vec<u8>)]) -> Banc {
     app.regles = Default::default();
     app.contexte_corbeille = Some(Contexte {
         personnelle: donnees.path().join("Trash"),
+        regles: Default::default(),
         montages: Vec::new(),
     });
     app.charger_index();

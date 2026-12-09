@@ -61,6 +61,7 @@ fn banc() -> Banc {
     });
     app.contexte_corbeille = Some(Contexte {
         personnelle: donnees.path().join("Trash"),
+        regles: Default::default(),
         montages: Vec::new(),
     });
     Banc {

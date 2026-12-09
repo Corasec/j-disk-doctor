@@ -94,6 +94,7 @@ c_est_quoi = "À ne jamais toucher."
     app.regles = regles;
     app.contexte_corbeille = Some(Contexte {
         personnelle: donnees.path().join("Trash"),
+        regles: Default::default(),
         montages: Vec::new(),
     });
     // Recharger pour que l'onglet Caches utilise ces règles.
