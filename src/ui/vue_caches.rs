@@ -159,10 +159,14 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
                     Span::raw("  "),
                     span_case(case, app.palette),
                     Span::raw(" "),
-                    Span::raw(colonne::nom(&cache.regle.nom, largeur_nom, app.decalage)),
+                    Span::raw(colonne::nom(
+                        &nom_affiche(cache, &onglet.caches),
+                        largeur_nom,
+                        app.decalage,
+                    )),
                     Span::raw(format!(
                         "{:>LARGEUR_TAILLE$}  ",
-                        format::taille(cache.taille())
+                        format::taille(cache.taille_propre(&onglet.caches))
                     )),
                     risque,
                     Span::raw(" ".repeat(LARGEUR_RISQUE.saturating_sub(largeur_risque))),
@@ -210,10 +214,21 @@ fn dessiner_fiche(frame: &mut Frame, zone: Rect, app: &App) {
     );
 }
 
+/// Le nom d'un cache dans la liste : « (le reste) » quand une partie de ses
+/// dossiers est listée à part (AUDIT A-7).
+fn nom_affiche(cache: &Cache, caches: &[Cache]) -> String {
+    if cache.liste_a_part(caches) > 0 {
+        format!("{} (le reste)", cache.regle.nom)
+    } else {
+        cache.regle.nom.clone()
+    }
+}
+
 fn lignes_fiche(cache: &Cache, app: &App, largeur: usize) -> Vec<Line<'static>> {
     let home = Environnement::actuel().map(|e| e.home);
     let regle = &cache.regle;
     let nombre = cache.emplacements.len();
+    let a_part = cache.liste_a_part(&app.caches.caches);
     let mut lignes = vec![
         Line::from(Span::styled(
             format::nom_affichable(&regle.nom),
@@ -221,12 +236,24 @@ fn lignes_fiche(cache: &Cache, app: &App, largeur: usize) -> Vec<Line<'static>> 
         )),
         Line::from(format!(
             "{} · {} dossier{}",
-            format::taille(cache.taille()),
+            format::taille(cache.taille_propre(&app.caches.caches)),
             nombre,
             crate::format::pluriel(nombre)
         )),
-        Line::default(),
     ];
+    if a_part > 0 {
+        // AUDIT A-7 : la ligne ne compte pas ce qui a sa propre ligne, mais
+        // la cocher prend tout le dossier.
+        lignes.push(Line::from(Span::styled(
+            format!(
+                "Sans les {} des caches listés à part. Au panier, le dossier part en entier ({}).",
+                format::taille(a_part),
+                format::taille(cache.taille())
+            ),
+            Style::new().dim(),
+        )));
+    }
+    lignes.push(Line::default());
     // Le détail de la règle (risque, c'est quoi, on perd, récupérer, méthode).
     lignes.extend(lignes_regle(
         Correspondance {

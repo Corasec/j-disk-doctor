@@ -31,12 +31,52 @@ pub struct Cache {
 }
 
 impl Cache {
+    /// La taille de tous ses dossiers, ce qu'ils contiennent compris.
     pub fn taille(&self) -> u64 {
         self.emplacements
             .iter()
             .map(|e| e.dossier.totaux.taille_disque)
             .sum()
     }
+
+    /// La taille sans ce qui, dans ses dossiers, est listé à part par un
+    /// autre cache de `caches` (AUDIT A-7) : `~/.cache` sans pip, Yarn,
+    /// Firefox… Additionnées, les tailles propres donnent [`total`].
+    pub fn taille_propre(&self, caches: &[Cache]) -> u64 {
+        self.emplacements
+            .iter()
+            .map(|e| taille_propre(caches, e))
+            .sum()
+    }
+
+    /// Ce qui, dans ses dossiers, est listé à part (0 : rien).
+    pub fn liste_a_part(&self, caches: &[Cache]) -> u64 {
+        self.taille() - self.taille_propre(caches)
+    }
+}
+
+/// La taille d'un emplacement sans les emplacements listés qu'il contient
+/// directement (ceux qui ne sont pas eux-mêmes dans un autre emplacement
+/// contenu dans celui-ci).
+pub fn taille_propre(caches: &[Cache], emplacement: &Emplacement) -> u64 {
+    let tous: Vec<&Emplacement> = caches.iter().flat_map(|c| &c.emplacements).collect();
+    let dedans =
+        |e: &Emplacement, parent: &Path| e.chemin != parent && e.chemin.starts_with(parent);
+    let directs: u64 = tous
+        .iter()
+        .filter(|e| dedans(e, &emplacement.chemin))
+        .filter(|e| {
+            !tous
+                .iter()
+                .any(|m| dedans(m, &emplacement.chemin) && dedans(e, &m.chemin))
+        })
+        .map(|e| e.dossier.totaux.taille_disque)
+        .sum();
+    emplacement
+        .dossier
+        .totaux
+        .taille_disque
+        .saturating_sub(directs)
 }
 
 /// Les caches présents dans l'index, groupés par famille (la plus lourde
@@ -110,17 +150,23 @@ fn trouver_avec(
 /// Range les caches : famille la plus lourde d'abord, puis plus gros cache.
 fn trier(caches: &mut [Cache]) {
     // Poids de chaque famille, pour les ranger de la plus lourde à la plus légère.
+    let tailles: Vec<u64> = caches.iter().map(|c| c.taille_propre(caches)).collect();
     let mut poids: HashMap<String, u64> = HashMap::new();
-    for cache in caches.iter() {
-        *poids.entry(cache.regle.famille.clone()).or_default() += cache.taille();
+    for (cache, taille) in caches.iter().zip(&tailles) {
+        *poids.entry(cache.regle.famille.clone()).or_default() += taille;
     }
+    let propre: HashMap<String, u64> = caches
+        .iter()
+        .zip(&tailles)
+        .map(|(c, t)| (c.regle.id.clone(), *t))
+        .collect();
     // Famille la plus lourde d'abord (à poids égal, par nom), puis plus gros cache d'abord.
     caches.sort_by(|a, b| {
         let (fa, fb) = (&a.regle.famille, &b.regle.famille);
         poids[fb]
             .cmp(&poids[fa])
             .then(fa.cmp(fb))
-            .then(b.taille().cmp(&a.taille()))
+            .then(propre[&b.regle.id].cmp(&propre[&a.regle.id]))
     });
 }
 
