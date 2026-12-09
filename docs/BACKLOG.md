@@ -111,7 +111,7 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 | E5-9 | Vue croisée « outil/version → projets utilisateurs » | P0 | ✅ colonne Projets des outils installés, fiche « utilisée par » (avec la demande et le fichier) ; fiche projet « outils demandés » → version installée ou ⚠ pas installé |
 | E5-10 | Vue « installé mais utilisé par aucun projet » | P0 | ✅ sous-onglet Inutilisés (règles prudentes D-32) ; images système Android jugées par leurs émulateurs ; `x` lance la commande officielle si son programme est dans le PATH, sinon Espace : panier puis corbeille ; `dev/inutilises.rs` |
 | E5-11 | Projets inactifs : proposer de supprimer `node_modules`, `venv`, `build`… | P0 | ✅ dossiers régénérables au panier (un ou tous ceux d'un projet), jamais si le travail git n'est pas poussé ni si le dossier est suivi par git ; projets inactifs (6 mois sans activité) mis en avant, tri `s` « inactifs d'abord » |
-| E5-12 | Commande de réinstallation affichée pour chaque élément supprimé | P1 | ⬜ |
+| E5-12 | Commande de réinstallation affichée pour chaque élément supprimé | P1 | ✅ D-42 : commande exacte selon le projet (verrou Node, outil Python, Gradle, Flutter/Dart, Composer, Cargo), attachée à l'entrée au panier depuis n'importe quel onglet ; réinstallation des versions d'outils ; fiche Dev, compte rendu, « Espace libéré », bilan, Journal ; `C` la copie ; scénario « recréer » de `scripts/essai-terminal.sh` ; reste les paquets des Applis |
 
 ## E6 · Docker
 

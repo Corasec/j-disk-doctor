@@ -143,6 +143,7 @@ mod tests {
             plus_recent: 0,
             defaut: false,
             desinstaller: Vec::new(),
+            reinstaller: Vec::new(),
             globaux: Vec::new(),
             utilisateurs: Vec::new(),
             emulateurs: Vec::new(),

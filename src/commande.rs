@@ -51,6 +51,9 @@ pub struct Demande {
     pub chemin: PathBuf,
     /// Taille du dossier au dernier scan (0 : inconnue).
     pub taille_estimee: u64,
+    /// La commande qui défait celle-ci (réinstaller une version, E5-12),
+    /// échappée pour le shell, si elle existe.
+    pub reinstaller: Option<String>,
 }
 
 impl Demande {
@@ -90,6 +93,7 @@ pub fn preparer(
         on_perd: regle.on_perd.clone(),
         chemin: chemin.to_path_buf(),
         taille_estimee,
+        reinstaller: None,
     })
 }
 
@@ -460,6 +464,7 @@ commande = {commande}
             on_perd: String::new(),
             chemin: std::env::temp_dir(),
             taille_estimee: 0,
+            reinstaller: None,
         }
     }
 

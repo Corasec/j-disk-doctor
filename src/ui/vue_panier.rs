@@ -176,7 +176,15 @@ pub fn dessiner_fenetre(frame: &mut Frame, ecran: Rect, app: &App, zones: &mut Z
             }
         }
         Some(Fenetre::BilanCommande(bilan)) => {
-            if let Some(interieur) = cadre(frame, centrer_fixe(ecran, 80, 13), " Compte rendu ") {
+            // Trois lignes de plus pour la commande qui réinstalle (E5-12).
+            let hauteur = if bilan.demande.reinstaller.is_some() {
+                16
+            } else {
+                13
+            };
+            if let Some(interieur) =
+                cadre(frame, centrer_fixe(ecran, 80, hauteur), " Compte rendu ")
+            {
                 vue_commande::dessiner_bilan(frame, interieur, app, bilan, zones);
             }
         }
@@ -318,6 +326,11 @@ fn dessiner_panier(frame: &mut Frame, interieur: Rect, app: &App, zones: &mut Zo
         ],
         zones,
     );
+}
+
+/// `   ↻ cd … && npm ci` : la commande qui recrée un dossier (E5-12).
+pub(super) fn ligne_recette(commande: &str) -> Line<'static> {
+    Line::from(Span::styled(format!("   ↻ {commande}"), Style::new().dim()))
 }
 
 /// « Mettre N éléments à la corbeille ? », avec Annuler choisi au départ.
@@ -468,6 +481,7 @@ fn dessiner_compte_rendu(
         .palette
         .couleur_risque(crate::risque::Risque::Regenerable));
     let refus = Style::new().fg(app.palette.couleur_risque(crate::risque::Risque::AVerifier));
+    let mut recreables = 0;
     for issue in &compte_rendu.issues {
         let chemin = format::nom_affichable(&abreger(&issue.element.chemin, home.as_deref()));
         lignes.push(match &issue.resultat {
@@ -483,6 +497,12 @@ fn dessiner_compte_rendu(
                 Span::raw(format!("{chemin} : {}", blocage.explication())),
             ]),
         });
+        if issue.resultat.is_ok()
+            && let Some(commande) = &issue.element.reinstaller
+        {
+            recreables += 1;
+            lignes.push(ligne_recette(commande));
+        }
     }
     if let Some(erreur) = &compte_rendu.erreur_journal {
         lignes.push(Line::default());
@@ -492,6 +512,12 @@ fn dessiner_compte_rendu(
         )));
     }
     lignes.push(Line::default());
+    if recreables > 0 {
+        lignes.push(Line::from(Span::styled(
+            " ↻ : la commande qui recrée le dossier (C les copie ; gardée aussi dans le Journal).",
+            Style::new().dim(),
+        )));
+    }
     lignes.push(Line::from(Span::styled(
         " Les tailles affichées seront à jour au prochain scan.",
         Style::new().dim(),
@@ -599,6 +625,19 @@ fn dessiner_liberation(
         ));
     }
     let home = Environnement::actuel().map(|e| e.home);
+    let recettes: Vec<&String> = liberation
+        .issues
+        .iter()
+        .filter(|(_, r)| r.is_ok())
+        .filter_map(|(e, _)| e.reinstaller.as_ref())
+        .collect();
+    if !recettes.is_empty() {
+        lignes.push(Line::from(
+            " Pour recréer ces dossiers plus tard (C les copie) :",
+        ));
+        lignes.extend(recettes.into_iter().map(|c| ligne_recette(c)));
+        lignes.push(Line::default());
+    }
     for (element, resultat) in &liberation.issues {
         if let Err(raison) = resultat {
             let chemin = format::nom_affichable(&abreger(&element.chemin, home.as_deref()));

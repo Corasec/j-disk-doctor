@@ -509,6 +509,13 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
             morceaux.push((Span::styled(touche.to_string(), palette.touche()), None));
             morceaux.push((Span::raw(format!(" {description}")), None));
         }
+        // Une commande à copier (recréer après une suppression, E5-12) que
+        // la fenêtre ne mentionne pas déjà.
+        if !touches.iter().any(|(t, _)| *t == "C") && app.commande_a_copier().is_some() {
+            morceaux.push((Span::styled(" · ", Style::new().dim()), None));
+            morceaux.push((Span::styled("C".to_string(), palette.touche()), None));
+            morceaux.push((Span::raw(" copier".to_string()), None));
+        }
         ligne_cliquable(frame, zone, morceaux, zones);
         return;
     }
@@ -680,11 +687,16 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
         } else {
             "copier la commande"
         };
-        // Juste après `x` (lancer) s'il y est : la barre coupe d'abord à
+        // Juste après `x` (lancer), sinon après Espace : la barre coupe d'abord à
         // droite, et copier compte plus qu'actualiser ou trier.
         let place = actions
             .iter()
             .rposition(|(_, _, a)| *a == Action::LancerCommande)
+            .or_else(|| {
+                actions
+                    .iter()
+                    .rposition(|(_, _, a)| *a == Action::BasculerPanier)
+            })
             .map_or(actions.len(), |i| i + 1);
         actions.insert(place, ("C", quoi.to_string(), Action::CopierCommande));
     }
@@ -1021,6 +1033,7 @@ mod tests {
             fermer_avant: Vec::new(),
             depots: Vec::new(),
             doublon: None,
+            reinstaller: None,
         });
 
         let texte = rendu_texte(&mut app, 200, 20);
@@ -1103,6 +1116,7 @@ mod tests {
             fermer_avant: Vec::new(),
             depots: Vec::new(),
             doublon: None,
+            reinstaller: None,
         }
     }
 

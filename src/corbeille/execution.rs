@@ -48,6 +48,7 @@ pub fn executer(elements: &[Element], ctx: &Contexte, journal: &Journal) -> Comp
             action: "corbeille".into(),
             chemin: element.chemin.clone(),
             taille: element.taille,
+            reinstaller: element.reinstaller.clone(),
             resultat: match &resultat {
                 Ok(destination) => Resultat::Fait {
                     destination: Some(destination.clone()),
@@ -105,6 +106,7 @@ pub fn liberer(compte_rendu: &CompteRendu, journal: &Journal) -> Liberation {
             action: "suppression".into(),
             chemin: issue.element.chemin.clone(),
             taille: issue.element.taille,
+            reinstaller: issue.element.reinstaller.clone(),
             resultat: match &resultat {
                 Ok(_) => Resultat::Fait { destination: None },
                 Err(raison) => Resultat::Refuse {

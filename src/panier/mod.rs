@@ -44,6 +44,9 @@ pub struct Element {
     /// Si l'élément est la copie d'un doublon : l'exemplaire gardé. Il doit
     /// rester en place, et être encore identique au moment d'agir (S-14).
     pub doublon: Option<ExemplaireGarde>,
+    /// La commande qui le recrée (dossier régénérable, E5-12), calculée à
+    /// l'entrée au panier : après la suppression, il serait trop tard.
+    pub reinstaller: Option<String>,
 }
 
 /// L'exemplaire gardé d'un groupe de doublons, ou l'autre version d'un
@@ -205,6 +208,7 @@ mod tests {
             fermer_avant: Vec::new(),
             depots: Vec::new(),
             doublon: None,
+            reinstaller: None,
         }
     }
 

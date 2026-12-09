@@ -461,3 +461,124 @@ fn une_commande_officielle_installee_est_proposee_plutot_que_la_corbeille() {
         autre => panic!("pas de confirmation : {autre:?}"),
     }
 }
+
+// --- Commande de réinstallation (E5-12) -------------------------------------------
+
+#[test]
+fn un_dossier_regenerable_supprime_garde_la_commande_qui_le_recree() {
+    // Préparer : un fichier de verrouillage npm, node_modules choisi
+    let Some(mut banc) = banc(|h| {
+        ecrire(&h.join("site/package-lock.json"), "{}");
+        true
+    }) else {
+        return;
+    };
+    let attendu = format!(
+        "cd {} && npm ci",
+        j_disk_doctor::commande::texte_shell(&[banc
+            .chemin("site")
+            .to_string_lossy()
+            .into_owned()])
+    );
+    choisir(&mut banc, "site");
+    touche(&mut banc.app, KeyCode::Right);
+    let ligne = banc
+        .app
+        .dev
+        .lignes()
+        .iter()
+        .position(|l| {
+            matches!(l, j_disk_doctor::ui::onglet_dev::LigneDev::Regenerable(p, r)
+                if banc.app.dev.projets[*p].regenerables[*r].chemin.ends_with("node_modules"))
+        })
+        .unwrap();
+    banc.app.dev.aller(ligne);
+    let fiche = rendu(&mut banc.app);
+    touche(&mut banc.app, KeyCode::Char('C'));
+    let avant = banc.app.a_copier.take();
+    touche(&mut banc.app, KeyCode::Char(' '));
+
+    // Agir : à la corbeille
+    banc.app.ouvrir_panier();
+    touche(&mut banc.app, KeyCode::Enter);
+    banc.app.confirmer();
+    let compte_rendu = rendu(&mut banc.app);
+    touche(&mut banc.app, KeyCode::Char('C'));
+
+    // Vérifier : la fiche, le panier, le compte rendu, la copie, le journal
+    assert!(fiche.contains("npm ci"), "fiche : {fiche}");
+    assert!(fiche.contains("C copier la commande"), "barre : {fiche}");
+    assert_eq!(avant, Some(vec![attendu.clone()]), "C avant la suppression");
+    assert!(!banc.chemin("site/node_modules").exists());
+    assert!(compte_rendu.contains("↻ cd "), "{compte_rendu}");
+    assert!(compte_rendu.contains("&& npm ci"), "{compte_rendu}");
+    assert_eq!(banc.app.a_copier, Some(vec![attendu.clone()]));
+    let journal = j_disk_doctor::journal::Journal::ouvrir(banc._donnees.path())
+        .unwrap()
+        .dernieres(1)
+        .unwrap();
+    assert_eq!(journal[0].reinstaller.as_deref(), Some(attendu.as_str()));
+
+    // L'onglet Journal la montre sous l'entrée.
+    banc.app.fenetre = None;
+    touche(&mut banc.app, KeyCode::Char('8'));
+    let onglet = rendu(&mut banc.app);
+    assert!(onglet.contains("↻ cd "), "{onglet}");
+}
+
+#[test]
+fn une_version_desinstallee_dit_comment_la_reinstaller() {
+    // Préparer : deux Node par fnm, le site demande la 16 ; un faux `fnm`
+    // qui réussit sans rien faire, dans un PATH jetable.
+    let Some(mut banc) = banc(|h| {
+        for v in ["v14.21.3", "v16.20.2"] {
+            ecrire(
+                &h.join(format!(
+                    ".local/share/fnm/node-versions/{v}/installation/bin/node"
+                )),
+                "elf",
+            );
+        }
+        ecrire(&h.join("site/.nvmrc"), "16");
+        true
+    }) else {
+        return;
+    };
+    let bin = TempDir::new().unwrap();
+    let faux = bin.path().join("fnm");
+    fs::write(&faux, "#!/bin/sh\nexit 0\n").unwrap();
+    fs::set_permissions(&faux, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    banc.app.chemins_programmes = Some(bin.path().as_os_str().to_os_string());
+    inutilises(&mut banc);
+    let fiche = rendu(&mut banc.app);
+
+    // Agir : x, confirmer, la commande, le bilan
+    touche(&mut banc.app, KeyCode::Char('x'));
+    banc.app.confirmer_commande();
+    let demande = banc.app.commande_a_lancer.take().unwrap();
+    banc.app
+        .commande_terminee(j_disk_doctor::commande::executer(&demande));
+    let bilan = rendu(&mut banc.app);
+    touche(&mut banc.app, KeyCode::Char('C'));
+
+    // Vérifier
+    assert!(
+        fiche.contains("↻ Réinstaller : fnm install"), // (la fiche replie la suite)
+        "{fiche}"
+    );
+    assert_eq!(demande.reinstaller.as_deref(), Some("fnm install v14.21.3"));
+    assert!(bilan.contains("Pour la réinstaller"), "{bilan}");
+    assert!(bilan.contains("↻ fnm install v14.21.3"), "{bilan}");
+    assert_eq!(
+        banc.app.a_copier,
+        Some(vec!["fnm install v14.21.3".to_string()])
+    );
+    let journal = j_disk_doctor::journal::Journal::ouvrir(banc._donnees.path())
+        .unwrap()
+        .dernieres(1)
+        .unwrap();
+    assert_eq!(
+        journal[0].reinstaller.as_deref(),
+        Some("fnm install v14.21.3")
+    );
+}

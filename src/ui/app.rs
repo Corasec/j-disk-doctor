@@ -1471,6 +1471,8 @@ impl App {
             ),
             chemin: version.chemin.clone(),
             taille_estimee: version.taille_disque,
+            reinstaller: (!version.reinstaller.is_empty())
+                .then(|| commande::texte_shell(&version.reinstaller)),
         })
     }
 
@@ -1596,6 +1598,7 @@ impl App {
             },
             Some(Fenetre::CompteRendu(_)) => match code {
                 KeyCode::Char('l') => self.demander_liberation(),
+                KeyCode::Char('C') => self.copier_commande(),
                 KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q') => self.fenetre = None,
                 _ => {}
             },
@@ -1609,11 +1612,11 @@ impl App {
                 KeyCode::Enter | KeyCode::Esc => self.annuler_liberation(),
                 _ => {}
             },
-            Some(Fenetre::Liberation(_)) => {
-                if matches!(code, KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q')) {
-                    self.fenetre = None;
-                }
-            }
+            Some(Fenetre::Liberation(_)) => match code {
+                KeyCode::Char('C') => self.copier_commande(),
+                KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q') => self.fenetre = None,
+                _ => {}
+            },
             Some(Fenetre::Corbeille(vue)) => {
                 let dernier = vue.entrees.len().saturating_sub(1);
                 match code {
@@ -1701,6 +1704,7 @@ impl App {
                 }
             }
             Some(Fenetre::BilanCommande(_)) => match code {
+                KeyCode::Char('C') => self.copier_commande(),
                 KeyCode::Char('r') => {
                     self.fenetre = None;
                     self.lancer_scan();
@@ -1919,6 +1923,11 @@ impl App {
                 .unwrap_or_default(),
             depots,
             doublon,
+            reinstaller: if candidat.est_dossier {
+                crate::dev::recettes::pour_dossier(&candidat.chemin).and_then(|r| r.commande())
+            } else {
+                None
+            },
             chemin: candidat.chemin,
         };
         Ok(self.panier.ajouter(element))
@@ -2509,6 +2518,7 @@ impl App {
                 .unwrap_or_else(|| entree.nom.clone().into()),
             entree.taille,
             resultat.map(Some),
+            None,
         );
         self.ouvrir_corbeille();
         self.relire_journal();
@@ -2577,6 +2587,7 @@ impl App {
                     .unwrap_or_else(|| entree.nom.clone().into()),
                 entree.taille,
                 resultat.map(|_| None),
+                None,
             );
         }
         let mut message = format!(
@@ -2641,6 +2652,28 @@ impl App {
             Some(Fenetre::ConfirmerDocker { lot, .. }) => {
                 return Some(lot.iter().map(Demande::texte).collect());
             }
+            // Après une suppression : les commandes qui recréent (E5-12).
+            Some(Fenetre::CompteRendu(compte_rendu)) => {
+                let recettes: Vec<String> = compte_rendu
+                    .reussis()
+                    .filter_map(|i| i.element.reinstaller.clone())
+                    .collect();
+                return (!recettes.is_empty()).then_some(recettes);
+            }
+            Some(Fenetre::Liberation(liberation)) => {
+                let recettes: Vec<String> = liberation
+                    .issues
+                    .iter()
+                    .filter(|(_, r)| r.is_ok())
+                    .filter_map(|(e, _)| e.reinstaller.clone())
+                    .collect();
+                return (!recettes.is_empty()).then_some(recettes);
+            }
+            Some(Fenetre::BilanCommande(bilan)) => {
+                return (bilan.issue == commande::Issue::Reussie)
+                    .then(|| bilan.demande.reinstaller.clone().map(|c| vec![c]))
+                    .flatten();
+            }
             Some(_) => return None,
             None => {}
         }
@@ -2660,7 +2693,14 @@ impl App {
                         LigneOutil::Groupe(_) => return None,
                     },
                     SousOnglet::Inutilises => self.dev.selection_inutilise()?,
-                    SousOnglet::Projets => return None,
+                    // Un dossier régénérable : la commande qui le recrée (E5-12).
+                    SousOnglet::Projets => {
+                        let LigneDev::Regenerable(p, r) = self.dev.selection()? else {
+                            return None;
+                        };
+                        let reg = self.dev.projets.get(p)?.regenerables.get(r)?;
+                        return reg.recette().commande().map(|c| vec![c]);
+                    }
                 };
                 let groupe = self.dev.outils.get(g)?;
                 if groupe.systeme {
@@ -2938,6 +2978,7 @@ impl App {
                     on_perd: on_perd.into(),
                     chemin: racine.clone(),
                     taille_estimee: 0,
+                    reinstaller: None,
                 }
             })
             .collect();
@@ -2984,6 +3025,7 @@ impl App {
                         PathBuf::from(b.demande.texte()),
                         b.gagne().unwrap_or(0),
                         resultat,
+                        None,
                     );
                 }
                 self.relire_journal();
@@ -3020,6 +3062,7 @@ impl App {
                     chemin,
                     bilan.gagne().unwrap_or(0),
                     resultat,
+                    bilan.demande.reinstaller.clone(),
                 );
                 self.relire_journal();
             }
@@ -3065,12 +3108,14 @@ impl App {
         chemin: PathBuf,
         taille: u64,
         resultat: Result<Option<PathBuf>, String>,
+        reinstaller: Option<String>,
     ) {
         let entree = journal::Entree {
             date: format::maintenant(),
             action: action.into(),
             chemin,
             taille,
+            reinstaller,
             resultat: match resultat {
                 Ok(destination) => Resultat::Fait { destination },
                 Err(raison) => Resultat::Refuse { raison },
