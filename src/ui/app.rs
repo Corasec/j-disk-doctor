@@ -36,7 +36,7 @@ use crate::doublons::Preferences;
 use crate::format;
 use crate::index::emplacement::{self, Destination};
 use crate::index::{Index, Resume};
-use crate::journal::{self, Journal, Resultat};
+use crate::journal::{self, Journal};
 use crate::panier::admissibilite::{self, Candidat, Refus};
 use crate::panier::{Ajout, Element, Etat, ExemplaireGarde, Panier};
 use crate::preferences as prefs;
@@ -3117,14 +3117,15 @@ impl App {
         }
         self.noter(
             &journal,
-            "restauration",
-            entree
-                .origine
-                .clone()
-                .unwrap_or_else(|| entree.nom.clone().into()),
-            entree.taille,
-            resultat.map(Some),
-            None,
+            journal::Entree::maintenant(
+                "restauration",
+                entree
+                    .origine
+                    .clone()
+                    .unwrap_or_else(|| entree.nom.clone().into()),
+                entree.taille,
+                resultat.map(Some),
+            ),
         );
         self.ouvrir_corbeille();
         self.relire_journal();
@@ -3186,14 +3187,15 @@ impl App {
             }
             self.noter(
                 &journal,
-                "suppression",
-                entree
-                    .origine
-                    .clone()
-                    .unwrap_or_else(|| entree.nom.clone().into()),
-                entree.taille,
-                resultat.map(|_| None),
-                None,
+                journal::Entree::maintenant(
+                    "suppression",
+                    entree
+                        .origine
+                        .clone()
+                        .unwrap_or_else(|| entree.nom.clone().into()),
+                    entree.taille,
+                    resultat.map(|_| None),
+                ),
             );
         }
         self.rescanner_apres(choisies.iter().map(|e| e.corbeille.clone()).collect());
@@ -3657,14 +3659,17 @@ impl App {
                         None => Ok(None),
                         Some(raison) => Err(raison),
                     };
-                    self.noter(
-                        &journal,
-                        "docker",
-                        PathBuf::from(b.demande.texte()),
-                        b.gagne().unwrap_or(0),
-                        resultat,
-                        None,
-                    );
+                    // `..` : les autres champs comme dans l'entrée construite.
+                    let entree = journal::Entree {
+                        commande: Some(b.demande.texte()),
+                        ..journal::Entree::maintenant(
+                            "docker",
+                            PathBuf::from(b.demande.texte()),
+                            b.gagne().unwrap_or(0),
+                            resultat,
+                        )
+                    };
+                    self.noter(&journal, entree);
                 }
                 self.relire_journal();
             }
@@ -3694,14 +3699,17 @@ impl App {
                     Some(_) => PathBuf::from(bilan.demande.texte()),
                     None => bilan.demande.chemin.clone(),
                 };
-                self.noter(
-                    &journal,
-                    "commande",
-                    chemin,
-                    bilan.gagne().unwrap_or(0),
-                    resultat,
-                    bilan.demande.reinstaller.clone(),
-                );
+                let entree = journal::Entree {
+                    reinstaller: bilan.demande.reinstaller.clone(),
+                    commande: Some(bilan.demande.texte()),
+                    ..journal::Entree::maintenant(
+                        "commande",
+                        chemin,
+                        bilan.gagne().unwrap_or(0),
+                        resultat,
+                    )
+                };
+                self.noter(&journal, entree);
                 self.relire_journal();
             }
             Err(erreur) => {
@@ -3739,26 +3747,7 @@ impl App {
     }
 
     /// Ajoute une ligne au journal ; une erreur d'écriture est signalée.
-    fn noter(
-        &mut self,
-        journal: &Journal,
-        action: &str,
-        chemin: PathBuf,
-        taille: u64,
-        resultat: Result<Option<PathBuf>, String>,
-        reinstaller: Option<String>,
-    ) {
-        let entree = journal::Entree {
-            date: format::maintenant(),
-            action: action.into(),
-            chemin,
-            taille,
-            reinstaller,
-            resultat: match resultat {
-                Ok(destination) => Resultat::Fait { destination },
-                Err(raison) => Resultat::Refuse { raison },
-            },
-        };
+    fn noter(&mut self, journal: &Journal, entree: journal::Entree) {
         if let Err(erreur) = journal.noter(&entree) {
             self.message = Some(format!("Écriture du journal impossible : {erreur:#}"));
         }

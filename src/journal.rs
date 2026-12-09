@@ -24,17 +24,22 @@ CREATE TABLE IF NOT EXISTS actions (
     resultat    TEXT NOT NULL,      -- « fait » ou « refuse »
     destination BLOB,               -- où l'élément est parti
     detail      TEXT NOT NULL,      -- raison d'un refus
-    reinstaller TEXT                -- la commande qui le recrée (E5-12)
+    reinstaller TEXT,               -- la commande qui le recrée (E5-12)
+    commande    TEXT                -- la commande lancée, s'il y en a une (E3-11)
 );";
 
-/// Un journal d'avant E5-12 n'a pas la colonne `reinstaller` : on l'ajoute
-/// (vide pour ses anciennes lignes), rien n'est perdu.
+/// Un journal plus ancien n'a pas toutes les colonnes (`reinstaller` avant
+/// E5-12, `commande` avant E3-11) : on les ajoute, vides pour ses anciennes
+/// lignes ; rien n'est perdu.
 fn mettre_a_jour(connexion: &Connection) -> rusqlite::Result<()> {
-    let present = connexion
-        .prepare("SELECT 1 FROM pragma_table_info('actions') WHERE name = 'reinstaller'")?
-        .exists([])?;
-    if !present {
-        connexion.execute_batch("ALTER TABLE actions ADD COLUMN reinstaller TEXT")?;
+    for colonne in ["reinstaller", "commande"] {
+        let present = connexion
+            .prepare("SELECT 1 FROM pragma_table_info('actions') WHERE name = ?1")?
+            .exists([colonne])?;
+        if !present {
+            // Le nom vient de la liste ci-dessus, jamais de l'extérieur.
+            connexion.execute_batch(&format!("ALTER TABLE actions ADD COLUMN {colonne} TEXT"))?;
+        }
     }
     Ok(())
 }
@@ -59,6 +64,33 @@ pub struct Entree {
     pub resultat: Resultat,
     /// La commande qui recrée l'élément ou réinstalle la version (E5-12).
     pub reinstaller: Option<String>,
+    /// La commande lancée (outil officiel, Docker), telle qu'on la
+    /// taperait (E3-11) ; `None` pour une mise à la corbeille.
+    pub commande: Option<String>,
+}
+
+impl Entree {
+    /// Une ligne datée de maintenant, sans commande. `resultat` : la
+    /// destination de l'élément, ou la raison du refus.
+    pub fn maintenant(
+        action: &str,
+        chemin: PathBuf,
+        taille: u64,
+        resultat: Result<Option<PathBuf>, String>,
+    ) -> Self {
+        Self {
+            date: crate::format::maintenant(),
+            action: action.into(),
+            chemin,
+            taille,
+            resultat: match resultat {
+                Ok(destination) => Resultat::Fait { destination },
+                Err(raison) => Resultat::Refuse { raison },
+            },
+            reinstaller: None,
+            commande: None,
+        }
+    }
 }
 
 pub struct Journal {
@@ -95,8 +127,8 @@ impl Journal {
         };
         self.connexion.execute(
             "INSERT INTO actions (date, action, chemin, taille, resultat, destination, detail,
-                                  reinstaller)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                                  reinstaller, commande)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![
                 entree.date,
                 entree.action,
@@ -106,6 +138,7 @@ impl Journal {
                 destination,
                 detail,
                 entree.reinstaller,
+                entree.commande,
             ],
         )?;
         Ok(())
@@ -117,7 +150,8 @@ impl Journal {
         use std::os::unix::ffi::OsStringExt;
         let chemin = |octets: Vec<u8>| PathBuf::from(OsString::from_vec(octets));
         let mut requete = self.connexion.prepare(
-            "SELECT date, action, chemin, taille, resultat, destination, detail, reinstaller
+            "SELECT date, action, chemin, taille, resultat, destination, detail, reinstaller,
+                    commande
              FROM actions ORDER BY id DESC LIMIT ?1",
         )?;
         let lignes = requete.query_map([i64::try_from(nombre).unwrap_or(i64::MAX)], |r| {
@@ -136,6 +170,7 @@ impl Journal {
                     Resultat::Refuse { raison: r.get(6)? }
                 },
                 reinstaller: r.get(7)?,
+                commande: r.get(8)?,
             })
         })?;
         Ok(lignes.collect::<Result<_, _>>()?)
@@ -175,6 +210,7 @@ mod tests {
                 destination: Some("/h/.local/share/Trash/files/pip".into()),
             },
             reinstaller: Some("cd /h/projet && npm ci".into()),
+            commande: None,
         };
         let refuse = Entree {
             date: 101,
@@ -213,6 +249,7 @@ mod tests {
             taille: 1_000,
             resultat: Resultat::Fait { destination: None },
             reinstaller: None,
+            commande: None,
         };
         journal.noter(&base).unwrap();
         journal
@@ -258,6 +295,7 @@ mod tests {
             taille: 1,
             resultat: Resultat::Refuse { raison: "r".into() },
             reinstaller: None,
+            commande: None,
         };
         Journal::ouvrir(tmp.path()).unwrap().noter(&entree).unwrap();
 
@@ -282,8 +320,8 @@ mod tests {
     }
 
     #[test]
-    fn un_ancien_journal_recoit_la_colonne_reinstaller_sans_rien_perdre() {
-        // Préparer : un journal au schéma d'avant E5-12, avec une ligne
+    fn un_ancien_journal_recoit_les_nouvelles_colonnes_sans_rien_perdre() {
+        // Préparer : un journal au schéma d'avant E5-12 et E3-11, avec une ligne
         let tmp = TempDir::new().unwrap();
         let ancien = Connection::open(tmp.path().join(NOM_JOURNAL)).unwrap();
         ancien
@@ -306,14 +344,16 @@ mod tests {
             taille: 9,
             resultat: Resultat::Fait { destination: None },
             reinstaller: Some("cd /h/projet-a && npm ci".into()),
+            commande: Some("outil-a nettoyer --tout".into()),
         };
         journal.noter(&nouvelle).unwrap();
 
-        // Vérifier : l'ancienne ligne est là, sans commande
+        // Vérifier : l'ancienne ligne est là, sans commandes
         let lignes = journal.dernieres(10).unwrap();
         assert_eq!(lignes.len(), 2);
         assert_eq!(lignes[0], nouvelle);
         assert_eq!(lignes[1].chemin, PathBuf::from("/h/a"));
         assert_eq!(lignes[1].reinstaller, None);
+        assert_eq!(lignes[1].commande, None);
     }
 }

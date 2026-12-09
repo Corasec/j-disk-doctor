@@ -71,7 +71,7 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 | E3-7 | Utiliser la commande officielle de nettoyage quand elle existe | P1 | ✅ `x` dans l'Explorateur et les Caches : confirmation, interface en pause, `sudo` dans le terminal, espace mesuré, journal (D-13, S-10, S-15) |
 | E3-8 | Commandes sudo affichées à copier | P1 | ✅ affichées dans la fiche (D-13) |
 | E3-10 | Bouton « copier la commande » vers le presse-papiers : Wayland (`wl-copy`), X11 (`xclip` / `xsel`), séquence OSC 52 pour les terminaux distants (SSH) ; nécessaire pour les règles de l'utilisateur (S-15) et S-11 | P1 | ✅ D-41 : touche `C`, bouton `[Copier]` des confirmations ; règles (dont personnelles), Dev, Applis, sélection Docker ; scénario « copier » de `scripts/essai-terminal.sh` (OSC 52 vérifié par le tampon de tmux) ; essai réel avec `wl-copy` / `xclip` à faire par l'utilisateur |
-| E3-11 | Noter le texte de la commande dans le journal (aujourd'hui : dossier, résultat, espace gagné ; la commande seulement en cas d'échec) | P2 | ⬜ |
+| E3-11 | Noter le texte de la commande dans le journal (aujourd'hui : dossier, résultat, espace gagné ; la commande seulement en cas d'échec) | P2 | ✅ D-51 : colonne `commande`, réussie ou non, montrée sous l'action dans le Journal |
 | E3-9 | Onglet Caches : caches régénérables groupés par famille, total sans double compte, ajout au panier en un geste | P0 | ✅ onglet 4 ; les caches à commande officielle montrent leur commande |
 
 ## E4 · Panier, actions, sécurité

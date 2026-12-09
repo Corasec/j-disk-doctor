@@ -53,7 +53,7 @@ preparer() {
 
 lancer_jdd() { # [largeur hauteur], 120×30 par défaut
   tmux new-session -d -s "$SESSION" -x "${1:-120}" -y "${2:-30}" \
-    env -i HOME="$H" PATH=/usr/bin:/bin TERM=xterm-256color COLORTERM=truecolor LANG=C.UTF-8 \
+    env -i HOME="$H" PATH="${CHEMINS:-/usr/bin:/bin}" TERM=xterm-256color COLORTERM=truecolor LANG=C.UTF-8 \
     XDG_CONFIG_HOME="$T/config" XDG_DATA_HOME="$T/donnees" \
     XDG_CACHE_HOME="$T/cache" XDG_STATE_HOME="$T/etat" \
     JDD_RACINE_SCAN="$H" "$J"
@@ -424,6 +424,31 @@ for taille in "80 24" "120 32" "200 50"; do
   touches Escape
   arreter_jdd
   echo "----- répartition ${taille/ /×} : OK"
+done
+
+# --- Scénario : commande officielle notée au journal (E3-11) -----------------
+# Un cache de modules Go factice et un faux « go » qui ne fait rien (dans le
+# dossier jetable, en tête du PATH de jdd) : x, confirmation, la commande
+# tourne dans le terminal, Entrée ramène à jdd ; le Journal montre la ligne
+# « $ go clean -modcache » sous l'action. Le cache n'est pas touché.
+for taille in "80 24" "120 32" "200 50"; do
+  preparer
+  mkdir -p "$H/go/pkg/mod/exemple.org/module@v1" "$T/bin"
+  head -c 1048576 /dev/zero > "$H/go/pkg/mod/exemple.org/module@v1/a.zip"
+  printf '#!/bin/sh\necho "faux go : $*"\nexit 0\n' > "$T/bin/go"; chmod +x "$T/bin/go"
+  # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
+  CHEMINS="$T/bin:/usr/bin:/bin" lancer_jdd $taille
+  touches r;  attendre "Scan terminé"
+  touches 4;  attendre "Go"
+  touches x;  attendre "go clean -modcache"
+  touches Tab;  touches Enter
+  attendre "Entrée pour revenir";  touches Enter
+  attendre "Commande terminée";    touches Enter
+  touches 8;  attendre "$ go clean -modcache"
+  ecran "journal-commande 1. Journal ${taille/ /×}"
+  arreter_jdd
+  [ -f "$H/go/pkg/mod/exemple.org/module@v1/a.zip" ] || { echo "!!! ÉCHEC : cache touché"; exit 1; }
+  echo "----- journal-commande ${taille/ /×} : OK"
 done
 
 echo "----- tous les scénarios sont passés"

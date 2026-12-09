@@ -105,7 +105,11 @@ fn touche(app: &mut App, code: KeyCode) {
 }
 
 fn rendu(app: &mut App) -> String {
-    let mut terminal = Terminal::new(TestBackend::new(110, 30)).unwrap();
+    rendu_de_taille(app, 110, 30)
+}
+
+fn rendu_de_taille(app: &mut App, largeur: u16, hauteur: u16) -> String {
+    let mut terminal = Terminal::new(TestBackend::new(largeur, hauteur)).unwrap();
     terminal.draw(|frame| dessiner(frame, app)).unwrap();
     let buffer = terminal.backend().buffer();
     (0..buffer.area.height)
@@ -175,6 +179,36 @@ fn une_commande_confirmee_est_lancee_notee_au_journal_et_resumee() {
     assert_eq!(entree.action, "commande");
     assert!(entree.chemin.ends_with(".cache/outil"));
     assert_eq!(entree.resultat, Resultat::Fait { destination: None });
+    // E3-11 : le texte exact de la commande lancée.
+    assert_eq!(entree.commande.as_deref(), Some("outil-nettoie --tout"));
+}
+
+#[test]
+fn l_onglet_journal_montre_la_commande_sous_son_action() {
+    // Préparer : une commande lancée
+    let mut banc = banc(true, REUSSIT);
+    touche(&mut banc.app, KeyCode::Char('x'));
+    touche(&mut banc.app, KeyCode::Tab);
+    touche(&mut banc.app, KeyCode::Enter);
+    lancer_comme_la_boucle(&mut banc.app);
+    touche(&mut banc.app, KeyCode::Esc);
+
+    // Agir : ouvrir le Journal
+    touche(&mut banc.app, KeyCode::Char('8'));
+
+    // Vérifier : à toutes les tailles, la ligne « $ … » suit l'action
+    for (largeur, hauteur) in [(80, 24), (120, 32), (200, 50)] {
+        let texte = rendu_de_taille(&mut banc.app, largeur, hauteur);
+        let lignes: Vec<&str> = texte.lines().collect();
+        let action = lignes
+            .iter()
+            .position(|l| l.contains("commande"))
+            .unwrap_or_else(|| panic!("{largeur}×{hauteur}\n{texte}"));
+        assert!(
+            lignes[action + 1].contains("$ outil-nettoie --tout"),
+            "{largeur}×{hauteur}\n{texte}"
+        );
+    }
 }
 
 #[test]
@@ -192,6 +226,11 @@ fn un_echec_est_dit_et_note_avec_son_code() {
         Resultat::Refuse { raison } => assert!(raison.contains("code 3"), "{raison}"),
         autre => panic!("{autre:?}"),
     }
+    // La commande est notée aussi quand elle échoue.
+    assert_eq!(
+        banc.app.journal[0].commande.as_deref(),
+        Some("outil-nettoie --tout")
+    );
 }
 
 #[test]
