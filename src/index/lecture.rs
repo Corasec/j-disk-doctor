@@ -195,6 +195,18 @@ impl Index {
         Ok(lignes.collect::<Result<_, _>>()?)
     }
 
+    /// Tous les fichiers de l'index (au moins 1 Mo, D-21), avec
+    /// l'identifiant de leur dossier : les candidats aux images similaires.
+    pub fn tous_les_fichiers(&self) -> anyhow::Result<Vec<(i64, Fichier)>> {
+        let mut stmt = self.connexion.prepare(
+            "SELECT dossier_id, nom, taille_apparente, taille_disque, modifie, accede, proprietaire,
+                    inode, liens, peripherique
+             FROM fichiers",
+        )?;
+        let lignes = stmt.query_map([], |r| Ok((r.get(0)?, fichier(r, 1)?)))?;
+        Ok(lignes.collect::<Result<_, _>>()?)
+    }
+
     /// Les fichiers qui ont au moins un autre fichier de **même taille
     /// exacte** dans l'index (seuls candidats possibles à être des doublons),
     /// avec l'identifiant de leur dossier. Les fichiers vides sont exclus.

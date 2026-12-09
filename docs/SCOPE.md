@@ -77,6 +77,8 @@ Cibles initiales : navigateurs, npm, yarn, pnpm, pip, Gradle, Android (AVD, syst
 #### 4. Doublons
 Groupement par taille → hash partiel → hash complet. Prise en compte des liens physiques. Suggestion de l'exemplaire à garder (plus récent, dossier de référence, chemin le plus court). Les copies vont au panier, jamais le dernier exemplaire, et l'exemplaire gardé est revérifié juste avant d'agir (S-14).
 
+**Images similaires** (E7-5, D-44) : la même photo redimensionnée, recompressée, convertie ou pivotée. Empreinte perceptuelle (dHash), seuil strict, toujours « à vérifier », rien de coché d'office ; l'image la mieux définie est gardée ; avant la corbeille, les deux images sont redécodées et doivent encore se ressembler.
+
 #### 5. Environnement de développement *(module phare)*
 Deux volets :
 
@@ -130,4 +132,3 @@ L'identification est une déduction : l'outil affiche toujours ce qu'il a compri
 ## Hors périmètre (pour l'instant)
 - Windows / macOS.
 - Nettoyage de machines distantes.
-- Détection d'images *similaires* (non identiques) : à envisager plus tard.

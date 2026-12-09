@@ -539,6 +539,7 @@ impl Rapprochement {
             presque: Some(Arc::new(Verification {
                 fichiers: part.fichiers.clone(),
             })),
+            image: false,
         }
     }
 }

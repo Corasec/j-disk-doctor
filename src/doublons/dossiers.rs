@@ -505,6 +505,7 @@ mod tests {
             chemin: c.chemin.clone(),
             identite: c.identite,
             presque: None,
+            image: false,
         }
     }
 

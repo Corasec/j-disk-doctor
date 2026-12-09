@@ -28,12 +28,15 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use xxhash_rust::xxh3::{Xxh3, xxh3_128};
 
 pub mod dossiers;
+pub mod empreintes;
+pub mod images;
 pub mod presque;
 
 use crate::index::Index;
 use crate::panier::{ExemplaireGarde, Identite};
 use crate::regles::{Environnement, Regles};
 use crate::risque::Risque;
+use crate::scan::arbre::Fichier;
 
 /// Taille de chacun des trois morceaux lus pour l'empreinte partielle.
 const MORCEAU: u64 = 16 * 1024;
@@ -91,6 +94,11 @@ pub enum Raison {
     Premier,
     /// Choisi par l'utilisateur.
     Choisi,
+    /// Images similaires (E7-5) : le plus de pixels.
+    MeilleureResolution,
+    /// Images similaires, même résolution : le fichier le plus lourd, donc
+    /// le moins compressé.
+    MoinsCompressee,
 }
 
 impl Raison {
@@ -105,6 +113,10 @@ impl Raison {
             Raison::PlusAncien => "c'est le plus ancien, sans doute l'original",
             Raison::Premier => "rien ne distingue les copies",
             Raison::Choisi => "vous l'avez choisi",
+            Raison::MeilleureResolution => "c'est la meilleure résolution (le plus de pixels)",
+            Raison::MoinsCompressee => {
+                "à résolution égale, c'est le fichier le plus lourd, donc le moins compressé"
+            }
         }
     }
 }
@@ -163,6 +175,7 @@ impl Groupe {
             chemin: garde.chemin.clone(),
             identite: garde.identite,
             presque: None,
+            image: false,
         }
     }
 }
@@ -433,36 +446,54 @@ fn est_un_projet(dossier: &Path) -> bool {
         .any(|r| std::fs::symlink_metadata(dossier.join(r)).is_ok_and(|m| m.is_file()))
 }
 
-/// Étapes 1 et 2 : les groupes de fichiers de même taille, liens physiques
-/// fusionnés, exclusions faites. Seuls restent les groupes d'au moins deux
-/// fichiers dont un au moins pourrait partir.
-pub fn candidats(index: &Index, regles: &Regles) -> anyhow::Result<Vec<Vec<Copie>>> {
-    let home = Environnement::actuel().map(|e| e.home);
-    let mut chemins_dossiers: HashMap<i64, PathBuf> = HashMap::new();
-    let mut par_taille: Vec<Vec<Copie>> = Vec::new();
-    let depots = index.tous_les_depots_git()?;
-    let mut projets = Projets {
-        home: home.clone(),
-        ..Projets::default()
-    };
-    for (dossier, f) in index.fichiers_de_meme_taille()? {
-        let parent = match chemins_dossiers.get(&dossier) {
+/// Le filtre commun aux doublons et aux images similaires (D-14) : seules
+/// les données de l'utilisateur, hors règles, dépôts git et projets.
+struct Selection<'a> {
+    index: &'a Index,
+    regles: &'a Regles,
+    home: Option<PathBuf>,
+    depots: Vec<PathBuf>,
+    projets: Projets,
+    /// Chemin de chaque dossier de l'index déjà rencontré.
+    chemins_dossiers: HashMap<i64, PathBuf>,
+}
+
+impl<'a> Selection<'a> {
+    fn nouvelle(index: &'a Index, regles: &'a Regles) -> anyhow::Result<Self> {
+        let home = Environnement::actuel().map(|e| e.home);
+        Ok(Self {
+            index,
+            regles,
+            depots: index.tous_les_depots_git()?,
+            projets: Projets {
+                home: home.clone(),
+                ..Projets::default()
+            },
+            home,
+            chemins_dossiers: HashMap::new(),
+        })
+    }
+
+    /// Le fichier `f` du dossier `dossier` de l'index, s'il est examiné.
+    fn copie(&mut self, dossier: i64, f: &Fichier) -> anyhow::Result<Option<Copie>> {
+        let parent = match self.chemins_dossiers.get(&dossier) {
             Some(p) => p.clone(),
             None => {
-                let p = index.chemin(dossier)?;
-                chemins_dossiers.insert(dossier, p.clone());
+                let p = self.index.chemin(dossier)?;
+                self.chemins_dossiers.insert(dossier, p.clone());
                 p
             }
         };
         let chemin = parent.join(&f.nom);
-        if exclu(&chemin, regles, home.as_deref())
-            || depots.iter().any(|d| chemin.starts_with(d))
-            || projets.contient(&chemin)
+        if exclu(&chemin, self.regles, self.home.as_deref())
+            || self.depots.iter().any(|d| chemin.starts_with(d))
+            || self.projets.contient(&chemin)
         {
-            continue;
+            return Ok(None);
         }
-        let copie = Copie {
-            protegee: regles
+        Ok(Some(Copie {
+            protegee: self
+                .regles
                 .pour(&chemin)
                 .is_some_and(|c| c.regle.risque == Risque::Protege),
             chemin,
@@ -474,6 +505,19 @@ pub fn candidats(index: &Index, regles: &Regles) -> anyhow::Result<Vec<Vec<Copie
             taille_disque: f.taille_disque,
             modifie: f.modifie,
             dossier: None,
+        }))
+    }
+}
+
+/// Étapes 1 et 2 : les groupes de fichiers de même taille, liens physiques
+/// fusionnés, exclusions faites. Seuls restent les groupes d'au moins deux
+/// fichiers dont un au moins pourrait partir.
+pub fn candidats(index: &Index, regles: &Regles) -> anyhow::Result<Vec<Vec<Copie>>> {
+    let mut selection = Selection::nouvelle(index, regles)?;
+    let mut par_taille: Vec<Vec<Copie>> = Vec::new();
+    for (dossier, f) in index.fichiers_de_meme_taille()? {
+        let Some(copie) = selection.copie(dossier, &f)? else {
+            continue;
         };
         // Les fichiers arrivent triés par taille : un nouveau groupe commence
         // quand la taille change.
@@ -585,7 +629,7 @@ fn regrouper(
 
 /// Ouvre un fichier sans suivre de lien et vérifie que c'est bien celui du
 /// scan (même identité, même taille).
-fn ouvrir_verifie(chemin: &Path, identite: Identite, taille: u64) -> io::Result<File> {
+pub(crate) fn ouvrir_verifie(chemin: &Path, identite: Identite, taille: u64) -> io::Result<File> {
     let fichier = std::fs::OpenOptions::new()
         .read(true)
         .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32)
@@ -704,6 +748,9 @@ pub fn verifier_avant_corbeille(
     identite_copie: Identite,
     garde: &ExemplaireGarde,
 ) -> Result<(), String> {
+    if garde.image {
+        return images::verifier_avant_corbeille(copie, identite_copie, garde);
+    }
     if let Some(verification) = &garde.presque {
         return presque::verifier_avant_corbeille(copie, identite_copie, garde, verification);
     }
@@ -1134,6 +1181,7 @@ mod tests {
             chemin: c.chemin.clone(),
             identite: c.identite,
             presque: None,
+            image: false,
         }
     }
 
