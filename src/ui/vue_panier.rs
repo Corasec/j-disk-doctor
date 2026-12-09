@@ -130,11 +130,7 @@ pub fn dessiner_fenetre(frame: &mut Frame, ecran: Rect, app: &App, zones: &mut Z
                 super::reglages::dessiner(frame, interieur, app, *selection, zones);
             }
         }
-        Some(Fenetre::Perdus {
-            paire,
-            part_a,
-            defilement,
-        }) => {
+        Some(Fenetre::Perdus { paire, part_a }) => {
             if let Some(r) = app.doublons.presque.get(*paire)
                 && let Some(interieur) = cadre(
                     frame,
@@ -142,15 +138,7 @@ pub fn dessiner_fenetre(frame: &mut Frame, ecran: Rect, app: &App, zones: &mut Z
                     " Ce que perdrait ce dossier ",
                 )
             {
-                vue_doublons::dessiner_perdus(
-                    frame,
-                    interieur,
-                    app,
-                    r,
-                    *part_a,
-                    *defilement,
-                    zones,
-                );
+                vue_doublons::dessiner_perdus(frame, interieur, app, r, *part_a, zones);
             }
         }
         Some(Fenetre::ConfirmerDocker {
@@ -369,7 +357,7 @@ fn dessiner_confirmation(
     }
     let [texte, boutons] =
         Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(interieur);
-    frame.render_widget(Paragraph::new(lignes).wrap(Wrap { trim: false }), texte);
+    super::defilement::texte(frame, texte, lignes, app.defilement_fenetre);
     ligne_cliquable(
         frame,
         boutons,
@@ -511,7 +499,7 @@ fn dessiner_compte_rendu(
 
     let [texte, boutons] =
         Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(interieur);
-    frame.render_widget(Paragraph::new(lignes).wrap(Wrap { trim: false }), texte);
+    super::defilement::texte(frame, texte, lignes, app.defilement_fenetre);
     let mut morceaux = vec![(Span::raw(" "), None)];
     if reussis > 0 {
         morceaux.push(bouton(
@@ -559,7 +547,7 @@ fn dessiner_confirmer_liberation(
     ];
     let [texte, boutons] =
         Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(interieur);
-    frame.render_widget(Paragraph::new(lignes).wrap(Wrap { trim: false }), texte);
+    super::defilement::texte(frame, texte, lignes, app.defilement_fenetre);
     ligne_cliquable(
         frame,
         boutons,
@@ -628,7 +616,7 @@ fn dessiner_liberation(
     }
     let [texte, boutons] =
         Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(interieur);
-    frame.render_widget(Paragraph::new(lignes).wrap(Wrap { trim: false }), texte);
+    super::defilement::texte(frame, texte, lignes, app.defilement_fenetre);
     ligne_cliquable(
         frame,
         boutons,

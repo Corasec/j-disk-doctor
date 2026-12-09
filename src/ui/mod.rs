@@ -5,6 +5,7 @@
 //!   (testable sans terminal) ;
 //! - `vue` : le dessin de l'écran à partir de l'état ;
 //! - `zones` : les zones cliquables (quelle cible sous la souris ?) ;
+//! - `defilement` : le défilement vertical du texte des fenêtres ;
 //! - `theme` : couleurs et styles ;
 //! - `aide` : le contenu de l'onglet Aide ;
 //! - `explorateur` / `vue_explorateur` : navigation dans l'index, et son dessin ;
@@ -14,6 +15,7 @@ mod aide;
 mod app;
 mod colonne;
 pub mod curseur;
+mod defilement;
 pub mod explorateur;
 pub mod gros_fichiers;
 mod onglet;

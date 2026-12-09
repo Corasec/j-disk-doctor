@@ -133,6 +133,13 @@ pub struct App {
     pub depassement: usize,
     /// Le défilement horizontal est-il permis (réglage, E9-9) ?
     pub defilement_horizontal: bool,
+    /// Le défilement vertical du texte de la fenêtre ouverte : sa première
+    /// ligne montrée. Revient à zéro quand une autre fenêtre s'ouvre.
+    pub defilement_fenetre: usize,
+    /// Ce que le texte de la fenêtre permettait au dernier dessin.
+    pub(super) mesure_fenetre: super::defilement::Mesure,
+    /// La sorte de fenêtre pour laquelle `defilement_fenetre` vaut.
+    pub(super) fenetre_vue: Option<std::mem::Discriminant<Fenetre>>,
     /// Les dossiers exclus des scans (E1-9), tels qu'écrits dans les
     /// préférences.
     pub exclusions: Vec<String>,
@@ -158,8 +165,18 @@ pub struct App {
     pub(super) dernier_clic: Option<(Cible, Instant)>,
 }
 
-/// Lignes parcourues d'un coup par Page↑ / Page↓ dans la liste des fichiers perdus.
-const PAGE_PERDUS: usize = 10;
+impl Fenetre {
+    /// Une fenêtre de texte (compte rendu, confirmation, liste de ce que
+    /// perdrait un dossier) : ↑↓ et la molette font défiler son texte. Les
+    /// autres (panier, corbeille, réglages) ont une ligne choisie, que ↑↓
+    /// et la molette déplacent.
+    pub fn a_texte_defilant(&self) -> bool {
+        !matches!(
+            self,
+            Fenetre::Panier | Fenetre::Corbeille(_) | Fenetre::Reglages { .. }
+        )
+    }
+}
 
 /// Une fenêtre affichée par-dessus l'écran. Une seule à la fois.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -207,11 +224,11 @@ pub enum Fenetre {
     /// Ce qu'a donné chaque commande du nettoyage Docker.
     BilanDocker(Vec<commande::Bilan>),
     /// La liste complète des fichiers que perdrait un dossier presque
-    /// identique (E7-9) : paire, dossier (`a` ou non), première ligne montrée.
+    /// identique (E7-9) : paire, dossier (`a` ou non). La première ligne
+    /// montrée est `App::defilement_fenetre`.
     Perdus {
         paire: usize,
         part_a: bool,
-        defilement: usize,
     },
     /// Les réglages (E9-9), et celui qui est choisi.
     Reglages {
@@ -290,6 +307,9 @@ impl Default for App {
             decalage: 0,
             decalage_vue: 0,
             defilement_horizontal: true,
+            defilement_fenetre: 0,
+            mesure_fenetre: super::defilement::Mesure::default(),
+            fenetre_vue: None,
             exclusions: Vec::new(),
             exclusions_resolues: Default::default(),
             preferences: None,
@@ -678,11 +698,7 @@ impl App {
             Some(LigneDoublons::Paire(p)) => (p, true),
             _ => return,
         };
-        self.fenetre = Some(Fenetre::Perdus {
-            paire,
-            part_a,
-            defilement: 0,
-        });
+        self.fenetre = Some(Fenetre::Perdus { paire, part_a });
     }
 
     /// `A` ou [Tout au panier] : les copies supprimables de **tous** les
@@ -1555,6 +1571,11 @@ impl App {
 
     /// Les touches d'une fenêtre ouverte (elle capte tout le clavier).
     fn gerer_touche_fenetre(&mut self, code: KeyCode) {
+        if self.fenetre.as_ref().is_some_and(Fenetre::a_texte_defilant)
+            && self.defiler_fenetre(code)
+        {
+            return;
+        }
         match &mut self.fenetre {
             Some(Fenetre::Panier) => self.gerer_touche_panier(code),
             Some(Fenetre::Confirmation { confirmer_choisi }) => match code {
@@ -1652,14 +1673,7 @@ impl App {
                 KeyCode::Esc | KeyCode::Char(',' | 'q') => self.fenetre = None,
                 _ => {}
             },
-            Some(Fenetre::Perdus { defilement, .. }) => match code {
-                KeyCode::Down => *defilement += 1,
-                KeyCode::Up => *defilement = defilement.saturating_sub(1),
-                KeyCode::PageDown => *defilement += PAGE_PERDUS,
-                KeyCode::PageUp => *defilement = defilement.saturating_sub(PAGE_PERDUS),
-                KeyCode::Home => *defilement = 0,
-                // Ramené à la dernière page au dessin.
-                KeyCode::End => *defilement = usize::MAX,
+            Some(Fenetre::Perdus { .. }) => match code {
                 KeyCode::Esc | KeyCode::Enter | KeyCode::Char('d' | 'q') => self.fenetre = None,
                 _ => {}
             },
@@ -1687,6 +1701,38 @@ impl App {
                 _ => {}
             },
             None => {}
+        }
+    }
+
+    /// ↑↓, Page↑↓, Début, Fin dans une fenêtre de texte : la font défiler,
+    /// sans dépasser la fin mesurée au dernier dessin. Renvoie `true` si la
+    /// touche a servi.
+    fn defiler_fenetre(&mut self, code: KeyCode) -> bool {
+        let super::defilement::Mesure { maximum, page } = self.mesure_fenetre;
+        let d = self.defilement_fenetre;
+        self.defilement_fenetre = match code {
+            KeyCode::Down => d + 1,
+            KeyCode::Up => d.saturating_sub(1),
+            KeyCode::PageDown => d + page,
+            KeyCode::PageUp => d.saturating_sub(page),
+            KeyCode::Home => 0,
+            KeyCode::End => maximum,
+            _ => return false,
+        }
+        .min(maximum);
+        true
+    }
+
+    /// Un cran de molette dans une fenêtre : comme ↓ ou ↑, trois fois ;
+    /// la ligne choisie se déplace, ou le texte défile.
+    fn molette_fenetre(&mut self, vers_le_bas: bool) {
+        let code = if vers_le_bas {
+            KeyCode::Down
+        } else {
+            KeyCode::Up
+        };
+        for _ in 0..LIGNES_PAR_CRAN {
+            self.gerer_touche_fenetre(code);
         }
     }
 
@@ -1899,6 +1945,13 @@ impl App {
 
     /// Avant de dessiner : le décalage revient à zéro si la vue a changé.
     pub fn preparer_defilement(&mut self) {
+        // Une autre fenêtre (ou plus de fenêtre) : son texte repart du haut.
+        let fenetre = self.fenetre.as_ref().map(std::mem::discriminant);
+        if fenetre != self.fenetre_vue {
+            self.fenetre_vue = fenetre;
+            self.defilement_fenetre = 0;
+        }
+        super::defilement::nouvel_ecran();
         let vue = self.empreinte_vue();
         if vue != self.decalage_vue || !self.defilement_horizontal {
             self.decalage_vue = vue;
@@ -1912,6 +1965,8 @@ impl App {
     pub fn terminer_defilement(&mut self) {
         self.depassement = super::colonne::depassement();
         self.decalage = self.decalage.min(self.decalage_maximum());
+        self.mesure_fenetre = super::defilement::mesure();
+        self.defilement_fenetre = self.defilement_fenetre.min(self.mesure_fenetre.maximum);
     }
 
     /// Assez pour lire la fin du plus long texte : son dépassement, plus la
@@ -2746,6 +2801,8 @@ impl App {
                     etape_volumes: true,
                     confirmer_choisi: false,
                 });
+                // Même sorte de fenêtre, autre texte : on le lit depuis le haut.
+                self.defilement_fenetre = 0;
             }
             Some(Fenetre::ConfirmerDocker { lot, .. }) => self.lot_a_lancer = Some(lot),
             autre => self.fenetre = autre,
@@ -2991,6 +3048,10 @@ impl App {
             MouseEventKind::ScrollLeft => self.defiler_horizontalement(false),
             MouseEventKind::ScrollDown if maj => self.defiler_horizontalement(true),
             MouseEventKind::ScrollUp if maj => self.defiler_horizontalement(false),
+            // Une fenêtre ouverte : la molette agit sur elle, où que soit la
+            // souris (rien ne bouge derrière).
+            MouseEventKind::ScrollDown if self.fenetre.is_some() => self.molette_fenetre(true),
+            MouseEventKind::ScrollUp if self.fenetre.is_some() => self.molette_fenetre(false),
             // Clic droit dans l'Explorateur : remonter d'un niveau.
             MouseEventKind::Down(MouseButton::Right)
                 if sur_contenu && (self.explorateur_actif() || self.treemap_actif()) =>

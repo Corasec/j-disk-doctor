@@ -1072,4 +1072,198 @@ mod tests {
 
         assert_eq!(app.defilement, app.defilement_max);
     }
+
+    // --- Molette dans les fenêtres -------------------------------------------------
+
+    /// Un élément de panier inventé, `n` dans son nom.
+    fn element(n: usize) -> crate::panier::Element {
+        crate::panier::Element {
+            chemin: format!("/home/ana/Documents/projet-a/fichier-{n:02}.bin").into(),
+            identite: Default::default(),
+            taille: 1000 + n as u64,
+            est_dossier: false,
+            risque: None,
+            regle: None,
+            fermer_avant: Vec::new(),
+            depots: Vec::new(),
+            doublon: None,
+        }
+    }
+
+    /// Un cran de molette au milieu de l'écran, avec ou sans Maj.
+    fn molette(app: &mut App, vers_le_bas: bool, modificateurs: KeyModifiers) {
+        app.gerer_souris(MouseEvent {
+            kind: if vers_le_bas {
+                MouseEventKind::ScrollDown
+            } else {
+                MouseEventKind::ScrollUp
+            },
+            column: 40,
+            row: 12,
+            modifiers: modificateurs,
+        });
+    }
+
+    /// Un compte rendu de `n` éléments, tous mis à la corbeille.
+    fn compte_rendu(n: usize) -> crate::corbeille::execution::CompteRendu {
+        crate::corbeille::execution::CompteRendu {
+            issues: (1..=n)
+                .map(|i| crate::corbeille::execution::Issue {
+                    element: element(i),
+                    resultat: Ok(
+                        format!("/home/ana/.local/share/Trash/files/fichier-{i:02}.bin").into(),
+                    ),
+                })
+                .collect(),
+            erreur_journal: None,
+        }
+    }
+
+    #[test]
+    fn la_molette_deplace_la_ligne_choisie_du_panier() {
+        // Préparer : 30 éléments, le panier ouvert sur un petit écran
+        let mut app = App::default();
+        for n in 1..=30 {
+            app.panier.ajouter(element(n));
+        }
+        app.ouvrir_panier();
+        rendu_texte(&mut app, 80, 24);
+
+        // Agir et vérifier : un cran descend de 3 lignes, un autre remonte
+        molette(&mut app, true, KeyModifiers::NONE);
+        assert_eq!(app.selection_panier, 3);
+        molette(&mut app, false, KeyModifiers::NONE);
+        assert_eq!(app.selection_panier, 0);
+
+        // Assez de crans pour atteindre le bas : la dernière ligne est choisie
+        // et visible.
+        for _ in 0..20 {
+            molette(&mut app, true, KeyModifiers::NONE);
+        }
+        assert_eq!(app.selection_panier, 29);
+        assert!(rendu_texte(&mut app, 80, 24).contains("fichier-30.bin"));
+    }
+
+    #[test]
+    fn maj_et_la_molette_restent_le_defilement_horizontal_dans_une_fenetre() {
+        let mut app = App::default();
+        for n in 1..=30 {
+            app.panier.ajouter(element(n));
+        }
+        app.ouvrir_panier();
+        rendu_texte(&mut app, 60, 24); // chemins coupés : on peut décaler
+
+        molette(&mut app, true, KeyModifiers::SHIFT);
+
+        assert!(app.decalage > 0, "Maj+molette devrait décaler les noms");
+        assert_eq!(app.selection_panier, 0, "la ligne choisie ne bouge pas");
+    }
+
+    #[test]
+    fn la_molette_deplace_la_ligne_choisie_de_la_corbeille_et_des_reglages() {
+        let entrees = (1..=10)
+            .map(|i| crate::corbeille::contenu::EntreeCorbeille {
+                corbeille: "/home/ana/.local/share/Trash".into(),
+                nom: format!("fichier-{i:02}.bin").into(),
+                origine: None,
+                date: None,
+                taille: 10,
+                est_dossier: false,
+            })
+            .collect();
+        let mut app = App {
+            fenetre: Some(Fenetre::Corbeille(super::super::app::VueCorbeille {
+                entrees,
+                selection: 0,
+            })),
+            ..App::default()
+        };
+        rendu_texte(&mut app, 80, 24);
+        molette(&mut app, true, KeyModifiers::NONE);
+        assert!(
+            matches!(&app.fenetre, Some(Fenetre::Corbeille(v)) if v.selection == 3),
+            "{:?}",
+            app.fenetre
+        );
+
+        app.ouvrir_reglages();
+        rendu_texte(&mut app, 80, 24);
+        molette(&mut app, true, KeyModifiers::NONE);
+        assert!(
+            matches!(app.fenetre, Some(Fenetre::Reglages { selection }) if selection > 0),
+            "{:?}",
+            app.fenetre
+        );
+    }
+
+    #[test]
+    fn un_long_compte_rendu_defile_et_s_arrete_a_la_fin() {
+        // Préparer : 50 éléments, bien plus que la hauteur d'un écran 80×24
+        let mut app = App {
+            fenetre: Some(Fenetre::CompteRendu(compte_rendu(50))),
+            ..App::default()
+        };
+        let texte = rendu_texte(&mut app, 80, 24);
+        assert!(texte.contains("fichier-01.bin"), "{texte}");
+        assert!(
+            texte.contains("lignes de plus"),
+            "indication absente :\n{texte}"
+        );
+        assert!(!texte.contains("fichier-50.bin"));
+
+        // Un cran de molette : trois lignes plus bas
+        molette(&mut app, true, KeyModifiers::NONE);
+        assert_eq!(app.defilement_fenetre, 3);
+
+        // Fin : la dernière ligne apparaît, plus rien en dessous
+        app.gerer_touche(ratatui::crossterm::event::KeyEvent::from(
+            ratatui::crossterm::event::KeyCode::End,
+        ));
+        let texte = rendu_texte(&mut app, 80, 24);
+        assert!(texte.contains("fichier-50.bin"), "{texte}");
+        assert!(
+            texte.contains("au-dessus") && !texte.contains("de plus"),
+            "{texte}"
+        );
+
+        // Encore la molette : on ne va pas au-delà de la fin
+        let fin = app.defilement_fenetre;
+        molette(&mut app, true, KeyModifiers::NONE);
+        assert_eq!(app.defilement_fenetre, fin);
+    }
+
+    #[test]
+    fn un_texte_court_ne_defile_pas_et_n_affiche_pas_d_indication() {
+        let mut app = App {
+            fenetre: Some(Fenetre::CompteRendu(compte_rendu(2))),
+            ..App::default()
+        };
+        let texte = rendu_texte(&mut app, 200, 50);
+
+        molette(&mut app, true, KeyModifiers::NONE);
+
+        assert_eq!(app.defilement_fenetre, 0);
+        assert!(!texte.contains("↑↓ ou molette"), "{texte}");
+    }
+
+    #[test]
+    fn une_autre_fenetre_repart_du_haut() {
+        let mut app = App {
+            fenetre: Some(Fenetre::CompteRendu(compte_rendu(50))),
+            ..App::default()
+        };
+        rendu_texte(&mut app, 80, 24);
+        molette(&mut app, true, KeyModifiers::NONE);
+        assert!(app.defilement_fenetre > 0);
+
+        // Fermer (Entrée), puis ouvrir une autre fenêtre de texte
+        app.gerer_touche(ratatui::crossterm::event::KeyEvent::from(
+            ratatui::crossterm::event::KeyCode::Enter,
+        ));
+        rendu_texte(&mut app, 80, 24);
+        app.fenetre = Some(Fenetre::CompteRendu(compte_rendu(50)));
+        rendu_texte(&mut app, 80, 24);
+
+        assert_eq!(app.defilement_fenetre, 0);
+    }
 }

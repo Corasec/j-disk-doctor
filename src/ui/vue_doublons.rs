@@ -708,14 +708,13 @@ pub(super) fn lignes_fiche_paire(
 }
 
 /// La fenêtre « Ce que perdrait ce dossier » : tous ses fichiers perdus,
-/// du plus gros au plus petit, à partir de la ligne `defilement`.
+/// du plus gros au plus petit, à partir de la ligne `app.defilement_fenetre`.
 pub fn dessiner_perdus(
     frame: &mut Frame,
     zone: Rect,
     app: &App,
     r: &Rapprochement,
     part_a: bool,
-    defilement: usize,
     zones: &mut Zones,
 ) {
     let home = Environnement::actuel().map(|e| e.home);
@@ -747,8 +746,8 @@ pub fn dessiner_perdus(
         entete,
     );
     let hauteur = usize::from(corps.height);
-    // `End` demande `usize::MAX` : on ramène à la dernière page.
-    let debut = defilement.min(perdus.len().saturating_sub(hauteur));
+    super::defilement::noter(perdus.len(), hauteur);
+    let debut = super::defilement::debut(app.defilement_fenetre, perdus.len(), hauteur);
     let lignes: Vec<Line> = perdus
         .iter()
         .skip(debut)
@@ -765,7 +764,7 @@ pub fn dessiner_perdus(
             (
                 Span::styled(
                     format!(
-                        "  lignes {}–{} sur {} · ↑↓ Page↑↓ défiler · Échap fermer",
+                        "  lignes {}–{} sur {} · ↑↓ Page↑↓ molette · Échap fermer",
                         if perdus.is_empty() { 0 } else { debut + 1 },
                         (debut + hauteur).min(perdus.len()),
                         perdus.len()
