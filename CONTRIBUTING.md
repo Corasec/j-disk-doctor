@@ -205,6 +205,8 @@ cargo build --release && scripts/essai-terminal.sh
 
 Il ne touche à rien de la machine : environnement vide (`env -i`), `HOME` et dossiers XDG dans un dossier jetable supprimé à la fin (même en cas d'échec), dossier personnel factice aux noms inventés, aucune exécution du panier. La variable **`JDD_RACINE_SCAN=<dossier>`**, prévue pour ces essais, fait scanner à l'interface ce seul dossier au lieu du disque. Chaque fonction d'interface nouvelle y ajoute son scénario. Le script essaie aussi **plusieurs tailles de terminal** (80×24 pour un petit portable, 120×32, 200×50 pour un grand écran, D-39) : une fonction se juge à chacune.
 
+Pour essayer **à la main** sur des données réalistes (parcours utilisateur, `docs/AUDIT.md`), `scripts/dossier-factice.sh <dossier>` fabrique un dossier personnel factice d'environ 240 Mo : projets de développement avec dépôts git, caches, gros fichiers, doublons, images similaires, vieux fichiers, noms difficiles, liens, dossier illisible, corbeille non vide. Le lancer ensuite avec `env -i HOME=<dossier> JDD_RACINE_SCAN=<dossier> …` (commande complète en tête du script) ; pour le supprimer : `chmod -R u+rwx <dossier> && rm -rf <dossier>`.
+
 ### Vérifier l'exactitude du scanner
 
 Les totaux de `jdd scan` doivent être identiques à ceux de GNU `du` (version 9 ou plus) sur une partition :
