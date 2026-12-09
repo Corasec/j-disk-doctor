@@ -394,6 +394,7 @@ fn annuler_puis_une_autre_commande_ne_marque_pas_le_paquet() {
         on_perd: String::new(),
         chemin: s.racine().to_path_buf(),
         taille_estimee: 0,
+        reinstaller: None,
     };
     app.commande_terminee(commande::executer(&autre));
 

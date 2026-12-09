@@ -65,6 +65,7 @@ fn element(chemin: &Path) -> Element {
         fermer_avant: Vec::new(),
         depots: Vec::new(),
         doublon: None,
+        reinstaller: None,
     }
 }
 
@@ -595,6 +596,7 @@ fn ancienne_version(banc: &Banc) -> Element {
         .expect("paire attendue");
     Element {
         doublon: Some(r.pour_le_panier(r.a.chemin == ancien)),
+        reinstaller: None,
         ..element(&ancien)
     }
 }

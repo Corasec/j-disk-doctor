@@ -333,6 +333,7 @@ pub fn desinstallation(
                 arguments,
                 chemin: lieu,
                 taille_estimee: appli.taille,
+                reinstaller: None,
             }))
         }
     }

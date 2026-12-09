@@ -32,6 +32,20 @@ pub struct Regenerable {
     pub sorte: Sorte,
 }
 
+impl Regenerable {
+    /// La commande exacte qui le recrée, d'après les fichiers de son projet
+    /// (E5-12).
+    pub fn recette(&self) -> super::recettes::Recette {
+        let nom = self
+            .chemin
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let projet = self.chemin.parent().unwrap_or(&self.chemin);
+        super::recettes::recette(self.sorte, projet, &nom)
+    }
+}
+
 /// Les sortes de dossiers régénérables.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sorte {

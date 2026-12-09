@@ -125,6 +125,15 @@ pub fn dessiner_bilan(
         )),
     }
     lignes.push(Line::default());
+    if bilan.issue == Issue::Reussie
+        && let Some(commande) = &bilan.demande.reinstaller
+    {
+        lignes.push(Line::from(
+            " Pour la réinstaller plus tard (C la copie ; gardée dans le Journal) :",
+        ));
+        lignes.push(super::vue_panier::ligne_recette(commande));
+        lignes.push(Line::default());
+    }
     lignes.push(Line::from(
         " Les tailles affichées datent du dernier scan : rescannez pour les mettre à jour.",
     ));

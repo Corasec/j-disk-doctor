@@ -220,6 +220,11 @@ const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
                  fenêtre de confirmation) : wl-copy, xclip ou xsel, sinon OSC 52 via le terminal",
             ),
             (
+                "↻",
+                "la commande qui recrée un dossier régénérable ou réinstalle une version : \
+                 fiche Dev, compte rendu, Journal ; C la copie",
+            ),
+            (
                 "Maj+glisser",
                 "sélectionner du texte à l'écran pour le copier à la main",
             ),

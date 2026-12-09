@@ -431,14 +431,27 @@ pub(super) fn lignes_fiche(app: &App, p: usize) -> Vec<Line<'static>> {
             format::taille(reg.taille_disque),
             format::nom_affichable(&relatif)
         )));
+        // La commande exacte qui le recrée, d'après les fichiers du projet (E5-12).
+        let recette = reg.recette();
         lignes.push(Line::from(Span::styled(
             format!(
-                "           {} · {}",
+                "           {} · {}{}",
                 reg.sorte.libelle(),
-                reg.sorte.recreer()
+                if recette.etapes.is_empty() {
+                    ""
+                } else {
+                    "↻ "
+                },
+                format::nom_affichable(&recette.etapes_texte())
             ),
             Style::new().dim(),
         )));
+        if let Some(note) = recette.note {
+            lignes.push(Line::from(Span::styled(
+                format!("           ⚠ {note}"),
+                attention,
+            )));
+        }
     }
     lignes.push(Line::default());
     lignes.push(Line::from(Span::styled(
@@ -656,10 +669,27 @@ pub(super) fn lignes_fiche_outil(app: &App, ligne: LigneOutil) -> Vec<Line<'stat
             crate::commande::texte_shell(&version.desinstaller),
             Style::new().fg(app.palette.accent()),
         )));
+        lignes.push(ligne_reinstaller(&version.reinstaller));
     }
     lignes.push(Line::default());
     lignes.extend(lignes_utilisateurs(app, groupe, version));
     lignes
+}
+
+/// Comment remettre une version désinstallée (E5-12), ou pourquoi on ne
+/// le peut pas.
+fn ligne_reinstaller(reinstaller: &[String]) -> Line<'static> {
+    Line::from(Span::styled(
+        if reinstaller.is_empty() {
+            "Pas de commande pour la réinstaller : son contenu serait perdu.".to_string()
+        } else {
+            format!(
+                "↻ Réinstaller : {}",
+                crate::commande::texte_shell(reinstaller)
+            )
+        },
+        Style::new().dim(),
+    ))
 }
 
 /// Les projets qu'une version peut servir, avec ce qu'ils demandent et où.
@@ -914,6 +944,9 @@ fn lignes_fiche_inutilise(app: &App, g: usize, v: usize) -> Vec<Line<'static>> {
                 demande.texte(),
                 Style::new().fg(app.palette.accent()),
             )));
+            lignes.push(ligne_reinstaller(
+                &app.dev.outils[g].versions[v].reinstaller,
+            ));
         }
         Err(raison) => {
             lignes.push(Line::from(format!(

@@ -23,8 +23,21 @@ CREATE TABLE IF NOT EXISTS actions (
     taille      INTEGER NOT NULL,
     resultat    TEXT NOT NULL,      -- « fait » ou « refuse »
     destination BLOB,               -- où l'élément est parti
-    detail      TEXT NOT NULL       -- raison d'un refus
+    detail      TEXT NOT NULL,      -- raison d'un refus
+    reinstaller TEXT                -- la commande qui le recrée (E5-12)
 );";
+
+/// Un journal d'avant E5-12 n'a pas la colonne `reinstaller` : on l'ajoute
+/// (vide pour ses anciennes lignes), rien n'est perdu.
+fn mettre_a_jour(connexion: &Connection) -> rusqlite::Result<()> {
+    let present = connexion
+        .prepare("SELECT 1 FROM pragma_table_info('actions') WHERE name = 'reinstaller'")?
+        .exists([])?;
+    if !present {
+        connexion.execute_batch("ALTER TABLE actions ADD COLUMN reinstaller TEXT")?;
+    }
+    Ok(())
+}
 
 /// Ce qu'est devenue une action.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,6 +57,8 @@ pub struct Entree {
     pub chemin: PathBuf,
     pub taille: u64,
     pub resultat: Resultat,
+    /// La commande qui recrée l'élément ou réinstalle la version (E5-12).
+    pub reinstaller: Option<String>,
 }
 
 pub struct Journal {
@@ -65,6 +80,7 @@ impl Journal {
             .with_context(|| format!("ouverture du journal {} impossible", chemin.display()))?;
         let connexion = Connection::open(&chemin)?;
         connexion.execute_batch(SCHEMA)?;
+        mettre_a_jour(&connexion)?;
         Ok(Self { connexion })
     }
 
@@ -78,8 +94,9 @@ impl Journal {
             Resultat::Refuse { raison } => ("refuse", None, raison.as_str()),
         };
         self.connexion.execute(
-            "INSERT INTO actions (date, action, chemin, taille, resultat, destination, detail)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            "INSERT INTO actions (date, action, chemin, taille, resultat, destination, detail,
+                                  reinstaller)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![
                 entree.date,
                 entree.action,
@@ -88,6 +105,7 @@ impl Journal {
                 resultat,
                 destination,
                 detail,
+                entree.reinstaller,
             ],
         )?;
         Ok(())
@@ -99,7 +117,7 @@ impl Journal {
         use std::os::unix::ffi::OsStringExt;
         let chemin = |octets: Vec<u8>| PathBuf::from(OsString::from_vec(octets));
         let mut requete = self.connexion.prepare(
-            "SELECT date, action, chemin, taille, resultat, destination, detail
+            "SELECT date, action, chemin, taille, resultat, destination, detail, reinstaller
              FROM actions ORDER BY id DESC LIMIT ?1",
         )?;
         let lignes = requete.query_map([i64::try_from(nombre).unwrap_or(i64::MAX)], |r| {
@@ -117,6 +135,7 @@ impl Journal {
                 } else {
                     Resultat::Refuse { raison: r.get(6)? }
                 },
+                reinstaller: r.get(7)?,
             })
         })?;
         Ok(lignes.collect::<Result<_, _>>()?)
@@ -141,6 +160,7 @@ mod tests {
             resultat: Resultat::Fait {
                 destination: Some("/h/.local/share/Trash/files/pip".into()),
             },
+            reinstaller: Some("cd /h/projet && npm ci".into()),
         };
         let refuse = Entree {
             date: 101,
@@ -174,6 +194,7 @@ mod tests {
             chemin: "/x".into(),
             taille: 1,
             resultat: Resultat::Refuse { raison: "r".into() },
+            reinstaller: None,
         };
         Journal::ouvrir(tmp.path()).unwrap().noter(&entree).unwrap();
 
@@ -195,5 +216,41 @@ mod tests {
         std::os::unix::fs::symlink(&ailleurs, tmp.path().join(NOM_JOURNAL)).unwrap();
 
         assert!(Journal::ouvrir(tmp.path()).is_err());
+    }
+
+    #[test]
+    fn un_ancien_journal_recoit_la_colonne_reinstaller_sans_rien_perdre() {
+        // Préparer : un journal au schéma d'avant E5-12, avec une ligne
+        let tmp = TempDir::new().unwrap();
+        let ancien = Connection::open(tmp.path().join(NOM_JOURNAL)).unwrap();
+        ancien
+            .execute_batch(
+                "CREATE TABLE actions (id INTEGER PRIMARY KEY, date INTEGER NOT NULL,
+                 action TEXT NOT NULL, chemin BLOB NOT NULL, taille INTEGER NOT NULL,
+                 resultat TEXT NOT NULL, destination BLOB, detail TEXT NOT NULL);
+                 INSERT INTO actions (date, action, chemin, taille, resultat, detail)
+                 VALUES (5, 'corbeille', CAST('/h/a' AS BLOB), 3, 'fait', '');",
+            )
+            .unwrap();
+        drop(ancien);
+
+        // Agir : l'ouvrir, y noter une ligne avec une commande
+        let journal = Journal::ouvrir(tmp.path()).unwrap();
+        let nouvelle = Entree {
+            date: 6,
+            action: "corbeille".into(),
+            chemin: "/h/projet-a/node_modules".into(),
+            taille: 9,
+            resultat: Resultat::Fait { destination: None },
+            reinstaller: Some("cd /h/projet-a && npm ci".into()),
+        };
+        journal.noter(&nouvelle).unwrap();
+
+        // Vérifier : l'ancienne ligne est là, sans commande
+        let lignes = journal.dernieres(10).unwrap();
+        assert_eq!(lignes.len(), 2);
+        assert_eq!(lignes[0], nouvelle);
+        assert_eq!(lignes[1].chemin, PathBuf::from("/h/a"));
+        assert_eq!(lignes[1].reinstaller, None);
     }
 }

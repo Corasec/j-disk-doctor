@@ -58,9 +58,23 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
         ))]
     } else {
         let home = Environnement::actuel().map(|e| e.home);
+        // Sous une action faite, la commande qui la défait (E5-12).
         app.journal
             .iter()
-            .map(|e| ligne(e, largeur_nom, home.as_deref(), app))
+            .flat_map(|e| {
+                let recette = match (&e.resultat, &e.reinstaller) {
+                    (Resultat::Fait { .. }, Some(commande)) => Some(Line::from(Span::styled(
+                        format!(
+                            " {:LARGEUR_DATE$}  ↻ {}",
+                            "",
+                            format::nom_affichable(commande)
+                        ),
+                        Style::new().dim(),
+                    ))),
+                    _ => None,
+                };
+                std::iter::once(ligne(e, largeur_nom, home.as_deref(), app)).chain(recette)
+            })
             .collect()
     };
     // Défilement commun aux onglets (↑↓, molette).

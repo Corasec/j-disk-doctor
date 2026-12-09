@@ -150,13 +150,38 @@ for taille in "80 24" "120 32" "200 50"; do
   tmux set-option -s set-clipboard on
   touches r;  attendre "Scan terminé"
   touches 4;  attendre "Modules Go"
-  touches C;  attendre "OSC 52";              ecran "copier ${taille/ /×}"
+  touches C;  attendre "Envoyée au terminal";              ecran "copier ${taille/ /×}"
   copie="$(tmux show-buffer)"
   [ "$copie" = "go clean -modcache" ] \
     || { echo "!!! ÉCHEC : copié « $copie »"; exit 1; }
   touches 8;  touches C; attendre "Rien à copier"
   arreter_jdd
   echo "----- copier ${taille/ /×} : OK"
+done
+
+# --- Scénario : commande de recréation (E5-12) ---------------------------------
+# Onglet Dev, un node_modules avec package-lock.json : la fiche montre
+# « ↻ npm ci », C copie « cd <projet> && npm ci » (OSC 52, tampon de tmux).
+for taille in "80 24" "120 32" "200 50"; do
+  preparer
+  mkdir -p "$H/projet-a/node_modules/paquet"
+  echo '{}' > "$H/projet-a/package.json"
+  echo '{}' > "$H/projet-a/package-lock.json"
+  head -c 200000 /dev/zero > "$H/projet-a/node_modules/paquet/index.js"
+  # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
+  lancer_jdd $taille
+  tmux set-option -s set-clipboard on
+  touches r;  attendre "Scan terminé"
+  touches 5;  attendre "projet-a"
+  touches Right; touches Down
+  attendre "node_modules"
+  attendre "npm ci";                          ecran "recréer 1. fiche ${taille/ /×}"
+  touches C;  attendre "Envoyée au terminal"
+  copie="$(tmux show-buffer)"
+  [ "$copie" = "cd $H/projet-a && npm ci" ] \
+    || { echo "!!! ÉCHEC : copié « $copie »"; exit 1; }
+  arreter_jdd
+  echo "----- recréer ${taille/ /×} : OK"
 done
 
 echo "----- tous les scénarios sont passés"
