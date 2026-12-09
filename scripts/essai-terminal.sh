@@ -96,4 +96,42 @@ for taille in "80 24" "120 32" "200 50"; do
   echo "----- tailles ${taille/ /×} : OK"
 done
 
+# --- Scénario : molette dans le panier, défilement horizontal (E9-4) ------------
+# De vrais événements de souris (codes SGR, comme les envoie le terminal) :
+# 65 molette bas, 64 molette haut, 67 molette horizontale droite, 66 gauche.
+souris() { tmux send-keys -t "$SESSION" -l "$(printf '\e[<%s;40;12M' "$1")"; sleep 0.3; }
+for taille in "80 24" "120 32" "200 50"; do
+  preparer
+  mkdir -p "$H/lot"
+  # 25 fichiers de plus de 1 Mo, du plus gros (gros-25) au plus petit (gros-01),
+  # assez différents pour que leur ordre ne dépende pas des blocs du disque,
+  # et un nom très long, le plus gros de tous, coupé dans la colonne.
+  for i in $(seq -w 1 25); do head -c $((1100000 + 10#$i * 20000)) /dev/zero > "$H/lot/gros-$i.bin"; done
+  head -c 3000000 /dev/zero > "$H/lot/un-fichier-au-nom-vraiment-tres-long-pour-essayer-le-defilement.bin"
+  # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
+  lancer_jdd $taille
+  touches r;  attendre "Scan terminé"
+  touches 3;  attendre "gros-25"
+  if [ "$taille" = "80 24" ]; then
+    attendre "▸ noms coupés"
+    souris 67;  attendre "◂";                 ecran "molette 1. molette horizontale ${taille/ /×}"
+    souris 66;  souris 66
+    tmux capture-pane -p -t "$SESSION" | tail -1 | grep -qF "◂" \
+      && { echo "!!! ÉCHEC : le décalage n'est pas revenu au début"; ecran "état"; exit 1; }
+  fi
+  for _ in $(seq 1 27); do tmux send-keys -t "$SESSION" Space Down; sleep 0.05; done
+  touches p;  attendre "27 éléments"   # + la sauvegarde de « preparer »
+  if [ "$taille" = "80 24" ]; then
+    tmux capture-pane -p -t "$SESSION" | grep -qF "~/lot/gros-01.bin" \
+      && { echo "!!! ÉCHEC : le panier devrait dépasser l'écran"; ecran "état"; exit 1; }
+  fi
+  for _ in $(seq 1 9); do souris 65; done
+  attendre "~/lot/gros-01.bin";                     ecran "molette 2. panier en bas ${taille/ /×}"
+  for _ in $(seq 1 9); do souris 64; done
+  attendre "~/archives/2019/sauvegarde.tar"   # revenu en haut
+  touches Escape
+  arreter_jdd
+  echo "----- molette ${taille/ /×} : OK"
+done
+
 echo "----- tous les scénarios sont passés"

@@ -1,0 +1,138 @@
+//! Le défilement vertical du texte des fenêtres (comptes rendus,
+//! confirmations, liste de ce que perdrait un dossier) : quand le texte est
+//! plus haut que la fenêtre, ↑↓, Page↑↓, Début, Fin et la molette le font
+//! défiler, et une ligne en bas dit ce qui reste à lire.
+//!
+//! Comme pour [`super::colonne`], la fenêtre note pendant son dessin de
+//! combien on peut défiler (et la hauteur d'une page) ; l'application lit
+//! cette mesure après le dessin pour ne jamais aller au-delà de la fin.
+
+use std::cell::Cell;
+
+use ratatui::Frame;
+use ratatui::layout::Rect;
+use ratatui::style::Style;
+use ratatui::text::Line;
+use ratatui::widgets::{Paragraph, Wrap};
+
+use crate::format;
+
+/// Ce que la fenêtre dessinée permet : la première ligne la plus basse
+/// qu'on puisse montrer (`maximum`, 0 si tout tient) et la hauteur visible.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Mesure {
+    pub maximum: usize,
+    pub page: usize,
+}
+
+thread_local! {
+    static MESURE: Cell<Mesure> = const { Cell::new(Mesure { maximum: 0, page: 0 }) };
+}
+
+/// Au début du dessin d'un écran : on oublie la mesure du précédent.
+pub fn nouvel_ecran() {
+    MESURE.with(|m| m.set(Mesure::default()));
+}
+
+/// La mesure notée depuis [`nouvel_ecran`].
+pub fn mesure() -> Mesure {
+    MESURE.with(Cell::get)
+}
+
+/// Note ce que permet la fenêtre : `total` lignes, dont `visible` à l'écran.
+pub fn noter(total: usize, visible: usize) {
+    MESURE.with(|m| {
+        m.set(Mesure {
+            maximum: total.saturating_sub(visible),
+            page: visible.max(1),
+        });
+    });
+}
+
+/// La première ligne à montrer : celle demandée, sans dépasser la fin.
+pub fn debut(demande: usize, total: usize, visible: usize) -> usize {
+    demande.min(total.saturating_sub(visible))
+}
+
+/// Dessine des lignes (repliées à la largeur de `zone`) à partir de la
+/// ligne `demande`. Si elles ne tiennent pas, la dernière ligne de la zone
+/// dit combien il en reste au-dessus et en dessous.
+pub fn texte(frame: &mut Frame, zone: Rect, lignes: Vec<Line<'_>>, demande: usize) {
+    let paragraphe = Paragraph::new(lignes).wrap(Wrap { trim: false });
+    let total = paragraphe.line_count(zone.width);
+    let hauteur = usize::from(zone.height);
+    // Trop petit pour une ligne de texte et l'indication : le texte seul.
+    if total <= hauteur || hauteur < 2 {
+        noter(total, hauteur);
+        let debut = debut(demande, total, hauteur);
+        frame.render_widget(paragraphe.scroll((vers_u16(debut), 0)), zone);
+        return;
+    }
+    let visible = hauteur - 1;
+    noter(total, visible);
+    let debut = debut(demande, total, visible);
+    let corps = Rect {
+        height: zone.height - 1,
+        ..zone
+    };
+    frame.render_widget(paragraphe.scroll((vers_u16(debut), 0)), corps);
+    let bas = Rect {
+        y: zone.y + zone.height - 1,
+        height: 1,
+        ..zone
+    };
+    frame.render_widget(
+        Line::from(indication(debut, total - debut - visible)).style(Style::new().dim()),
+        bas,
+    );
+}
+
+/// « ▴ 3 lignes au-dessus · ▾ 12 lignes de plus · ↑↓ ou molette ».
+pub fn indication(au_dessus: usize, en_dessous: usize) -> String {
+    let mut morceaux = Vec::new();
+    if au_dessus > 0 {
+        morceaux.push(format!(
+            "▴ {au_dessus} ligne{} au-dessus",
+            format::pluriel(au_dessus)
+        ));
+    }
+    if en_dessous > 0 {
+        morceaux.push(format!(
+            "▾ {en_dessous} ligne{} de plus",
+            format::pluriel(en_dessous)
+        ));
+    }
+    morceaux.push("↑↓ ou molette".into());
+    format!(" {}", morceaux.join(" · "))
+}
+
+/// `scroll` de Ratatui compte en `u16` ; un texte plus haut est ramené au
+/// plus grand décalage possible.
+fn vers_u16(n: usize) -> u16 {
+    u16::try_from(n).unwrap_or(u16::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn le_debut_ne_depasse_jamais_la_derniere_page() {
+        // 20 lignes, 5 visibles : la dernière page commence à la ligne 15.
+        assert_eq!(debut(0, 20, 5), 0);
+        assert_eq!(debut(7, 20, 5), 7);
+        assert_eq!(debut(99, 20, 5), 15);
+        // Tout tient : on reste en haut.
+        assert_eq!(debut(3, 4, 5), 0);
+    }
+
+    #[test]
+    fn l_indication_dit_ce_qui_reste_a_lire() {
+        assert_eq!(indication(0, 12), " ▾ 12 lignes de plus · ↑↓ ou molette");
+        assert_eq!(
+            indication(1, 1),
+            " ▴ 1 ligne au-dessus · ▾ 1 ligne de plus · ↑↓ ou molette"
+        );
+        assert_eq!(indication(3, 0), " ▴ 3 lignes au-dessus · ↑↓ ou molette");
+    }
+}

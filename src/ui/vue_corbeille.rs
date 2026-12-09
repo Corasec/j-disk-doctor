@@ -4,7 +4,7 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Paragraph, Wrap};
+use ratatui::widgets::Paragraph;
 
 use super::app::{App, VueCorbeille};
 use super::colonne;
@@ -176,7 +176,7 @@ pub fn dessiner_confirmation(
 
     let [texte, boutons] =
         Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(interieur);
-    frame.render_widget(Paragraph::new(lignes).wrap(Wrap { trim: false }), texte);
+    super::defilement::texte(frame, texte, lignes, app.defilement_fenetre);
     let libelle = if tout {
         "Vider la corbeille"
     } else {

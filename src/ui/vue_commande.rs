@@ -4,7 +4,6 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Paragraph, Wrap};
 
 use super::app::App;
 use super::vue::ligne_cliquable;
@@ -59,7 +58,7 @@ pub fn dessiner_confirmation(
     }));
     let [texte, boutons] =
         Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(interieur);
-    frame.render_widget(Paragraph::new(lignes).wrap(Wrap { trim: false }), texte);
+    super::defilement::texte(frame, texte, lignes, app.defilement_fenetre);
     ligne_cliquable(
         frame,
         boutons,
@@ -129,7 +128,7 @@ pub fn dessiner_bilan(
     ));
     let [texte, boutons] =
         Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(interieur);
-    frame.render_widget(Paragraph::new(lignes).wrap(Wrap { trim: false }), texte);
+    super::defilement::texte(frame, texte, lignes, app.defilement_fenetre);
     ligne_cliquable(
         frame,
         boutons,
@@ -218,7 +217,7 @@ pub fn dessiner_confirmation_docker(
     }
     let [texte, boutons] =
         Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(interieur);
-    frame.render_widget(Paragraph::new(lignes).wrap(Wrap { trim: false }), texte);
+    super::defilement::texte(frame, texte, lignes, app.defilement_fenetre);
     let libelle = if !etape_volumes && !volumes.is_empty() {
         "Continuer"
     } else {
@@ -292,7 +291,7 @@ pub fn dessiner_bilan_docker(
     )));
     let [texte, boutons] =
         Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(interieur);
-    frame.render_widget(Paragraph::new(lignes).wrap(Wrap { trim: false }), texte);
+    super::defilement::texte(frame, texte, lignes, app.defilement_fenetre);
     ligne_cliquable(
         frame,
         boutons,
