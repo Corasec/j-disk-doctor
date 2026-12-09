@@ -176,6 +176,9 @@ pub struct App {
     pub sous_onglet_journal: super::onglet_journal::SousOngletJournal,
     /// L'historique des scans (sous-onglet Évolution).
     pub evolution: super::onglet_journal::Evolution,
+    /// Ce que vaut la date d'ouverture des fichiers, partition par partition
+    /// (E1-10). Vide (« peu fiable ») sauf dans le vrai programme.
+    pub atime: crate::atime::Montages,
     /// Le dernier clic (sa cible et son heure), pour reconnaître un double-clic.
     /// `pub(super)` : visible dans le module `ui` (la vue et ses tests), pas au-delà.
     pub(super) dernier_clic: Option<(Cible, Instant)>,
@@ -343,6 +346,7 @@ impl Default for App {
             journal: Vec::new(),
             sous_onglet_journal: Default::default(),
             evolution: Default::default(),
+            atime: Default::default(),
             dernier_clic: None,
         }
     }
@@ -361,6 +365,7 @@ impl App {
         };
         let mut app = Self::avec_config(config);
         app.palette = Palette::detecter();
+        app.atime = crate::atime::Montages::actuels();
         // Les règles fournies, plus celles de l'utilisateur.
         if let Some(env) = Environnement::actuel() {
             let (regles, avertissements) =

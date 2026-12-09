@@ -357,4 +357,38 @@ for taille in "80 24" "120 32" "200 50"; do
   echo "----- évolution ${taille/ /×} : OK"
 done
 
+# --- Scénario : date d'ouverture selon le montage (E1-10) -----------------------
+# La fiche Gros fichiers et celle de l'Explorateur (mode Détails) disent ce que
+# vaut la date d'ouverture sur la partition du dossier factice : « à un jour
+# près » (relatime, le plus courant) ou « inconnu » (noatime) ; jamais l'ancien
+# « peu fiable ». L'aide (?) l'explique en fin de page.
+ouvert_explique() { # $1 : nom de l'écran en cas d'échec
+  # La fiche peut passer à la ligne entre la date et la précision.
+  tmux capture-pane -p -t "$SESSION" | grep -qE "\(à un|Ouvert +inconnu|Ouvert inconnu" \
+    || { echo "!!! ÉCHEC : date d'ouverture non qualifiée ($1)"; ecran "état"; exit 1; }
+  if tmux capture-pane -p -t "$SESSION" | grep -qF "peu fiable"; then
+    echo "!!! ÉCHEC : « peu fiable » affiché ($1)"; ecran "état"; exit 1
+  fi
+}
+for taille in "80 24" "120 32" "200 50"; do
+  preparer
+  # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
+  lancer_jdd $taille
+  touches r;  attendre "Scan terminé"
+  touches 3;  attendre "sauvegarde.tar";  attendre "Ouvert"
+  ouvert_explique "Gros fichiers ${taille/ /×}"
+  ecran "atime 1. Gros fichiers ${taille/ /×}"
+  touches 1;  touches Enter;  attendre "2019";  touches Enter;  attendre "sauvegarde.tar"
+  touches d;  attendre "Ouvert"
+  ouvert_explique "Explorateur ${taille/ /×}"
+  ecran "atime 2. Explorateur ${taille/ /×}"
+  touches '?';  attendre "Aide"
+  touches End
+  attendre "Bon à savoir";  attendre "antivirus"
+  ecran "atime 3. aide ${taille/ /×}"
+  touches Escape
+  arreter_jdd
+  echo "----- atime ${taille/ /×} : OK"
+done
+
 echo "----- tous les scénarios sont passés"

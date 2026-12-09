@@ -21,7 +21,7 @@
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{self, Read};
-use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::{FileExt, MetadataExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
@@ -629,11 +629,9 @@ fn regrouper(
 
 /// Ouvre un fichier sans suivre de lien et vérifie que c'est bien celui du
 /// scan (même identité, même taille).
+/// Sans changer sa date d'ouverture quand c'est permis (E1-10).
 pub(crate) fn ouvrir_verifie(chemin: &Path, identite: Identite, taille: u64) -> io::Result<File> {
-    let fichier = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32)
-        .open(chemin)?;
+    let fichier = crate::atime::ouvrir_sans_trace(chemin)?;
     let infos = fichier.metadata()?;
     if (infos.dev(), infos.ino()) != (identite.peripherique, identite.inode) {
         return Err(io::Error::other("ce n'est plus le même fichier qu'au scan"));

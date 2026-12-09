@@ -34,6 +34,9 @@ pub struct Montage {
     pub type_fs: String,
     /// Source : périphérique (`/dev/…`), serveur réseau, nom de pool ZFS…
     pub source: String,
+    /// Options de ce montage (`rw,relatime,…`) : par exemple la tenue de
+    /// la date d'ouverture des fichiers (E1-10).
+    pub options: String,
 }
 
 /// La nature d'un montage, qui décide s'il est scanné.
@@ -165,6 +168,7 @@ fn analyser_ligne(ligne: &str) -> Option<Montage> {
         point: dechiffrer(champs.get(4)?),
         type_fs: suite.first()?.to_string(),
         source: suite.get(1).unwrap_or(&"").to_string(),
+        options: champs.get(5).unwrap_or(&"").to_string(),
     })
 }
 
@@ -299,6 +303,7 @@ mod tests {
                 point: "/mnt/parent".into(),
                 type_fs: "ext3".into(),
                 source: "/dev/root".into(),
+                options: "rw,noatime".into(),
             }]
         );
     }

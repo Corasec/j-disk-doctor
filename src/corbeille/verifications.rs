@@ -123,6 +123,7 @@ mod tests {
             point: point.into(),
             type_fs: "ext4".into(),
             source: "/dev/sda1".into(),
+            options: "rw,relatime".into(),
         }
     }
 
