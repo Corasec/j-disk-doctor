@@ -184,7 +184,7 @@ Reconnaître les logiciels et jeux installés, et la bonne méthode pour les enl
 
 | ID | Tâche | Prio | Statut |
 |---|---|---|---|
-| E11-1 | **Test de parcours utilisateur** de bout en bout, « casquette de testeur » : premier lancement, scan, chaque onglet, panier, corbeille, restauration, petits et grands écrans, souris et clavier | P1 | ⬜ demandé, à faire à la fin |
-| E11-2 | **Audit** : ce qui aurait échappé pendant la conception (sécurité, cas limites, systèmes de fichiers, distributions, terminaux, messages d'erreur, performance sur gros disques) | P1 | ⬜ demandé, à faire à la fin |
+| E11-1 | **Test de parcours utilisateur** de bout en bout, « casquette de testeur » : premier lancement, scan, chaque onglet, panier, corbeille, restauration, petits et grands écrans, souris et clavier | P1 | ⬜ prochaine étape (plan validé le 2026-12-09, voir CLAUDE.md) |
+| E11-2 | **Audit** : ce qui aurait échappé pendant la conception (sécurité, cas limites, systèmes de fichiers, distributions, terminaux, messages d'erreur, performance sur gros disques ; test instable de `tests/commandes.rs` sur le presse-papiers) | P1 | ⬜ après E11-1 |
 | E11-3 | **Publication** : **d'abord réécrire l'historique git** (`git filter-repo`) pour en retirer les anciens chemins et noms de dossiers réels de la machine de développement (laissés tant que le dépôt est privé, décision du 2026-12-08) ; où et comment distribuer (GitHub Releases, binaire statique musl, paquets .deb/.rpm, AUR, Flatpak ?), licence, signature des binaires | P1 | ⬜ à discuter à la fin |
 | E11-4 | **Installation et mise à jour** pour une large gamme de distributions : commande de téléchargement et d'installation, commande de mise à jour (`jdd --mise-a-jour` ou gestionnaire de paquets), désinstallation propre | P1 | ⬜ à discuter à la fin, avec E11-3 |
