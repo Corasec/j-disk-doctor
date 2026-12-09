@@ -15,6 +15,7 @@ pub mod dev;
 pub mod docker;
 pub mod doublons;
 pub mod format;
+pub mod historique;
 pub mod index;
 pub mod journal;
 pub mod ouvrir;

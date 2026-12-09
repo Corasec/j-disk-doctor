@@ -43,6 +43,8 @@ pub enum Cible {
     /// Un sous-onglet de l'onglet Docker.
     SousOngletDocker(SousOngletDocker),
     SousOngletApplis(SousOngletApplis),
+    /// Un sous-onglet du Journal : Actions ou Évolution (E1-8).
+    SousOngletJournal(super::onglet_journal::SousOngletJournal),
     /// Une ligne de la fenêtre Réglages (les réglages, puis les exclusions).
     LigneReglage(usize),
     /// Le bouton `✕` d'une exclusion, dans la fenêtre Réglages.
@@ -88,6 +90,8 @@ pub enum Action {
     CouleurTreemap,
     /// Rescanner le dossier choisi (E1-7).
     Rescanner,
+    /// Évolution : la partition suivante (E1-8).
+    PartitionSuivante,
     /// Lancer (ou relancer) la recherche de doublons.
     ChercherDoublons,
     AnnulerDoublons,

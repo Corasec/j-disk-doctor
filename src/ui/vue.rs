@@ -660,6 +660,16 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
         actions.push(("O", "dossier".to_string(), Action::OuvrirDossier));
         actions.push(("a", "actualiser".to_string(), Action::ActualiserApplis));
     }
+    if app.onglet_actif == Onglet::Journal
+        && app.config.is_some()
+        && app.fenetre.is_none()
+        && app.scan.is_none()
+    {
+        actions.push(("Tab", "sous-onglet".to_string(), Action::OngletSuivant));
+        if app.evolution_actif() && app.evolution.points().len() > 1 {
+            actions.push(("→", "partition".to_string(), Action::PartitionSuivante));
+        }
+    }
     if app.dev_actif() {
         let projets = app.dev.sous_onglet == super::onglet_dev::SousOnglet::Projets;
         actions.push(("Tab", "sous-onglet".to_string(), Action::OngletSuivant));
@@ -730,7 +740,8 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
     } else {
         actions.push(("r", "scanner".to_string(), Action::LancerScan));
     }
-    if !explorateur {
+    // Une vue à sous-onglets a déjà son « Tab sous-onglet » : pas de doublon.
+    if !explorateur && !actions.iter().any(|(touche, ..)| *touche == "Tab") {
         actions.push(("Tab", "onglet suivant".to_string(), Action::OngletSuivant));
     }
     // Le panier se remplit avec Espace : dès qu'il contient quelque chose,

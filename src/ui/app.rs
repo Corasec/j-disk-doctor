@@ -172,6 +172,10 @@ pub struct App {
     pub session_graphique: bool,
     /// Les dernières lignes du journal, lues à l'ouverture de l'onglet Journal.
     pub journal: Vec<journal::Entree>,
+    /// Le sous-onglet du Journal affiché : Actions ou Évolution (E1-8).
+    pub sous_onglet_journal: super::onglet_journal::SousOngletJournal,
+    /// L'historique des scans (sous-onglet Évolution).
+    pub evolution: super::onglet_journal::Evolution,
     /// Le dernier clic (sa cible et son heure), pour reconnaître un double-clic.
     /// `pub(super)` : visible dans le module `ui` (la vue et ses tests), pas au-delà.
     pub(super) dernier_clic: Option<(Cible, Instant)>,
@@ -337,6 +341,8 @@ impl Default for App {
             chemins_programmes: None,
             session_graphique: crate::ouvrir::session_graphique(),
             journal: Vec::new(),
+            sous_onglet_journal: Default::default(),
+            evolution: Default::default(),
             dernier_clic: None,
         }
     }
@@ -398,6 +404,15 @@ impl App {
         }
         match Index::ouvrir(&fichier) {
             Ok(index) => {
+                // L'historique (E1-8) : ce scan y est noté s'il ne l'est pas
+                // encore (un scan fait avec sudo, par exemple).
+                if let Err(erreur) =
+                    crate::historique::Historique::ouvrir(&config.destination.dossier)
+                        .and_then(|mut h| h.importer(&index))
+                {
+                    self.message = Some(format!("Historique non mis à jour : {erreur:#}"));
+                }
+                self.relire_evolution();
                 self.resume = index.resume().ok();
                 self.explorateur.charger(index);
                 // Les autres onglets lisent le même index (un seul est ouvert).
@@ -1335,6 +1350,26 @@ impl App {
         }
         if self.applis_actif() && !ctrl && self.gerer_touche_applis(touche.code) {
             return;
+        }
+        if self.evolution_actif() && !ctrl && self.gerer_touche_evolution(touche.code) {
+            return;
+        }
+        // Tab et Maj+Tab passent d'abord d'un sous-onglet du Journal à l'autre.
+        if self.onglet_actif == Onglet::Journal
+            && self.config.is_some()
+            && self.fenetre.is_none()
+            && !ctrl
+        {
+            let avancer = match touche.code {
+                KeyCode::Tab => Some(true),
+                KeyCode::BackTab => Some(false),
+                _ => None,
+            };
+            if let Some(avancer) = avancer
+                && self.sous_onglet_journal_suivant(avancer)
+            {
+                return;
+            }
         }
 
         match touche.code {
@@ -3622,6 +3657,108 @@ impl App {
         }
     }
 
+    /// Relit l'historique des scans (sous-onglet Évolution). La partition
+    /// affichée et la sélection sont gardées si elles existent encore.
+    pub fn relire_evolution(&mut self) {
+        let Some(config) = &self.config else { return };
+        match crate::historique::Historique::ouvrir(&config.destination.dossier)
+            .and_then(|h| h.scans())
+        {
+            Ok(scans) => {
+                self.evolution.scans = scans;
+                self.evolution.erreur = None;
+            }
+            Err(erreur) => self.evolution.erreur = Some(format!("{erreur:#}")),
+        }
+        let n = self.evolution.points().len();
+        if self.evolution.partition >= n {
+            self.evolution.partition = 0;
+        }
+        let selection = self.evolution.curseur.selection;
+        self.evolution.aller(selection);
+        self.comparer_scan_choisi();
+    }
+
+    /// Compare le scan choisi au précédent : ce qui a grossi ou diminué, et
+    /// l'espace libéré avec jdd entre les deux.
+    fn comparer_scan_choisi(&mut self) {
+        let (choisi, precedent) = self.evolution.choisi_et_precedent();
+        let paire = choisi
+            .zip(precedent)
+            .map(|(c, p)| (p.id, c.id, p.date, c.date));
+        self.evolution.comparaison = None;
+        self.evolution.libere = None;
+        let (Some((ancien, recent, debut, fin)), Some(config)) = (paire, &self.config) else {
+            return;
+        };
+        self.evolution.comparaison =
+            crate::historique::Historique::ouvrir(&config.destination.dossier)
+                .and_then(|h| h.comparer(ancien, recent, 5))
+                .ok();
+        self.evolution.libere = self
+            .ouvrir_journal()
+            .and_then(|j| j.libere_entre(debut, fin))
+            .ok();
+    }
+
+    /// Le sous-onglet Évolution est-il à l'écran et utilisable ?
+    pub fn evolution_actif(&self) -> bool {
+        self.onglet_actif == Onglet::Journal
+            && self.sous_onglet_journal == super::onglet_journal::SousOngletJournal::Evolution
+            && self.config.is_some()
+            && self.scan.is_none()
+            && self.fenetre.is_none()
+    }
+
+    /// Change de sous-onglet du Journal. Renvoie `false` au bout (Tab sur
+    /// Évolution, Maj+Tab sur Actions) : on passe alors à l'onglet voisin.
+    fn sous_onglet_journal_suivant(&mut self, avancer: bool) -> bool {
+        use super::onglet_journal::SousOngletJournal::{Actions, Evolution};
+        match (self.sous_onglet_journal, avancer) {
+            (Actions, true) => self.choisir_sous_onglet_journal(Evolution),
+            (Evolution, false) => self.choisir_sous_onglet_journal(Actions),
+            _ => return false,
+        }
+        true
+    }
+
+    fn choisir_sous_onglet_journal(
+        &mut self,
+        sous_onglet: super::onglet_journal::SousOngletJournal,
+    ) {
+        self.sous_onglet_journal = sous_onglet;
+        self.defilement = 0;
+        if sous_onglet == super::onglet_journal::SousOngletJournal::Evolution {
+            self.relire_evolution();
+        }
+    }
+
+    /// Les touches du sous-onglet Évolution. Renvoie `true` si la touche a servi.
+    fn gerer_touche_evolution(&mut self, code: KeyCode) -> bool {
+        let page = isize::try_from(self.evolution.curseur.hauteur.max(1)).unwrap_or(1);
+        match code {
+            KeyCode::Down => self.evolution.deplacer(1),
+            KeyCode::Up => self.evolution.deplacer(-1),
+            KeyCode::PageDown => self.evolution.deplacer(page),
+            KeyCode::PageUp => self.evolution.deplacer(-page),
+            KeyCode::Home => self.evolution.aller(0),
+            KeyCode::End => self.evolution.aller(usize::MAX),
+            KeyCode::Right => {
+                if !self.evolution.changer_partition(1) {
+                    return true;
+                }
+            }
+            KeyCode::Left => {
+                if !self.evolution.changer_partition(-1) {
+                    return true;
+                }
+            }
+            _ => return false,
+        }
+        self.comparer_scan_choisi();
+        true
+    }
+
     fn ouvrir_journal(&self) -> anyhow::Result<Journal> {
         let config = self
             .config
@@ -3705,6 +3842,14 @@ impl App {
             }
             MouseEventKind::ScrollUp if sur_contenu && self.treemap_actif() => {
                 self.deplacer_dans_treemap(-1);
+            }
+            MouseEventKind::ScrollDown if sur_contenu && self.evolution_actif() => {
+                self.evolution.deplacer(LIGNES_PAR_CRAN as isize);
+                self.comparer_scan_choisi();
+            }
+            MouseEventKind::ScrollUp if sur_contenu && self.evolution_actif() => {
+                self.evolution.deplacer(-(LIGNES_PAR_CRAN as isize));
+                self.comparer_scan_choisi();
             }
             MouseEventKind::ScrollDown if sur_contenu && self.dev_actif() => {
                 self.dev.deplacer(LIGNES_PAR_CRAN as isize);
@@ -3849,6 +3994,10 @@ impl App {
                 if self.docker_actif() && self.docker.sous_onglet_suivant() => {}
             Cible::Action(Action::OngletSuivant)
                 if self.applis_actif() && self.applis.sous_onglet_suivant() => {}
+            Cible::Action(Action::OngletSuivant)
+                if self.onglet_actif == Onglet::Journal
+                    && self.config.is_some()
+                    && self.sous_onglet_journal_suivant(true) => {}
             Cible::Action(Action::OngletSuivant) => self.ouvrir(self.onglet_actif.suivant()),
             Cible::Action(Action::Aide) => self.ouvrir(Onglet::Aide),
             Cible::Action(Action::OuvrirReglages) => self.ouvrir_reglages(),
@@ -3918,12 +4067,17 @@ impl App {
                 Onglet::Dev => self.dev.aller(ligne),
                 Onglet::Docker => self.docker.aller(ligne),
                 Onglet::Applis => self.applis.aller(ligne),
+                Onglet::Journal => {
+                    self.evolution.aller(ligne);
+                    self.comparer_scan_choisi();
+                }
                 _ => self.explorateur.selectionner(ligne),
             },
             Cible::Fil(profondeur) => self.explorateur.aller_a(profondeur),
             Cible::SousOngletDev(sous_onglet) => self.dev.sous_onglet = sous_onglet,
             Cible::SousOngletDocker(sous_onglet) => self.docker.sous_onglet = sous_onglet,
             Cible::SousOngletApplis(sous_onglet) => self.applis.sous_onglet = sous_onglet,
+            Cible::SousOngletJournal(sous_onglet) => self.choisir_sous_onglet_journal(sous_onglet),
             Cible::Action(Action::ActualiserApplis) => self.charger_applis(),
             Cible::Action(Action::TousPaquets) => self.applis.basculer_tous(),
             // Un clic sur un bloc entre dans le dossier (maquette 3) ; un
@@ -3936,6 +4090,11 @@ impl App {
                 self.couleur_treemap = self.couleur_treemap.suivante();
             }
             Cible::Action(Action::Rescanner) => self.rescanner_selection(),
+            Cible::Action(Action::PartitionSuivante) => {
+                if self.evolution.changer_partition(1) {
+                    self.comparer_scan_choisi();
+                }
+            }
             Cible::Colonne(tri) => self.explorateur.trier_par(tri),
             Cible::Case(ligne) => match self.onglet_actif {
                 Onglet::Doublons => {
@@ -4048,6 +4207,7 @@ impl App {
             self.defilement_max = 0;
             if onglet == Onglet::Journal && self.config.is_some() {
                 self.relire_journal();
+                self.relire_evolution();
             }
         }
     }

@@ -8,10 +8,11 @@ use ratatui::widgets::{Block, Paragraph};
 
 use super::app::App;
 use super::colonne;
+use super::onglet_journal::SousOngletJournal;
 use super::vue::ligne_cliquable;
-use super::vue_explorateur::ajuster;
+use super::vue_explorateur::{ajuster, largeur_fiche};
 use super::vue_panier::{abreger, bouton};
-use super::zones::{Action, Zones};
+use super::zones::{Action, Cible, Zones};
 use crate::format;
 use crate::journal::{Entree, Resultat};
 use crate::regles::Environnement;
@@ -22,15 +23,31 @@ const LARGEUR_ACTION: usize = 12;
 const LARGEUR_TAILLE: usize = 10;
 
 pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones) {
+    // Évolution : une fiche à droite, comme dans les autres onglets.
+    let evolution = app.sous_onglet_journal == SousOngletJournal::Evolution;
+    let largeur_fiche = if evolution {
+        largeur_fiche(zone.width)
+    } else {
+        0
+    };
+    let [gauche, fiche] =
+        Layout::horizontal([Constraint::Min(0), Constraint::Length(largeur_fiche)]).areas(zone);
     let cadre = Block::bordered().title(" Journal ");
-    let interieur = cadre.inner(zone);
-    frame.render_widget(cadre, zone);
+    let interieur = cadre.inner(gauche);
+    frame.render_widget(cadre, gauche);
+    let [titres, reste] =
+        Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(interieur);
+    dessiner_sous_onglets(frame, titres, app, zones);
+    if evolution {
+        super::vue_evolution::dessiner(frame, reste, fiche, app, zones);
+        return;
+    }
     let [entete, liste, barre] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Min(1),
         Constraint::Length(1),
     ])
-    .areas(interieur);
+    .areas(reste);
 
     let largeur = usize::from(liste.width);
     let largeur_nom = largeur
@@ -95,6 +112,46 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
         ],
         zones,
     );
+}
+
+/// « [Actions (n)]  Évolution (n scans) », cliquables.
+fn dessiner_sous_onglets(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
+    let scans = app.evolution.scans.len();
+    let titres = [
+        (
+            SousOngletJournal::Actions,
+            format!("Actions ({})", app.journal.len()),
+        ),
+        (
+            SousOngletJournal::Evolution,
+            format!("Évolution ({scans} scan{})", format::pluriel(scans)),
+        ),
+    ];
+    let mut spans = vec![Span::raw(" ")];
+    let mut x = zone.x + 1;
+    for (sous_onglet, titre) in titres {
+        let choisi = sous_onglet == app.sous_onglet_journal;
+        let texte = if choisi {
+            format!("[{titre}]")
+        } else {
+            format!(" {titre} ")
+        };
+        let largeur = u16::try_from(texte.chars().count()).unwrap_or(0);
+        if x + largeur <= zone.right() {
+            zones.ajouter(
+                Rect::new(x, zone.y, largeur, 1),
+                Cible::SousOngletJournal(sous_onglet),
+            );
+        }
+        x += largeur + 1;
+        spans.push(if choisi {
+            Span::styled(texte, Style::new().bold())
+        } else {
+            Span::raw(texte)
+        });
+        spans.push(Span::raw(" "));
+    }
+    frame.render_widget(Line::from(spans), zone);
 }
 
 /// Une ligne : date locale, action, élément, taille, résultat.

@@ -20,7 +20,7 @@ pub use lecture::{Index, Resume, SignatureDossier};
 
 /// Version du schéma. À augmenter à chaque changement de structure : un index
 /// d'une autre version est refusé, il suffit alors de relancer un scan.
-pub const VERSION_SCHEMA: i64 = 5;
+pub const VERSION_SCHEMA: i64 = 6;
 
 /// Structure de la base. Les tailles sont en octets, les dates en secondes
 /// depuis le 1er janvier 1970.
@@ -75,7 +75,12 @@ CREATE TABLE racines (
     dossier_id INTEGER NOT NULL REFERENCES dossiers(id),
     chemin     BLOB NOT NULL,
     type_fs    TEXT NOT NULL,
-    source     TEXT NOT NULL
+    source     TEXT NOT NULL,
+    -- Espace occupé et capacité du système de fichiers à la fin du scan
+    -- (version 6, E1-8 : l'historique) ; 0 si inconnus ou si la racine
+    -- n'est pas une partition entière (scan d'un dossier).
+    occupe     INTEGER NOT NULL,
+    capacite   INTEGER NOT NULL
 );
 
 CREATE TABLE illisibles (
