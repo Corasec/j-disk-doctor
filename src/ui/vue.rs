@@ -484,12 +484,14 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
             Fenetre::ConfirmerCommande { .. } => &[
                 ("Tab", "changer de bouton"),
                 ("Entrée", "valider"),
+                ("C", "copier"),
                 ("Échap", "annuler"),
             ],
             Fenetre::BilanCommande(_) => &[("r", "rescanner"), ("Entrée", "fermer")],
             Fenetre::ConfirmerDocker { .. } => &[
                 ("Tab", "changer de bouton"),
                 ("Entrée", "valider"),
+                ("C", "copier"),
                 ("Échap", "annuler"),
             ],
             Fenetre::BilanDocker(_) => &[("Entrée", "fermer")],
@@ -671,6 +673,20 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
             "lancer la commande…".to_string(),
             Action::LancerCommande,
         ));
+    }
+    if let Some(lignes) = app.commande_a_copier() {
+        let quoi = if lignes.len() > 1 {
+            "copier les commandes"
+        } else {
+            "copier la commande"
+        };
+        // Juste après `x` (lancer) s'il y est : la barre coupe d'abord à
+        // droite, et copier compte plus qu'actualiser ou trier.
+        let place = actions
+            .iter()
+            .rposition(|(_, _, a)| *a == Action::LancerCommande)
+            .map_or(actions.len(), |i| i + 1);
+        actions.insert(place, ("C", quoi.to_string(), Action::CopierCommande));
     }
     let explorateur = explorateur
         || app.gros_actif()

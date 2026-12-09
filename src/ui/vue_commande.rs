@@ -72,6 +72,8 @@ pub fn dessiner_confirmation(
                 Action::ConfirmerCommande,
                 confirmer_choisi,
             ),
+            (Span::raw("  "), None),
+            bouton(app, "Copier", Action::CopierCommande, false),
         ],
         zones,
     );
@@ -231,6 +233,8 @@ pub fn dessiner_confirmation_docker(
             bouton(app, "Annuler", Action::AnnulerCommande, !confirmer_choisi),
             (Span::raw("  "), None),
             bouton(app, libelle, Action::ConfirmerCommande, confirmer_choisi),
+            (Span::raw("  "), None),
+            bouton(app, "Copier", Action::CopierCommande, false),
         ],
         zones,
     );

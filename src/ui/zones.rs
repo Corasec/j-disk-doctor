@@ -82,6 +82,8 @@ pub enum Action {
     BasculerPanier,
     /// Proposer de lancer la commande officielle de l'élément choisi.
     LancerCommande,
+    /// Copier la commande de l'élément choisi dans le presse-papiers (E3-10).
+    CopierCommande,
     /// Changer ce que dit la couleur des blocs de la treemap.
     CouleurTreemap,
     /// Lancer (ou relancer) la recherche de doublons.

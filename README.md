@@ -34,6 +34,18 @@ jdd
 
 Prérequis détaillés, compilation, tests et workflow git : voir **[CONTRIBUTING.md](CONTRIBUTING.md)**.
 
+### Facultatif : copier les commandes (touche `C`)
+
+`C` copie dans le presse-papiers la commande de l'élément choisi. Sans outil installé, `jdd` passe par la séquence OSC 52 du terminal (acceptée par beaucoup de terminaux, pas tous). Pour une copie sûre, installez l'outil de votre session : `wl-clipboard` (Wayland) ou `xclip` (X11).
+
+```bash
+sudo apt install wl-clipboard xclip            # Debian, Ubuntu
+sudo dnf install wl-clipboard xclip            # Fedora
+sudo pacman -S --needed wl-clipboard xclip     # Arch
+sudo zypper install wl-clipboard xclip         # openSUSE
+sudo apk add wl-clipboard xclip                # Alpine
+```
+
 ## Documentation
 
 - [Contribuer : installation, développement, workflow](CONTRIBUTING.md)
