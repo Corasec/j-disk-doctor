@@ -31,6 +31,7 @@ impl Banc {
         let donnees = TempDir::new().unwrap();
         let ctx = Contexte {
             personnelle: donnees.path().join("Trash"),
+            regles: Default::default(),
             montages: Vec::new(),
         };
         Self {
@@ -322,6 +323,7 @@ fn un_dossier_qui_contient_la_corbeille_est_laisse_en_place() {
     ecrire(&arbre.path().join("donnees/x"), "x");
     let ctx = Contexte {
         personnelle: arbre.path().join("donnees/Trash"),
+        regles: Default::default(),
         montages: Vec::new(),
     };
 
@@ -794,4 +796,57 @@ fn sur_une_autre_partition_la_simulation_ne_cree_pas_la_corbeille() {
         "{}",
         prevue.dossier.display()
     );
+}
+
+// --- Élément protégé apparu depuis l'ajout (S-6, AUDIT A-4) ----------------------
+
+#[test]
+fn un_dossier_ou_un_profil_firefox_est_apparu_depuis_l_ajout_ne_part_pas() {
+    // Préparer : ~/.var sans Firefox au moment de l'ajout au panier
+    let mut banc = Banc::nouveau();
+    let home = banc.arbre.path().to_path_buf();
+    banc.ctx.regles = j_disk_doctor::regles::Regles::integrees(
+        &j_disk_doctor::regles::Environnement::depuis(&home, |_| None),
+    );
+    let var = banc.chemin(".var");
+    ecrire(&var.join("app/org.exemple.Lecteur/cache/a"), "cache");
+    let ajoute = element(&var);
+    // … puis Firefox flatpak s'installe et crée son profil
+    ecrire(
+        &var.join("app/org.mozilla.firefox/.mozilla/firefox/profil/places.sqlite"),
+        "marque-pages",
+    );
+
+    // Agir
+    let simulation = corbeille::simuler(&ajoute, &banc.ctx);
+    let resultat = corbeille::mettre(&ajoute, &banc.ctx);
+
+    // Vérifier : refusé aux deux, rien n'a bougé
+    for bilan in [simulation.err(), resultat.err()] {
+        assert!(
+            matches!(
+                bilan,
+                Some(Blocage::Panier(Refus::ContientProtege { ref regle }))
+                    if regle == "Profils Firefox et Thunderbird"
+            ),
+            "{bilan:?}"
+        );
+    }
+    assert!(var.join("app/org.mozilla.firefox/.mozilla").exists());
+}
+
+#[test]
+fn sans_profil_firefox_le_meme_dossier_part() {
+    let mut banc = Banc::nouveau();
+    let home = banc.arbre.path().to_path_buf();
+    banc.ctx.regles = j_disk_doctor::regles::Regles::integrees(
+        &j_disk_doctor::regles::Environnement::depuis(&home, |_| None),
+    );
+    let var = banc.chemin(".var");
+    ecrire(&var.join("app/org.exemple.Lecteur/cache/a"), "cache");
+
+    let resultat = corbeille::mettre(&element(&var), &banc.ctx);
+
+    assert!(resultat.is_ok(), "{resultat:?}");
+    assert!(!var.exists());
 }

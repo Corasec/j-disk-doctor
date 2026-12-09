@@ -21,6 +21,7 @@ use super::theme::Palette;
 use super::vue::ligne_cliquable;
 use super::vue_treemap;
 use super::zones::{Action, Cible, Zones};
+use crate::dev::projets::{Projet, Reconnu, reconnaitre};
 use crate::format;
 use crate::panier::admissibilite::Candidat;
 use crate::panier::{Etat, Panier};
@@ -162,10 +163,7 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
         dessiner_fiche(
             frame,
             fiche,
-            &app.explorateur,
-            &app.regles,
-            &app.panier,
-            app.palette,
+            app,
             Complements {
                 rescanne,
                 exclusion,
@@ -188,6 +186,7 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
     // car il voit qu'ils ne se chevauchent pas.
     let message = &app.message;
     let regles = &app.regles;
+    let projets = &app.dev.projets;
     let panier = &app.panier;
     let exclusions = &app.exclusions_resolues;
     let couleur = app.couleur_treemap;
@@ -292,7 +291,7 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
         let rect = Rect::new(corps.x, y, corps.width, 1);
         let cible = Cible::Ligne(i);
 
-        let risque = risque_de(ex, regles, ligne);
+        let risque = risque_affiche(ex, regles, projets, ligne);
         let case = case_de(ex, regles, panier, ligne);
         let exclusion = etat_exclusion(exclusions, ex, ligne);
         let spans = cellules(ligne, case, risque, exclusion, &tableau);
@@ -367,6 +366,100 @@ fn risque_de<'a>(
     Some(correspondance)
 }
 
+/// Le risque montré dans la colonne Risque.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct RisqueAffiche {
+    risque: Risque,
+    /// Faux : hérité d'un dossier parent (affiché atténué).
+    exacte: bool,
+}
+
+/// Le risque d'une ligne : celui de la règle qui s'applique, sinon ce que
+/// sait l'onglet Dev (dossier régénérable d'un projet, historique git :
+/// AUDIT A-2, A-3).
+fn risque_affiche(
+    ex: &Explorateur,
+    regles: &Regles,
+    projets: &[Projet],
+    ligne: &Ligne,
+) -> Option<RisqueAffiche> {
+    if let Some(c) = risque_de(ex, regles, ligne) {
+        return Some(RisqueAffiche {
+            risque: c.regle.risque,
+            exacte: c.exacte,
+        });
+    }
+    let reconnu = reconnu_de(ex, projets, ligne)?;
+    Some(RisqueAffiche {
+        risque: reconnu.risque(),
+        exacte: reconnu.exact() && !matches!(ligne, Ligne::PetitsFichiers(_)),
+    })
+}
+
+/// Ce que sait l'onglet Dev d'une ligne. Le résumé des petits fichiers
+/// hérite de son dossier.
+fn reconnu_de<'a>(ex: &Explorateur, projets: &'a [Projet], ligne: &Ligne) -> Option<Reconnu<'a>> {
+    let chemin = ex.chemin_de(ligne)?;
+    reconnaitre(projets, &chemin)
+}
+
+/// Les lignes de fiche de ce que sait l'onglet Dev (AUDIT A-2, A-3).
+fn lignes_reconnu(reconnu: &Reconnu, palette: Palette) -> Vec<Line<'static>> {
+    let risque = reconnu.risque();
+    let entete = |texte: String| {
+        Line::from(vec![
+            palette.span_risque(risque),
+            Span::raw(format!(" · {texte}")),
+        ])
+    };
+    match reconnu {
+        Reconnu::Regenerable {
+            projet,
+            dossier,
+            exact,
+        } => {
+            let nom = format::nom_affichable(&projet.nom());
+            let quoi = dossier.sorte.libelle();
+            if *exact {
+                let recette = dossier.recette();
+                vec![
+                    entete(format!("{quoi} du projet « {nom} »")),
+                    Line::from(format!("Se recrée : ↻ {}", recette.etapes_texte())),
+                ]
+            } else {
+                let parent = format::nom_affichable(
+                    &dossier
+                        .chemin
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy(),
+                );
+                vec![entete(format!(
+                    "fait partie de « {parent} » ({quoi} du projet « {nom} »)"
+                ))]
+            }
+        }
+        Reconnu::HistoriqueGit { depot, exact } => {
+            let nom =
+                format::nom_affichable(&depot.file_name().unwrap_or_default().to_string_lossy());
+            if *exact {
+                vec![
+                    entete(format!("historique git du projet « {nom} »")),
+                    Line::from(
+                        "Sans lui, le dossier n'est plus un dépôt git : commits, branches et \
+                         réglages locaux disparaissent. Au panier seulement si tout est \
+                         commité et poussé : récupérable alors par git clone.",
+                    ),
+                ]
+            } else {
+                vec![entete(format!(
+                    "fait partie de l'historique git du projet « {nom} »"
+                ))]
+            }
+        }
+    }
+}
+
 /// Les colonnes du tableau, selon la place : le nom d'abord (entre
 /// [`NOM_MIN`] et [`NOM_MAX`]), puis la barre (épuré) ou les colonnes
 /// Fichiers et Récent (détaillé) si elles tiennent ; la taille et le risque
@@ -430,7 +523,7 @@ struct Tableau {
 fn cellules(
     ligne: &Ligne,
     case: Case,
-    risque: Option<Correspondance>,
+    risque: Option<RisqueAffiche>,
     exclusion: Option<EtatExclusion>,
     tableau: &Tableau,
 ) -> Vec<Span<'static>> {
@@ -512,17 +605,17 @@ fn cellules(
         spans.push(Span::raw("  "));
     }
 
-    // Colonne Risque : vide quand aucune règle ne connaît l'élément. Un risque
-    // hérité du dossier parent est atténué.
+    // Colonne Risque : vide quand ni une règle ni l'onglet Dev ne connaissent
+    // l'élément. Un risque hérité du dossier parent est atténué.
     match risque {
         // L'exclusion passe devant : elle dit ce que vaut la ligne elle-même.
         _ if exclusion.is_some() => spans.push(Span::styled(
             exclusion.map(EtatExclusion::etiquette).unwrap_or_default(),
             Style::new().dim(),
         )),
-        Some(c) => {
-            let mut span = palette.span_risque(c.regle.risque);
-            if !c.exacte {
+        Some(r) => {
+            let mut span = palette.span_risque(r.risque);
+            if !r.exacte {
                 span.style = span.style.add_modifier(Modifier::DIM);
             }
             spans.push(span);
@@ -713,15 +806,10 @@ struct Complements {
     atime: crate::atime::Fiabilite,
 }
 
-fn dessiner_fiche(
-    frame: &mut Frame,
-    zone: Rect,
-    ex: &Explorateur,
-    regles: &Regles,
-    panier: &Panier,
-    palette: Palette,
-    complements: Complements,
-) {
+fn dessiner_fiche(frame: &mut Frame, zone: Rect, app: &App, complements: Complements) {
+    let ex = &app.explorateur;
+    let (regles, projets, panier, palette) =
+        (&app.regles, &app.dev.projets[..], &app.panier, app.palette);
     let Complements {
         rescanne,
         exclusion,
@@ -735,7 +823,7 @@ fn dessiner_fiche(
     let largeur = usize::from(cadre.inner(zone).width);
     let lignes = match ex.ligne_selectionnee() {
         Some(ligne) => {
-            let mut lignes = lignes_fiche(ex, ligne, largeur, regles, palette, atime);
+            let mut lignes = lignes_fiche(ex, ligne, largeur, regles, projets, palette, atime);
             if let Some(date_rescan) = rescanne {
                 lignes.push(Line::from(Span::styled(
                     format!("↻ Rescanné {}", date(date_rescan)),
@@ -819,6 +907,7 @@ pub fn lignes_fiche(
     ligne: &Ligne,
     largeur: usize,
     regles: &Regles,
+    projets: &[Projet],
     palette: Palette,
     atime: crate::atime::Fiabilite,
 ) -> Vec<Line<'static>> {
@@ -920,9 +1009,14 @@ pub fn lignes_fiche(
     }
 
     lignes.push(Line::default());
-    match risque {
-        Some(c) => lignes.extend(lignes_regle(c, ex.detaille, palette)),
-        None => lignes.push(Line::from(phrase(ligne, maintenant))),
+    match (risque, reconnu_de(ex, projets, ligne)) {
+        (Some(c), _) => lignes.extend(lignes_regle(c, ex.detaille, palette)),
+        (None, Some(reconnu)) => {
+            lignes.push(Line::from(phrase(ligne, maintenant)));
+            lignes.push(Line::default());
+            lignes.extend(lignes_reconnu(&reconnu, palette));
+        }
+        (None, None) => lignes.push(Line::from(phrase(ligne, maintenant))),
     }
 
     // Règle S-6 : un dossier qui contient un élément protégé.
@@ -930,7 +1024,7 @@ pub fn lignes_fiche(
     if ligne.est_ouvrable()
         && !protege_lui_meme
         && let Some(chemin) = ex.chemin_de(ligne)
-        && let Some(protege) = regles.protege_a_l_interieur(&chemin)
+        && let Some(protege) = regles.protege_present_dedans(&chemin)
     {
         lignes.push(Line::default());
         lignes.push(Line::from(format!(

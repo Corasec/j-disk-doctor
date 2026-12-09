@@ -244,6 +244,88 @@ fn regenerables(
     Ok(trouves)
 }
 
+/// Ce que l'onglet Dev sait d'un chemin quand aucune règle écrite ne le
+/// connaît (AUDIT A-2, A-3) : l'Explorateur, la fiche et le panier montrent
+/// alors le même risque que l'onglet Dev.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Reconnu<'a> {
+    /// Un dossier régénérable d'un projet, ou quelque chose dedans
+    /// (`exact` faux).
+    Regenerable {
+        projet: &'a Projet,
+        dossier: &'a Regenerable,
+        exact: bool,
+    },
+    /// Le dossier `.git` d'un dépôt (`exact`), ou quelque chose dedans.
+    HistoriqueGit { depot: PathBuf, exact: bool },
+}
+
+impl Reconnu<'_> {
+    /// Le risque montré : un dossier régénérable se recrée ; l'historique git
+    /// n'existe ailleurs que si tout est poussé, ce que l'ajout au panier
+    /// vérifie : à regarder de près.
+    pub fn risque(&self) -> crate::risque::Risque {
+        match self {
+            Reconnu::Regenerable { .. } => crate::risque::Risque::Regenerable,
+            Reconnu::HistoriqueGit { .. } => crate::risque::Risque::AVerifier,
+        }
+    }
+
+    /// Le chemin lui-même (et non quelque chose dedans) ?
+    pub fn exact(&self) -> bool {
+        match *self {
+            Reconnu::Regenerable { exact, .. } | Reconnu::HistoriqueGit { exact, .. } => exact,
+        }
+    }
+
+    /// Un libellé court, pour le panier (« dépendances Node », « historique git »).
+    pub fn libelle(&self) -> &'static str {
+        match self {
+            Reconnu::Regenerable { dossier, .. } => dossier.sorte.libelle(),
+            Reconnu::HistoriqueGit { .. } => "historique git",
+        }
+    }
+}
+
+/// Ce que l'onglet Dev sait de `chemin` (voir [`Reconnu`]). L'historique git
+/// passe devant : un `node_modules` rangé dans `.git` reste de l'historique.
+pub fn reconnaitre<'a>(projets: &'a [Projet], chemin: &Path) -> Option<Reconnu<'a>> {
+    if let Some((depot, exact)) = dans_historique_git(chemin) {
+        return Some(Reconnu::HistoriqueGit {
+            depot: depot.to_path_buf(),
+            exact,
+        });
+    }
+    projets
+        .iter()
+        .filter(|p| chemin.starts_with(&p.chemin))
+        .find_map(|projet| {
+            projet
+                .regenerables
+                .iter()
+                .find(|r| chemin.starts_with(&r.chemin))
+                .map(|dossier| Reconnu::Regenerable {
+                    projet,
+                    dossier,
+                    exact: dossier.chemin == chemin,
+                })
+        })
+}
+
+/// Si `chemin` est un dossier `.git` ou se trouve dedans : le dépôt (le
+/// dossier qui contient `.git`) et si c'est `.git` lui-même. Le premier
+/// `.git` du chemin compte (un dépôt rangé dans un autre `.git` reste de
+/// l'historique).
+pub fn dans_historique_git(chemin: &Path) -> Option<(&Path, bool)> {
+    // `ancestors` va du chemin vers la racine ; `rev` part de la racine.
+    let ancetres: Vec<&Path> = chemin.ancestors().collect();
+    ancetres
+        .into_iter()
+        .rev()
+        .find(|a| a.file_name().is_some_and(|n| n == ".git"))
+        .map(|git| (git.parent().unwrap_or(git), git == chemin))
+}
+
 /// Ce que dit git d'un projet (lecture seule).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EtatGit {
@@ -277,5 +359,50 @@ pub fn suivi_par_git(depot: &Path, dossier: &Path) -> bool {
     match git(depot, &["ls-files", "--", &relatif]) {
         Ok(sortie) => !sortie.trim().is_empty(),
         Err(_) => true,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn le_dossier_git_lui_meme_est_reconnu_avec_son_depot() {
+        let chemin = Path::new("/home/ana/projet-a/.git");
+
+        assert_eq!(
+            dans_historique_git(chemin),
+            Some((Path::new("/home/ana/projet-a"), true))
+        );
+    }
+
+    #[test]
+    fn ce_qui_est_dans_git_en_fait_partie() {
+        let chemin = Path::new("/home/ana/projet-a/.git/objects/pack");
+
+        assert_eq!(
+            dans_historique_git(chemin),
+            Some((Path::new("/home/ana/projet-a"), false))
+        );
+    }
+
+    #[test]
+    fn le_premier_git_du_chemin_compte() {
+        // Un dépôt rangé dans un `.git` (module) reste de l'historique du premier
+        let chemin = Path::new("/home/ana/projet-a/.git/modules/lib/.git");
+
+        assert_eq!(
+            dans_historique_git(chemin),
+            Some((Path::new("/home/ana/projet-a"), false))
+        );
+    }
+
+    #[test]
+    fn un_nom_qui_ressemble_a_git_n_en_est_pas() {
+        assert_eq!(dans_historique_git(Path::new("/home/ana/.gitconfig")), None);
+        assert_eq!(
+            dans_historique_git(Path::new("/home/ana/projet-a/src")),
+            None
+        );
     }
 }

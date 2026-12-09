@@ -183,6 +183,7 @@ fn banc() -> Banc {
     app.environnement = Some(env);
     app.contexte_corbeille = Some(Contexte {
         personnelle: h.join(".local/share/Trash"),
+        regles: Default::default(),
         montages: Vec::new(),
     });
     app.charger_index();

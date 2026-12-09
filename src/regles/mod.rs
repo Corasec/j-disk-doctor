@@ -231,6 +231,21 @@ impl Regles {
             .iter()
             .find(|r| r.risque == Risque::Protege && r.motifs.iter().any(|m| m.est_dans(chemin)))
     }
+
+    /// Comme [`protege_a_l_interieur`](Self::protege_a_l_interieur), mais
+    /// seulement si l'élément protégé **existe** sur le disque (AUDIT A-4) :
+    /// `~/.var` ne contient un profil Firefox que si Firefox flatpak y en a
+    /// créé un. Prudent : dans le doute (illisible, erreur), il existe.
+    /// Quelques appels système, sans lire de contenu : assez rapide pour
+    /// chaque ligne affichée.
+    pub fn protege_present_dedans(&self, chemin: &Path) -> Option<&Regle> {
+        self.regles.iter().find(|r| {
+            r.risque == Risque::Protege
+                && r.motifs
+                    .iter()
+                    .any(|m| m.est_dans(chemin) && m.existe_dans(chemin))
+        })
+    }
 }
 
 /// Lit et vérifie un fichier de règles. `source` sert aux messages d'erreur.
@@ -1016,5 +1031,96 @@ commande = ["sudo", "autre-chose"]
         let (_, avertissements) =
             Regles::charger(&env(), Some(Path::new("/chemin/qui/n/existe/pas")));
         assert!(avertissements.is_empty());
+    }
+
+    // --- Élément protégé présent dedans (AUDIT A-4) ----------------------------------
+
+    /// Un dossier personnel jetable et les règles intégrées pour lui.
+    fn integrees_sur(home: &Path) -> Regles {
+        Regles::integrees(&Environnement::depuis(home, |_| None))
+    }
+
+    #[test]
+    fn un_profil_firefox_absent_ne_bloque_pas_son_dossier_parent() {
+        // Préparer : ~/.var et ~/snap d'autres applis, sans Firefox
+        let home = tempfile::TempDir::new().unwrap();
+        let h = home.path();
+        std::fs::create_dir_all(h.join(".var/app/org.exemple.Lecteur/cache")).unwrap();
+        std::fs::create_dir_all(h.join("snap/editeur/common")).unwrap();
+        let r = integrees_sur(h);
+
+        // Vérifier : les motifs les désignent, mais rien n'existe dedans
+        assert!(r.protege_a_l_interieur(&h.join(".var")).is_some());
+        assert_eq!(r.protege_present_dedans(&h.join(".var")), None);
+        assert_eq!(r.protege_present_dedans(&h.join("snap")), None);
+    }
+
+    #[test]
+    fn un_profil_firefox_present_bloque_son_dossier_parent() {
+        let home = tempfile::TempDir::new().unwrap();
+        let h = home.path();
+        std::fs::create_dir_all(h.join(".var/app/org.mozilla.firefox/.mozilla/firefox")).unwrap();
+        let r = integrees_sur(h);
+
+        let regle = r
+            .protege_present_dedans(&h.join(".var"))
+            .map(|r| r.id.as_str());
+
+        assert_eq!(regle, Some("profils-mozilla"));
+    }
+
+    #[test]
+    fn un_fichier_protege_compte_comme_present() {
+        // Les règles visent aussi des fichiers (/swapfile) : un `.mozilla`
+        // qui serait un fichier, ou un lien, bloque aussi.
+        let home = tempfile::TempDir::new().unwrap();
+        let h = home.path();
+        std::fs::create_dir_all(h.join(".var/app/org.mozilla.firefox")).unwrap();
+        std::os::unix::fs::symlink(
+            "/nulle-part",
+            h.join(".var/app/org.mozilla.firefox/.mozilla"),
+        )
+        .unwrap();
+        let r = integrees_sur(h);
+
+        assert!(r.protege_present_dedans(&h.join(".var")).is_some());
+    }
+
+    #[test]
+    fn un_motif_etoile_demande_au_moins_un_element() {
+        // `$XDG_DATA_HOME/flatpak/*` : protégé seulement s'il y a quelque chose
+        let home = tempfile::TempDir::new().unwrap();
+        let h = home.path();
+        let flatpak = h.join(".local/share/flatpak");
+        std::fs::create_dir_all(&flatpak).unwrap();
+        let r = integrees_sur(h);
+        let present = |r: &Regles| {
+            r.protege_present_dedans(&flatpak)
+                .is_some_and(|r| r.id == "logiciels-flatpak")
+        };
+        assert!(!present(&r), "flatpak vide");
+
+        std::fs::create_dir_all(flatpak.join("app")).unwrap();
+
+        assert!(present(&r), "flatpak avec une appli");
+    }
+
+    #[test]
+    fn un_dossier_illisible_compte_comme_contenant_le_protege() {
+        // Prudence : ce qu'on ne peut pas lire peut contenir le profil
+        let home = tempfile::TempDir::new().unwrap();
+        let h = home.path();
+        let app = h.join(".var/app");
+        std::fs::create_dir_all(&app).unwrap();
+        std::fs::set_permissions(&app, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let lisible = std::fs::read_dir(&app).is_ok(); // root lit tout
+        let r = integrees_sur(h);
+
+        let bloque = r.protege_present_dedans(&h.join(".var")).is_some();
+
+        std::fs::set_permissions(&app, std::fs::Permissions::from_mode(0o755)).unwrap();
+        if !lisible {
+            assert!(bloque);
+        }
     }
 }

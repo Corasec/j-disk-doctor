@@ -149,6 +149,7 @@ fn banc() -> (App, Systeme) {
     });
     app.contexte_corbeille = Some(Contexte {
         personnelle: donnees.join("Trash"),
+        regles: Default::default(),
         montages: Vec::new(),
     });
     app.environnement = Some(sources.env.clone());

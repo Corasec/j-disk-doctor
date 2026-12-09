@@ -85,6 +85,7 @@ commande = ["outil-nettoie", "--tout"]
     app.chemins_programmes = Some(bin.path().as_os_str().to_os_string());
     app.contexte_corbeille = Some(Contexte {
         personnelle: donnees.path().join("Trash"),
+        regles: Default::default(),
         montages: Vec::new(),
     });
     app.charger_index();

@@ -23,6 +23,8 @@ onglets et cases à la souris ; mise en page des trois tailles dans l'ensemble.
 Les clés SSH et le profil Firefox sont bien protégés, le dossier illisible est
 signalé.
 
+Corrigés : ✅ (branche et décision dans `docs/DECISIONS.md`). A-2, A-3, A-4 : `fix/risques-explorateur` (D-53).
+
 Gravité : **gênant** (trompe ou bloque l'utilisateur), **cosmétique**,
 **à discuter** (choix de conception à revoir ensemble), **à vérifier**.
 
@@ -31,9 +33,9 @@ Gravité : **gênant** (trompe ou bloque l'utilisateur), **cosmétique**,
 | N° | Où | Constat | Attendu |
 |---|---|---|---|
 | A-1 | Onglets 2, 3, 4, 5, 7 avant le premier scan | « Onglet « Gros fichiers » : à venir. » : on croit la fonction pas encore programmée | « Pas encore de scan : r pour scanner » (comme l'Explorateur) |
-| A-2 | Explorateur, `.git` d'un projet | Cochable sans aucun avertissement ; la fiche dit seulement « Espace : ajouter au panier » (l'onglet Dev, lui, ne prend jamais un dossier suivi par git) | Au moins un risque « ▲ vérif. » et une fiche « historique du dépôt : perdu » ; ou refusé |
-| A-3 | Explorateur et panier | Colonne Risque vide pour `node_modules`, `target`, `.venv`, `__pycache__` ; la fiche ne dit pas ce que c'est. Le panier les montre aussi sans risque | « ● régén. » et « dépendances Node · ↻ npm install », comme dans l'onglet Dev |
-| A-4 | Explorateur, `~/.var`, `~/snap`, `~/.config` | « Contient un élément protégé (Profils Firefox et Thunderbird) » et refus du panier, alors qu'aucun Firefox n'y est installé. Cause : `Regles::protege_a_l_interieur` compare seulement les motifs de la règle, sans vérifier que le dossier protégé existe | Ne citer (et ne refuser pour) un élément protégé que s'il existe dans l'index ou sur le disque |
+| A-2 ✅ | Explorateur, `.git` d'un projet | Cochable sans aucun avertissement ; la fiche dit seulement « Espace : ajouter au panier » (l'onglet Dev, lui, ne prend jamais un dossier suivi par git) | Au moins un risque « ▲ vérif. » et une fiche « historique du dépôt : perdu » ; ou refusé |
+| A-3 ✅ | Explorateur et panier | Colonne Risque vide pour `node_modules`, `target`, `.venv`, `__pycache__` ; la fiche ne dit pas ce que c'est. Le panier les montre aussi sans risque | « ● régén. » et « dépendances Node · ↻ npm install », comme dans l'onglet Dev |
+| A-4 ✅ | Explorateur, `~/.var`, `~/snap`, `~/.config` | « Contient un élément protégé (Profils Firefox et Thunderbird) » et refus du panier, alors qu'aucun Firefox n'y est installé. Cause : `Regles::protege_a_l_interieur` compare seulement les motifs de la règle, sans vérifier que le dossier protégé existe | Ne citer (et ne refuser pour) un élément protégé que s'il existe dans l'index ou sur le disque |
 | A-5 | Onglet Dev après une restauration | Le projet dont on vient de restaurer `node_modules` reste à « 0 o », sans case, jusqu'à la relance de jdd (l'Explorateur, lui, est à jour) | Onglet Dev recalculé après le rescan de la restauration |
 | A-6 | Fenêtres de confirmation | Le bouton qui a le focus est **souligné**, le bouton d'action est en **gras** : on lit « Mettre à la corbeille » comme sélectionné alors que c'est « Annuler » | Un seul repère du focus, sans ambiguïté (vidéo inverse ou `›[Annuler]‹`) |
 | A-7 | Onglet Caches | Les sous-totaux se recouvrent : « Caches des applications » (tout `~/.cache`, 16,1 Mo) contient déjà pip, Yarn, Firefox, Miniatures ; Bureau 18,5 + Dev 11,3 + Navigateurs 4,9 ≠ 24,5 Mo de l'en-tête | « Caches des applications » sans ce qui a déjà une ligne à soi (« le reste de ~/.cache »), ou l'imbrication montrée |
@@ -43,6 +45,13 @@ Gravité : **gênant** (trompe ou bloque l'utilisateur), **cosmétique**,
 | A-11 | Gros fichiers | Après une relance, les fichiers mis à la corbeille apparaissent (sans case, « ■ protégé ») ; pendant la session ils n'y étaient pas : liste incohérente et bruit | Fichiers de la corbeille absents de la liste (ou regroupés « dans la corbeille ») |
 
 ### À discuter
+
+Décisions de l'utilisateur (2026-12-09) : **D-1** oui, avec un avertissement ;
+**D-2** oui, un mode « petits fichiers » jamais automatique, lancé à la main,
+qui dit avant de partir qu'il est lent ; **D-3** seuil de 10 Mo gardé, mais
+annoncé dans le texte de l'onglet Doublons ; **D-4** oui, `c` ouvre la
+corbeille depuis tous les écrans. Ordre des corrections : A-2, A-3, A-4, puis
+A-1 et A-6, puis A-5 et A-11, puis A-7 à A-10, puis les cosmétiques.
 
 | N° | Où | Constat | Question |
 |---|---|---|---|

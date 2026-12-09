@@ -219,6 +219,60 @@ impl Motif {
             .all(|(nom, motif)| correspond(motif, nom))
             && self.couvre(chemin) != Some(true)
     }
+
+    /// Ce que le motif désigne à l'intérieur de `chemin` existe-t-il sur le
+    /// disque ? À n'appeler que si [`est_dans`](Self::est_dans) répond oui.
+    ///
+    /// Réponse **prudente** : en cas de doute (dossier illisible, erreur de
+    /// lecture, motif avec `**`), on répond oui. Un `*` demande qu'au moins
+    /// un nom du dossier lui corresponde ; le dernier élément peut être un
+    /// fichier (`/swapfile`) ou un lien, qui n'est pas suivi.
+    pub fn existe_dans(&self, chemin: &Path) -> bool {
+        if self.joker.is_some() {
+            return true;
+        }
+        let deja = noms(chemin).len();
+        let Some(reste) = self.composants.get(deja..) else {
+            return true;
+        };
+        // Les chemins qui correspondent au motif jusqu'au niveau en cours.
+        let mut courants = vec![chemin.to_path_buf()];
+        for composant in reste {
+            let mut suivants = Vec::new();
+            for dossier in &courants {
+                if composant.as_bytes().contains(&b'*') {
+                    let Ok(entrees) = std::fs::read_dir(dossier) else {
+                        // Absent : rien dedans. Illisible : on ne sait pas.
+                        if dossier.symlink_metadata().is_err() {
+                            continue;
+                        }
+                        return true;
+                    };
+                    for entree in entrees {
+                        let Ok(entree) = entree else { return true };
+                        if correspond(composant, &entree.file_name()) {
+                            suivants.push(entree.path());
+                        }
+                    }
+                } else {
+                    let suivant = dossier.join(composant);
+                    match suivant.symlink_metadata() {
+                        Ok(_) => suivants.push(suivant),
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                        // Un fichier à la place d'un dossier du motif : rien
+                        // ne peut être dessous.
+                        Err(e) if e.kind() == std::io::ErrorKind::NotADirectory => {}
+                        Err(_) => return true,
+                    }
+                }
+            }
+            if suivants.is_empty() {
+                return false;
+            }
+            courants = suivants;
+        }
+        true
+    }
 }
 
 /// Les noms qui composent un chemin absolu (sans la racine).

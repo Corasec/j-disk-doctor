@@ -36,6 +36,9 @@ pub struct Contexte {
     pub personnelle: PathBuf,
     /// La table des montages, lue au début de l'exécution.
     pub montages: Vec<Montage>,
+    /// Les règles : un dossier qui contient désormais un élément protégé
+    /// (apparu depuis l'ajout au panier) ne part pas (S-6, AUDIT A-4).
+    pub regles: crate::regles::Regles,
 }
 
 impl Contexte {
@@ -46,6 +49,7 @@ impl Contexte {
         Ok(Self {
             personnelle: env.donnees.join("Trash"),
             montages: crate::scan::montages::lire()?,
+            regles: crate::regles::Regles::integrees(&env),
         })
     }
 }
@@ -187,6 +191,13 @@ fn verifier(element: &Element, ctx: &Contexte) -> Result<Verifie, Blocage> {
         return Err(Blocage::Change("sa nature a changé".into()));
     }
 
+    // S-6 : un élément protégé apparu dedans depuis l'ajout (Firefox
+    // flatpak installé entre-temps dans ~/.var, par exemple).
+    if est_dossier && let Some(regle) = ctx.regles.protege_present_dedans(chemin) {
+        return Err(Blocage::Panier(Refus::ContientProtege {
+            regle: regle.nom.clone(),
+        }));
+    }
     // S-5
     if let Some(point) = verifications::montages_dedans(chemin, &ctx.montages)
         .into_iter()

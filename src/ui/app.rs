@@ -2461,19 +2461,30 @@ impl App {
         let depots = self.verifier_ajout(&candidat)?;
         let identite = candidat.identite.ok_or(Refus::PetitsFichiers)?;
         let correspondance = self.regles.pour(&candidat.chemin);
+        // Sans règle : ce que sait l'onglet Dev (dossier régénérable,
+        // historique git), d'où que vienne l'ajout (AUDIT A-3).
+        let reconnu = correspondance
+            .is_none()
+            .then(|| crate::dev::projets::reconnaitre(&self.dev.projets, &candidat.chemin))
+            .flatten();
         let element = Element {
             identite,
             taille: candidat.taille,
             est_dossier: candidat.est_dossier,
             // Une image similaire n'est pas une copie exacte : toujours « à
             // vérifier » (E7-5), sauf règle plus précise.
-            risque: correspondance.map(|c| c.regle.risque).or_else(|| {
-                doublon
-                    .as_ref()
-                    .filter(|d| d.image)
-                    .map(|_| crate::risque::Risque::AVerifier)
-            }),
-            regle: correspondance.map(|c| c.regle.nom.clone()),
+            risque: correspondance
+                .map(|c| c.regle.risque)
+                .or_else(|| reconnu.as_ref().map(|r| r.risque()))
+                .or_else(|| {
+                    doublon
+                        .as_ref()
+                        .filter(|d| d.image)
+                        .map(|_| crate::risque::Risque::AVerifier)
+                }),
+            regle: correspondance
+                .map(|c| c.regle.nom.clone())
+                .or_else(|| reconnu.as_ref().map(|r| r.libelle().to_string())),
             fermer_avant: correspondance
                 .map(|c| c.regle.fermer_avant.clone())
                 .unwrap_or_default(),
@@ -3088,9 +3099,14 @@ impl App {
 
     /// La corbeille personnelle et la table des montages à utiliser.
     fn contexte(&self) -> anyhow::Result<Contexte> {
-        self.contexte_corbeille
+        let mut ctx = self
+            .contexte_corbeille
             .clone()
-            .map_or_else(Contexte::actuel, Ok)
+            .map_or_else(Contexte::actuel, Ok)?;
+        // Les règles chargées (intégrées et de l'utilisateur), pour la
+        // vérification de dernière minute des éléments protégés.
+        ctx.regles = self.regles.clone();
+        Ok(ctx)
     }
 
     /// Ouvre la vue corbeille, en relisant son contenu.

@@ -94,6 +94,7 @@ fn banc(preparer: impl FnOnce(&Path) -> bool) -> Option<Banc> {
     app.environnement = Some(Environnement::depuis(h, |_| None));
     app.contexte_corbeille = Some(Contexte {
         personnelle: donnees.path().join("Trash"),
+        regles: Default::default(),
         montages: Vec::new(),
     });
     app.charger_index();

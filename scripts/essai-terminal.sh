@@ -489,4 +489,38 @@ for taille in "80 24" "120 32" "200 50"; do
   echo "----- theme ${taille/ /×} : OK"
 done
 
+# --- Scénario : risques reconnus par l'onglet Dev dans l'Explorateur (AUDIT A-2, A-3, A-4)
+# Un projet Node (dépôt git) en tête de liste : son node_modules est « ● régén. »,
+# son .git « ▲ vérif. », ce qui est dans .git n'a pas de case ; ~/.var sans
+# Firefox garde sa case.
+for taille in "80 24" "120 32" "200 50"; do
+  preparer
+  mkdir -p "$H/site/node_modules/lodash" "$H/.var/app/org.exemple.Lecteur/cache"
+  echo '{}' > "$H/site/package.json"
+  head -c 3145728 /dev/zero > "$H/site/node_modules/lodash/index.js"
+  git -C "$H/site" init -q && git -C "$H/site" add package.json \
+    && git -C "$H/site" -c user.name=ana -c user.email=ana@exemple.invalid \
+       -c commit.gpgsign=false commit -q -m premier
+  # shellcheck disable=SC2086
+  lancer_jdd $taille
+  touches r;     attendre "Scan terminé"
+  touches Home;  touches Enter;   attendre "▸ node_modules"
+  ligne_nm() { tmux capture-pane -p -t "$SESSION" | grep -F "▸ node_modules"; }
+  ligne_nm | grep -qF "● régén." || { echo "!!! ÉCHEC ($taille) : node_modules sans risque"; ecran "état"; exit 1; }
+  attendre "dépendances"
+  ecran "risques 1. node_modules ${taille/ /×}"
+  touches Down;  attendre "historique git"
+  tmux capture-pane -p -t "$SESSION" | grep -F "▸ .git" | grep -qF "▲ vérif." \
+    || { echo "!!! ÉCHEC ($taille) : .git sans « ▲ vérif. »"; ecran "état"; exit 1; }
+  ecran "risques 2. .git ${taille/ /×}"
+  touches Enter; attendre "▸ objects"
+  tmux capture-pane -p -t "$SESSION" | grep -F "▸ objects" | grep -qF "[ ]" \
+    && { echo "!!! ÉCHEC ($taille) : une partie de .git a une case"; ecran "état"; exit 1; }
+  touches BSpace; touches BSpace; attendre "▸ .var"
+  tmux capture-pane -p -t "$SESSION" | grep -F "▸ .var" | grep -qF "[ ]" \
+    || { echo "!!! ÉCHEC ($taille) : .var sans case (pas de Firefox)"; ecran "état"; exit 1; }
+  arreter_jdd
+  echo "----- risques ${taille/ /×} : OK"
+done
+
 echo "----- tous les scénarios sont passés"
