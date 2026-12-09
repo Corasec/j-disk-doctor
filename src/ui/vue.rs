@@ -555,7 +555,7 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
             ("d", mode.to_string(), Action::Details),
         ]);
     }
-    if app.doublons_actif() && app.doublons.faite && app.doublons.recherche.is_none() {
+    if app.doublons_actif() && app.doublons.resultats() && !app.doublons.cherche() {
         let mode = if app.explorateur.detaille {
             "épuré"
         } else {
@@ -565,7 +565,9 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
         // dossiers presque identiques, les deux. Là, `d` donne la liste de ce
         // que perdrait le dossier.
         let ouvrir = match app.doublons.selection() {
-            Some(LigneDoublons::Groupe(_) | LigneDoublons::Paire(_)) => "tout ouvrir",
+            Some(
+                LigneDoublons::Groupe(_) | LigneDoublons::Paire(_) | LigneDoublons::GroupeImages(_),
+            ) => "tout ouvrir",
             _ => "ouvrir",
         };
         let mode = if app.doublons.paire_choisie().is_some() {
@@ -583,6 +585,7 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
             ("o", ouvrir.to_string(), Action::OuvrirAppli),
             ("O", "dossier".to_string(), Action::OuvrirDossier),
             ("d", mode.to_string(), Action::Details),
+            ("i", "images similaires".to_string(), Action::ChercherImages),
         ]);
     }
     if app.gros_actif() {

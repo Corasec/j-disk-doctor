@@ -89,6 +89,8 @@ pub enum Action {
     /// Lancer (ou relancer) la recherche de doublons.
     ChercherDoublons,
     AnnulerDoublons,
+    /// Chercher les images similaires (E7-5).
+    ChercherImages,
     /// Garder la copie choisie à la place de l'exemplaire actuel.
     GarderCopie,
     /// Toutes les copies supprimables de tous les groupes au panier.

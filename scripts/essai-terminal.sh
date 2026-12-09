@@ -203,4 +203,31 @@ for taille in "80 24" "120 32" "200 50"; do
   echo "----- simulation ${taille/ /×} : OK"
 done
 
+# --- Scénario : images similaires (E7-5) ----------------------------------------
+# Images factices dessinées par `examples/images_factices.rs` (aucune image
+# réelle) : i dans l'onglet Doublons, le groupe, Espace, puis la simulation du
+# panier, qui redécode les deux images. Rien n'est déplacé.
+F="$(dirname "$J")/examples/images_factices"
+[ -x "$F" ] || cargo build -q --release --example images_factices
+for taille in "80 24" "120 32" "200 50"; do
+  preparer
+  "$F" "$H"
+  # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
+  lancer_jdd $taille
+  touches r;     attendre "Scan terminé"
+  touches 7;     attendre "Images similaires"
+  touches i;     attendre "Images similaires (1)"; ecran "images ${taille/ /×} 1. recherche faite"
+  touches Down;  touches Right; attendre "99 %"
+  touches Space; ecran "images ${taille/ /×} 2. au panier"
+  touches p;     attendre "plage-recue"
+  touches s;     attendre "1 partirait"; ecran "images ${taille/ /×} 3. simulation"
+  touches Escape; touches Escape
+  arreter_jdd
+  [ -f "$H/Téléchargements/plage-recue.jpg" ] || { echo "!!! ÉCHEC : image déplacée"; exit 1; }
+  [ ! -e "$T/donnees/Trash" ] || { echo "!!! ÉCHEC : corbeille créée"; exit 1; }
+  find "$T/donnees" -name empreintes.sqlite | grep -q . \
+    || { echo "!!! ÉCHEC : mémoire des empreintes absente"; exit 1; }
+  echo "----- images ${taille/ /×} : OK"
+done
+
 echo "----- tous les scénarios sont passés"

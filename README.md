@@ -13,7 +13,7 @@ Application terminal (Rust + Ratatui, pilotable à la souris) pour **comprendre,
 | **Scan & Explorateur** | Indexer tout le disque, naviguer en treemap / tableau, voir tailles, dates, activité |
 | **Gros fichiers** | Lister les plus gros fichiers et dossiers avec filtres (type, âge, taille) |
 | **Caches** | Détecter les caches connus (navigateurs, npm, pip, Gradle, Android…) avec niveau de risque |
-| **Doublons** | Trouver les fichiers identiques et proposer lequel garder |
+| **Doublons** | Trouver les fichiers identiques et proposer lequel garder ; images similaires (la même photo redimensionnée, recompressée ou convertie, `i`) |
 | **Environnement dev** | Inventorier Node/nvm, SDK Android, Gradle, Python, Docker… et repérer ce qu'aucun projet n'utilise plus |
 | **Docker** | Images, build cache, volumes, conteneurs arrêtés |
 | **Panier & Journal** | Rien n'est supprimé sans revue ; corbeille par défaut ; historique des actions |

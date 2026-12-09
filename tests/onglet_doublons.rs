@@ -17,6 +17,8 @@ use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use tempfile::TempDir;
 
+mod commun;
+
 const MO: usize = 1024 * 1024;
 
 fn ecrire(chemin: &Path, contenu: &[u8]) {
@@ -740,4 +742,261 @@ fn d_montre_la_liste_complete_de_ce_que_perdrait_le_dossier() {
     assert!(texte.contains("sauvegarde/base.sql"), "{texte}");
     assert!(texte.contains("lignes 1–2 sur 2"), "{texte}");
     assert!(banc.app.fenetre.is_none(), "Échap ferme la liste");
+}
+
+// --- Images similaires (E7-5) ------------------------------------------------------
+
+use commun::photos::{jpeg, photo, png, redimensionner};
+use j_disk_doctor::risque::Risque;
+use j_disk_doctor::ui::Fenetre;
+
+/// Le banc habituel, plus une photo et la version reçue par messagerie
+/// (redimensionnée, en JPEG), et une autre photo sans rapport.
+fn banc_avec_photos(autres: &[(&str, Vec<u8>)]) -> Banc {
+    let original = photo(11, 1800, 1350);
+    let mut fichiers = vec![
+        ("Images/2024/plage.png", png(&original)),
+        (
+            "Downloads/plage-recue.jpg",
+            jpeg(&redimensionner(&original, 1600, 1200), 95, None),
+        ),
+        ("Images/2024/montagne.png", png(&photo(12, 1800, 1350))),
+    ];
+    fichiers.extend(autres.iter().cloned());
+    banc_avec(&fichiers)
+}
+
+/// Ouvre l'onglet, lance la recherche d'images (i) et attend qu'elle finisse.
+fn chercher_images(banc: &mut Banc) {
+    touche(&mut banc.app, KeyCode::Char('7'));
+    touche(&mut banc.app, KeyCode::Char('i'));
+    let debut = Instant::now();
+    while banc.app.doublons.recherche_images.is_some() {
+        assert!(
+            debut.elapsed() < Duration::from_secs(60),
+            "recherche trop longue"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+        banc.app.verifier_images();
+    }
+}
+
+/// Met la sélection sur une ligne de l'onglet.
+fn aller_a(banc: &mut Banc, ligne: LigneDoublons) {
+    let position = banc
+        .app
+        .doublons
+        .lignes()
+        .iter()
+        .position(|l| *l == ligne)
+        .unwrap_or_else(|| panic!("{ligne:?} absente"));
+    banc.app.doublons.aller(position);
+}
+
+use j_disk_doctor::ui::onglet_doublons::LigneDoublons;
+
+#[test]
+fn i_trouve_la_version_recue_et_la_montre_a_verifier() {
+    // Préparer
+    let mut banc = banc_avec_photos(&[]);
+
+    // Agir
+    chercher_images(&mut banc);
+    let texte = rendu(&mut banc.app);
+
+    // Vérifier : la section, son groupe ; la fiche de la section dit ce qui
+    // n'a pas été examiné (les fichiers .raw du banc)
+    assert!(
+        texte.contains("Images similaires (1) · à vérifier"),
+        "{texte}"
+    );
+    assert_eq!(banc.app.doublons.images.len(), 1);
+    let fiche_section = fiche(&texte);
+    assert!(
+        fiche_section.contains("3imagesexaminées"),
+        "{fiche_section}"
+    );
+    assert!(
+        fiche_section.contains("RAW(formatnondécodé)"),
+        "{fiche_section}"
+    );
+    assert!(
+        banc.app.message.as_deref().unwrap().contains("1 groupe"),
+        "{:?}",
+        banc.app.message
+    );
+}
+
+#[test]
+fn la_fiche_du_groupe_garde_l_originale_et_donne_la_ressemblance() {
+    let mut banc = banc_avec_photos(&[]);
+    chercher_images(&mut banc);
+
+    aller_a(&mut banc, LigneDoublons::GroupeImages(0));
+    let fiche = fiche(&rendu_de_taille(&mut banc.app, 160, 40));
+
+    assert!(fiche.contains("Àvérifier"), "{fiche}");
+    assert!(fiche.contains("meilleurerésolution"), "{fiche}");
+    assert!(fiche.contains("1800×1350"), "{fiche}");
+    assert!(fiche.contains("1600×1200"), "{fiche}");
+    assert!(fiche.contains("ressembleà"), "{fiche}");
+    assert!(fiche.contains(&sans_espaces(&banc.chemin("Downloads/plage-recue.jpg"))[..20]));
+}
+
+#[test]
+fn espace_met_la_version_recue_au_panier_a_verifier_jamais_l_originale() {
+    let mut banc = banc_avec_photos(&[]);
+    chercher_images(&mut banc);
+    aller_a(&mut banc, LigneDoublons::GroupeImages(0));
+
+    touche(&mut banc.app, KeyCode::Char(' '));
+
+    let elements = banc.app.panier.elements();
+    assert_eq!(elements.len(), 1, "{elements:?}");
+    assert_eq!(elements[0].chemin, banc.chemin("Downloads/plage-recue.jpg"));
+    assert_eq!(elements[0].risque, Some(Risque::AVerifier));
+    let garde = elements[0].doublon.as_ref().unwrap();
+    assert!(garde.image, "revérifiée par ressemblance");
+    assert_eq!(garde.chemin, banc.chemin("Images/2024/plage.png"));
+}
+
+#[test]
+fn garder_la_version_recue_met_l_originale_au_panier_a_sa_place() {
+    // Préparer : la version reçue au panier
+    let mut banc = banc_avec_photos(&[]);
+    chercher_images(&mut banc);
+    aller_a(&mut banc, LigneDoublons::GroupeImages(0));
+    touche(&mut banc.app, KeyCode::Char(' '));
+    touche(&mut banc.app, KeyCode::Right);
+    aller_a(&mut banc, LigneDoublons::Image(0, 1));
+
+    // Agir : Entrée sur la version reçue, puis Espace sur l'originale
+    touche(&mut banc.app, KeyCode::Enter);
+    aller_a(&mut banc, LigneDoublons::Image(0, 0));
+    touche(&mut banc.app, KeyCode::Char(' '));
+
+    // Vérifier
+    let chemins: Vec<_> = banc
+        .app
+        .panier
+        .elements()
+        .iter()
+        .map(|e| e.chemin.clone())
+        .collect();
+    assert_eq!(chemins, [banc.chemin("Images/2024/plage.png")]);
+}
+
+#[test]
+fn la_simulation_du_panier_revoit_la_ressemblance_sans_rien_toucher() {
+    // Préparer : la version reçue au panier
+    let mut banc = banc_avec_photos(&[]);
+    chercher_images(&mut banc);
+    aller_a(&mut banc, LigneDoublons::GroupeImages(0));
+    touche(&mut banc.app, KeyCode::Char(' '));
+
+    // Agir : panier, simuler
+    touche(&mut banc.app, KeyCode::Char('p'));
+    touche(&mut banc.app, KeyCode::Char('s'));
+
+    // Vérifier : elle partirait (les deux images ont été redécodées et se
+    // ressemblent) ; rien n'a bougé
+    let Some(Fenetre::Simulation(simulation)) = &banc.app.fenetre else {
+        panic!("{:?}", banc.app.fenetre);
+    };
+    assert_eq!(simulation.partiraient().count(), 1, "{simulation:?}");
+    assert!(banc.chemin("Downloads/plage-recue.jpg").exists());
+}
+
+#[test]
+fn une_image_copiee_a_l_identique_n_est_proposee_qu_une_fois() {
+    // Préparer : une copie exacte de l'originale, en plus
+    let copie = png(&photo(11, 1800, 1350));
+    let mut banc = banc_avec_photos(&[("Downloads/plage-copie.png", copie)]);
+
+    // Agir : les doublons, puis les images
+    chercher(&mut banc);
+    touche(&mut banc.app, KeyCode::Char('i'));
+    let debut = Instant::now();
+    while banc.app.doublons.recherche_images.is_some() {
+        assert!(debut.elapsed() < Duration::from_secs(60));
+        std::thread::sleep(Duration::from_millis(5));
+        banc.app.verifier_images();
+    }
+
+    // Vérifier : les deux PNG identiques forment un groupe de doublons ;
+    // celui qui y est proposé ne l'est pas une seconde fois parmi les
+    // images, où reste la version reçue
+    let copie = banc.chemin("Downloads/plage-copie.png");
+    let groupe = banc
+        .app
+        .doublons
+        .groupes
+        .iter()
+        .find(|g| g.copies.iter().any(|c| c.chemin == copie))
+        .expect("les deux PNG sont des doublons exacts");
+    let proposee = groupe.copies_supprimables().next().unwrap().chemin.clone();
+    let images = &banc.app.doublons.images[0];
+    assert!(
+        images.supprimables().all(|im| im.copie.chemin != proposee),
+        "{images:?}"
+    );
+    let proposees: Vec<_> = images
+        .supprimables()
+        .map(|im| im.copie.chemin.clone())
+        .collect();
+    assert_eq!(proposees, [banc.chemin("Downloads/plage-recue.jpg")]);
+}
+
+#[test]
+fn le_bouton_des_images_s_affiche_quand_la_place_le_permet() {
+    let mut banc = banc_avec_photos(&[]);
+    chercher(&mut banc);
+
+    let large = rendu_de_taille(&mut banc.app, 200, 50);
+    let etroit = rendu_de_taille(&mut banc.app, 80, 24);
+
+    assert!(large.contains("[Images similaires] (i)"), "{large}");
+    assert!(large.contains("[Tout au panier] (A)"), "{large}");
+    // À 80 colonnes, il cède la place ; la touche reste rappelée en bas.
+    assert!(etroit.contains("[Relancer]"), "{etroit}");
+}
+
+#[test]
+fn la_memoire_des_empreintes_est_gardee_dans_le_dossier_de_donnees() {
+    let mut banc = banc_avec_photos(&[]);
+
+    chercher_images(&mut banc);
+
+    assert!(banc._donnees.path().join("empreintes.sqlite").exists());
+}
+
+#[test]
+fn une_image_partie_a_la_corbeille_fait_disparaitre_son_groupe() {
+    let mut banc = banc_avec_photos(&[]);
+    chercher_images(&mut banc);
+
+    banc.app
+        .doublons
+        .masquer(&[banc.chemin("Downloads/plage-recue.jpg")]);
+
+    assert!(banc.app.doublons.images.is_empty());
+    // La section reste : sa fiche garde le bilan de la recherche.
+    assert!(
+        banc.app
+            .doublons
+            .lignes()
+            .contains(&LigneDoublons::SectionImages)
+    );
+}
+
+#[test]
+fn sans_recherche_de_doublons_le_resume_ne_parle_que_des_images() {
+    let mut banc = banc_avec_photos(&[]);
+    chercher_images(&mut banc);
+
+    let texte = rendu_de_taille(&mut banc.app, 120, 32);
+
+    assert!(texte.contains("1 groupe d'images similaires"), "{texte}");
+    assert!(!texte.contains("0 groupe ·"), "{texte}");
+    assert!(texte.contains("[Chercher les doublons]"), "{texte}");
 }

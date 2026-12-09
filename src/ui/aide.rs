@@ -103,6 +103,10 @@ const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
             ),
             ("Échap", "annuler la recherche en cours"),
             (
+                "i",
+                "images similaires : la même photo redimensionnée, recompressée ou convertie (à vérifier, o pour les regarder)",
+            ),
+            (
                 "Espace",
                 "dossiers presque identiques : déplier la paire (→), puis Espace sur le dossier à retirer",
             ),
