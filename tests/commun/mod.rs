@@ -4,4 +4,5 @@
 
 #![allow(dead_code)]
 
+pub mod photos;
 pub mod systeme_factice;

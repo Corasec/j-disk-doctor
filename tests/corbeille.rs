@@ -332,8 +332,19 @@ fn un_dossier_qui_contient_la_corbeille_est_laisse_en_place() {
 
 // --- S-8 : une autre partition ----------------------------------------------------------
 
+/// Les tests qui touchent à la corbeille de `/dev/shm` passent l'un après
+/// l'autre : l'un la crée puis la supprime, l'autre vérifie qu'elle n'apparaît
+/// pas. En parallèle, le second verrait passer la corbeille du premier.
+fn verrou_shm() -> std::sync::MutexGuard<'static, ()> {
+    static VERROU: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    // Un test qui a échoué en tenant le verrou l'« empoisonne » : on le
+    // reprend quand même, l'état protégé (rien) ne peut pas être abîmé.
+    VERROU.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 #[test]
 fn sur_une_autre_partition_l_element_va_dans_la_corbeille_de_cette_partition() {
+    let _verrou = verrou_shm();
     // `/dev/shm` est un système de fichiers en mémoire (tmpfs), présent sur
     // presque toutes les distributions : un vrai « autre disque » sans root.
     let shm = Path::new("/dev/shm");
@@ -751,6 +762,7 @@ fn la_simulation_d_un_lot_compte_ce_qui_partirait() {
 
 #[test]
 fn sur_une_autre_partition_la_simulation_ne_cree_pas_la_corbeille() {
+    let _verrou = verrou_shm();
     // Même cas que plus haut, sur /dev/shm, mais simulé.
     let shm = Path::new("/dev/shm");
     let banc = Banc::nouveau();

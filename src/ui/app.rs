@@ -20,7 +20,7 @@ use super::onglet_applis::{LectureApplis, LigneApplis, OngletApplis, SousOngletA
 use super::onglet_caches::{self, OngletCaches};
 use super::onglet_dev::{LigneDev, OngletDev, SousOnglet};
 use super::onglet_docker::{Lecture, OngletDocker, SousOngletDocker};
-use super::onglet_doublons::{LigneDoublons, OngletDoublons, Recherche};
+use super::onglet_doublons::{LigneDoublons, OngletDoublons, Recherche, RechercheImages};
 use super::reglages::Reglage;
 use super::tache_scan::TacheScan;
 use super::theme::Palette;
@@ -480,7 +480,7 @@ impl App {
 
     /// Lance la recherche de doublons en arrière-plan (lecture seule).
     pub fn chercher_doublons(&mut self) {
-        if self.doublons.recherche.is_some() || self.scan.is_some() {
+        if self.doublons.cherche() || self.scan.is_some() {
             return;
         }
         let Some(config) = &self.config else { return };
@@ -494,6 +494,85 @@ impl App {
             self.regles.clone(),
             Preferences::pour(&env),
         ));
+    }
+
+    /// `i` dans l'onglet Doublons : lance la recherche d'images similaires
+    /// en arrière-plan (E7-5, lecture seule). La mémoire des empreintes va
+    /// dans le dossier de données privé, à côté du journal.
+    pub fn chercher_images(&mut self) {
+        if self.doublons.cherche() || self.scan.is_some() {
+            return;
+        }
+        let Some(config) = &self.config else { return };
+        let Some(env) = Environnement::actuel() else {
+            self.message = Some("Dossier personnel inconnu : recherche impossible.".into());
+            return;
+        };
+        let dossier = &config.destination.dossier;
+        // Sans dossier de données utilisable, la recherche se fait quand même,
+        // sans rien garder pour la suivante.
+        let dossier_donnees = (emplacement::creer_dossier(dossier, None).is_ok()
+            && emplacement::ouvrir_dossier_prive(dossier, None).is_ok())
+        .then(|| dossier.clone());
+        self.doublons.erreur = None;
+        self.doublons.recherche_images = Some(RechercheImages::demarrer(
+            config.destination.fichier_index(),
+            dossier_donnees,
+            self.regles.clone(),
+            Preferences::pour(&env),
+        ));
+    }
+
+    /// Si la recherche d'images est finie, récupère ses groupes. À appeler
+    /// à chaque tour de boucle.
+    pub fn verifier_images(&mut self) {
+        if !self
+            .doublons
+            .recherche_images
+            .as_ref()
+            .is_some_and(RechercheImages::est_finie)
+        {
+            return;
+        }
+        let Some(recherche) = self.doublons.recherche_images.take() else {
+            return;
+        };
+        let interrompue = recherche.avancement.est_annule();
+        match recherche.terminer() {
+            Ok(resultats) => {
+                let groupes = resultats.groupes.len();
+                let mut texte = if interrompue {
+                    "Recherche d'images annulée : résultats partiels.".to_string()
+                } else {
+                    format!(
+                        "Images similaires : {} groupe{} parmi {} image{} examinée{}",
+                        format::nombre(groupes as u64),
+                        format::pluriel(groupes),
+                        format::nombre(resultats.examinees),
+                        format::pluriel(resultats.examinees as usize),
+                        format::pluriel(resultats.examinees as usize),
+                    )
+                };
+                let non: u64 = resultats.non_examinees.values().sum();
+                if !interrompue && non > 0 {
+                    let sortes: Vec<&str> = resultats.non_examinees.keys().copied().collect();
+                    texte.push_str(&format!(
+                        " ; {} non examinée{} ({})",
+                        format::nombre(non),
+                        format::pluriel(non as usize),
+                        sortes.join(", ")
+                    ));
+                }
+                if !interrompue {
+                    texte.push_str(". À vérifier avant de supprimer : o pour les regarder.");
+                }
+                self.message = Some(texte);
+                self.doublons.recevoir_images(resultats, interrompue);
+            }
+            Err(erreur) => {
+                self.doublons.erreur = Some(format!("Recherche d'images impossible : {erreur:#}"))
+            }
+        }
     }
 
     /// Si la recherche de doublons est finie, récupère ses groupes. À
@@ -561,6 +640,132 @@ impl App {
         self.ajouter_avec(candidat, Some(garde))
     }
 
+    /// Ajoute une image similaire au panier, avec son exemplaire gardé :
+    /// revérifiée par ressemblance avant la corbeille (E7-5).
+    fn ajouter_image(&mut self, g: usize, i: usize) -> Result<Ajout, Refus> {
+        let groupe = &self.doublons.images[g];
+        let copie = &groupe.images[i].copie;
+        let candidat = Candidat {
+            chemin: copie.chemin.clone(),
+            identite: Some(copie.identite),
+            taille: copie.taille_disque,
+            est_dossier: false,
+            id_dossier: None,
+            est_partition: false,
+            est_petits_fichiers: false,
+        };
+        let garde = groupe.pour_le_panier();
+        self.ajouter_avec(candidat, Some(garde))
+    }
+
+    /// Les images d'un groupe qui sont dans le panier.
+    fn images_au_panier(&self, g: usize) -> Vec<usize> {
+        self.doublons.images[g]
+            .images
+            .iter()
+            .enumerate()
+            .filter(|(_, im)| self.panier.etat(&im.copie.chemin) == Etat::Coche)
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    /// `Espace` sur une image similaire, ou sur son groupe (toutes ses
+    /// images supprimables) : au panier, ou retirée.
+    fn basculer_image(&mut self, g: usize, rang: Option<usize>) {
+        let groupe = &self.doublons.images[g];
+        if let Some(i) = rang {
+            let copie = &groupe.images[i].copie;
+            let nom = format::nom_affichable(&copie.chemin.to_string_lossy());
+            self.message = Some(if i == groupe.garde {
+                "C'est l'exemplaire gardé (★) : Entrée sur une autre image pour garder celle-là."
+                    .into()
+            } else if copie.protegee {
+                "Cette image est dans un emplacement protégé : elle est gardée.".into()
+            } else if self.panier.etat(&copie.chemin) == Etat::Coche {
+                let chemin = copie.chemin.clone();
+                self.panier.retirer(&chemin);
+                format!("« {nom} » retirée du panier.")
+            } else {
+                match self.ajouter_image(g, i) {
+                    Ok(Ajout::Ajoute { .. }) => format!(
+                        "« {nom} » ajoutée au panier (à vérifier : elle ressemble à l'exemplaire ★, sans être identique)."
+                    ),
+                    Ok(Ajout::GardeMenace(_)) => {
+                        "L'exemplaire gardé est dans le panier : retirez-le d'abord.".into()
+                    }
+                    Ok(_) => format!("« {nom} » est déjà dans le panier."),
+                    Err(refus) => format!(
+                        "« {nom} » ne peut pas aller au panier : {}.",
+                        refus.explication()
+                    ),
+                }
+            });
+            return;
+        }
+        let supprimables: Vec<usize> = (0..groupe.images.len())
+            .filter(|&i| i != groupe.garde && groupe.images[i].copie.supprimable())
+            .collect();
+        let au_panier = self.images_au_panier(g);
+        if supprimables.iter().all(|i| au_panier.contains(i)) {
+            for i in supprimables {
+                let chemin = self.doublons.images[g].images[i].copie.chemin.clone();
+                self.panier.retirer(&chemin);
+            }
+            self.message = Some("Images retirées du panier.".into());
+            return;
+        }
+        let mut ajoutees = 0;
+        let mut refus = None;
+        for i in supprimables {
+            if au_panier.contains(&i) {
+                continue;
+            }
+            match self.ajouter_image(g, i) {
+                Ok(Ajout::Ajoute { .. }) => ajoutees += 1,
+                Ok(Ajout::GardeMenace(_)) => {
+                    refus = Some("l'exemplaire gardé est dans le panier".to_string());
+                }
+                Ok(_) => {}
+                Err(r) => refus = Some(r.explication()),
+            }
+        }
+        let s = format::pluriel(ajoutees);
+        self.message = Some(match refus {
+            None => format!(
+                "{ajoutees} image{s} ajoutée{s} au panier (à vérifier) ; l'exemplaire ★ reste."
+            ),
+            Some(r) => format!("{ajoutees} image{s} ajoutée{s} ; les autres : {r}."),
+        });
+    }
+
+    /// `Entrée` sur une image similaire : la garder à la place de
+    /// l'exemplaire actuel. Les images du groupe déjà au panier y restent,
+    /// rattachées au nouvel exemplaire gardé (et revérifiées par rapport à
+    /// lui avant la corbeille) ; la nouvelle gardée sort du panier.
+    fn garder_image(&mut self, g: usize, i: usize) {
+        if i == self.doublons.images[g].garde {
+            return;
+        }
+        let au_panier = self.images_au_panier(g);
+        for &j in &au_panier {
+            let chemin = self.doublons.images[g].images[j].copie.chemin.clone();
+            self.panier.retirer(&chemin);
+        }
+        self.doublons.images[g].garder(i);
+        for j in au_panier.into_iter().filter(|&j| j != i) {
+            let _ = self.ajouter_image(g, j);
+        }
+        if let Some(position) = self
+            .doublons
+            .lignes()
+            .iter()
+            .position(|l| *l == LigneDoublons::Image(g, i))
+        {
+            self.doublons.aller(position);
+        }
+        self.message = Some("Exemplaire gardé changé (★).".into());
+    }
+
     /// `Espace` dans l'onglet Doublons : une copie, ou toutes les copies
     /// supprimables du groupe, entrent dans le panier ou en sortent.
     pub fn basculer_doublon(&mut self) {
@@ -599,7 +804,9 @@ impl App {
                     });
                 }
             }
-            LigneDoublons::Section => {}
+            LigneDoublons::Section | LigneDoublons::SectionImages => {}
+            LigneDoublons::GroupeImages(g) => self.basculer_image(g, None),
+            LigneDoublons::Image(g, i) => self.basculer_image(g, Some(i)),
             LigneDoublons::Paire(_) => {
                 self.message = Some(
                     "Presque identiques : dépliez la paire (→), puis Espace sur le dossier à retirer."
@@ -774,6 +981,10 @@ impl App {
     /// Les copies du groupe déjà au panier y restent, rattachées au nouvel
     /// exemplaire gardé ; la nouvelle gardée sort du panier.
     pub fn garder_copie(&mut self) {
+        if let Some(LigneDoublons::Image(g, i)) = self.doublons.selection() {
+            self.garder_image(g, i);
+            return;
+        }
         let Some(LigneDoublons::Copie(g, c)) = self.doublons.selection() else {
             return;
         };
@@ -1047,15 +1258,19 @@ impl App {
 
     /// Les touches de l'onglet Doublons. Renvoie `true` si la touche a servi.
     fn gerer_touche_doublons(&mut self, code: KeyCode) -> bool {
-        if let Some(recherche) = &self.doublons.recherche {
-            // Pendant la recherche : seule Échap (l'annuler) est propre à l'onglet.
+        if self.doublons.cherche() {
+            // Pendant une recherche : seule Échap (l'annuler) est propre à l'onglet.
             if code == KeyCode::Esc {
-                recherche.avancement.annuler();
+                self.doublons.annuler_recherche();
                 return true;
             }
             return false;
         }
-        if !self.doublons.faite {
+        if code == KeyCode::Char('i') {
+            self.chercher_images();
+            return true;
+        }
+        if !self.doublons.resultats() {
             if code == KeyCode::Enter {
                 self.chercher_doublons();
                 return true;
@@ -1072,7 +1287,7 @@ impl App {
             KeyCode::End => self.doublons.aller(usize::MAX),
             KeyCode::Right | KeyCode::Left => self.doublons.basculer_depli(),
             KeyCode::Enter => match self.doublons.selection() {
-                Some(LigneDoublons::Copie(..)) => self.garder_copie(),
+                Some(LigneDoublons::Copie(..) | LigneDoublons::Image(..)) => self.garder_copie(),
                 _ => self.doublons.basculer_depli(),
             },
             KeyCode::Char(' ') => self.basculer_doublon(),
@@ -1925,7 +2140,14 @@ impl App {
             identite,
             taille: candidat.taille,
             est_dossier: candidat.est_dossier,
-            risque: correspondance.map(|c| c.regle.risque),
+            // Une image similaire n'est pas une copie exacte : toujours « à
+            // vérifier » (E7-5), sauf règle plus précise.
+            risque: correspondance.map(|c| c.regle.risque).or_else(|| {
+                doublon
+                    .as_ref()
+                    .filter(|d| d.image)
+                    .map(|_| crate::risque::Risque::AVerifier)
+            }),
             regle: correspondance.map(|c| c.regle.nom.clone()),
             fermer_avant: correspondance
                 .map(|c| c.regle.fermer_avant.clone())
@@ -2805,7 +3027,17 @@ impl App {
                 LigneDoublons::Version(p, part_a) => {
                     Some(self.doublons.presque[p].cotes(part_a).0.chemin.clone())
                 }
-                LigneDoublons::Section => None,
+                LigneDoublons::GroupeImages(g) => Some(
+                    self.doublons.images[g]
+                        .exemplaire_garde()
+                        .copie
+                        .chemin
+                        .clone(),
+                ),
+                LigneDoublons::Image(g, i) => {
+                    Some(self.doublons.images[g].images[i].copie.chemin.clone())
+                }
+                LigneDoublons::Section | LigneDoublons::SectionImages => None,
             },
             Onglet::GrosFichiers => self.gros.selection().map(|g| g.chemin.clone()),
             Onglet::Dev => self.dev.chemin_choisi(),
@@ -2826,6 +3058,20 @@ impl App {
             && let Some(LigneDoublons::Groupe(g)) = self.doublons.selection()
         {
             self.ouvrir_copies(g);
+            return;
+        }
+        if mode == crate::ouvrir::Mode::Ouvrir
+            && self.onglet_actif == Onglet::Doublons
+            && let Some(LigneDoublons::GroupeImages(g)) = self.doublons.selection()
+        {
+            // Toutes les images du groupe, l'exemplaire gardé en premier :
+            // les regarder avant de rien supprimer.
+            let groupe = &self.doublons.images[g];
+            let chemins: Vec<PathBuf> = std::iter::once(groupe.garde)
+                .chain((0..groupe.images.len()).filter(|&i| i != groupe.garde))
+                .map(|i| groupe.images[i].copie.chemin.clone())
+                .collect();
+            self.ouvrir_plusieurs(&chemins, "images ouvertes pour les comparer (★ en premier)");
             return;
         }
         if mode == crate::ouvrir::Mode::Ouvrir
@@ -3354,7 +3600,7 @@ impl App {
             // Double-clic sur une copie : la garder ; sur un groupe : le déplier.
             self.dernier_clic = None;
             match self.doublons.selection() {
-                Some(LigneDoublons::Copie(..)) => self.garder_copie(),
+                Some(LigneDoublons::Copie(..) | LigneDoublons::Image(..)) => self.garder_copie(),
                 _ => self.doublons.basculer_depli(),
             }
         } else {
@@ -3501,11 +3747,8 @@ impl App {
             Cible::Action(Action::TagsGardes) => self.docker.tags_suivants(),
             Cible::Action(Action::OuvrirPanier) => self.ouvrir_panier(),
             Cible::Action(Action::ChercherDoublons) => self.chercher_doublons(),
-            Cible::Action(Action::AnnulerDoublons) => {
-                if let Some(recherche) = &self.doublons.recherche {
-                    recherche.avancement.annuler();
-                }
-            }
+            Cible::Action(Action::AnnulerDoublons) => self.doublons.annuler_recherche(),
+            Cible::Action(Action::ChercherImages) => self.chercher_images(),
             Cible::Action(Action::GarderCopie) => self.garder_copie(),
             Cible::Action(Action::ToutAuPanier) => self.tout_au_panier(),
             Cible::Action(Action::OuvrirAppli) => self.ouvrir_element(crate::ouvrir::Mode::Ouvrir),

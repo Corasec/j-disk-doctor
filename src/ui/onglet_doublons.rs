@@ -8,6 +8,8 @@ use std::thread::JoinHandle;
 use std::time::Instant;
 
 use super::curseur::Curseur;
+use crate::doublons::empreintes::Empreintes;
+use crate::doublons::images::{self, AvancementImages, GroupeImages, ResultatsImages};
 use crate::doublons::presque::Rapprochement;
 use crate::doublons::{self, Avancement, Groupe, Preferences, Resultats};
 use crate::index::Index;
@@ -50,6 +52,69 @@ impl Recherche {
     }
 }
 
+/// Une recherche d'images similaires (E7-5) qui tourne dans un autre fil.
+#[derive(Debug)]
+pub struct RechercheImages {
+    pub avancement: Arc<AvancementImages>,
+    pub debut: Instant,
+    fil: JoinHandle<anyhow::Result<ResultatsImages>>,
+}
+
+impl RechercheImages {
+    /// Lance la recherche. `dossier_donnees` : où garder la mémoire des
+    /// empreintes (`None` : une mémoire qui ne dure que le temps du
+    /// programme).
+    pub fn demarrer(
+        fichier_index: PathBuf,
+        dossier_donnees: Option<PathBuf>,
+        regles: Regles,
+        preferences: Preferences,
+    ) -> Self {
+        let avancement = Arc::new(AvancementImages::default());
+        let pour_le_fil = Arc::clone(&avancement);
+        let fil = std::thread::spawn(move || {
+            let index = Index::ouvrir(&fichier_index)?;
+            let mut memoire = match dossier_donnees.map(|d| Empreintes::ouvrir(&d)) {
+                Some(Ok(memoire)) => memoire,
+                _ => Empreintes::en_memoire()?,
+            };
+            images::rechercher(
+                &index,
+                &regles,
+                &preferences,
+                &mut memoire,
+                &HashSet::new(),
+                &pour_le_fil,
+            )
+        });
+        Self {
+            avancement,
+            debut: Instant::now(),
+            fil,
+        }
+    }
+
+    pub fn est_finie(&self) -> bool {
+        self.fil.is_finished()
+    }
+
+    pub fn terminer(self) -> anyhow::Result<ResultatsImages> {
+        match self.fil.join() {
+            Ok(resultat) => resultat,
+            Err(_) => anyhow::bail!("la recherche s'est arrêtée brutalement"),
+        }
+    }
+}
+
+/// Ce que la recherche d'images a examiné, pour la fiche de la section.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BilanImages {
+    pub examinees: u64,
+    pub non_examinees: std::collections::BTreeMap<&'static str, u64>,
+    pub ecartees: std::collections::BTreeMap<&'static str, u64>,
+    pub interrompue: bool,
+}
+
 /// Une ligne affichée : un groupe, ou une de ses copies (groupe déplié).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LigneDoublons {
@@ -62,6 +127,12 @@ pub enum LigneDoublons {
     Paire(usize),
     /// Paire, et lequel des deux dossiers : `a` (`true`) ou `b`.
     Version(usize, bool),
+    /// Le titre de la section des images similaires (E7-5).
+    SectionImages,
+    /// Un groupe d'images similaires.
+    GroupeImages(usize),
+    /// Groupe, rang de l'image dans le groupe.
+    Image(usize, usize),
 }
 
 #[derive(Debug, Default)]
@@ -80,6 +151,12 @@ pub struct OngletDoublons {
     /// La dernière recherche a été annulée : résultats partiels.
     pub interrompue: bool,
     pub erreur: Option<String>,
+    /// Images similaires (E7-5), affichées en dernier.
+    pub images: Vec<GroupeImages>,
+    pub images_deplies: HashSet<usize>,
+    pub recherche_images: Option<RechercheImages>,
+    /// La recherche d'images a été faite : `Some`, avec ce qu'elle a examiné.
+    pub bilan_images: Option<BilanImages>,
 }
 
 impl OngletDoublons {
@@ -110,7 +187,41 @@ impl OngletDoublons {
                 }
             }
         }
+        // La section des images, même vide : sa fiche dit ce qui a été
+        // examiné (et ce qui ne l'a pas été : HEIC, RAW…).
+        if self.bilan_images.is_some() {
+            lignes.push(LigneDoublons::SectionImages);
+            for (g, groupe) in self.images.iter().enumerate() {
+                lignes.push(LigneDoublons::GroupeImages(g));
+                if self.images_deplies.contains(&g) {
+                    lignes.push(LigneDoublons::Image(g, groupe.garde));
+                    lignes.extend(
+                        (0..groupe.images.len())
+                            .filter(|&i| i != groupe.garde)
+                            .map(|i| LigneDoublons::Image(g, i)),
+                    );
+                }
+            }
+        }
         lignes
+    }
+
+    /// Le groupe d'images de la ligne choisie.
+    pub fn groupe_images_choisi(&self) -> Option<usize> {
+        match self.selection()? {
+            LigneDoublons::GroupeImages(g) | LigneDoublons::Image(g, _) => Some(g),
+            _ => None,
+        }
+    }
+
+    /// Une recherche (doublons ou images) tourne-t-elle ?
+    pub fn cherche(&self) -> bool {
+        self.recherche.is_some() || self.recherche_images.is_some()
+    }
+
+    /// Une recherche (doublons ou images) a-t-elle déjà donné des résultats ?
+    pub fn resultats(&self) -> bool {
+        self.faite || self.bilan_images.is_some()
     }
 
     pub fn selection(&self) -> Option<LigneDoublons> {
@@ -156,6 +267,11 @@ impl OngletDoublons {
                 self.paires_depliees.insert(p);
             }
             LigneDoublons::Paire(p)
+        } else if let Some(g) = self.groupe_images_choisi() {
+            if !self.images_deplies.remove(&g) {
+                self.images_deplies.insert(g);
+            }
+            LigneDoublons::GroupeImages(g)
         } else {
             return;
         };
@@ -179,6 +295,62 @@ impl OngletDoublons {
         self.faite = true;
         self.interrompue = interrompue;
         self.erreur = None;
+        self.retirer_images_deja_proposees();
+    }
+
+    /// Prend les résultats d'une recherche d'images terminée.
+    pub fn recevoir_images(&mut self, resultats: ResultatsImages, interrompue: bool) {
+        self.images = resultats.groupes;
+        self.images_deplies.clear();
+        self.bilan_images = Some(BilanImages {
+            examinees: resultats.examinees,
+            non_examinees: resultats.non_examinees,
+            ecartees: resultats.ecartees,
+            interrompue,
+        });
+        self.erreur = None;
+        self.retirer_images_deja_proposees();
+        // La sélection va sur la section des images, qu'on vient de demander.
+        if let Some(i) = self
+            .lignes()
+            .iter()
+            .position(|l| *l == LigneDoublons::SectionImages)
+        {
+            self.aller(i);
+        }
+    }
+
+    /// Une image déjà proposée comme copie exacte (doublon) ne l'est pas
+    /// une seconde fois comme image similaire.
+    fn retirer_images_deja_proposees(&mut self) {
+        let exactes: HashSet<PathBuf> = self
+            .groupes
+            .iter()
+            .flat_map(|g| g.copies_supprimables().map(|c| c.chemin.clone()))
+            .collect();
+        if exactes.is_empty() {
+            return;
+        }
+        self.retirer_images(|chemin| exactes.contains(chemin));
+    }
+
+    /// Retire des groupes d'images celles que `retirer` désigne ; un groupe
+    /// qui n'a plus rien à proposer disparaît.
+    fn retirer_images(&mut self, retirer: impl Fn(&Path) -> bool) {
+        for groupe in &mut self.images {
+            let garde = groupe.exemplaire_garde().copie.chemin.clone();
+            groupe.images.retain(|im| !retirer(&im.copie.chemin));
+            match groupe.images.iter().position(|im| im.copie.chemin == garde) {
+                Some(rang) => groupe.garde = rang,
+                // L'exemplaire gardé est parti : le groupe n'a plus de
+                // référence, il est retiré plus bas.
+                None => groupe.images.clear(),
+            }
+        }
+        self.images.retain(|g| g.images.len() >= 2 && g.gain() > 0);
+        self.images_deplies.clear();
+        let n = self.lignes().len();
+        self.curseur.aller(self.curseur.selection, n);
     }
 
     /// Un nouvel index : les résultats ne correspondent plus.
@@ -186,7 +358,20 @@ impl OngletDoublons {
         if let Some(recherche) = self.recherche.take() {
             recherche.avancement.annuler();
         }
+        if let Some(recherche) = self.recherche_images.take() {
+            recherche.avancement.annuler();
+        }
         *self = Self::default();
+    }
+
+    /// Échap pendant une recherche : l'annuler.
+    pub fn annuler_recherche(&self) {
+        if let Some(recherche) = &self.recherche {
+            recherche.avancement.annuler();
+        }
+        if let Some(recherche) = &self.recherche_images {
+            recherche.avancement.annuler();
+        }
     }
 
     /// Retire les copies parties à la corbeille ; un groupe qui n'a plus
@@ -209,6 +394,7 @@ impl OngletDoublons {
         self.presque
             .retain(|r| !parti(&r.a.chemin) && !parti(&r.b.chemin));
         self.paires_depliees.clear();
+        self.retirer_images(parti);
         let n = self.lignes().len();
         self.curseur.aller(self.curseur.selection, n);
     }

@@ -19,6 +19,7 @@ use super::vue_explorateur::{Case, date, largeur_fiche, span_case};
 use super::vue_panier::{abreger, bouton};
 use super::zones::{Action, Cible, Zones};
 use crate::doublons::Groupe;
+use crate::doublons::images::GroupeImages;
 use crate::doublons::presque::{Cote, Etat as EtatFichier, Rapprochement};
 use crate::format;
 use crate::panier::Etat;
@@ -38,7 +39,9 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
 
     if app.doublons.recherche.is_some() {
         dessiner_recherche(frame, interieur, app, zones);
-    } else if !app.doublons.faite {
+    } else if app.doublons.recherche_images.is_some() {
+        dessiner_recherche_images(frame, interieur, app, zones);
+    } else if !app.doublons.resultats() {
         dessiner_accueil(frame, interieur, app, zones);
     } else {
         dessiner_liste(frame, interieur, app, zones);
@@ -64,6 +67,14 @@ fn dessiner_accueil(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones)
             Style::new().dim(),
         )),
         Line::default(),
+        Line::from(
+            " Images similaires (i) : la même photo redimensionnée, recompressée ou convertie.",
+        ),
+        Line::from(Span::styled(
+            " Plus longue la première fois (chaque image est décodée), puis rapide.",
+            Style::new().dim(),
+        )),
+        Line::default(),
     ];
     if let Some(erreur) = &app.doublons.erreur {
         lignes.push(Line::from(format!(" {erreur}")));
@@ -82,9 +93,76 @@ fn dessiner_accueil(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones)
             (Span::raw(" "), None),
             bouton(app, "Chercher les doublons", Action::ChercherDoublons, true),
             (Span::styled("  (Entrée)", Style::new().dim()), None),
+            (Span::raw("   "), None),
+            bouton(app, "Images similaires", Action::ChercherImages, false),
+            (Span::styled("  (i)", Style::new().dim()), None),
         ],
         zones,
     );
+}
+
+/// Pendant la recherche d'images similaires : où elle en est.
+fn dessiner_recherche_images(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
+    let Some(recherche) = &app.doublons.recherche_images else {
+        return;
+    };
+    let a = &recherche.avancement;
+    let total = a.images_total.load(Ordering::Relaxed);
+    let faites = a.images_faites.load(Ordering::Relaxed);
+    let decodees = a.decodees.load(Ordering::Relaxed);
+    let lignes = vec![
+        Line::default(),
+        Line::from(Span::styled(
+            " Recherche des images similaires…",
+            Style::new().bold(),
+        )),
+        Line::default(),
+        Line::from(format!(
+            " Images : {} analysées sur {} · {}",
+            format::nombre(faites),
+            format::nombre(total),
+            format::duree(recherche.debut.elapsed())
+        )),
+        Line::from(Span::styled(
+            format!(
+                " {} décodée{} ; les autres viennent de la mémoire des empreintes.",
+                format::nombre(decodees),
+                format::pluriel(decodees as usize)
+            ),
+            Style::new().dim(),
+        )),
+        Line::default(),
+    ];
+    let [texte, rect_bouton] = Layout::vertical([
+        Constraint::Length(lignes.len() as u16),
+        Constraint::Length(1),
+    ])
+    .areas(zone);
+    frame.render_widget(Paragraph::new(lignes), texte);
+    ligne_cliquable(
+        frame,
+        rect_bouton,
+        vec![
+            (Span::raw(" "), None),
+            bouton(app, "Annuler", Action::AnnulerDoublons, false),
+            (Span::styled("  (Échap)", Style::new().dim()), None),
+        ],
+        zones,
+    );
+}
+
+/// La case d'un groupe d'images : cochée si toutes ses images supprimables
+/// sont au panier.
+fn case_groupe_images(groupe: &GroupeImages, app: &App) -> Case {
+    let mut images = groupe.supprimables().peekable();
+    if images.peek().is_none() {
+        return Case::Aucune;
+    }
+    if images.all(|im| app.panier.etat(&im.copie.chemin) != Etat::Absent) {
+        Case::Cochee
+    } else {
+        Case::Vide
+    }
 }
 
 /// Pendant la recherche : où elle en est.
@@ -171,10 +249,18 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
     } else {
         ""
     };
-    let paires = match onglet.presque.len() {
+    let mut paires = match onglet.presque.len() {
         0 => String::new(),
         n => format!(" · {n} presque identique{}", crate::format::pluriel(n)),
     };
+    if onglet.bilan_images.is_some() {
+        let n = onglet.images.len();
+        paires.push_str(&format!(
+            " · {n} image{} similaire{}",
+            format::pluriel(n),
+            format::pluriel(n)
+        ));
+    }
     let groupes = format!(
         " {} groupe{}",
         format::nombre(nombre as u64),
@@ -185,6 +271,15 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
         format::taille(onglet.total())
     );
     let titre_court = format!("{groupes} · {}{partiel}", format::taille(onglet.total()));
+    // Seulement les images cherchées : pas de « 0 groupe » qui laisserait
+    // croire qu'il n'y a aucun doublon.
+    let (titre_long, titre_court) = if onglet.faite {
+        (titre_long, titre_court)
+    } else {
+        let n = onglet.images.len();
+        let images = format!(" {n} groupe{} d'images similaires", format::pluriel(n));
+        (images.clone(), images)
+    };
     // Libellé selon l'état : tout est-il déjà au panier ?
     let tout_au_panier = (!onglet.groupes.is_empty()).then(|| {
         let tout = onglet.groupes.iter().all(|g| {
@@ -198,10 +293,19 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
             ("Tout au panier", "Tout au panier")
         }
     });
-    let boutons = |espace: &'static str, touche: bool, court: bool| {
+    // `images` : le bouton des images similaires, le premier à disparaître
+    // si la place manque (la touche i reste rappelée en bas et dans l'aide).
+    let boutons = |espace: &'static str, touche: bool, court: bool, images: bool| {
+        // Pas encore de recherche de doublons (seulement les images) : le
+        // bouton la lance, il ne la « relance » pas.
+        let relancer = match (onglet.faite, court) {
+            (true, _) => "Relancer",
+            (false, false) => "Chercher les doublons",
+            (false, true) => "Doublons",
+        };
         let mut boutons = vec![
             (Span::raw(espace), None),
-            bouton(app, "Relancer", Action::ChercherDoublons, false),
+            bouton(app, relancer, Action::ChercherDoublons, false),
         ];
         if let Some((long, abrege)) = tout_au_panier {
             let libelle = if court { abrege } else { long };
@@ -211,23 +315,34 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
                 boutons.push((Span::styled(" (A)", Style::new().dim()), None));
             }
         }
+        if images {
+            boutons.push((Span::raw(espace), None));
+            boutons.push(bouton(
+                app,
+                "Images similaires",
+                Action::ChercherImages,
+                false,
+            ));
+            boutons.push((Span::styled(" (i)", Style::new().dim()), None));
+        }
         boutons
     };
     // Du plus complet au plus court, jusqu'à ce que la ligne tienne : titre
     // abrégé, puis sans le rappel de la touche, puis boutons plus serrés.
     let essais = [
-        (&titre_long, "  ", true, false),
-        (&titre_court, "  ", true, false),
-        (&titre_court, "  ", false, false),
-        (&titre_court, " ", false, false),
-        (&titre_court, " ", false, true),
+        (&titre_long, "  ", true, false, true),
+        (&titre_long, "  ", true, false, false),
+        (&titre_court, "  ", true, false, false),
+        (&titre_court, "  ", false, false, false),
+        (&titre_court, " ", false, false, false),
+        (&titre_court, " ", false, true, false),
     ];
     let place = usize::from(resume.width);
     let (titre, morceaux) = essais
         .iter()
-        .map(|&(t, e, a, c)| (t.clone(), boutons(e, a, c)))
+        .map(|&(t, e, a, c, i)| (t.clone(), boutons(e, a, c, i)))
         .find(|(t, b)| t.width() + b.iter().map(|(s, _)| s.width()).sum::<usize>() <= place)
-        .unwrap_or_else(|| (titre_court.clone(), boutons(" ", false, true)));
+        .unwrap_or_else(|| (titre_court.clone(), boutons(" ", false, true, false)));
     let largeur_titre = u16::try_from(titre.width()).unwrap_or(0);
     let [rect_titre, rect_bouton] =
         Layout::horizontal([Constraint::Length(largeur_titre), Constraint::Min(0)]).areas(resume);
@@ -237,7 +352,7 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
     );
     ligne_cliquable(frame, rect_bouton, morceaux, zones);
 
-    if onglet.groupes.is_empty() && onglet.presque.is_empty() {
+    if onglet.groupes.is_empty() && onglet.presque.is_empty() && onglet.bilan_images.is_none() {
         frame.render_widget(
             Paragraph::new(" Aucun doublon trouvé dans vos fichiers.").style(Style::new().dim()),
             corps,
@@ -342,6 +457,105 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
                     0,
                 )
             }
+            LigneDoublons::SectionImages => {
+                let titre = format!(
+                    " ── Images similaires ({}) · à vérifier ",
+                    onglet.images.len()
+                );
+                let reste = largeur.saturating_sub(titre.chars().count());
+                (
+                    vec![Span::styled(
+                        format!("{titre}{}", "─".repeat(reste)),
+                        Style::new().dim(),
+                    )],
+                    Case::Aucune,
+                    0,
+                )
+            }
+            LigneDoublons::GroupeImages(g) => {
+                let groupe = &onglet.images[g];
+                let case = case_groupe_images(groupe, app);
+                let fleche = if onglet.images_deplies.contains(&g) {
+                    "▾"
+                } else {
+                    "▸"
+                };
+                let nom = groupe
+                    .exemplaire_garde()
+                    .copie
+                    .chemin
+                    .file_name()
+                    .map(|n| format::nom_affichable(&n.to_string_lossy()))
+                    .unwrap_or_default();
+                let gain = format!("gain {}", format::taille(groupe.gain()));
+                let place = largeur.saturating_sub(5 + 2 + gain.chars().count() + 9);
+                (
+                    vec![
+                        Span::raw(" "),
+                        span_case(case, app.palette),
+                        Span::raw(format!(" {fleche} ")),
+                        Span::styled(colonne::nom(&nom, place, app.decalage), Style::new().bold()),
+                        Span::styled(format!(" ×{:<4}", groupe.images.len()), Style::new().dim()),
+                        Span::styled(
+                            "▲ ",
+                            Style::new()
+                                .fg(app.palette.couleur_risque(crate::risque::Risque::AVerifier)),
+                        ),
+                        Span::raw(gain),
+                    ],
+                    case,
+                    1,
+                )
+            }
+            LigneDoublons::Image(g, i) => {
+                let groupe = &onglet.images[g];
+                let image = &groupe.images[i];
+                let (marque, case) = if i == groupe.garde {
+                    (
+                        Span::styled(" ★ ", Style::new().fg(app.palette.accent())),
+                        Case::Aucune,
+                    )
+                } else if !image.copie.supprimable() {
+                    (Span::raw(" ■ "), Case::Aucune)
+                } else if app.panier.etat(&image.copie.chemin) != Etat::Absent {
+                    (span_case(Case::Cochee, app.palette), Case::Cochee)
+                } else {
+                    (span_case(Case::Vide, app.palette), Case::Vide)
+                };
+                let chemin = format::nom_affichable(&abreger(&image.copie.chemin, home.as_deref()));
+                // Dimensions, taille, et ressemblance avec l'exemplaire gardé.
+                let ressemblance = if i == groupe.garde {
+                    "      ".to_string()
+                } else {
+                    format!(" {:>3} %", groupe.ressemblance(i))
+                };
+                // Liste étroite : les dimensions restent dans la fiche, le
+                // chemin garde la place.
+                let dimensions = if largeur >= 70 {
+                    format!(
+                        " {:>11}",
+                        format!("{}×{}", image.empreinte.largeur, image.empreinte.hauteur)
+                    )
+                } else {
+                    String::new()
+                };
+                let details = format!(
+                    "{dimensions}{:>LARGEUR_TAILLE$}{ressemblance} ",
+                    format::taille(image.copie.taille_disque)
+                );
+                let place = largeur.saturating_sub(8 + details.chars().count());
+                (
+                    vec![
+                        Span::raw("    "),
+                        marque,
+                        Span::raw(" "),
+                        Span::raw(colonne::chemin(&chemin, place, app.decalage)),
+                        Span::raw(details),
+                    ],
+                    case,
+                    4,
+                )
+            }
             LigneDoublons::Paire(p) => {
                 let r = &onglet.presque[p];
                 let fleche = if onglet.paires_depliees.contains(&p) {
@@ -426,6 +640,10 @@ fn dessiner_fiche(frame: &mut Frame, zone: Rect, app: &App) {
         Vec::new()
     } else if let Some(g) = app.doublons.groupe_choisi() {
         lignes_fiche(app, g)
+    } else if let Some(g) = app.doublons.groupe_images_choisi() {
+        lignes_fiche_images(app, &app.doublons.images[g])
+    } else if app.doublons.selection() == Some(LigneDoublons::SectionImages) {
+        lignes_bilan_images(app)
     } else if let Some(p) = app.doublons.paire_choisie() {
         let version = match app.doublons.selection() {
             Some(LigneDoublons::Version(_, part_a)) => Some(part_a),
@@ -553,6 +771,159 @@ pub(super) fn lignes_fiche(app: &App, g: usize) -> Vec<Line<'static>> {
     )));
     lignes.push(Line::from(Span::styled(
         "Vérifier : o sur le groupe ouvre toutes les copies ; dépliez (→) pour en ouvrir une seule (o) ou voir son dossier (O). Entrée sur une copie : la garder à la place. Espace : panier. d : dates.",
+        Style::new().dim(),
+    )));
+    lignes
+}
+
+/// La fiche d'un groupe d'images similaires : l'exemplaire gardé et
+/// pourquoi, puis chaque image proposée avec ses dimensions, sa taille et
+/// sa ressemblance ; et l'avertissement : ressembler n'est pas être identique.
+pub(super) fn lignes_fiche_images(app: &App, groupe: &GroupeImages) -> Vec<Line<'static>> {
+    let home = Environnement::actuel().map(|e| e.home);
+    let garde = groupe.exemplaire_garde();
+    let chemin =
+        |c: &crate::doublons::Copie| format::nom_affichable(&abreger(&c.chemin, home.as_deref()));
+    let mesures = |im: &crate::doublons::images::ImageSimilaire| {
+        let mut texte = format!(
+            "{}×{} · {}",
+            im.empreinte.largeur,
+            im.empreinte.hauteur,
+            format::taille(im.copie.taille)
+        );
+        if app.explorateur.detaille {
+            texte.push_str(&format!(" · modifiée {}", date(im.copie.modifie)));
+        }
+        texte
+    };
+    let nom = garde
+        .copie
+        .chemin
+        .file_name()
+        .map(|n| format::nom_affichable(&n.to_string_lossy()))
+        .unwrap_or_default();
+    let avertissement =
+        Style::new().fg(app.palette.couleur_risque(crate::risque::Risque::AVerifier));
+    let mut lignes = vec![
+        Line::from(Span::styled(nom, Style::new().bold())),
+        Line::from(format!(
+            "{} images similaires · gain {}",
+            groupe.images.len(),
+            format::taille(groupe.gain())
+        )),
+        Line::from(Span::styled(
+            "▲ À vérifier : elles se ressemblent, sans être identiques.",
+            avertissement,
+        )),
+        Line::default(),
+        Line::from(vec![
+            Span::styled("★ gardée : ", Style::new().fg(app.palette.accent())),
+            Span::raw(groupe.raison.explication().to_string()),
+        ]),
+        Line::from(format!("  {}", chemin(&garde.copie))),
+        Line::from(Span::styled(
+            format!("  {}", mesures(garde)),
+            Style::new().dim(),
+        )),
+        Line::default(),
+    ];
+    let autres: Vec<usize> = (0..groupe.images.len())
+        .filter(|&i| i != groupe.garde)
+        .collect();
+    let a_supprimer = autres
+        .iter()
+        .filter(|&&i| groupe.images[i].copie.supprimable())
+        .count();
+    lignes.push(Line::from(Span::styled(
+        format!("Proposées ({a_supprimer}) :"),
+        Style::new().bold(),
+    )));
+    for i in autres {
+        let image = &groupe.images[i];
+        let marque = if !image.copie.supprimable() {
+            Span::raw("■")
+        } else if app.panier.etat(&image.copie.chemin) != Etat::Absent {
+            span_case(Case::Cochee, app.palette)
+        } else {
+            span_case(Case::Vide, app.palette)
+        };
+        let mut spans = vec![
+            Span::raw("  "),
+            marque,
+            Span::raw("\u{a0}"),
+            Span::raw(chemin(&image.copie)),
+        ];
+        if image.copie.protegee {
+            spans.push(Span::styled(
+                " (protégée : gardée aussi)",
+                Style::new().dim(),
+            ));
+        }
+        lignes.push(Line::from(spans));
+        lignes.push(Line::from(Span::styled(
+            format!(
+                "    {} · ressemble à {} %",
+                mesures(image),
+                groupe.ressemblance(i)
+            ),
+            Style::new().dim(),
+        )));
+    }
+    lignes.push(Line::default());
+    lignes.push(Line::from(Span::styled(
+        "Regardez-les avant : o sur le groupe ouvre toutes les images (★ en premier). Entrée sur une image : la garder à la place. Espace : panier.",
+        Style::new().dim(),
+    )));
+    lignes.push(Line::from(Span::styled(
+        "Avant la corbeille, chaque image est redécodée et doit encore ressembler à l'exemplaire ★ ; sinon elle reste.",
+        Style::new().dim(),
+    )));
+    lignes
+}
+
+/// La fiche de la section des images : ce qui a été examiné, et ce qui ne
+/// l'a pas été (formats non décodés, images écartées).
+fn lignes_bilan_images(app: &App) -> Vec<Line<'static>> {
+    let Some(bilan) = &app.doublons.bilan_images else {
+        return Vec::new();
+    };
+    let mut lignes = vec![
+        Line::from(Span::styled("Images similaires", Style::new().bold())),
+        Line::from(format!(
+            "{} image{} examinée{} · {} groupe{}",
+            format::nombre(bilan.examinees),
+            format::pluriel(bilan.examinees as usize),
+            format::pluriel(bilan.examinees as usize),
+            format::nombre(app.doublons.images.len() as u64),
+            format::pluriel(app.doublons.images.len())
+        )),
+    ];
+    if bilan.interrompue {
+        lignes.push(Line::from("Recherche annulée : résultats partiels."));
+    }
+    if !bilan.non_examinees.is_empty() {
+        lignes.push(Line::default());
+        lignes.push(Line::from(Span::styled(
+            "Non examinées :",
+            Style::new().bold(),
+        )));
+        for (sorte, n) in &bilan.non_examinees {
+            lignes.push(Line::from(format!(
+                "  {} {sorte} (format non décodé)",
+                format::nombre(*n)
+            )));
+        }
+    }
+    if !bilan.ecartees.is_empty() {
+        lignes.push(Line::default());
+        lignes.push(Line::from(Span::styled("Écartées :", Style::new().bold())));
+        for (raison, n) in &bilan.ecartees {
+            lignes.push(Line::from(format!("  {} : {raison}", format::nombre(*n))));
+        }
+    }
+    lignes.push(Line::default());
+    lignes.push(Line::from(Span::styled(
+        "Seulement la même photo redimensionnée, recompressée, convertie ou pivotée (seuil strict) ; ni recadrage, ni photos d'une même rafale. Images de 1 Mo et plus, hors applications et projets. Rien n'est coché d'office.",
         Style::new().dim(),
     )));
     lignes
