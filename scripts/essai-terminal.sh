@@ -279,6 +279,29 @@ for taille in "80 24" "120 32" "200 50"; do
   echo "----- restes ${taille/ /×} : OK"
 done
 
+# --- Scénario : molette dans les listes Dev et la Treemap --------------------
+# La molette (code SGR 65, vers le bas) sur la liste déplace la sélection :
+# dans Dev, du plus gros projet au suivant ; dans la Treemap, du plus gros
+# bloc au suivant.
+molette_en() { tmux send-keys -t "$SESSION" -l "$(printf '\e[<65;%s;%sM' "$1" "$2")"; sleep 0.4; }
+for taille in "80 24" "120 32" "200 50"; do
+  preparer
+  for p in projet-a projet-b; do mkdir -p "$H/$p/node_modules/x"; echo '{}' > "$H/$p/package.json"; done
+  head -c 1200000 /dev/zero > "$H/projet-a/node_modules/x/a.js"
+  head -c 3200000 /dev/zero > "$H/projet-b/node_modules/x/b.js"
+  # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
+  lancer_jdd $taille
+  touches r;  attendre "Scan terminé"
+  touches 5;  attendre "projet-a"
+  molette_en 12 7                       # sur la case de la première ligne
+  if [ "$taille" != "80 24" ]; then attendre "~/projet-a"; fi
+  ecran "molette 1. Dev ${taille/ /×}"
+  touches 2;  attendre "projet-b · 3,1 Mo"
+  molette_en 20 6;  attendre "archives · 2,0 Mo"; ecran "molette 2. Treemap ${taille/ /×}"
+  arreter_jdd
+  echo "----- molette des listes ${taille/ /×} : OK"
+done
+
 # --- Scénario : rescan ciblé (E1-7) ------------------------------------------
 # Après le scan, un fichier de 3 Mo apparaît dans archives/2019 : R sur ce
 # dossier le relit seul ; on reste à la même place, la fiche le dit, le

@@ -523,3 +523,26 @@ fn les_restes_se_cochent_dossier_par_dossier_jamais_d_office() {
     let element = &app.panier.elements()[0];
     assert_eq!(element.risque, Some(Risque::AVerifier));
 }
+
+#[test]
+fn la_molette_deplace_la_selection_dans_la_liste() {
+    use j_disk_doctor::ui::Cible;
+    use ratatui::crossterm::event::{MouseEvent, MouseEventKind};
+    let (mut app, _s) = banc();
+    rendu(&mut app);
+    let rect = app.zones.rect_de(Cible::Ligne(0)).expect("une ligne");
+    let molette = |app: &mut App, kind| {
+        app.gerer_souris(MouseEvent {
+            kind,
+            column: rect.x + 2,
+            row: rect.y,
+            modifiers: KeyModifiers::NONE,
+        })
+    };
+
+    // Deux paquets : la molette s'arrête au dernier.
+    molette(&mut app, MouseEventKind::ScrollDown);
+    assert_eq!(app.applis.curseur().selection, 1);
+    molette(&mut app, MouseEventKind::ScrollUp);
+    assert_eq!(app.applis.curseur().selection, 0);
+}
