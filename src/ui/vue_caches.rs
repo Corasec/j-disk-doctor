@@ -263,11 +263,11 @@ fn lignes_fiche(cache: &Cache, app: &App, largeur: usize) -> Vec<Line<'static>> 
     lignes.push(Line::default());
     lignes.push(match regle.methode {
         Methode::Commande if regle.integree => Line::from(Span::styled(
-            "x : lancer la commande officielle (après confirmation).",
+            "x : lancer la commande officielle (après confirmation) ; C : la copier.",
             Style::new().fg(app.palette.accent()),
         )),
         Methode::Commande => Line::from(Span::styled(
-            "Commande d'une règle personnelle : à lancer vous-même.",
+            "Commande d'une règle personnelle : à lancer vous-même ; C pour la copier.",
             Style::new().dim(),
         )),
         _ => match case_de(cache, app) {

@@ -78,7 +78,7 @@ pub fn preparer(
     }
     if !regle.integree {
         return Err(format!(
-            "Commande d'une règle personnelle : à lancer vous-même ({}).",
+            "Commande d'une règle personnelle : à lancer vous-même (C pour la copier) : {}",
             texte_shell(&regle.commande)
         ));
     }

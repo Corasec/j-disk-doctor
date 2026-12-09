@@ -461,3 +461,15 @@ fn les_restes_steam_apparaissent_dans_les_jeux_et_vont_au_panier() {
         .unwrap();
     assert_eq!(prefixe.risque, Some(Risque::AVerifier));
 }
+
+#[test]
+fn c_majuscule_copie_la_commande_de_desinstallation() {
+    let (mut app, s) = banc();
+    avec_sudo(&s, 0);
+    choisir(&mut app, "GIMP");
+
+    touche(&mut app, KeyCode::Char('C'));
+
+    assert_eq!(app.a_copier, Some(vec!["sudo apt remove gimp".to_string()]));
+    assert!(app.fenetre.is_none() && app.commande_a_lancer.is_none());
+}

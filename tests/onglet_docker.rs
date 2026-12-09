@@ -354,3 +354,34 @@ fn le_nombre_de_tags_gardes_revient_a_un_apres_cinq() {
     let ligne_14 = texte.lines().find(|l| l.contains("] 14 ")).unwrap();
     assert!(ligne_14.contains("proposée"), "{texte}");
 }
+
+#[test]
+fn c_majuscule_copie_les_commandes_de_la_selection_une_par_ligne() {
+    // Préparer : postgres:14 (ligne 3) et le build cache, sélectionnés.
+    let (mut app, bin) = banc();
+    for _ in 0..3 {
+        touche(&mut app, KeyCode::Down);
+    }
+    touche(&mut app, KeyCode::Char(' '));
+    for _ in 0..3 {
+        touche(&mut app, KeyCode::Tab);
+    }
+    touche(&mut app, KeyCode::Char(' '));
+    app.message = None; // la barre du bas a toute la place
+    let texte = rendu(&mut app);
+
+    // Agir
+    touche(&mut app, KeyCode::Char('C'));
+
+    // Vérifier : les deux commandes, rien de lancé
+    assert_eq!(
+        app.a_copier,
+        Some(vec![
+            "docker image rm -- postgres:14".to_string(),
+            "docker builder prune --all --force --filter until=168h".into(),
+        ])
+    );
+    assert!(texte.contains("C copier les commandes"), "{texte}");
+    assert!(app.fenetre.is_none());
+    assert_eq!(appels(&bin), "", "copier n'exécute rien");
+}

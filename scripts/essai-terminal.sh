@@ -23,7 +23,11 @@ command -v tmux >/dev/null || { echo "tmux est nécessaire (CONTRIBUTING.md § P
 
 T="$(mktemp -d)"
 SESSION="jdd-essai-$$"
-nettoyer() { tmux kill-session -t "$SESSION" 2>/dev/null || true; rm -rf "$T"; }
+# Un serveur tmux à part, sa socket dans le dossier jetable (-S), sans la
+# configuration de l'utilisateur (-f /dev/null) : les réglages de l'essai
+# (set-clipboard) ne touchent pas à ses propres sessions tmux.
+tmux() { command tmux -S "$T/tmux.sock" -f /dev/null "$@"; }
+nettoyer() { tmux kill-server 2>/dev/null || true; rm -rf "$T"; }
 trap nettoyer EXIT
 
 ecran() { echo "----- $1"; tmux capture-pane -p -t "$SESSION"; }
@@ -132,6 +136,27 @@ for taille in "80 24" "120 32" "200 50"; do
   touches Escape
   arreter_jdd
   echo "----- molette ${taille/ /×} : OK"
+done
+
+# --- Scénario : copier la commande (E3-10) --------------------------------------
+# Sans session graphique (environnement vide), la copie passe par OSC 52 :
+# tmux, avec set-clipboard on, range le texte reçu dans son tampon.
+for taille in "80 24" "120 32" "200 50"; do
+  preparer
+  mkdir -p "$H/go/pkg/mod/exemple.com/module-a"
+  head -c 1048576 /dev/zero > "$H/go/pkg/mod/exemple.com/module-a/archive.zip"
+  # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
+  lancer_jdd $taille
+  tmux set-option -s set-clipboard on
+  touches r;  attendre "Scan terminé"
+  touches 4;  attendre "Modules Go"
+  touches C;  attendre "OSC 52";              ecran "copier ${taille/ /×}"
+  copie="$(tmux show-buffer)"
+  [ "$copie" = "go clean -modcache" ] \
+    || { echo "!!! ÉCHEC : copié « $copie »"; exit 1; }
+  touches 8;  touches C; attendre "Rien à copier"
+  arreter_jdd
+  echo "----- copier ${taille/ /×} : OK"
 done
 
 echo "----- tous les scénarios sont passés"

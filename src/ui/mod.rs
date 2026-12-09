@@ -124,6 +124,12 @@ fn boucle(terminal: &mut DefaultTerminal, app: &mut App) -> anyhow::Result<()> {
             app.commande_terminee(bilan);
             continue;
         }
+        // `C` : la copie, ici parce qu'OSC 52 s'écrit vers le terminal.
+        if let Some(lignes) = app.a_copier.take() {
+            let env = crate::presse_papiers::Environnement::actuel();
+            let issue = crate::presse_papiers::copier(&lignes, &env, &mut stdout());
+            app.message = Some(crate::presse_papiers::message(&issue, &lignes));
+        }
         app.verifier_scan();
         app.verifier_doublons();
         app.dev.relever();

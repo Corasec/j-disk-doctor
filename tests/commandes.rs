@@ -243,3 +243,108 @@ fn depuis_le_bilan_r_relance_un_scan() {
     assert!(banc.app.scan.is_some());
     banc.app.arreter();
 }
+
+// --- Copier la commande (E3-10) ---------------------------------------------------
+
+#[test]
+fn c_majuscule_copie_la_commande_d_une_regle_personnelle() {
+    // Préparer : une règle personnelle, que l'outil ne lance pas (S-15)
+    let mut banc = banc(false, REUSSIT);
+    let avant = rendu(&mut banc.app);
+
+    // Agir
+    touche(&mut banc.app, KeyCode::Char('C'));
+
+    // Vérifier : la commande exacte attend la boucle principale, aucune
+    // fenêtre ne s'ouvre et rien n'est lancé
+    assert_eq!(
+        banc.app.a_copier,
+        Some(vec!["outil-nettoie --tout".to_string()])
+    );
+    assert_eq!(banc.app.fenetre, None);
+    assert!(banc.app.commande_a_lancer.is_none());
+    assert!(avant.contains("C copier la commande"), "{avant}");
+    assert!(avant.contains("C pour la"), "{avant}"); // (la fiche replie la suite)
+}
+
+#[test]
+fn le_refus_de_x_dit_comment_copier_la_commande() {
+    let mut banc = banc(false, REUSSIT);
+
+    touche(&mut banc.app, KeyCode::Char('x'));
+
+    let message = banc.app.message.as_deref().unwrap();
+    assert!(message.contains("C pour la copier"), "{message}");
+    assert!(message.contains("outil-nettoie --tout"), "{message}");
+}
+
+#[test]
+fn c_majuscule_copie_aussi_depuis_la_fenetre_de_confirmation() {
+    let mut banc = banc(true, REUSSIT);
+    touche(&mut banc.app, KeyCode::Char('x'));
+    let fenetre = rendu(&mut banc.app);
+
+    touche(&mut banc.app, KeyCode::Char('C'));
+
+    assert!(fenetre.contains("[Copier]"), "{fenetre}");
+    assert_eq!(
+        banc.app.a_copier,
+        Some(vec!["outil-nettoie --tout".to_string()])
+    );
+    // La fenêtre reste ouverte et rien n'est lancé.
+    assert!(matches!(
+        banc.app.fenetre,
+        Some(Fenetre::ConfirmerCommande { .. })
+    ));
+    assert!(banc.app.commande_a_lancer.is_none());
+}
+
+#[test]
+fn sans_commande_c_majuscule_le_dit_sans_rien_copier() {
+    let mut banc = banc(true, REUSSIT);
+    touche(&mut banc.app, KeyCode::Char('8')); // Journal : pas de commande
+
+    let texte = rendu(&mut banc.app);
+    touche(&mut banc.app, KeyCode::Char('C'));
+
+    assert!(!texte.contains("C copier"), "{texte}");
+    assert_eq!(banc.app.a_copier, None);
+    assert!(
+        banc.app
+            .message
+            .as_deref()
+            .unwrap()
+            .contains("Rien à copier")
+    );
+}
+
+#[test]
+fn la_copie_passe_par_le_presse_papiers_et_le_message_le_dit() {
+    // Préparer : un faux wl-copy dans le dossier des programmes du banc
+    use j_disk_doctor::presse_papiers::{self, Environnement as Env, Issue};
+    let mut banc = banc(false, REUSSIT);
+    let bin = banc._bin.path();
+    let recu = bin.join("recu");
+    let wl_copy = bin.join("wl-copy");
+    fs::write(&wl_copy, format!("#!/bin/sh\ncat > '{}'\n", recu.display())).unwrap();
+    fs::set_permissions(&wl_copy, fs::Permissions::from_mode(0o755)).unwrap();
+    touche(&mut banc.app, KeyCode::Char('C'));
+
+    // Agir : ce que fait la boucle principale
+    let lignes = banc.app.a_copier.take().unwrap();
+    let env = Env {
+        wayland: true,
+        x11: false,
+        ssh: false,
+        path: bin.as_os_str().to_owned(),
+    };
+    let issue = presse_papiers::copier(&lignes, &env, &mut Vec::new());
+
+    // Vérifier
+    assert_eq!(issue, Ok(Issue::Copiee("wl-copy")));
+    assert_eq!(fs::read_to_string(recu).unwrap(), "outil-nettoie --tout");
+    assert_eq!(
+        presse_papiers::message(&issue, &lignes),
+        "Commande copiée (wl-copy) : outil-nettoie --tout"
+    );
+}

@@ -212,6 +212,20 @@ const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
+        "Commandes",
+        &[
+            (
+                "C",
+                "copier la commande de l'élément choisi (règle, Dev, Applis, sélection Docker, \
+                 fenêtre de confirmation) : wl-copy, xclip ou xsel, sinon OSC 52 via le terminal",
+            ),
+            (
+                "Maj+glisser",
+                "sélectionner du texte à l'écran pour le copier à la main",
+            ),
+        ],
+    ),
+    (
         "Panier",
         &[
             (

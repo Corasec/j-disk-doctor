@@ -111,6 +111,10 @@ pub struct App {
     /// Commande confirmée, à lancer par la boucle principale : elle seule
     /// peut mettre l'interface en pause pour rendre le terminal à la commande.
     pub commande_a_lancer: Option<Demande>,
+    /// Les commandes à copier dans le presse-papiers (E3-10) : la boucle
+    /// principale s'en charge au prochain tour (elle seule écrit vers le
+    /// terminal).
+    pub a_copier: Option<Vec<String>>,
     /// Le nettoyage Docker confirmé : la boucle principale le lance hors de
     /// l'interface, commande après commande.
     pub lot_a_lancer: Option<Vec<Demande>>,
@@ -301,6 +305,7 @@ impl Default for App {
             contexte_corbeille: None,
             selection_panier: 0,
             commande_a_lancer: None,
+            a_copier: None,
             lot_a_lancer: None,
             appli_en_desinstallation: None,
             paquets: LecturePaquets::default(),
@@ -967,6 +972,7 @@ impl App {
             KeyCode::Char('q') => self.doit_quitter = true,
             KeyCode::Char('c') if ctrl => self.doit_quitter = true,
             KeyCode::Char('r') => self.lancer_scan(),
+            KeyCode::Char('C') => self.copier_commande(),
             KeyCode::Char('p') => self.ouvrir_panier(),
             KeyCode::Char(',') => self.ouvrir_reglages(),
             KeyCode::Char('c') if self.onglet_actif == Onglet::Journal => self.ouvrir_corbeille(),
@@ -1641,6 +1647,7 @@ impl App {
                 }
                 KeyCode::Enter if *confirmer_choisi => self.confirmer_commande(),
                 KeyCode::Enter | KeyCode::Esc => self.fenetre = None,
+                KeyCode::Char('C') => self.copier_commande(),
                 _ => {}
             },
             Some(Fenetre::Reglages { selection }) => match code {
@@ -1685,6 +1692,7 @@ impl App {
                 }
                 KeyCode::Enter if *confirmer_choisi => self.confirmer_commande(),
                 KeyCode::Enter | KeyCode::Esc => self.fenetre = None,
+                KeyCode::Char('C') => self.copier_commande(),
                 _ => {}
             },
             Some(Fenetre::BilanDocker(_)) => {
@@ -2623,6 +2631,79 @@ impl App {
         }
     }
 
+    /// Les commandes que `C` copierait (E3-10), échappées pour le shell
+    /// (S-11) : celle de la fenêtre de confirmation ouverte, sinon celle de
+    /// l'élément choisi (règle à commande, désinstallation d'un outil de
+    /// développement ou d'une appli, nettoyage Docker de la sélection).
+    pub fn commande_a_copier(&self) -> Option<Vec<String>> {
+        match &self.fenetre {
+            Some(Fenetre::ConfirmerCommande { demande, .. }) => return Some(vec![demande.texte()]),
+            Some(Fenetre::ConfirmerDocker { lot, .. }) => {
+                return Some(lot.iter().map(Demande::texte).collect());
+            }
+            Some(_) => return None,
+            None => {}
+        }
+        let arguments = match self.onglet_actif {
+            Onglet::Explorer | Onglet::Treemap | Onglet::Caches => {
+                let (regle, _, _) = self.regle_choisie()?;
+                if regle.methode != regles::Methode::Commande {
+                    return None;
+                }
+                regle.commande.clone()
+            }
+            Onglet::Dev => {
+                use super::onglet_dev::LigneOutil;
+                let (g, v) = match self.dev.sous_onglet {
+                    SousOnglet::Outils => match self.dev.selection_outil()? {
+                        LigneOutil::Version(g, v) => (g, v),
+                        LigneOutil::Groupe(_) => return None,
+                    },
+                    SousOnglet::Inutilises => self.dev.selection_inutilise()?,
+                    SousOnglet::Projets => return None,
+                };
+                let groupe = self.dev.outils.get(g)?;
+                if groupe.systeme {
+                    return None;
+                }
+                groupe.versions.get(v)?.desinstaller.clone()
+            }
+            Onglet::Applis => {
+                let path = self
+                    .chemins_programmes
+                    .clone()
+                    .or_else(|| std::env::var_os("PATH"))
+                    .unwrap_or_default();
+                match crate::applis::methode(self.applis.selection()?, &path) {
+                    crate::applis::Methode::Commande(arguments) => arguments,
+                    _ => return None,
+                }
+            }
+            Onglet::Docker => {
+                let moteur = self.docker.moteur.as_ref()?;
+                let lot = crate::docker::commandes(&moteur.nom, &self.docker.choisis);
+                return (!lot.is_empty())
+                    .then(|| lot.iter().map(|a| commande::texte_shell(a)).collect());
+            }
+            _ => return None,
+        };
+        (!arguments.is_empty()).then(|| vec![commande::texte_shell(&arguments)])
+    }
+
+    /// `C` : prépare la copie (faite par la boucle principale), ou dit
+    /// qu'il n'y a rien à copier ici.
+    pub fn copier_commande(&mut self) {
+        match self.commande_a_copier() {
+            Some(lignes) => self.a_copier = Some(lignes),
+            None => {
+                self.message = Some(
+                    "Rien à copier ici : C copie la commande officielle de l'élément choisi."
+                        .into(),
+                );
+            }
+        }
+    }
+
     /// L'élément choisi a-t-il une commande officielle (lançable ou non) ?
     pub fn a_une_commande(&self) -> bool {
         self.regle_choisie()
@@ -3141,7 +3222,9 @@ impl App {
             ),
             Some(Fenetre::ConfirmerCommande { .. }) => matches!(
                 cible,
-                Cible::Action(Action::ConfirmerCommande | Action::AnnulerCommande)
+                Cible::Action(
+                    Action::ConfirmerCommande | Action::AnnulerCommande | Action::CopierCommande
+                )
             ),
             Some(Fenetre::BilanCommande(_)) => matches!(
                 cible,
@@ -3149,7 +3232,9 @@ impl App {
             ),
             Some(Fenetre::ConfirmerDocker { .. }) => matches!(
                 cible,
-                Cible::Action(Action::ConfirmerCommande | Action::AnnulerCommande)
+                Cible::Action(
+                    Action::ConfirmerCommande | Action::AnnulerCommande | Action::CopierCommande
+                )
             ),
             Some(Fenetre::BilanDocker(_)) => {
                 matches!(cible, Cible::Action(Action::FermerCompteRendu))
@@ -3238,6 +3323,7 @@ impl App {
                 self.demander_desinstallation_appli()
             }
             Cible::Action(Action::LancerCommande) => self.demander_commande(),
+            Cible::Action(Action::CopierCommande) => self.copier_commande(),
             Cible::Action(Action::ConfirmerCommande) => self.confirmer_commande(),
             Cible::Action(Action::AnnulerCommande) => self.fenetre = None,
             Cible::Action(Action::AnnulerScan) => self.annuler_scan(),

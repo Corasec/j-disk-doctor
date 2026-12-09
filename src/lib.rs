@@ -20,6 +20,7 @@ pub mod journal;
 pub mod ouvrir;
 pub mod panier;
 pub mod preferences;
+pub mod presse_papiers;
 pub mod regles;
 pub mod risque;
 pub mod scan;
