@@ -78,7 +78,7 @@ pub fn enregistrer(
 /// (protégé par le « sticky bit » : personne ne peut y renommer ou supprimer
 /// les fichiers des autres) et jamais un `TMPDIR` qui pourrait venir de
 /// l'utilisateur.
-fn dossier_brouillon(privilegie: bool) -> PathBuf {
+pub(super) fn dossier_brouillon(privilegie: bool) -> PathBuf {
     if privilegie {
         PathBuf::from("/tmp")
     } else {
@@ -87,7 +87,7 @@ fn dossier_brouillon(privilegie: bool) -> PathBuf {
 }
 
 /// `index.sqlite` → `index.sqlite.tmp-<pid>`.
-fn nom_temporaire(nom: &OsStr) -> OsString {
+pub(super) fn nom_temporaire(nom: &OsStr) -> OsString {
     let mut temporaire = nom.to_owned();
     temporaire.push(format!(".tmp-{}", std::process::id()));
     temporaire
@@ -118,7 +118,7 @@ fn construire(base: &Path, scan: &Scan) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn copier_puis_remplacer(
+pub(super) fn copier_puis_remplacer(
     dossier: &OwnedFd,
     base: &Path,
     temporaire: &OsStr,
@@ -185,7 +185,7 @@ fn remplir(tx: &Transaction, scan: &Scan) -> anyhow::Result<()> {
     let mut prochain_id: i64 = 1;
     for (i, rapport) in scan.rapports.iter().enumerate() {
         let id_racine = prochain_id;
-        inserer_arbre(tx, &rapport.racine, &mut prochain_id)?;
+        inserer_arbre(tx, &rapport.racine, None, &mut prochain_id)?;
 
         // Type et source de la partition, si on les connaît.
         let montage = scan.selection.and_then(|s| s.a_scanner.get(i));
@@ -234,7 +234,16 @@ fn remplir(tx: &Transaction, scan: &Scan) -> anyhow::Result<()> {
 /// Insère un arbre de dossiers. Les identifiants sont attribués dans l'ordre
 /// du parcours ; on utilise une pile explicite plutôt que la récursion pour
 /// supporter des arborescences très profondes.
-fn inserer_arbre(tx: &Transaction, racine: &Dossier, prochain_id: &mut i64) -> anyhow::Result<()> {
+///
+/// `existant` : la racine de l'arbre est déjà dans l'index sous cet
+/// identifiant (rescan ciblé, voir `greffe`) ; sa ligne est mise à jour au
+/// lieu d'être créée, son nom et son parent restent ceux de l'index.
+pub(super) fn inserer_arbre(
+    tx: &Transaction,
+    racine: &Dossier,
+    existant: Option<i64>,
+    prochain_id: &mut i64,
+) -> anyhow::Result<()> {
     let mut stmt_dossier = tx.prepare(
         "INSERT INTO dossiers (id, parent_id, nom, fichiers, sous_dossiers, taille_apparente,
              taille_disque, petits_fichiers, petits_taille_apparente, petits_taille_disque,
@@ -249,30 +258,65 @@ fn inserer_arbre(tx: &Transaction, racine: &Dossier, prochain_id: &mut i64) -> a
 
     // Pile de (dossier à insérer, identifiant de son parent).
     let mut pile: Vec<(&Dossier, Option<i64>)> = vec![(racine, None)];
+    // La racine, premier dossier sorti de la pile, garde l'identifiant de la
+    // greffe : l'interface peut continuer à la désigner. `mut` + `take()` :
+    // la valeur ne sert qu'une fois, au premier tour.
+    let mut existant = existant;
     while let Some((dossier, parent)) = pile.pop() {
-        let id = *prochain_id;
-        *prochain_id += 1;
-
         let t = &dossier.totaux;
         let p = &dossier.petits_fichiers;
-        stmt_dossier.execute(params![
-            id,
-            parent,
-            dossier.nom.as_bytes(),
-            entier(t.fichiers),
-            entier(t.dossiers),
-            entier(t.taille_apparente),
-            entier(t.taille_disque),
-            entier(p.fichiers),
-            entier(p.taille_apparente),
-            entier(p.taille_disque),
-            dossier.plus_recent,
-            dossier.illisible,
-            entier(dossier.peripherique),
-            entier(dossier.inode),
-            entier(dossier.reperes.0),
-            dossier.exclu,
-        ])?;
+        let id = match existant.take() {
+            Some(id) => {
+                tx.execute(
+                    "UPDATE dossiers SET fichiers = ?2, sous_dossiers = ?3,
+                         taille_apparente = ?4, taille_disque = ?5, petits_fichiers = ?6,
+                         petits_taille_apparente = ?7, petits_taille_disque = ?8,
+                         plus_recent = ?9, illisible = ?10, peripherique = ?11,
+                         inode = ?12, reperes = ?13, exclu = ?14
+                     WHERE id = ?1",
+                    params![
+                        id,
+                        entier(t.fichiers),
+                        entier(t.dossiers),
+                        entier(t.taille_apparente),
+                        entier(t.taille_disque),
+                        entier(p.fichiers),
+                        entier(p.taille_apparente),
+                        entier(p.taille_disque),
+                        dossier.plus_recent,
+                        dossier.illisible,
+                        entier(dossier.peripherique),
+                        entier(dossier.inode),
+                        entier(dossier.reperes.0),
+                        dossier.exclu,
+                    ],
+                )?;
+                id
+            }
+            None => {
+                let id = *prochain_id;
+                *prochain_id += 1;
+                stmt_dossier.execute(params![
+                    id,
+                    parent,
+                    dossier.nom.as_bytes(),
+                    entier(t.fichiers),
+                    entier(t.dossiers),
+                    entier(t.taille_apparente),
+                    entier(t.taille_disque),
+                    entier(p.fichiers),
+                    entier(p.taille_apparente),
+                    entier(p.taille_disque),
+                    dossier.plus_recent,
+                    dossier.illisible,
+                    entier(dossier.peripherique),
+                    entier(dossier.inode),
+                    entier(dossier.reperes.0),
+                    dossier.exclu,
+                ])?;
+                id
+            }
+        };
 
         for f in &dossier.gros_fichiers {
             stmt_fichier.execute(params![
@@ -299,6 +343,6 @@ fn inserer_arbre(tx: &Transaction, racine: &Dossier, prochain_id: &mut i64) -> a
 
 /// SQLite stocke des entiers signés sur 64 bits. Une valeur au-delà (plus de
 /// 8 exaoctets !) est plafonnée plutôt que de faire échouer l'écriture.
-fn entier(n: u64) -> i64 {
+pub(super) fn entier(n: u64) -> i64 {
     i64::try_from(n).unwrap_or(i64::MAX)
 }

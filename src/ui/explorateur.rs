@@ -8,7 +8,7 @@
 //! l'ouvre directement.
 
 use std::cmp::Reverse;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::index::Index;
 use crate::index::lecture::LigneDossier;
@@ -164,6 +164,13 @@ struct Niveau {
     /// Ligne sélectionnée dans le niveau parent au moment d'entrer, pour la
     /// resélectionner en remontant.
     selection_parent: usize,
+}
+
+/// La place de l'utilisateur dans l'Explorateur (voir [`Explorateur::place`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Place {
+    ouverts: Vec<PathBuf>,
+    selection: Option<PathBuf>,
 }
 
 /// L'état de l'Explorateur.
@@ -410,6 +417,52 @@ impl Explorateur {
         self.masques.extend(chemins);
         self.relire();
         self.assurer_visible();
+    }
+
+    /// Les éléments masqués (partis à la corbeille depuis le scan).
+    pub fn masques(&self) -> &[PathBuf] {
+        &self.masques
+    }
+
+    /// Où en est l'utilisateur : les dossiers ouverts et la ligne choisie,
+    /// pour la retrouver après un rechargement de l'index.
+    pub fn place(&self) -> Place {
+        Place {
+            ouverts: self.pile.iter().map(|n| n.chemin.clone()).collect(),
+            selection: self.chemin_selection(),
+        }
+    }
+
+    /// Rouvre les dossiers d'une [`Place`] (aussi loin qu'ils existent encore
+    /// dans l'index) et resélectionne sa ligne si elle y est toujours.
+    pub fn retrouver_place(&mut self, place: &Place) {
+        for (profondeur, chemin) in place.ouverts.iter().enumerate() {
+            if self
+                .pile
+                .get(profondeur)
+                .is_some_and(|n| &n.chemin == chemin)
+            {
+                continue; // déjà ouvert (une seule partition s'ouvre seule)
+            }
+            self.pile.truncate(profondeur);
+            self.relire();
+            let Some(i) = self.position_de(chemin) else {
+                break;
+            };
+            self.selection = i;
+            self.ouvrir_selection();
+        }
+        if let Some(i) = place.selection.as_ref().and_then(|c| self.position_de(c)) {
+            self.selection = i;
+        }
+        self.assurer_visible();
+    }
+
+    /// La ligne du niveau courant qui désigne ce chemin.
+    fn position_de(&self, chemin: &Path) -> Option<usize> {
+        self.lignes.iter().position(|l| {
+            !matches!(l, Ligne::PetitsFichiers(_)) && self.chemin_de(l).as_deref() == Some(chemin)
+        })
     }
 
     pub fn basculer_details(&mut self) {

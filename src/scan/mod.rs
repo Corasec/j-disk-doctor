@@ -126,6 +126,38 @@ pub fn planifier(chemin: Option<&Path>) -> anyhow::Result<Plan> {
     Ok(plan)
 }
 
+/// Prépare le rescan ciblé de quelques dossiers (E1-7). Un dossier contenu
+/// dans un autre de la liste est inutile : seul le plus haut est gardé. Un
+/// dossier disparu entre-temps est ignoré. Comme pour `jdd scan <dossier>`,
+/// aucun point de montage n'est franchi.
+pub fn planifier_rescan(chemins: &[PathBuf]) -> Plan {
+    let points_de_montage: HashSet<PathBuf> = montages::lire()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|m| m.point)
+        .collect();
+    let mut racines: Vec<PathBuf> = chemins
+        .iter()
+        .filter_map(|c| std::fs::canonicalize(c).ok())
+        .collect();
+    // Trié, un dossier vient juste avant ce qu'il contient.
+    racines.sort();
+    racines.dedup();
+    let mut gardees: Vec<PathBuf> = Vec::new();
+    for racine in racines {
+        if !gardees.iter().any(|g| racine.starts_with(g)) {
+            gardees.push(racine);
+        }
+    }
+    Plan {
+        racines: gardees,
+        selection: None,
+        points_de_montage,
+        exclusions: Exclusions::default(),
+        racines_exclues: Vec::new(),
+    }
+}
+
 /// Parcourt toutes les racines du plan, l'une après l'autre (chacune en parallèle).
 pub fn executer(plan: &Plan, progression: &Progression) -> anyhow::Result<Vec<Rapport>> {
     let mut rapports = Vec::with_capacity(plan.racines.len());
@@ -186,6 +218,19 @@ pub fn enregistrer_index(
         taille,
         duree_ecriture: debut.elapsed(),
     })
+}
+
+/// Greffe un rescan ciblé dans l'index de `destination` (E1-7).
+pub fn greffer_index(
+    destination: &Destination,
+    rapports: &[Rapport],
+) -> anyhow::Result<index::Greffe> {
+    index::greffer(
+        &destination.fichier_index(),
+        rapports,
+        destination.proprietaire,
+    )
+    .context("mise à jour de l'index impossible")
 }
 
 /// `jdd scan` : scan sans interface, résumé, puis index (scan complet seulement).

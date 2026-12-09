@@ -2,7 +2,8 @@
 //!
 //! - `emplacement` : où ranger l'index et à qui il appartient (D-22) ;
 //! - `ecriture` : enregistrement d'un scan, avec remplacement d'un bloc ;
-//! - `lecture` : consultation de l'index (par l'interface).
+//! - `lecture` : consultation de l'index (par l'interface) ;
+//! - `greffe` : rescan ciblé, le nouveau scan d'un dossier remplace le sien (E1-7).
 //!
 //! Contenu (D-21) : tous les dossiers avec leurs totaux, les gros fichiers un
 //! par un, les petits fichiers résumés par dossier. Les noms sont stockés en
@@ -10,14 +11,16 @@
 
 pub mod ecriture;
 pub mod emplacement;
+pub mod greffe;
 pub mod lecture;
 
 pub use ecriture::{Scan, enregistrer};
+pub use greffe::{Greffe, greffer};
 pub use lecture::{Index, Resume, SignatureDossier};
 
 /// Version du schéma. À augmenter à chaque changement de structure : un index
 /// d'une autre version est refusé, il suffit alors de relancer un scan.
-pub const VERSION_SCHEMA: i64 = 4;
+pub const VERSION_SCHEMA: i64 = 5;
 
 /// Structure de la base. Les tailles sont en octets, les dates en secondes
 /// depuis le 1er janvier 1970.
@@ -78,6 +81,13 @@ CREATE TABLE racines (
 CREATE TABLE illisibles (
     chemin BLOB NOT NULL,
     raison TEXT NOT NULL
+);
+
+-- Les dossiers rescannés seuls depuis le scan complet (version 5, E1-7),
+-- avec la date du rescan : leurs chiffres sont plus récents que date_scan.
+CREATE TABLE rescans (
+    dossier_id INTEGER NOT NULL REFERENCES dossiers(id),
+    date       INTEGER NOT NULL
 );
 
 CREATE TABLE montages_ignores (

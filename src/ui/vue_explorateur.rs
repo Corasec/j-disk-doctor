@@ -84,11 +84,11 @@ impl EtatExclusion {
                  Pour le scanner de nouveau : e, ou la fenêtre Réglages (,), puis r."
             }
             EtatExclusion::AExclure => {
-                "⊘ Sera exclu au prochain scan : son contenu disparaîtra de l'index (r pour \
-                 scanner maintenant, e pour annuler)."
+                "⊘ Sera exclu au prochain scan : son contenu disparaîtra de l'index (r, ou R \
+                 sur le dossier parent, pour le faire maintenant ; e pour annuler)."
             }
             EtatExclusion::AScanner => {
-                "⊘ N'est plus exclu : son contenu sera lu au prochain scan (r)."
+                "⊘ N'est plus exclu : son contenu sera lu au prochain scan (r), ou tout de suite avec R."
             }
         }
     }
@@ -144,6 +144,18 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
                 let chemin = app.explorateur.chemin_de(l)?;
                 app.contenus.repartition(&chemin, l.taille())
             });
+        // E1-7 : le dossier (ou celui du fichier) a-t-il été rescanné seul ?
+        let rescanne = app
+            .explorateur
+            .ligne_selectionnee()
+            .and_then(|l| match l {
+                Ligne::Dossier(d) | Ligne::Partition { dossier: d, .. } => Some(d.id),
+                Ligne::Fichier(_) | Ligne::PetitsFichiers(_) => {
+                    app.explorateur.dossier_courant().map(|(_, d)| d.id)
+                }
+            })
+            .zip(app.explorateur.index())
+            .and_then(|(id, index)| index.rescanne_le(id).ok().flatten());
         dessiner_fiche(
             frame,
             fiche,
@@ -152,6 +164,7 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
             &app.panier,
             app.palette,
             Complements {
+                rescanne,
                 exclusion,
                 paquet,
                 repartition,
@@ -687,6 +700,8 @@ fn dessiner_entete(
 /// Ce que la fiche montre en plus de l'élément lui-même : son état
 /// d'exclusion (E1-9) et le paquet qui le possède (S-13).
 struct Complements {
+    /// Date du rescan ciblé qui a mis ces chiffres à jour (E1-7).
+    rescanne: Option<i64>,
     exclusion: Option<EtatExclusion>,
     paquet: Option<String>,
     repartition: Option<crate::caches::Repartition>,
@@ -702,6 +717,7 @@ fn dessiner_fiche(
     complements: Complements,
 ) {
     let Complements {
+        rescanne,
         exclusion,
         paquet,
         repartition,
@@ -713,6 +729,12 @@ fn dessiner_fiche(
     let lignes = match ex.ligne_selectionnee() {
         Some(ligne) => {
             let mut lignes = lignes_fiche(ex, ligne, largeur, regles, palette);
+            if let Some(date_rescan) = rescanne {
+                lignes.push(Line::from(Span::styled(
+                    format!("↻ Rescanné {}", date(date_rescan)),
+                    Style::new().dim(),
+                )));
+            }
             if let Some(r) = repartition {
                 lignes.push(Line::default());
                 lignes.extend(lignes_repartition(r, palette));

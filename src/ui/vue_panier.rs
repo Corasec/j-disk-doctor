@@ -612,7 +612,7 @@ fn dessiner_compte_rendu(
         )));
     }
     lignes.push(Line::from(Span::styled(
-        " Les tailles affichées seront à jour au prochain scan.",
+        " Les dossiers concernés sont rescannés : les tailles se mettent à jour d'elles-mêmes.",
         Style::new().dim(),
     )));
 

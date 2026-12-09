@@ -176,6 +176,7 @@ Au lancement, l'appli affiche le dernier scan s'il en existe un, sinon elle prop
 - La **bande de treemap** en bas de la liste donne la répartition d'un coup d'œil. Un clic sur un bloc ouvre le dossier, et `2` ouvre l'onglet Treemap complet. `t` masque ou affiche la bande.
 - La colonne **Récent** (mode détaillé) donne la date du fichier le plus récent du dossier, pour voir s'il est encore vivant.
 - La colonne **Risque** reste vide quand aucune règle ne connaît le dossier.
+- **`R` rescanner** (E1-7, D-47, aussi dans la Treemap) : relit seulement le dossier choisi (celui d'un fichier) et met l'index à jour, parents compris, sans tout relire. L'interface reste utilisable ; à la fin, on est toujours au même endroit et le message dit ce qui a changé (`« 2019 » rescanné en 3 ms : 3,0 Mo de plus.`). La fiche porte alors `↻ Rescanné il y a 5 min`. Après la corbeille (mise, restauration, suppression, libération), les dossiers concernés sont rescannés d'eux-mêmes.
 
 ---
 

@@ -121,7 +121,7 @@ impl App {
         let texte = liste.remove(j);
         self.regler_exclusions(liste);
         self.message = Some(format!(
-            "{texte} n'est plus exclu : il sera parcouru au prochain scan (r)."
+            "{texte} n'est plus exclu : il sera parcouru au prochain scan (r), ou tout de suite avec R."
         ));
     }
 }

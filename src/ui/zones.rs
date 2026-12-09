@@ -86,6 +86,8 @@ pub enum Action {
     CopierCommande,
     /// Changer ce que dit la couleur des blocs de la treemap.
     CouleurTreemap,
+    /// Rescanner le dossier choisi (E1-7).
+    Rescanner,
     /// Lancer (ou relancer) la recherche de doublons.
     ChercherDoublons,
     AnnulerDoublons,

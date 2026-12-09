@@ -63,6 +63,11 @@ const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
         &[
             ("r", "lancer un scan du disque (lecture seule)"),
             (
+                "R",
+                "Explorateur, Treemap : rescanner seulement le dossier choisi (celui d'un fichier) ; \
+                 l'index est mis à jour sans tout relire, et aussi tout seul après la corbeille",
+            ),
+            (
                 "Échap",
                 "annuler le scan en cours (l'index précédent est gardé)",
             ),

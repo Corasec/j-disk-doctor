@@ -70,6 +70,11 @@ pub struct App {
     pub config: Option<Config>,
     /// Le scan en cours, s'il y en a un.
     pub scan: Option<TacheScan>,
+    /// Le rescan ciblé en cours (E1-7) : l'interface reste utilisable.
+    pub rescan: Option<TacheScan>,
+    /// Les dossiers qui attendent leur rescan (la fin du scan ou du rescan
+    /// en cours).
+    pub(super) rescans_en_attente: Vec<PathBuf>,
     /// Vue d'ensemble du dernier scan enregistré.
     pub resume: Option<Resume>,
     /// Dernier message à afficher (fin de scan, erreur…).
@@ -291,6 +296,8 @@ impl Default for App {
             defilement_max: 0,
             config: None,
             scan: None,
+            rescan: None,
+            rescans_en_attente: Vec::new(),
             resume: None,
             message: None,
             explorateur: Explorateur::default(),
@@ -1057,6 +1064,10 @@ impl App {
         if self.scan.is_some() {
             return;
         }
+        if self.rescan.is_some() {
+            self.message = Some("Rescan d'un dossier en cours : réessayez dans un instant.".into());
+            return;
+        }
         let Some(config) = &self.config else {
             self.message = Some("Scan indisponible.".into());
             return;
@@ -1091,6 +1102,134 @@ impl App {
         }
     }
 
+    /// `R` : rescanne le dossier sélectionné dans l'Explorateur ou la
+    /// Treemap (E1-7). Pour un fichier, c'est son dossier qui est relu.
+    pub fn rescanner_selection(&mut self) {
+        let Some(chemin) = self.explorateur.chemin_selection() else {
+            return;
+        };
+        if self.scan.is_some() {
+            self.message = Some("Un scan complet est en cours.".into());
+            return;
+        }
+        let Some(cible) = self
+            .explorateur
+            .index()
+            .and_then(|index| index.cible_de_rescan(&chemin).ok().flatten())
+        else {
+            return;
+        };
+        if self.exclusions_resolues.couvre(&cible) {
+            self.message = Some(format!(
+                "« {} » est exclu des scans (Réglages) : rien à relire.",
+                nom_court(&cible)
+            ));
+            return;
+        }
+        let annonce = if self.rescan.is_some() {
+            format!(
+                "{} sera rescanné après le rescan en cours.",
+                cible.display()
+            )
+        } else {
+            format!("Rescan de {}…", cible.display())
+        };
+        self.demander_rescan(vec![cible]);
+        self.message = Some(annonce);
+    }
+
+    /// Après la corbeille (mise, restauration, suppression) : rescanne ce
+    /// qui a changé, pour que l'index dise tout de suite la vérité. Chaque
+    /// chemin est ramené au plus proche dossier connu de l'index ; un chemin
+    /// hors des zones scannées est ignoré. Renvoie `true` si un rescan a été
+    /// demandé.
+    fn rescanner_apres(&mut self, chemins: Vec<PathBuf>) -> bool {
+        let Some(index) = self.explorateur.index() else {
+            return false;
+        };
+        let cibles: Vec<PathBuf> = chemins
+            .iter()
+            .filter_map(|c| index.cible_de_rescan(c).ok().flatten())
+            .collect();
+        if cibles.is_empty() {
+            return false;
+        }
+        self.demander_rescan(cibles);
+        true
+    }
+
+    /// Met des dossiers dans la file des rescans, et lance le premier si
+    /// rien ne tourne.
+    pub fn demander_rescan(&mut self, chemins: Vec<PathBuf>) {
+        for chemin in chemins {
+            if !self.rescans_en_attente.contains(&chemin) {
+                self.rescans_en_attente.push(chemin);
+            }
+        }
+        self.lancer_rescan_suivant();
+    }
+
+    /// Lance, en un seul parcours, tous les rescans en attente.
+    fn lancer_rescan_suivant(&mut self) {
+        if self.scan.is_some() || self.rescan.is_some() || self.rescans_en_attente.is_empty() {
+            return;
+        }
+        let Some(config) = &self.config else {
+            self.rescans_en_attente.clear();
+            return;
+        };
+        let destination = config.destination.clone();
+        let exclusions = self.exclusions_resolues.clone();
+        let chemins: Vec<PathBuf> = std::mem::take(&mut self.rescans_en_attente)
+            .into_iter()
+            .filter(|c| !exclusions.couvre(c))
+            .collect();
+        let plan = crate::scan::planifier_rescan(&chemins).avec_exclusions(exclusions);
+        if plan.racines.is_empty() {
+            return;
+        }
+        self.rescan = Some(TacheScan::demarrer_rescan(plan, destination));
+    }
+
+    /// Si le rescan ciblé est terminé : message, index rechargé à la même
+    /// place, puis rescan suivant.
+    fn verifier_rescan(&mut self) {
+        if !self.rescan.as_ref().is_some_and(TacheScan::est_fini) {
+            return;
+        }
+        let Some(rescan) = self.rescan.take() else {
+            return;
+        };
+        let mut a_recharger = false;
+        self.message = Some(match rescan.terminer() {
+            Ok(bilan) if bilan.interrompu => "Rescan annulé : l'index est inchangé.".to_string(),
+            Ok(bilan) => {
+                a_recharger = true;
+                message_rescan(bilan.greffe.as_ref(), bilan.duree)
+            }
+            Err(erreur) => format!("Échec du rescan : {erreur:#}"),
+        });
+        if a_recharger {
+            self.recharger_index();
+        }
+        self.lancer_rescan_suivant();
+    }
+
+    /// Recharge l'index en gardant la place de l'utilisateur dans
+    /// l'Explorateur, et ce qu'il a déjà mis à la corbeille masqué.
+    fn recharger_index(&mut self) {
+        let place = self.explorateur.place();
+        let masques = self.explorateur.masques().to_vec();
+        self.charger_index();
+        self.explorateur.retrouver_place(&place);
+        if !masques.is_empty() {
+            self.gros.masquer(&masques);
+            self.caches.masquer(&masques);
+            self.dev.masquer(&masques);
+            self.explorateur.masquer(masques);
+        }
+    }
+
     /// Demande l'arrêt du scan en cours.
     pub fn annuler_scan(&mut self) {
         if let Some(scan) = &self.scan {
@@ -1101,6 +1240,7 @@ impl App {
     /// Si le scan est terminé : récupère son bilan, prépare le message et
     /// recharge l'index. À appeler régulièrement (à chaque tour de boucle).
     pub fn verifier_scan(&mut self) {
+        self.verifier_rescan();
         if !self.scan.as_ref().is_some_and(TacheScan::est_fini) {
             return;
         }
@@ -1125,10 +1265,17 @@ impl App {
             Err(erreur) => format!("Échec du scan : {erreur:#}"),
         });
         self.charger_index();
+        // Les rescans demandés pendant le scan (après la corbeille, par
+        // exemple) : le scan a pu passer avant le changement.
+        self.lancer_rescan_suivant();
     }
 
     /// À la fermeture : arrête proprement un scan en cours.
     pub fn arreter(&mut self) {
+        if let Some(rescan) = self.rescan.take() {
+            rescan.annuler();
+            let _ = rescan.terminer();
+        }
         if let Some(scan) = self.scan.take() {
             scan.annuler();
             let _ = scan.terminer();
@@ -1237,6 +1384,7 @@ impl App {
             KeyCode::Char('x') => self.demander_commande(),
             KeyCode::Char('t') => self.bande_treemap = !self.bande_treemap,
             KeyCode::Char('e') => self.basculer_exclusion(),
+            KeyCode::Char('R') => self.rescanner_selection(),
             KeyCode::Char('o') => self.ouvrir_element(crate::ouvrir::Mode::Ouvrir),
             KeyCode::Char('O') => self.ouvrir_element(crate::ouvrir::Mode::MontrerDansLeDossier),
             _ => return false,
@@ -1255,6 +1403,7 @@ impl App {
             KeyCode::Backspace => self.explorateur.remonter(),
             KeyCode::Char('c') => self.couleur_treemap = self.couleur_treemap.suivante(),
             KeyCode::Char('e') => self.basculer_exclusion(),
+            KeyCode::Char('R') => self.rescanner_selection(),
             KeyCode::Char('d') => self.explorateur.basculer_details(),
             KeyCode::Char(' ') => self.basculer_panier(),
             KeyCode::Char('x') => self.demander_commande(),
@@ -2364,7 +2513,7 @@ impl App {
             let texte = liste.remove(i);
             self.regler_exclusions(liste);
             self.message = Some(format!(
-                "{texte} n'est plus exclu : il sera parcouru au prochain scan (r)."
+                "{texte} n'est plus exclu : il sera parcouru au prochain scan (r), ou tout de suite avec R."
             ));
             return;
         }
@@ -2667,9 +2816,28 @@ impl App {
         self.dev.masquer(&partis);
         self.explorateur.masquer(partis);
         self.selection_panier = 0;
+        // Ce qui a changé : les dossiers d'où les éléments sont partis, et les
+        // corbeilles où ils sont arrivés (`…/Trash/files/nom` → `…/Trash`).
+        let changes: Vec<PathBuf> = compte_rendu
+            .reussis()
+            .flat_map(|i| {
+                let parent = i.element.chemin.parent().map(Path::to_path_buf);
+                let corbeille = i
+                    .resultat
+                    .as_ref()
+                    .ok()
+                    .and_then(|d| d.parent()?.parent().map(Path::to_path_buf));
+                parent.into_iter().chain(corbeille)
+            })
+            .collect();
+        let suite = if self.rescanner_apres(changes) {
+            "Tailles en cours de mise à jour."
+        } else {
+            "Tailles à jour au prochain scan."
+        };
         let reussis = compte_rendu.reussis().count();
         self.message = Some(format!(
-            "{reussis} élément{} mis à la corbeille ({}). Tailles à jour au prochain scan.",
+            "{reussis} élément{} mis à la corbeille ({}). {suite}",
             format::pluriel(reussis),
             format::taille(compte_rendu.taille_deplacee())
         ));
@@ -2715,6 +2883,18 @@ impl App {
             }
         };
         let liberation = execution::liberer(&compte_rendu, &journal);
+        let corbeilles: Vec<PathBuf> = compte_rendu
+            .reussis()
+            .filter_map(|i| {
+                i.resultat
+                    .as_ref()
+                    .ok()?
+                    .parent()?
+                    .parent()
+                    .map(Path::to_path_buf)
+            })
+            .collect();
+        self.rescanner_apres(corbeilles);
         self.message = Some(format!(
             "Espace libéré : {}.",
             format::taille(liberation.total().liberes)
@@ -2776,6 +2956,15 @@ impl App {
             ),
             Err(raison) => format!("« {nom} » n'a pas été restauré : {raison}."),
         });
+        if let Ok(origine) = &resultat {
+            let parent = origine.parent().map(Path::to_path_buf);
+            self.rescanner_apres(
+                parent
+                    .into_iter()
+                    .chain([entree.corbeille.clone()])
+                    .collect(),
+            );
+        }
         self.noter(
             &journal,
             "restauration",
@@ -2857,6 +3046,7 @@ impl App {
                 None,
             );
         }
+        self.rescanner_apres(choisies.iter().map(|e| e.corbeille.clone()).collect());
         let mut message = format!(
             "Espace rendu au disque : {}.",
             format::taille(total.liberes)
@@ -3718,6 +3908,7 @@ impl App {
             Cible::Action(Action::CouleurTreemap) => {
                 self.couleur_treemap = self.couleur_treemap.suivante();
             }
+            Cible::Action(Action::Rescanner) => self.rescanner_selection(),
             Cible::Colonne(tri) => self.explorateur.trier_par(tri),
             Cible::Case(ligne) => match self.onglet_actif {
                 Onglet::Doublons => {
@@ -3862,6 +4053,38 @@ fn candidat_appli(chemin: &std::path::Path, taille: u64) -> Option<Candidat> {
         est_partition: false,
         est_petits_fichiers: false,
     })
+}
+
+/// Le nom d'un dossier pour un message court (le chemin entier pour `/`).
+fn nom_court(chemin: &Path) -> String {
+    let nom = chemin.file_name().map_or_else(
+        || chemin.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    );
+    format::nom_affichable(&nom)
+}
+
+/// Le message de fin d'un rescan ciblé : ce qui a changé.
+fn message_rescan(greffe: Option<&crate::index::Greffe>, duree: std::time::Duration) -> String {
+    let Some(greffe) = greffe else {
+        return "Rescan terminé.".to_string();
+    };
+    let difference = greffe.difference();
+    let ecart = format::taille(u64::try_from(difference.unsigned_abs()).unwrap_or(u64::MAX));
+    let variation = match difference {
+        0 => "taille inchangée".to_string(),
+        d if d < 0 => format!("{ecart} de moins"),
+        _ => format!("{ecart} de plus"),
+    };
+    let quoi = match greffe.dossiers.as_slice() {
+        [seul] => format!("« {} »", nom_court(&seul.chemin)),
+        [] => {
+            return "Rescan terminé : ces dossiers ne sont plus dans l'index (r pour un scan complet)."
+                .to_string();
+        }
+        plusieurs => format!("{} dossiers", plusieurs.len()),
+    };
+    format!("{quoi} rescanné en {} : {variation}.", format::duree(duree))
 }
 
 #[cfg(test)]
