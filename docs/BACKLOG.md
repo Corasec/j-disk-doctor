@@ -42,7 +42,7 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 | E1-5 | Gestion des zones illisibles (liste + `sudo jdd scan --privileged` en lecture seule, index rendu à l'utilisateur) | P0 | 🔄 codé et testé (hors root) ; essai réel avec `sudo` à faire par l'utilisateur |
 | E1-6 | Liens physiques comptés une seule fois ; liens symboliques non suivis | P0 | ✅ |
 | E1-7 | Rescan incrémental (seulement ce qui a changé) | P1 | ✅ D-47 : rescan ciblé `R` (Explorateur, Treemap) greffé dans l'index, et automatique après la corbeille ; pas de rescan global par les dates des dossiers (faux pour les fichiers qui grossissent) ; index v5 |
-| E1-8 | Historique des scans + graphique d'évolution de l'espace | P1 | ⬜ |
+| E1-8 | Historique des scans + graphique d'évolution de l'espace | P1 | ✅ D-48 : `historique.sqlite`, une mesure par scan complet (partitions et 300 plus gros dossiers), sous-onglet « Évolution » de l'onglet Journal (graphique, liste, ce qui a grossi ou diminué, espace libéré avec jdd) ; index v6 |
 | E1-9 | Exclusions configurables | P1 | ✅ D-38 : dossiers jamais parcourus (`[scan] exclusions` des préférences, chemins des règles avec `*`), `e` dans l'Explorateur et la Treemap, liste dans la fenêtre Réglages, « ⊘ exclu » sans taille, appliquées par les trois scans ; index v4 |
 | E1-10 | Avertir que `atime` est peu fiable (montage `relatime`) | P1 | ⬜ |
 

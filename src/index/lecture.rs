@@ -54,6 +54,9 @@ pub struct Racine {
     pub chemin: PathBuf,
     pub type_fs: String,
     pub source: String,
+    /// Espace occupé et capacité du système de fichiers à la fin du scan.
+    pub occupe: u64,
+    pub capacite: u64,
     pub dossier: LigneDossier,
 }
 
@@ -147,7 +150,7 @@ impl Index {
     /// Les partitions scannées, dans l'ordre du scan.
     pub fn racines(&self) -> anyhow::Result<Vec<Racine>> {
         let mut stmt = self.connexion.prepare(&format!(
-            "SELECT r.chemin, r.type_fs, r.source, {}
+            "SELECT r.chemin, r.type_fs, r.source, r.occupe, r.capacite, {}
              FROM racines r JOIN dossiers d ON d.id = r.dossier_id
              ORDER BY r.rowid",
             prefixer("d", COLONNES_DOSSIER)
@@ -157,7 +160,9 @@ impl Index {
                 chemin: PathBuf::from(octets_vers_os(r.get(0)?)),
                 type_fs: r.get(1)?,
                 source: r.get(2)?,
-                dossier: ligne_dossier(r, 3)?,
+                occupe: positif(r.get(3)?),
+                capacite: positif(r.get(4)?),
+                dossier: ligne_dossier(r, 5)?,
             })
         })?;
         Ok(lignes.collect::<Result<_, _>>()?)
@@ -391,6 +396,64 @@ impl Index {
              SELECT MAX(r.date) FROM rescans r JOIN lignee ON r.dossier_id = lignee.id",
         )?;
         Ok(stmt.query_row(params![id], |r| r.get(0))?)
+    }
+
+    /// Les `nombre` plus gros dossiers jusqu'à `profondeur` niveaux sous
+    /// chaque racine (la racine elle-même exclue), avec leur chemin complet,
+    /// du plus gros au plus petit. Pour l'historique (E1-8).
+    pub fn gros_dossiers(
+        &self,
+        profondeur: usize,
+        nombre: usize,
+    ) -> anyhow::Result<Vec<(PathBuf, u64)>> {
+        let racines: Vec<(i64, PathBuf)> = self
+            .racines()?
+            .into_iter()
+            .map(|r| (r.dossier.id, r.chemin))
+            .collect();
+        // Requête récursive qui descend en comptant les niveaux. Les chemins
+        // sont reconstitués ensuite en Rust : les noms sont des octets.
+        let mut stmt = self.connexion.prepare(
+            "WITH RECURSIVE sous(id, niveau) AS (
+                 SELECT dossier_id, 0 FROM racines
+                 UNION ALL
+                 SELECT d.id, sous.niveau + 1 FROM dossiers d JOIN sous ON d.parent_id = sous.id
+                 WHERE sous.niveau < ?1
+             )
+             SELECT d.id, d.parent_id, d.nom, d.taille_disque, sous.niveau
+             FROM dossiers d JOIN sous ON d.id = sous.id
+             ORDER BY sous.niveau",
+        )?;
+        let lignes = stmt
+            .query_map(
+                params![i64::try_from(profondeur).unwrap_or(i64::MAX)],
+                |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, Option<i64>>(1)?,
+                        octets_vers_os(r.get(2)?),
+                        positif(r.get(3)?),
+                        r.get::<_, i64>(4)?,
+                    ))
+                },
+            )?
+            .collect::<Result<Vec<_>, _>>()?;
+        // Triées par niveau : un parent est toujours vu avant ses enfants.
+        let mut chemins: std::collections::HashMap<i64, PathBuf> = racines.into_iter().collect();
+        let mut resultat = Vec::new();
+        for (id, parent, nom, taille, niveau) in lignes {
+            if niveau == 0 {
+                continue;
+            }
+            let Some(chemin) = parent.and_then(|p| chemins.get(&p)).map(|p| p.join(&nom)) else {
+                continue;
+            };
+            resultat.push((chemin.clone(), taille));
+            chemins.insert(id, chemin);
+        }
+        resultat.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        resultat.truncate(nombre);
+        Ok(resultat)
     }
 
     /// Le chemin complet d'un dossier, reconstitué en remontant ses parents.

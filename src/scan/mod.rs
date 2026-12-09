@@ -220,6 +220,13 @@ pub fn enregistrer_index(
     })
 }
 
+/// Note le scan de l'index de `destination` dans l'historique (E1-8), s'il
+/// n'y est pas déjà.
+pub fn noter_historique(destination: &Destination) -> anyhow::Result<bool> {
+    let index = index::Index::ouvrir(&destination.fichier_index())?;
+    crate::historique::Historique::ouvrir(&destination.dossier)?.importer(&index)
+}
+
 /// Greffe un rescan ciblé dans l'index de `destination` (E1-7).
 pub fn greffer_index(
     destination: &Destination,
@@ -284,6 +291,11 @@ pub fn lancer(chemin: Option<PathBuf>, privilegie: bool) -> anyhow::Result<()> {
             format::taille(ecrit.taille),
             format::duree(ecrit.duree_ecriture)
         );
+        // L'historique (E1-8) : root n'y écrit pas, l'interface notera ce
+        // scan à sa prochaine ouverture.
+        if !privilegie && let Err(erreur) = noter_historique(&destination) {
+            eprintln!("Historique non mis à jour : {erreur:#}");
+        }
     }
     Ok(())
 }

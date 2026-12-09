@@ -189,13 +189,24 @@ fn remplir(tx: &Transaction, scan: &Scan) -> anyhow::Result<()> {
 
         // Type et source de la partition, si on les connaît.
         let montage = scan.selection.and_then(|s| s.a_scanner.get(i));
+        // L'espace du système de fichiers ne décrit la racine que si c'est
+        // une partition entière (scan complet) ; pour un dossier seul, il
+        // dirait l'espace de tout le disque.
+        let (occupe, capacite) = if montage.is_some() {
+            espace(&rapport.chemin)
+        } else {
+            (0, 0)
+        };
         tx.execute(
-            "INSERT INTO racines (dossier_id, chemin, type_fs, source) VALUES (?1, ?2, ?3, ?4)",
+            "INSERT INTO racines (dossier_id, chemin, type_fs, source, occupe, capacite)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             params![
                 id_racine,
                 rapport.chemin.as_os_str().as_bytes(),
                 montage.map_or("", |m| m.type_fs.as_str()),
                 montage.map_or("", |m| m.source.as_str()),
+                entier(occupe),
+                entier(capacite),
             ],
         )?;
 
@@ -339,6 +350,19 @@ pub(super) fn inserer_arbre(
         }
     }
     Ok(())
+}
+
+/// Espace occupé et capacité du système de fichiers qui contient `chemin`,
+/// comme les donne `df` ; (0, 0) si `statvfs` échoue.
+fn espace(chemin: &Path) -> (u64, u64) {
+    match rustix::fs::statvfs(chemin) {
+        Ok(s) => {
+            let capacite = s.f_blocks.saturating_mul(s.f_frsize);
+            let libre = s.f_bfree.saturating_mul(s.f_frsize);
+            (capacite.saturating_sub(libre), capacite)
+        }
+        Err(_) => (0, 0),
+    }
 }
 
 /// SQLite stocke des entiers signés sur 64 bits. Une valeur au-delà (plus de

@@ -266,6 +266,20 @@ const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
             ),
         ],
     ),
+    (
+        "Journal · Évolution",
+        &[
+            (
+                "Tab",
+                "onglet Journal : Actions, puis Évolution (l'historique des scans)",
+            ),
+            ("←→", "Évolution : partition suivante ou précédente"),
+            (
+                "↑ ↓, molette",
+                "choisir un scan ; la fiche le compare au précédent (ce qui a grossi, diminué)",
+            ),
+        ],
+    ),
     ("Affichage (à venir)", &[("/", "filtrer")]),
 ];
 

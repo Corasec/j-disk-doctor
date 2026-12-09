@@ -140,6 +140,20 @@ impl Journal {
         })?;
         Ok(lignes.collect::<Result<_, _>>()?)
     }
+
+    /// L'espace rendu au disque par jdd entre deux dates (E1-8) : les actions
+    /// faites, sauf la mise à la corbeille et la restauration, qui ne font
+    /// que déplacer (la corbeille est sur le même disque).
+    pub fn libere_entre(&self, debut: i64, fin: i64) -> anyhow::Result<u64> {
+        let total: i64 = self.connexion.query_row(
+            "SELECT COALESCE(SUM(taille), 0) FROM actions
+             WHERE resultat = 'fait' AND action NOT IN ('corbeille', 'restauration')
+               AND date > ?1 AND date <= ?2",
+            params![debut, fin],
+            |r| r.get(0),
+        )?;
+        Ok(u64::try_from(total).unwrap_or(0))
+    }
 }
 
 #[cfg(test)]
@@ -183,6 +197,55 @@ mod tests {
         journal.noter(&supprime).unwrap();
 
         assert_eq!(journal.dernieres(10).unwrap(), vec![supprime, refuse, fait]);
+    }
+
+    #[test]
+    fn seul_ce_qui_quitte_le_disque_compte_comme_libere() {
+        // Préparer : une mise à la corbeille (rien de libéré), une
+        // suppression et une commande faites, une suppression refusée, et
+        // une suppression hors de la période.
+        let tmp = TempDir::new().unwrap();
+        let journal = Journal::ouvrir(tmp.path()).unwrap();
+        let base = Entree {
+            date: 150,
+            action: "corbeille".into(),
+            chemin: "/h/a".into(),
+            taille: 1_000,
+            resultat: Resultat::Fait { destination: None },
+            reinstaller: None,
+        };
+        journal.noter(&base).unwrap();
+        journal
+            .noter(&Entree {
+                action: "suppression".into(),
+                taille: 200,
+                ..base.clone()
+            })
+            .unwrap();
+        journal
+            .noter(&Entree {
+                action: "docker image rm".into(),
+                taille: 30,
+                ..base.clone()
+            })
+            .unwrap();
+        journal
+            .noter(&Entree {
+                action: "suppression".into(),
+                resultat: Resultat::Refuse { raison: "x".into() },
+                ..base.clone()
+            })
+            .unwrap();
+        journal
+            .noter(&Entree {
+                action: "suppression".into(),
+                date: 300,
+                ..base.clone()
+            })
+            .unwrap();
+
+        assert_eq!(journal.libere_entre(100, 200).unwrap(), 230);
+        assert_eq!(journal.libere_entre(200, 400).unwrap(), 1_000);
     }
 
     #[test]

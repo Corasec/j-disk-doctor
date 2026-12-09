@@ -462,6 +462,34 @@ Avant chaque action, l'élément est **revérifié** : s'il a changé depuis le 
 
 ---
 
+### Sous-onglet Évolution (E1-8, D-48)
+
+`Tab` passe de « Actions » (le journal ci-dessus) à « Évolution » : l'historique des scans complets.
+
+```
+┌ Journal ───────────────────────────────────────────────────┐┌ Fiche ─────────────────────────┐
+│  Actions (12)  [Évolution (5 scans)]                       ││ 09/12/2026 16:40               │
+│ Espace occupé · /home  (←→ partition)                      ││ Occupé : 269,0 Go (78 %)       │
+│281 Go│                                       ⢀⣀⣀•          ││ Capacité : 344,0 Go            │
+│      │                      ⣀⣀⣀⠤⠤⠔⠒⠒⠉⠉⠉                   ││ Compté : 250,3 Go              │
+│      │     ⣀⣀⣀⠤⠤⠔⠒⠒⠉⠉⠉⠁                                    ││                                │
+│247 Go│⠒⠊⠉⠉                                                 ││ Depuis le 02/12/2026 :         │
+│      └─────────────────────────────────────────────────    ││   +12,0 Go                     │
+│ 01/09/26                                         09/12/26  ││ A grossi :                     │
+│ Date                  Occupé       Écart  Scan             ││    +8,1 Go  ~/VMs/debian       │
+│ 09/12/2026 16:40    269,0 Go    +12,0 Go  utilisateur      ││    +3,4 Go  ~/.cache           │
+│ 02/12/2026 10:12    257,0 Go     −3,0 Go  utilisateur      ││ A diminué :                    │
+│ 25/11/2026 09:30    260,0 Go     +2,1 Go  sudo ⚠           ││    −2,0 Go  ~/Téléchargements  │
+│ …                                                          ││                                │
+└────────────────────────────────────────────────────────────┘└────────────────────────────────┘
+```
+
+- Une mesure par scan complet (rien pour un rescan `R`). Pour une partition entière, l'espace occupé est celui que donne `df` ; pour un dossier scanné seul, c'est ce que le scan a compté.
+- La fiche compare le scan choisi au précédent : les dossiers qui ont changé d'au moins 10 Mo (le plus précis : `~/VMs/debian` plutôt que `~/VMs`), et l'espace libéré avec jdd entre les deux. Un scan `sudo` voit plus qu'un scan utilisateur : « ⚠ peu comparables ».
+- `↑↓`, molette ou clic choisissent un scan ; `←→` (ou le bouton de la barre du bas) change de partition. La colonne Compté s'ajoute sur un grand écran ; à 80 colonnes, la colonne Scan s'efface (un scan `sudo` garde « ⚠ »).
+
+---
+
 ## 10b. Applications (onglet `9`, D-26, D-34)
 
 ```

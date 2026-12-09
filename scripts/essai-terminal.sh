@@ -329,4 +329,32 @@ for taille in "80 24" "120 32" "200 50"; do
   echo "----- rescan ${taille/ /×} : OK"
 done
 
+# --- Scénario : historique des scans, sous-onglet Évolution (E1-8) ------------
+# Deux scans complets, 30 Mo de plus entre les deux dans archives/2019 :
+# Journal, Tab → Évolution (graphique, liste, fiche « A grossi ») ; ↓ choisit
+# le premier scan ; la molette revient au plus récent ; Maj+Tab → Actions.
+for taille in "80 24" "120 32" "200 50"; do
+  preparer
+  # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
+  lancer_jdd $taille
+  hauteur=${taille#* }
+  touches r;  attendre "Scan terminé"
+  head -c 31457280 /dev/zero > "$H/archives/2019/nouvelle-archive.tar"
+  sleep 1.1   # deux scans dans la même seconde auraient la même date
+  touches r;  attendre "Scan terminé"
+  touches 8;  attendre "Évolution (2 scans)"
+  touches Tab
+  attendre "[Évolution (2 scans)]";  attendre "Espace occupé"
+  attendre "A grossi";               attendre "archives/2019"
+  ecran "évolution 1. ${taille/ /×}"
+  touches Down; attendre "Premier scan noté"
+  tmux send-keys -t "$SESSION" -l "$(printf '\e[<64;5;%sM' $((hauteur - 3)))"; sleep 0.4
+  attendre "A grossi";               ecran "évolution 2. molette ${taille/ /×}"
+  touches BTab; attendre "[Actions"
+  arreter_jdd
+  [ -f "$T/donnees/j-disk-doctor/historique.sqlite" ] \
+    || { echo "!!! ÉCHEC : historique absent"; exit 1; }
+  echo "----- évolution ${taille/ /×} : OK"
+done
+
 echo "----- tous les scénarios sont passés"
