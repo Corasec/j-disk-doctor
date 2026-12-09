@@ -106,6 +106,8 @@ pub enum Action {
     ViderPanier,
     /// Passer à la confirmation.
     Executer,
+    /// Simuler l'exécution du panier, sans rien toucher (E4-8).
+    Simuler,
     /// Confirmer : mettre le panier à la corbeille.
     Confirmer,
     /// Renoncer : revenir au panier.

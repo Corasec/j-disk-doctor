@@ -115,6 +115,41 @@ impl Blocage {
 /// Met un élément du panier à la corbeille, après les vérifications de
 /// dernière minute. Renvoie où il se trouve maintenant.
 pub fn mettre(element: &Element, ctx: &Contexte) -> Result<PathBuf, Blocage> {
+    let verifie = verifier(element, ctx)?;
+    let corbeille = emplacement::pour(&element.chemin, verifie.peripherique, &ctx.personnelle)
+        .map_err(|e| Blocage::Corbeille(format!("{e:#}")))?;
+    hors_de_la_corbeille(&element.chemin, &corbeille.dossier)?;
+    deplacer(
+        &verifie.fd_parent,
+        &verifie.nom,
+        &element.chemin,
+        &corbeille,
+    )
+}
+
+/// Ce que ferait [`mettre`] (E4-8, mode simulation) : **les mêmes
+/// vérifications**, puis la corbeille qui le recevrait, cherchée sans rien
+/// créer. Rien n'est écrit, rien ne bouge.
+pub fn simuler(element: &Element, ctx: &Contexte) -> Result<emplacement::Prevue, Blocage> {
+    let verifie = verifier(element, ctx)?;
+    let prevue = emplacement::prevoir(&element.chemin, verifie.peripherique, &ctx.personnelle)
+        .map_err(|e| Blocage::Corbeille(format!("{e:#}")))?;
+    hors_de_la_corbeille(&element.chemin, &prevue.dossier)?;
+    Ok(prevue)
+}
+
+/// Un élément vérifié : son dossier parent ouvert, son nom, son système de
+/// fichiers.
+struct Verifie {
+    fd_parent: OwnedFd,
+    nom: OsString,
+    peripherique: u64,
+}
+
+/// Les vérifications de dernière minute, communes à l'exécution et à la
+/// simulation : identité (S-4), montages (S-5), programmes (S-9), dépôts
+/// git, doublons (S-14). Ne modifie rien.
+fn verifier(element: &Element, ctx: &Contexte) -> Result<Verifie, Blocage> {
     let chemin = &element.chemin;
     let (Some(parent), Some(nom)) = (chemin.parent(), chemin.file_name()) else {
         return Err(Blocage::Erreur("chemin sans dossier parent".into()));
@@ -182,13 +217,19 @@ pub fn mettre(element: &Element, ctx: &Contexte) -> Result<PathBuf, Blocage> {
         crate::doublons::verifier_avant_corbeille(chemin, element.identite, garde)
             .map_err(Blocage::Doublon)?;
     }
+    Ok(Verifie {
+        fd_parent,
+        nom: nom.to_os_string(),
+        peripherique: infos.st_dev,
+    })
+}
 
-    let corbeille = emplacement::pour(chemin, infos.st_dev, &ctx.personnelle)
-        .map_err(|e| Blocage::Corbeille(format!("{e:#}")))?;
-    if chemin.starts_with(&corbeille.dossier) || corbeille.dossier.starts_with(chemin) {
+/// L'élément ne doit ni contenir la corbeille ni être dedans.
+fn hors_de_la_corbeille(chemin: &Path, corbeille: &Path) -> Result<(), Blocage> {
+    if chemin.starts_with(corbeille) || corbeille.starts_with(chemin) {
         return Err(Blocage::DansLaCorbeille);
     }
-    deplacer(&fd_parent, nom, chemin, &corbeille)
+    Ok(())
 }
 
 /// Écrit le `.trashinfo` puis renomme l'élément dans `files/`, sous un nom

@@ -69,6 +69,42 @@ pub fn executer(elements: &[Element], ctx: &Contexte, journal: &Journal) -> Comp
     compte_rendu
 }
 
+/// Ce que donnerait l'exécution (E4-8) : pour chaque élément, la corbeille
+/// qui le recevrait, ou ce qui le laisserait en place.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Simulation {
+    pub issues: Vec<(Element, Result<super::emplacement::Prevue, Blocage>)>,
+}
+
+impl Simulation {
+    /// Les éléments qui partiraient.
+    pub fn partiraient(&self) -> impl Iterator<Item = &Element> {
+        self.issues
+            .iter()
+            .filter(|(_, r)| r.is_ok())
+            .map(|(e, _)| e)
+    }
+
+    pub fn taille(&self) -> u64 {
+        self.partiraient().map(|e| e.taille).sum()
+    }
+
+    pub fn nombre_bloques(&self) -> usize {
+        self.issues.iter().filter(|(_, r)| r.is_err()).count()
+    }
+}
+
+/// Simule [`executer`] : les mêmes vérifications, sans rien déplacer, sans
+/// rien créer ni noter au journal.
+pub fn simuler(elements: &[Element], ctx: &Contexte) -> Simulation {
+    Simulation {
+        issues: elements
+            .iter()
+            .map(|e| (e.clone(), super::simuler(e, ctx)))
+            .collect(),
+    }
+}
+
 /// Ce qu'a donné « Libérer l'espace maintenant ».
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Liberation {

@@ -56,6 +56,15 @@ pub fn dessiner_fenetre(frame: &mut Frame, ecran: Rect, app: &App, zones: &mut Z
                 dessiner_confirmation(frame, interieur, app, *confirmer_choisi, zones);
             }
         }
+        Some(Fenetre::Simulation(simulation)) => {
+            if let Some(interieur) = cadre(
+                frame,
+                centrer(ecran, 96, 80),
+                " Simulation · rien n'a été touché ",
+            ) {
+                dessiner_simulation(frame, interieur, app, simulation, zones);
+            }
+        }
         Some(Fenetre::CompteRendu(compte_rendu)) => {
             if let Some(interieur) = cadre(frame, centrer(ecran, 96, 80), " Compte rendu ") {
                 dessiner_compte_rendu(frame, interieur, app, compte_rendu, zones);
@@ -319,10 +328,94 @@ fn dessiner_panier(frame: &mut Frame, interieur: Rect, app: &App, zones: &mut Zo
             espace(),
             bouton("Vider le panier", Action::ViderPanier),
             espace(),
+            bouton("Simuler", Action::Simuler),
+            espace(),
             bouton("Exécuter…", Action::Executer),
             espace(),
             bouton("Fermer", Action::FermerPanier),
-            aide("   ↑↓ · Espace retirer · Échap fermer"),
+            aide("   ↑↓ · Espace retirer · s simuler · Échap fermer"),
+        ],
+        zones,
+    );
+}
+
+/// Ce que donnerait l'exécution (E4-8), élément par élément : la corbeille
+/// qui le recevrait, ou pourquoi il resterait en place.
+fn dessiner_simulation(
+    frame: &mut Frame,
+    interieur: Rect,
+    app: &App,
+    simulation: &crate::corbeille::execution::Simulation,
+    zones: &mut Zones,
+) {
+    let home = Environnement::actuel().map(|e| e.home);
+    let partiraient = simulation.partiraient().count();
+    let bloques = simulation.nombre_bloques();
+    let ok = Style::new().fg(app
+        .palette
+        .couleur_risque(crate::risque::Risque::Regenerable));
+    let refus = Style::new().fg(app.palette.couleur_risque(crate::risque::Risque::AVerifier));
+    let mut lignes = vec![
+        Line::from(Span::styled(
+            format!(
+                " {partiraient} partirai{} à la corbeille ({}) · {bloques} resterai{} en place",
+                if partiraient > 1 { "ent" } else { "t" },
+                format::taille(simulation.taille()),
+                if bloques > 1 { "ent" } else { "t" },
+            ),
+            Style::new().bold(),
+        )),
+        Line::from(Span::styled(
+            " Les vérifications de l'exécution, faites maintenant ; rien n'a été déplacé, créé \
+             ni noté au journal.",
+            Style::new().dim(),
+        )),
+        Line::default(),
+    ];
+    for (element, resultat) in &simulation.issues {
+        let chemin = format::nom_affichable(&abreger(&element.chemin, home.as_deref()));
+        match resultat {
+            Ok(prevue) => {
+                let corbeille = format::nom_affichable(&abreger(&prevue.dossier, home.as_deref()));
+                lignes.push(Line::from(vec![
+                    Span::styled(" ✓ ", ok),
+                    Span::raw(format!(
+                        "{chemin} ({}) → {corbeille}{}",
+                        format::taille(element.taille),
+                        if prevue.a_creer {
+                            " (serait créée)"
+                        } else {
+                            ""
+                        }
+                    )),
+                ]));
+                if let Some(commande) = &element.reinstaller {
+                    lignes.push(ligne_recette(commande));
+                }
+            }
+            Err(blocage) => lignes.push(Line::from(vec![
+                Span::styled(" ✗ ", refus),
+                Span::raw(format!("{chemin} : {}", blocage.explication())),
+            ])),
+        }
+    }
+    lignes.push(Line::default());
+    lignes.push(Line::from(Span::styled(
+        " L'espace ne serait rendu qu'une fois la corbeille vidée. La situation peut changer \
+         d'ici l'exécution : tout est revérifié à ce moment-là.",
+        Style::new().dim(),
+    )));
+    let [texte, boutons] =
+        Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(interieur);
+    super::defilement::texte(frame, texte, lignes, app.defilement_fenetre);
+    ligne_cliquable(
+        frame,
+        boutons,
+        vec![
+            (Span::raw(" "), None),
+            bouton(app, "Exécuter…", Action::Executer, false),
+            (Span::raw("  "), None),
+            bouton(app, "Retour au panier", Action::AnnulerConfirmation, true),
         ],
         zones,
     );

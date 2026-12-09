@@ -243,6 +243,10 @@ const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
             ),
             ("Échap", "fermer le panier"),
             (
+                "s",
+                "dans le panier : simuler (mêmes vérifications, rien n'est touché)",
+            ),
+            (
                 "Entrée",
                 "dans le panier : exécuter (confirmation, « Annuler » choisi)",
             ),
