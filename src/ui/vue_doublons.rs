@@ -41,6 +41,8 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
         dessiner_recherche(frame, interieur, app, zones);
     } else if app.doublons.recherche_images.is_some() {
         dessiner_recherche_images(frame, interieur, app, zones);
+    } else if app.doublons.recherche_petits.is_some() {
+        dessiner_recherche_petits(frame, interieur, app, zones);
     } else if !app.doublons.resultats() {
         dessiner_accueil(frame, interieur, app, zones);
     } else {
@@ -73,6 +75,12 @@ fn dessiner_accueil(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones)
         ),
         Line::from(Span::styled(
             "Plus longue la première fois (chaque image est décodée), puis rapide.",
+            discret,
+        )),
+        Line::default(),
+        Line::from("Petits fichiers en double (f) : de 16 Ko à 1 Mo, hors de l'index."),
+        Line::from(Span::styled(
+            "Relit le dossier personnel : plusieurs minutes parfois. Jamais automatique.",
             discret,
         )),
         Line::default(),
@@ -113,6 +121,127 @@ fn dessiner_accueil(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones)
         premiere.extend(images);
     }
     ligne_cliquable(frame, rect_bouton, premiere, zones);
+}
+
+/// La fenêtre qui prévient avant de relire le disque (AUDIT D-2) : pourquoi
+/// (l'index ne garde que 1 Mo et plus), combien de temps, ce qui n'est pas
+/// relu. [Lancer] [Annuler].
+pub fn dessiner_lancer_petits(
+    frame: &mut Frame,
+    interieur: Rect,
+    app: &App,
+    lancer_choisi: bool,
+    zones: &mut Zones,
+) {
+    let home = Environnement::actuel().map(|e| e.home);
+    let racine = app
+        .config
+        .as_ref()
+        .and_then(|c| c.racine_scan.clone())
+        .or_else(|| home.clone())
+        .map(|r| format::nom_affichable(&abreger(&r, home.as_deref())))
+        .unwrap_or_else(|| "~".into());
+    let discret = Style::new().dim();
+    let lignes = vec![
+        Line::from(Span::styled(
+            " Chercher aussi les petits fichiers en double ?",
+            Style::new().bold(),
+        )),
+        Line::default(),
+        Line::from(format!(
+            " L'index ne garde que les fichiers de 1 Mo et plus. Pour comparer ceux de \
+             16 Ko à 1 Mo, il faut relire tout le dossier {racine} : cela peut prendre \
+             plusieurs minutes. Échap arrête la recherche."
+        )),
+        Line::default(),
+        Line::from(Span::styled(
+            " Fichiers seulement lus, rien n'est modifié. Pas relus : dossiers cachés, \
+             projets et dépôts git, outils (node_modules…), caches, vos exclusions, \
+             autres disques. Résultats pour cette session seulement.",
+            discret,
+        )),
+    ];
+    let [texte, boutons] =
+        Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(interieur);
+    super::defilement::texte(frame, texte, lignes, app.defilement_fenetre);
+    ligne_cliquable(
+        frame,
+        boutons,
+        vec![
+            (Span::raw(" "), None),
+            bouton(app, "Lancer", Action::LancerPetits, lancer_choisi),
+            (Span::raw("  "), None),
+            bouton(app, "Annuler", Action::AnnulerPetits, !lancer_choisi),
+        ],
+        zones,
+    );
+}
+
+/// Pendant la relecture des petits fichiers : où elle en est.
+fn dessiner_recherche_petits(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
+    let Some(recherche) = &app.doublons.recherche_petits else {
+        return;
+    };
+    let a = &recherche.avancement;
+    let dossiers = a.dossiers_parcourus.load(Ordering::Relaxed);
+    let trouves = a.petits_trouves.load(Ordering::Relaxed);
+    let total = a.fichiers_total.load(Ordering::Relaxed);
+    let faits = a.fichiers_faits.load(Ordering::Relaxed);
+    // Deux étapes : la relecture (le total à comparer n'est pas encore
+    // connu), puis la comparaison des contenus.
+    let etape = if total == 0 {
+        format!(
+            " Relecture : {} dossier{} · {} fichier{} de 16 Ko à 1 Mo · {}",
+            format::nombre(dossiers),
+            format::pluriel(dossiers as usize),
+            format::nombre(trouves),
+            format::pluriel(trouves as usize),
+            format::duree(recherche.debut.elapsed())
+        )
+    } else {
+        format!(
+            " Comparaison : {} fichier{} sur {} · {} lus · {}",
+            format::nombre(faits),
+            format::pluriel(faits as usize),
+            format::nombre(total),
+            format::taille(a.octets_lus.load(Ordering::Relaxed)),
+            format::duree(recherche.debut.elapsed())
+        )
+    };
+    let lignes = vec![
+        Line::default(),
+        Line::from(Span::styled(
+            " Recherche des petits fichiers en double…",
+            Style::new().bold(),
+        )),
+        Line::default(),
+        Line::from(etape),
+        Line::from(Span::styled(
+            " Fichiers seulement lus. Échap arrête : les groupes déjà trouvés restent.",
+            Style::new().dim(),
+        )),
+        Line::default(),
+    ];
+    let marge = Rect {
+        x: zone.x,
+        width: zone.width,
+        ..zone
+    };
+    let paragraphe = Paragraph::new(lignes).wrap(Wrap { trim: false });
+    let hauteur = u16::try_from(paragraphe.line_count(marge.width)).unwrap_or(u16::MAX);
+    let [texte, rect_bouton] =
+        Layout::vertical([Constraint::Length(hauteur), Constraint::Length(1)]).areas(marge);
+    frame.render_widget(paragraphe, texte);
+    ligne_cliquable(
+        frame,
+        rect_bouton,
+        vec![
+            (Span::raw(" "), None),
+            bouton(app, "Annuler", Action::AnnulerDoublons, false),
+            (Span::styled("  (Échap)", Style::new().dim()), None),
+        ],
+        zones,
+    );
 }
 
 /// Pendant la recherche d'images similaires : où elle en est.
@@ -296,9 +425,33 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
     let (titre_long, titre_moyen, titre_court) = if onglet.faite {
         (titre_long, titre_moyen, titre_court)
     } else {
-        let n = onglet.images.len();
-        let images = format!(" {n} groupe{} d'images similaires", format::pluriel(n));
-        (images.clone(), images.clone(), images)
+        // Seulement les recherches à la demande : ce qu'elles ont trouvé.
+        let mut trouve = Vec::new();
+        if onglet.bilan_petits.is_some() {
+            let n = onglet.groupes.iter().filter(|g| g.petit).count();
+            trouve.push(format!(
+                "{n} groupe{} de petits fichiers · {}",
+                format::pluriel(n),
+                format::taille(onglet.total())
+            ));
+        }
+        if onglet.bilan_images.is_some() {
+            let n = onglet.images.len();
+            trouve.push(format!(
+                "{n} groupe{} d'images similaires",
+                format::pluriel(n)
+            ));
+        }
+        let titre = format!(" {}{partiel}", trouve.join(" · "));
+        // Court : le nombre de groupes et ce qu'ils libèrent, pour laisser
+        // la place aux boutons à 80 colonnes.
+        let n = onglet.groupes.len() + onglet.images.len();
+        let court = format!(
+            " {n} groupe{} · {}{partiel}",
+            format::pluriel(n),
+            format::taille(onglet.total())
+        );
+        (titre.clone(), titre, court)
     };
     // Libellé selon l'état : tout est-il déjà au panier ?
     let tout_au_panier = (!onglet.groupes.is_empty()).then(|| {
@@ -374,7 +527,11 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
     );
     ligne_cliquable(frame, rect_bouton, morceaux, zones);
 
-    if onglet.groupes.is_empty() && onglet.presque.is_empty() && onglet.bilan_images.is_none() {
+    if onglet.groupes.is_empty()
+        && onglet.presque.is_empty()
+        && onglet.bilan_images.is_none()
+        && onglet.bilan_petits.is_none()
+    {
         frame.render_widget(
             Paragraph::new(" Aucun doublon trouvé dans vos fichiers.").style(Style::new().dim()),
             corps,
@@ -470,6 +627,19 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
                     " ── Dossiers presque identiques ({}) · 10 Mo et plus ",
                     onglet.presque.len()
                 );
+                let reste = largeur.saturating_sub(titre.chars().count());
+                (
+                    vec![Span::styled(
+                        format!("{titre}{}", "─".repeat(reste)),
+                        Style::new().dim(),
+                    )],
+                    Case::Aucune,
+                    0,
+                )
+            }
+            LigneDoublons::SectionPetits => {
+                let n = onglet.groupes.iter().filter(|g| g.petit).count();
+                let titre = format!(" ── Petits fichiers en double ({n}) · 16 Ko à 1 Mo ");
                 let reste = largeur.saturating_sub(titre.chars().count());
                 (
                     vec![Span::styled(
@@ -668,6 +838,8 @@ fn dessiner_fiche(frame: &mut Frame, zone: Rect, app: &App) {
         lignes_fiche_images(app, &app.doublons.images[g], largeur)
     } else if app.doublons.selection() == Some(LigneDoublons::SectionImages) {
         lignes_bilan_images(app)
+    } else if app.doublons.selection() == Some(LigneDoublons::SectionPetits) {
+        lignes_bilan_petits(app)
     } else if let Some(p) = app.doublons.paire_choisie() {
         let version = match app.doublons.selection() {
             Some(LigneDoublons::Version(_, part_a)) => Some(part_a),
@@ -978,6 +1150,52 @@ fn lignes_bilan_images(app: &App) -> Vec<Line<'static>> {
     lignes.push(Line::default());
     lignes.push(Line::from(Span::styled(
         "Seulement la même photo redimensionnée, recompressée, convertie ou pivotée (seuil strict) ; ni recadrage, ni photos d'une même rafale. Images de 1 Mo et plus, hors applications et projets. Rien n'est coché d'office.",
+        Style::new().dim(),
+    )));
+    lignes
+}
+
+/// La fiche de la section des petits fichiers : ce qui a été relu, et ce qui
+/// ne l'a pas été.
+fn lignes_bilan_petits(app: &App) -> Vec<Line<'static>> {
+    let Some(bilan) = &app.doublons.bilan_petits else {
+        return Vec::new();
+    };
+    let home = Environnement::actuel().map(|e| e.home);
+    let groupes = app.doublons.groupes.iter().filter(|g| g.petit).count();
+    let mut lignes = vec![
+        Line::from(Span::styled(
+            "Petits fichiers en double",
+            Style::new().bold(),
+        )),
+        Line::from(format!(
+            "{} relu : {} dossier{}, {} fichier{} de 16 Ko à 1 Mo · {} groupe{}",
+            format::nom_affichable(&abreger(&bilan.racine, home.as_deref())),
+            format::nombre(bilan.dossiers),
+            format::pluriel(bilan.dossiers as usize),
+            format::nombre(bilan.fichiers),
+            format::pluriel(bilan.fichiers as usize),
+            format::nombre(groupes as u64),
+            format::pluriel(groupes)
+        )),
+    ];
+    if bilan.interrompue {
+        lignes.push(Line::from("Recherche annulée : résultats partiels."));
+    }
+    if !bilan.sautes.is_empty() {
+        lignes.push(Line::default());
+        lignes.push(Line::from(Span::styled(
+            "Dossiers non relus :",
+            Style::new().bold(),
+        )));
+        for (raison, n) in &bilan.sautes {
+            lignes.push(Line::from(format!("  {} : {raison}", format::nombre(*n))));
+        }
+    }
+    lignes.push(Line::default());
+    lignes.push(Line::from(Span::styled(
+        "Résultats pour cette session seulement : ils ne sont pas gardés dans l'index. \
+         Avant la corbeille, chaque copie est recomparée octet par octet à l'exemplaire ★.",
         Style::new().dim(),
     )));
     lignes

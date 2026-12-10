@@ -10,10 +10,12 @@ use std::time::Instant;
 use super::curseur::Curseur;
 use crate::doublons::empreintes::Empreintes;
 use crate::doublons::images::{self, AvancementImages, GroupeImages, ResultatsImages};
+use crate::doublons::petits::{self, BilanPetits, ResultatsPetits};
 use crate::doublons::presque::Rapprochement;
 use crate::doublons::{self, Avancement, Groupe, Preferences, Resultats};
 use crate::index::Index;
 use crate::regles::Regles;
+use crate::scan::exclusions::Exclusions;
 
 /// Une recherche qui tourne dans un autre fil.
 #[derive(Debug)]
@@ -106,6 +108,46 @@ impl RechercheImages {
     }
 }
 
+/// Une recherche de petits fichiers en double (AUDIT D-2) qui relit le
+/// disque dans un autre fil.
+#[derive(Debug)]
+pub struct RecherchePetits {
+    pub avancement: Arc<Avancement>,
+    pub debut: Instant,
+    fil: JoinHandle<ResultatsPetits>,
+}
+
+impl RecherchePetits {
+    /// Relit `racine` (le dossier personnel en temps normal), sans index.
+    pub fn demarrer(
+        racine: PathBuf,
+        regles: Regles,
+        exclusions: Exclusions,
+        preferences: Preferences,
+    ) -> Self {
+        let avancement = Arc::new(Avancement::default());
+        let pour_le_fil = Arc::clone(&avancement);
+        let fil = std::thread::spawn(move || {
+            petits::rechercher(&racine, &regles, &exclusions, &preferences, &pour_le_fil)
+        });
+        Self {
+            avancement,
+            debut: Instant::now(),
+            fil,
+        }
+    }
+
+    pub fn est_finie(&self) -> bool {
+        self.fil.is_finished()
+    }
+
+    pub fn terminer(self) -> anyhow::Result<ResultatsPetits> {
+        self.fil
+            .join()
+            .map_err(|_| anyhow::anyhow!("la recherche s'est arrêtée brutalement"))
+    }
+}
+
 /// Ce que la recherche d'images a examiné, pour la fiche de la section.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BilanImages {
@@ -129,6 +171,9 @@ pub enum LigneDoublons {
     Version(usize, bool),
     /// Le titre de la section des images similaires (E7-5).
     SectionImages,
+    /// Le titre de la section des petits fichiers en double (AUDIT D-2) ;
+    /// ses groupes suivent, comme des `Groupe` ordinaires.
+    SectionPetits,
     /// Un groupe d'images similaires.
     GroupeImages(usize),
     /// Groupe, rang de l'image dans le groupe.
@@ -157,6 +202,11 @@ pub struct OngletDoublons {
     pub recherche_images: Option<RechercheImages>,
     /// La recherche d'images a été faite : `Some`, avec ce qu'elle a examiné.
     pub bilan_images: Option<BilanImages>,
+    /// Petits fichiers (AUDIT D-2) : leurs groupes sont dans `groupes`,
+    /// marqués `petit`, affichés sous leur propre titre.
+    pub recherche_petits: Option<RecherchePetits>,
+    /// La recherche de petits fichiers a été faite : ce qu'elle a parcouru.
+    pub bilan_petits: Option<BilanPetits>,
 }
 
 impl OngletDoublons {
@@ -166,17 +216,7 @@ impl OngletDoublons {
     /// si elle est dépliée.
     pub fn lignes(&self) -> Vec<LigneDoublons> {
         let mut lignes = Vec::new();
-        for (g, groupe) in self.groupes.iter().enumerate() {
-            lignes.push(LigneDoublons::Groupe(g));
-            if self.deplies.contains(&g) {
-                lignes.push(LigneDoublons::Copie(g, groupe.garde));
-                lignes.extend(
-                    (0..groupe.copies.len())
-                        .filter(|&c| c != groupe.garde)
-                        .map(|c| LigneDoublons::Copie(g, c)),
-                );
-            }
-        }
+        self.lignes_groupes(&mut lignes, false);
         if !self.presque.is_empty() {
             lignes.push(LigneDoublons::Section);
             for p in 0..self.presque.len() {
@@ -203,7 +243,32 @@ impl OngletDoublons {
                 }
             }
         }
+        // Les petits fichiers, même sans groupe : la fiche dit ce qui a été
+        // relu, et ce qui ne l'a pas été.
+        if self.bilan_petits.is_some() {
+            lignes.push(LigneDoublons::SectionPetits);
+            self.lignes_groupes(&mut lignes, true);
+        }
         lignes
+    }
+
+    /// Les groupes ordinaires (`petits` faux) ou de petits fichiers, chacun
+    /// suivi de ses copies s'il est déplié (l'exemplaire gardé en premier).
+    fn lignes_groupes(&self, lignes: &mut Vec<LigneDoublons>, petits: bool) {
+        for (g, groupe) in self.groupes.iter().enumerate() {
+            if groupe.petit != petits {
+                continue;
+            }
+            lignes.push(LigneDoublons::Groupe(g));
+            if self.deplies.contains(&g) {
+                lignes.push(LigneDoublons::Copie(g, groupe.garde));
+                lignes.extend(
+                    (0..groupe.copies.len())
+                        .filter(|&c| c != groupe.garde)
+                        .map(|c| LigneDoublons::Copie(g, c)),
+                );
+            }
+        }
     }
 
     /// Le groupe d'images de la ligne choisie.
@@ -214,14 +279,16 @@ impl OngletDoublons {
         }
     }
 
-    /// Une recherche (doublons ou images) tourne-t-elle ?
+    /// Une recherche (doublons, images ou petits fichiers) tourne-t-elle ?
     pub fn cherche(&self) -> bool {
-        self.recherche.is_some() || self.recherche_images.is_some()
+        self.recherche.is_some()
+            || self.recherche_images.is_some()
+            || self.recherche_petits.is_some()
     }
 
-    /// Une recherche (doublons ou images) a-t-elle déjà donné des résultats ?
+    /// Une recherche a-t-elle déjà donné des résultats ?
     pub fn resultats(&self) -> bool {
-        self.faite || self.bilan_images.is_some()
+        self.faite || self.bilan_images.is_some() || self.bilan_petits.is_some()
     }
 
     pub fn selection(&self) -> Option<LigneDoublons> {
@@ -287,7 +354,11 @@ impl OngletDoublons {
 
     /// Prend les résultats d'une recherche terminée.
     pub fn recevoir(&mut self, resultats: Resultats, interrompue: bool) {
+        // Les petits fichiers déjà trouvés restent (une autre recherche).
+        let petits: Vec<Groupe> = self.groupes.drain(..).filter(|g| g.petit).collect();
         self.groupes = resultats.groupes;
+        self.groupes.extend(petits);
+        self.retirer_petits_des_dossiers_proposes();
         self.presque = resultats.presque;
         self.deplies.clear();
         self.paires_depliees.clear();
@@ -318,6 +389,52 @@ impl OngletDoublons {
         {
             self.aller(i);
         }
+    }
+
+    /// Prend les résultats d'une recherche de petits fichiers terminée : ils
+    /// remplacent ceux de la précédente.
+    pub fn recevoir_petits(&mut self, resultats: ResultatsPetits) {
+        self.groupes.retain(|g| !g.petit);
+        self.groupes.extend(resultats.groupes);
+        self.bilan_petits = Some(resultats.bilan);
+        self.deplies.clear();
+        self.erreur = None;
+        self.retirer_petits_des_dossiers_proposes();
+        // La sélection va sur la section, qu'on vient de demander.
+        if let Some(i) = self
+            .lignes()
+            .iter()
+            .position(|l| *l == LigneDoublons::SectionPetits)
+        {
+            self.aller(i);
+        }
+    }
+
+    /// Un petit fichier situé dans une copie de dossier proposée n'est pas
+    /// proposé à part : il part avec son dossier (comme les gros fichiers).
+    fn retirer_petits_des_dossiers_proposes(&mut self) {
+        let dossiers: Vec<PathBuf> = self
+            .groupes
+            .iter()
+            .filter(|g| g.est_dossier())
+            .flat_map(|g| g.copies_supprimables().map(|c| c.chemin.clone()))
+            .collect();
+        if dossiers.is_empty() {
+            return;
+        }
+        for groupe in self.groupes.iter_mut().filter(|g| g.petit) {
+            let garde = groupe.exemplaire_garde().chemin.clone();
+            groupe
+                .copies
+                .retain(|c| !dossiers.iter().any(|d| c.chemin.starts_with(d)));
+            match groupe.copies.iter().position(|c| c.chemin == garde) {
+                Some(rang) => groupe.garde = rang,
+                // L'exemplaire gardé part avec son dossier : le groupe n'a
+                // plus de référence sûre, il est retiré.
+                None => groupe.copies.clear(),
+            }
+        }
+        self.groupes.retain(|g| g.copies.len() >= 2 && g.gain() > 0);
     }
 
     /// Une image déjà proposée comme copie exacte (doublon) ne l'est pas
@@ -361,6 +478,9 @@ impl OngletDoublons {
         if let Some(recherche) = self.recherche_images.take() {
             recherche.avancement.annuler();
         }
+        if let Some(recherche) = self.recherche_petits.take() {
+            recherche.avancement.annuler();
+        }
         *self = Self::default();
     }
 
@@ -370,6 +490,9 @@ impl OngletDoublons {
             recherche.avancement.annuler();
         }
         if let Some(recherche) = &self.recherche_images {
+            recherche.avancement.annuler();
+        }
+        if let Some(recherche) = &self.recherche_petits {
             recherche.avancement.annuler();
         }
     }
@@ -440,11 +563,13 @@ mod tests {
                         copies: vec![copie("/a/1"), copie("/b/1"), copie("/c/1")],
                         garde: 1,
                         raison: Raison::Premier,
+                        petit: false,
                     },
                     Groupe {
                         copies: vec![copie("/a/2"), copie("/b/2")],
                         garde: 0,
                         raison: Raison::Premier,
+                        petit: false,
                     },
                 ],
                 presque: vec![paire("/h/site_old", "/h/site")],

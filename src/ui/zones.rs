@@ -97,6 +97,11 @@ pub enum Action {
     AnnulerDoublons,
     /// Chercher les images similaires (E7-5).
     ChercherImages,
+    /// Petits fichiers en double (AUDIT D-2) : ouvrir la fenêtre qui
+    /// prévient de la durée, puis lancer ou renoncer.
+    DemanderPetits,
+    LancerPetits,
+    AnnulerPetits,
     /// Garder la copie choisie à la place de l'exemplaire actuel.
     GarderCopie,
     /// Toutes les copies supprimables de tous les groupes au panier.

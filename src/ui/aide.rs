@@ -124,6 +124,10 @@ const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
                 "d",
                 "sur une paire : la liste complète de ce que perdrait le dossier",
             ),
+            (
+                "f",
+                "petits fichiers en double (16 Ko à 1 Mo) : relit le dossier personnel, plusieurs minutes parfois ; pour la session seulement",
+            ),
         ],
     ),
     (

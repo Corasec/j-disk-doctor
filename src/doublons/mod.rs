@@ -30,6 +30,7 @@ use xxhash_rust::xxh3::{Xxh3, xxh3_128};
 pub mod dossiers;
 pub mod empreintes;
 pub mod images;
+pub mod petits;
 pub mod presque;
 
 use crate::index::Index;
@@ -128,6 +129,9 @@ pub struct Groupe {
     /// L'exemplaire gardé (★), rang dans `copies`.
     pub garde: usize,
     pub raison: Raison,
+    /// Petits fichiers (moins de 1 Mo, AUDIT D-2) : trouvés par une relecture
+    /// du disque, pour la session seulement.
+    pub petit: bool,
 }
 
 impl Groupe {
@@ -281,6 +285,25 @@ fn exclu(chemin: &Path, regles: &Regles, home: Option<&Path>) -> bool {
             .is_some_and(|c| c.regle.risque != Risque::Protege)
 }
 
+/// Dossiers d'outils au nom visible, jamais examinés, n'importe où dans le
+/// chemin.
+const DOSSIERS_OUTILS: [&str; 14] = [
+    "node_modules",
+    "bower_components",
+    "site-packages",
+    "dist-packages",
+    "__pycache__",
+    "venv",
+    "anaconda3",
+    "miniconda3",
+    "miniforge3",
+    "mambaforge",
+    "steamapps",
+    "drive_c",
+    "lost+found",
+    "timeshift-btrfs",
+];
+
 /// Le dossier est-il (ou est-il dans) une zone jamais examinée : système,
 /// dossier caché, dossier d'outil, données snap ? Sert aux fichiers (leur
 /// dossier) et aux dossiers identiques (le dossier lui-même).
@@ -315,23 +338,6 @@ pub(crate) fn zone_exclue(dossier: &Path, home: Option<&Path>) -> bool {
         "/sys",
         "/run",
         "/dev",
-    ];
-    // Dossiers d'outils au nom visible, n'importe où dans le chemin.
-    const DOSSIERS_OUTILS: [&str; 14] = [
-        "node_modules",
-        "bower_components",
-        "site-packages",
-        "dist-packages",
-        "__pycache__",
-        "venv",
-        "anaconda3",
-        "miniconda3",
-        "miniforge3",
-        "mambaforge",
-        "steamapps",
-        "drive_c",
-        "lost+found",
-        "timeshift-btrfs",
     ];
     if DOSSIERS_SYSTEME.iter().any(|d| dossier.starts_with(d)) {
         return true;
@@ -550,6 +556,10 @@ pub struct Avancement {
     /// Paires de dossiers presque identiques mesurées et retenues (E7-9).
     pub paires_mesurees: AtomicU64,
     pub paires_trouvees: AtomicU64,
+    /// Petits fichiers (AUDIT D-2) : dossiers relus sur le disque, et
+    /// fichiers de 16 Ko à 1 Mo trouvés.
+    pub dossiers_parcourus: AtomicU64,
+    pub petits_trouves: AtomicU64,
     annule: AtomicBool,
 }
 
@@ -596,6 +606,7 @@ pub fn rechercher(
                         copies,
                         garde,
                         raison,
+                        petit: false,
                     };
                     if groupe.gain() > 0 {
                         groupes.push(groupe);
@@ -1061,6 +1072,7 @@ mod tests {
             ],
             garde: 0,
             raison: Raison::Premier,
+            petit: false,
         };
         assert_eq!(groupe.gain(), 10);
 

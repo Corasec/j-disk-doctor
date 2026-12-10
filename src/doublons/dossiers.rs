@@ -314,6 +314,7 @@ fn former_groupe(
         copies,
         garde,
         raison,
+        petit: false,
     };
     (groupe.gain() > 0).then_some(groupe)
 }

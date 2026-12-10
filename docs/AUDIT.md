@@ -77,7 +77,7 @@ une branche chacune :
    dossiers ignorés. Limite connue : un dossier personnel qui est lui-même un
    dépôt (dotfiles) bloque tout ce qui n'est pas ignoré tant qu'il n'est pas
    propre.
-3. **D-2** : touche `f` de l'onglet Doublons ; une fenêtre explique d'abord
+3. ✅ **D-2** (`feat/petits-doublons`, D-65) : touche `f` de l'onglet Doublons ; une fenêtre explique d'abord
    que l'index ne garde que les fichiers de 1 Mo et plus (D-21), donc qu'il
    faut relire le dossier personnel, ce qui peut prendre plusieurs minutes
    ([Lancer] [Annuler]) ; jamais automatique, progression affichée, Échap
@@ -90,7 +90,7 @@ une branche chacune :
 | N° | Où | Constat | Question |
 |---|---|---|---|
 | D-1 ✅ | Onglet Dev | Un projet git jamais poussé (projet purement local, sans remote, cas courant) ne peut jamais aller au panier, même pour `target/` ou `node_modules/` ignorés par git, qui ne contiennent aucun travail | Le principe 5 de `docs/SCOPE.md` protège le travail git ; faut-il l'appliquer aux dossiers régénérables ignorés par git ? (les autoriser avec un avertissement ?) |
-| D-2 | Doublons | Seuls les fichiers de 1 Mo et plus sont comparés : trois copies d'une facture PDF de 300 Ko ne sont pas trouvées | Un mode « petits fichiers aussi » (relecture du disque, plus lent) ? |
+| D-2 ✅ | Doublons | Seuls les fichiers de 1 Mo et plus sont comparés : trois copies d'une facture PDF de 300 Ko ne sont pas trouvées | Un mode « petits fichiers aussi » (relecture du disque, plus lent) ? |
 | D-3 | Doublons, dossiers presque identiques | `projet-a` et sa copie avec un fichier en plus ressortent seulement comme un fichier `.odp` en double, pas comme dossiers presque identiques | Seuil voulu (dossier trop petit) ou manque ? |
 | D-4 ✅ | Corbeille | Accessible seulement par Journal puis `c` ; rien dans la barre du bas des autres onglets ni dans le titre | Un accès plus visible (titre, compte rendu) ? |
 

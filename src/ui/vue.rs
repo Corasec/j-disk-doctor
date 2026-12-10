@@ -516,6 +516,11 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
                 ("Entrée", "valider"),
                 ("Échap", "revenir à la corbeille"),
             ],
+            Fenetre::LancerPetits { .. } => &[
+                ("Tab", "changer de bouton"),
+                ("Entrée", "valider"),
+                ("Échap", "annuler"),
+            ],
             Fenetre::ConfirmerCommande { .. } => &[
                 ("Tab", "changer de bouton"),
                 ("Entrée", "valider"),
@@ -623,6 +628,7 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
             ("O", "dossier".to_string(), Action::OuvrirDossier),
             ("d", mode.to_string(), Action::Details),
             ("i", "images similaires".to_string(), Action::ChercherImages),
+            ("f", "petits fichiers".to_string(), Action::DemanderPetits),
         ]);
     }
     if app.gros_actif() {
