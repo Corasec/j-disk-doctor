@@ -780,4 +780,38 @@ for taille in "80 24" "120 32" "200 50"; do
   echo "----- grands écrans ${taille/ /×} : OK"
 done
 
+# --- Scénario : la corbeille depuis tous les onglets (AUDIT D-4) ---------------------
+# c ouvre la corbeille dans chaque onglet ; dans la Treemap, m change la
+# couleur ; « c corbeille » est dans la barre du bas quand il y a la place.
+for taille in "80 24" "120 32" "200 50"; do
+  preparer
+  mkdir -p "$T/donnees/Trash/files" "$T/donnees/Trash/info"
+  echo "vieux" > "$T/donnees/Trash/files/vieille-note.txt"
+  printf '[Trash Info]\nPath=%s\nDeletionDate=2026-11-02T10:15:00\n' "$H/vieille-note.txt" \
+    > "$T/donnees/Trash/info/vieille-note.txt.trashinfo"
+  # shellcheck disable=SC2086
+  lancer_jdd $taille
+  touches r;  attendre "Scan terminé"
+  for onglet in 1 2 3 4 5 6 7 8 9; do
+    touches "$onglet"; touches c; attendre "~/vieille-note.txt"
+    touches Escape
+  done
+  ecran "corbeille 1. ouverte depuis l'onglet 9 puis fermée ${taille/ /×}"
+  touches 3; touches c; attendre "~/vieille-note.txt"
+  ecran "corbeille 2. depuis Gros fichiers ${taille/ /×}"
+  touches Escape
+  touches 2; touches m; attendre "par ancienneté"
+  ecran "corbeille 3. m dans la Treemap ${taille/ /×}"
+  # Peu de touches dans Caches : la corbeille y tient dès 120 colonnes
+  # (dans la Treemap, elle s'efface la première pour laisser la place).
+  touches 4; attendre "r scan"
+  if [ "$taille" != "80 24" ]; then
+    tmux capture-pane -p -t "$SESSION" | tail -1 | grep -qF "c corbeille" \
+      || { echo "!!! ÉCHEC : « c corbeille » absent de la barre du bas"; ecran "état"; exit 1; }
+  fi
+  ecran "corbeille 4. barre du bas de Caches ${taille/ /×}"
+  arreter_jdd
+  echo "----- corbeille partout ${taille/ /×} : OK"
+done
+
 echo "----- tous les scénarios sont passés"

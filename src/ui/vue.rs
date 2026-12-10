@@ -586,7 +586,7 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
             ("Entrée", "ouvrir".to_string(), Action::Ouvrir),
             ("Retour", "remonter".to_string(), Action::Remonter),
             ("Espace", "panier".to_string(), Action::BasculerPanier),
-            ("c", "couleur".to_string(), Action::CouleurTreemap),
+            ("m", "couleur".to_string(), Action::CouleurTreemap),
             ("d", mode.to_string(), Action::Details),
             ("R", "rescanner".to_string(), Action::Rescanner),
             ("g", "répartition".to_string(), Action::Repartition),
@@ -784,6 +784,7 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
     if !app.panier.is_empty() {
         actions.push(("p", "voir le panier".to_string(), Action::OuvrirPanier));
     }
+    actions.push(("c", "corbeille".to_string(), Action::OuvrirCorbeille));
     actions.push((",", "réglages".to_string(), Action::OuvrirReglages));
     actions.push(("?", "aide".to_string(), Action::Aide));
     actions.push(("q", "quitter".to_string(), Action::Quitter));
@@ -844,7 +845,7 @@ fn largeur_actions(a: &[(&str, String, Action)]) -> usize {
 }
 
 /// Les actions de la barre du bas qui tiennent dans `place` colonnes. Les
-/// moins utiles s'effacent d'abord : `,` réglages, `r`, puis les touches
+/// moins utiles s'effacent d'abord : `c` corbeille, `,` réglages, `r`, puis les touches
 /// propres à l'onglet, en partant de la fin ; le défilement (en tête), `?`
 /// (l'aide dit tout le reste) et `q` restent.
 fn actions_qui_tiennent(
@@ -858,7 +859,11 @@ fn actions_qui_tiennent(
             Action::Aide | Action::Quitter | Action::DefilerGauche | Action::DefilerDroite
         )
     };
-    let ordre = [Action::OuvrirReglages, Action::LancerScan];
+    let ordre = [
+        Action::OuvrirCorbeille,
+        Action::OuvrirReglages,
+        Action::LancerScan,
+    ];
     for cible in ordre {
         if largeur(&actions) <= place {
             return actions;

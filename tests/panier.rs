@@ -786,6 +786,53 @@ fn a_80_colonnes_le_journal_montre_la_date_courte_et_l_element_entier() {
     assert!(ligne.contains("fait"), "{ligne}");
 }
 
+#[test]
+fn c_ouvre_la_corbeille_depuis_tous_les_onglets() {
+    // AUDIT D-4 : plus besoin de passer par le Journal.
+    let mut banc = banc_apres_execution();
+    touche(&mut banc.app, KeyCode::Esc);
+    for onglet in Onglet::TOUS {
+        // Posé directement : ouvrir Docker ou Applis interrogerait le système.
+        banc.app.onglet_actif = onglet;
+
+        touche(&mut banc.app, KeyCode::Char('c'));
+
+        assert!(
+            matches!(banc.app.fenetre, Some(Fenetre::Corbeille(_))),
+            "{onglet:?} : {:?}",
+            banc.app.fenetre
+        );
+        touche(&mut banc.app, KeyCode::Esc);
+        assert!(banc.app.fenetre.is_none(), "{onglet:?}");
+    }
+}
+
+#[test]
+fn la_barre_du_bas_propose_la_corbeille_et_la_lache_en_premier() {
+    let mut banc = banc();
+
+    let large = lignes_de(&ecran(&mut banc.app, 200, 24));
+    let etroit = lignes_de(&ecran(&mut banc.app, 80, 24));
+
+    let bas = |lignes: &[String]| lignes.last().cloned().unwrap_or_default();
+    assert!(bas(&large).contains("c corbeille"), "{}", bas(&large));
+    // À 80 colonnes, l'Explorateur a trop de touches : la corbeille part la
+    // première, l'aide et quitter restent.
+    assert!(!bas(&etroit).contains("c corbeille"), "{}", bas(&etroit));
+    assert!(bas(&etroit).contains("? aide"), "{}", bas(&etroit));
+}
+
+#[test]
+fn un_clic_sur_corbeille_dans_la_barre_du_bas_l_ouvre() {
+    let mut banc = banc_apres_execution();
+    touche(&mut banc.app, KeyCode::Esc);
+    ecran(&mut banc.app, 200, 24);
+
+    clic(&mut banc.app, Cible::Action(Action::OuvrirCorbeille));
+
+    assert!(matches!(banc.app.fenetre, Some(Fenetre::Corbeille(_))));
+}
+
 /// Exécution faite, compte rendu fermé, onglet Journal, vue corbeille ouverte.
 fn banc_en_corbeille() -> Banc {
     let mut banc = banc_apres_execution();

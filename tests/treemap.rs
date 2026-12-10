@@ -234,11 +234,11 @@ fn la_ligne_du_bas_decrit_l_element_choisi_avec_son_risque() {
 }
 
 #[test]
-fn c_et_le_bouton_changent_la_couleur() {
+fn m_et_le_bouton_changent_la_couleur() {
     let mut banc = banc();
     rendu(&mut banc.app);
 
-    touche(&mut banc.app, KeyCode::Char('c'));
+    touche(&mut banc.app, KeyCode::Char('m'));
     let texte = rendu(&mut banc.app);
     assert_eq!(banc.app.couleur_treemap, Coloration::Age);
     assert!(texte.contains("Couleur : [par ancienneté]"), "{texte}");
