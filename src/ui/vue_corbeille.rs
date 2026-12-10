@@ -27,13 +27,32 @@ pub fn dessiner(
     vue: &VueCorbeille,
     zones: &mut Zones,
 ) {
-    let [resume, entete, liste, boutons] = Layout::vertical([
+    // Le résultat de la dernière action, replié sur deux lignes au plus.
+    let hauteur_message = vue.message.as_ref().map_or(0, |m| {
+        let largeur = usize::from(interieur.width.saturating_sub(2)).max(1);
+        if m.chars().count() > largeur { 2 } else { 1 }
+    });
+    let [resume, entete, liste, message, boutons] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Length(1),
         Constraint::Min(1),
+        Constraint::Length(hauteur_message),
         Constraint::Length(1),
     ])
     .areas(interieur);
+    if let Some(texte) = &vue.message {
+        let marge = Rect {
+            x: message.x + 1,
+            width: message.width.saturating_sub(2),
+            ..message
+        };
+        frame.render_widget(
+            Paragraph::new(texte.as_str())
+                .style(Style::new().fg(app.palette.accent()))
+                .wrap(ratatui::widgets::Wrap { trim: true }),
+            marge,
+        );
+    }
 
     frame.render_widget(
         Line::from(Span::styled(

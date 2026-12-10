@@ -33,7 +33,9 @@ use crate::regles::{Environnement, Regles};
 use crate::risque::Risque;
 
 /// Taille minimale d'un dossier examiné.
-pub const SEUIL: u64 = 10 * 1000 * 1000;
+/// 10 Mo, comme jdd les affiche partout (1 Mo = 1 024 Ko) : le seuil
+/// annoncé dans l'onglet Doublons (AUDIT D-3).
+pub const SEUIL: u64 = 10 * 1024 * 1024;
 
 /// Un élément de l'arborescence d'un dossier.
 #[derive(Debug, Clone, PartialEq, Eq)]

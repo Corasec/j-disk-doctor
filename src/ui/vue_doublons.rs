@@ -53,52 +53,66 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
 
 /// Avant toute recherche : ce qu'elle fait, et le bouton pour la lancer.
 fn dessiner_accueil(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
+    // Des paragraphes repliés à la largeur, avec une marge d'une colonne :
+    // rien n'est coupé sur un petit écran.
+    let discret = Style::new().dim();
     let mut lignes = vec![
         Line::default(),
         Line::from(
-            " Chercher les fichiers au contenu identique, parmi ceux de l'index (1 Mo et plus).",
+            "Chercher les fichiers au contenu identique, parmi ceux de l'index (1 Mo et plus), \
+             puis les dossiers identiques ou presque identiques de 10 Mo et plus.",
         ),
         Line::from(Span::styled(
-            " Les fichiers sont seulement lus : rien n'est modifié. Les outils installés, les",
-            Style::new().dim(),
-        )),
-        Line::from(Span::styled(
-            " dépôts git et les caches ne sont pas examinés : leurs copies sont voulues.",
-            Style::new().dim(),
+            "Les fichiers sont seulement lus : rien n'est modifié. Les outils installés, les \
+             dépôts git et les caches ne sont pas examinés : leurs copies sont voulues.",
+            discret,
         )),
         Line::default(),
         Line::from(
-            " Images similaires (i) : la même photo redimensionnée, recompressée ou convertie.",
+            "Images similaires (i) : la même photo redimensionnée, recompressée ou convertie.",
         ),
         Line::from(Span::styled(
-            " Plus longue la première fois (chaque image est décodée), puis rapide.",
-            Style::new().dim(),
+            "Plus longue la première fois (chaque image est décodée), puis rapide.",
+            discret,
         )),
         Line::default(),
     ];
     if let Some(erreur) = &app.doublons.erreur {
-        lignes.push(Line::from(format!(" {erreur}")));
+        lignes.push(Line::from(erreur.clone()));
         lignes.push(Line::default());
     }
-    let [texte, rect_bouton] = Layout::vertical([
-        Constraint::Length(lignes.len() as u16),
+    let marge = Rect {
+        x: zone.x + 1,
+        width: zone.width.saturating_sub(2),
+        ..zone
+    };
+    let paragraphe = Paragraph::new(lignes).wrap(Wrap { trim: true });
+    let hauteur = u16::try_from(paragraphe.line_count(marge.width)).unwrap_or(u16::MAX);
+    // Les deux boutons tiennent-ils sur une ligne (60 colonnes) ? Sinon,
+    // « Images similaires » passe dessous.
+    let deux_lignes = marge.width < 60;
+    let [texte, rect_bouton, rect_images] = Layout::vertical([
+        Constraint::Length(hauteur),
         Constraint::Length(1),
+        Constraint::Length(u16::from(deux_lignes)),
     ])
-    .areas(zone);
-    frame.render_widget(Paragraph::new(lignes), texte);
-    ligne_cliquable(
-        frame,
-        rect_bouton,
-        vec![
-            (Span::raw(" "), None),
-            bouton(app, "Chercher les doublons", Action::ChercherDoublons, true),
-            (Span::styled("  (Entrée)", Style::new().dim()), None),
-            (Span::raw("   "), None),
-            bouton(app, "Images similaires", Action::ChercherImages, false),
-            (Span::styled("  (i)", Style::new().dim()), None),
-        ],
-        zones,
-    );
+    .areas(marge);
+    frame.render_widget(paragraphe, texte);
+    let images = [
+        bouton(app, "Images similaires", Action::ChercherImages, false),
+        (Span::styled("  (i)", Style::new().dim()), None),
+    ];
+    let mut premiere = vec![
+        bouton(app, "Chercher les doublons", Action::ChercherDoublons, true),
+        (Span::styled("  (Entrée)", Style::new().dim()), None),
+    ];
+    if deux_lignes {
+        ligne_cliquable(frame, rect_images, images.to_vec(), zones);
+    } else {
+        premiere.push((Span::raw("   "), None));
+        premiere.extend(images);
+    }
+    ligne_cliquable(frame, rect_bouton, premiere, zones);
 }
 
 /// Pendant la recherche d'images similaires : où elle en est.
@@ -443,8 +457,9 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
                 )
             }
             LigneDoublons::Section => {
+                // AUDIT D-3 : le seuil est annoncé.
                 let titre = format!(
-                    " ── Dossiers presque identiques ({}) ",
+                    " ── Dossiers presque identiques ({}) · 10 Mo et plus ",
                     onglet.presque.len()
                 );
                 let reste = largeur.saturating_sub(titre.chars().count());

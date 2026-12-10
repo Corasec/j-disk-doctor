@@ -734,6 +734,19 @@ fn r_restaure_l_element_choisi() {
     assert!(choisi.exists(), "{}", choisi.display());
     assert_eq!(vue_corbeille(&banc.app).entrees.len(), 1);
     assert!(banc.app.journal.iter().any(|e| e.action == "restauration"));
+    // AUDIT C-13 : la confirmation s'écrit dans la fenêtre, qui cache la
+    // barre d'état
+    let message = vue_corbeille(&banc.app).message.clone().unwrap_or_default();
+    assert!(message.contains("restauré dans"), "{message}");
+    let texte = rendu(&mut banc.app);
+    let fenetre_ligne = texte
+        .lines()
+        .find(|l| l.contains("restauré dans"))
+        .unwrap_or_else(|| panic!("{texte}"));
+    assert!(
+        fenetre_ligne.contains('│'),
+        "dans la fenêtre : {fenetre_ligne}"
+    );
 }
 
 #[test]
