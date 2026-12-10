@@ -161,6 +161,35 @@ fn un_element_remplace_depuis_le_scan_est_laisse_en_place() {
 }
 
 #[test]
+fn un_refus_du_systeme_nomme_le_dossier_en_cause() {
+    // root passe outre les droits : rien à vérifier dans ce cas.
+    if rustix::process::geteuid().is_root() {
+        return;
+    }
+    // Préparer : un fichier dans un dossier en lecture seule.
+    use std::os::unix::fs::PermissionsExt;
+    let banc = Banc::nouveau();
+    let fichier = banc.chemin("archives/vieux.tar");
+    ecrire(&fichier, "x");
+    let dossier = banc.chemin("archives");
+    fs::set_permissions(&dossier, fs::Permissions::from_mode(0o555)).unwrap();
+
+    // Agir
+    let resultat = corbeille::mettre(&element(&fichier), &banc.ctx);
+    fs::set_permissions(&dossier, fs::Permissions::from_mode(0o755)).unwrap();
+
+    // Vérifier : laissé en place, et la raison dit quel dossier (AUDIT L3-6).
+    assert!(fichier.exists());
+    match resultat {
+        Err(Blocage::Panier(Refus::PasLesDroits { raison })) => {
+            assert!(raison.contains(&dossier.display().to_string()), "{raison}");
+            assert!(raison.contains("n'est pas modifiable"), "{raison}");
+        }
+        autre => panic!("refus attendu, obtenu : {autre:?}"),
+    }
+}
+
+#[test]
 fn un_element_disparu_est_signale() {
     let banc = Banc::nouveau();
     let fichier = banc.chemin("x");

@@ -708,10 +708,13 @@ fn dessiner_compte_rendu(
             Style::new().dim(),
         )));
     }
-    lignes.push(Line::from(Span::styled(
-        " Les dossiers concernés sont rescannés : les tailles se mettent à jour d'elles-mêmes.",
-        Style::new().dim(),
-    )));
+    // Rien n'est parti : rien à rescanner (AUDIT L3-6).
+    if reussis > 0 {
+        lignes.push(Line::from(Span::styled(
+            " Les dossiers concernés sont rescannés : les tailles se mettent à jour d'elles-mêmes.",
+            Style::new().dim(),
+        )));
+    }
 
     let [texte, boutons] =
         Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(interieur);
