@@ -547,3 +547,39 @@ fn la_molette_deplace_la_selection_dans_la_liste() {
     molette(&mut app, MouseEventKind::ScrollUp);
     assert_eq!(app.applis.curseur().selection, 0);
 }
+
+#[test]
+fn un_message_de_liste_vide_coupe_garde_sa_marge_sur_chaque_ligne() {
+    // Faux système sans paquet apportant de lanceur : le sous-onglet
+    // Paquets (« ceux du menu ») est vide et son message, long, est coupé.
+    let (mut app, _s) = banc_avec(|s| {
+        for lanceurs in [
+            "usr/share/applications",
+            "var/lib/snapd/desktop/applications",
+        ] {
+            let _ = std::fs::remove_dir_all(s.racine().join(lanceurs));
+        }
+    });
+
+    let ecran = rendu_de_taille(&mut app, 80, 24);
+
+    let lignes: Vec<&str> = ecran
+        .lines()
+        .skip_while(|l| !l.contains("Aucun paquet n'apporte"))
+        .take_while(|l| !l.trim_matches(|c| c == '│' || c == ' ').is_empty())
+        .collect();
+    assert!(
+        lignes.len() >= 2,
+        "le message devrait être coupé :\n{ecran}"
+    );
+    for ligne in lignes {
+        assert!(
+            ligne.starts_with("│ "),
+            "ligne sans marge : « {ligne} »\n{ecran}"
+        );
+        assert!(
+            !ligne.starts_with("│  "),
+            "marge doublée : « {ligne} »\n{ecran}"
+        );
+    }
+}

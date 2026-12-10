@@ -176,7 +176,12 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
         .collect();
     if lignes.is_empty() {
         frame.render_widget(
-            Paragraph::new(message_vide(app)).wrap(Wrap { trim: false }),
+            // Une marge à gauche sur toutes les lignes, même coupées
+            // (AUDIT L4-4) : une espace en tête du texte n'en donnait qu'à
+            // la première.
+            Paragraph::new(message_vide(app))
+                .block(Block::new().padding(Padding::horizontal(1)))
+                .wrap(Wrap { trim: true }),
             corps,
         );
     } else {
@@ -199,19 +204,19 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
 fn message_vide(app: &App) -> String {
     match app.applis.sous_onglet {
         SousOngletApplis::Paquets if !app.applis.tous_les_paquets => {
-            " Aucun paquet n'apporte de lanceur au menu. t : voir tous les paquets installés à la demande."
+            "Aucun paquet n'apporte de lanceur au menu. t : voir tous les paquets installés à la demande."
                 .into()
         }
-        SousOngletApplis::Paquets => " Aucun gestionnaire de paquets reconnu.".into(),
+        SousOngletApplis::Paquets => "Aucun gestionnaire de paquets reconnu.".into(),
         SousOngletApplis::Jeux => {
-            " Aucun jeu trouvé (Steam, Lutris, Heroic, Bottles, Wine, itch, Minecraft).".into()
+            "Aucun jeu trouvé (Steam, Lutris, Heroic, Bottles, Wine, itch, Minecraft).".into()
         }
         SousOngletApplis::Manuelles => {
-            " Rien d'installé à la main (/opt, ~/Applications, AppImage, lanceurs sans paquet)."
+            "Rien d'installé à la main (/opt, ~/Applications, AppImage, lanceurs sans paquet)."
                 .into()
         }
         SousOngletApplis::Restes => {
-            " Aucun reste d'appli désinstallée de plus de 1 Mo dans ~/.config, ~/.cache et ~/.local/share."
+            "Aucun reste d'appli désinstallée de plus de 1 Mo dans ~/.config, ~/.cache et ~/.local/share."
                 .into()
         }
     }

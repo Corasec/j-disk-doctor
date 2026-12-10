@@ -27,7 +27,9 @@ const LARGEUR_SCAN: usize = 11;
 pub fn dessiner(frame: &mut Frame, corps: Rect, fiche: Rect, app: &mut App, zones: &mut Zones) {
     if let Some(erreur) = &app.evolution.erreur {
         frame.render_widget(
-            Paragraph::new(format!(" Historique illisible : {erreur}")).wrap(Wrap { trim: false }),
+            Paragraph::new(format!("Historique illisible : {erreur}"))
+                .block(Block::new().padding(Padding::horizontal(1)))
+                .wrap(Wrap { trim: true }),
             corps,
         );
         return;
