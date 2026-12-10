@@ -200,9 +200,10 @@ fn les_liens_symboliques_ne_sont_jamais_suivis() {
     // Agir : le scan doit se terminer
     let rapport = scanner_defaut(tmp.path());
 
-    // Vérifier : deux liens comptés comme de petits fichiers, rien de plus
+    // Vérifier : les liens ne sont ni suivis ni comptés comme des fichiers
+    // (AUDIT C-4)
     let racine = &rapport.racine;
-    assert_eq!(racine.totaux.fichiers, 2);
+    assert_eq!(racine.totaux.fichiers, 0);
     assert_eq!(
         racine.totaux.dossiers, 0,
         "le lien vers un dossier n'est pas un dossier"
@@ -211,6 +212,27 @@ fn les_liens_symboliques_ne_sont_jamais_suivis() {
         racine.gros_fichiers.is_empty(),
         "la cible du lien n'est pas comptée"
     );
+}
+
+#[test]
+fn liens_et_tubes_nommes_ne_comptent_pas_comme_petits_fichiers() {
+    // AUDIT C-4 : « (2 petits fichiers) 0 o » pour un lien et un tube nommé
+    let tmp = TempDir::new().unwrap();
+    fichier(&tmp.path().join("vrai.txt"), 10);
+    symlink("vrai.txt", tmp.path().join("lien")).unwrap();
+    rustix::fs::mknodat(
+        rustix::fs::CWD,
+        tmp.path().join("tube"),
+        rustix::fs::FileType::Fifo,
+        rustix::fs::Mode::from_raw_mode(0o600),
+        0,
+    )
+    .unwrap();
+
+    let rapport = scanner_defaut(tmp.path());
+
+    assert_eq!(rapport.racine.totaux.fichiers, 1, "vrai.txt seulement");
+    assert_eq!(rapport.racine.petits_fichiers.fichiers, 1);
 }
 
 #[test]
