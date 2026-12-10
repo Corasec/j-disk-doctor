@@ -690,4 +690,27 @@ for taille in "80 24" "120 32" "200 50"; do
   echo "----- textes ${taille/ /×} : OK"
 done
 
+# --- Scénario : marges des fenêtres (AUDIT C-5, C-6, C-7, C-11) -----------------------
+# L'avertissement du panier, replié, garde sa marge ; une colonne vide borde la
+# fenêtre ; l'aide ne touche pas le cadre.
+for taille in "80 24" "120 32" "200 50"; do
+  preparer
+  # shellcheck disable=SC2086
+  lancer_jdd $taille
+  touches r;  attendre "Scan terminé"
+  touches Home; touches Space; touches p; attendre "⚠ La corbeille"
+  ligne=$(tmux capture-pane -p -t "$SESSION" | grep -A1 "⚠ La corbeille" | tail -1)
+  case "$ligne" in
+    *"│ │ "[!\ ]*|*"│ "[!\ │]*) ;;
+    *) echo "!!! ÉCHEC : suite de l'avertissement sans marge : $ligne"; ecran "état"; exit 1 ;;
+  esac
+  tmux capture-pane -p -t "$SESSION" | grep "┌ Panier" | grep -qE "[^ ]┌ Panier" \
+    && { echo "!!! ÉCHEC : rien ne sépare la fenêtre de ce qui est dessous"; ecran "état"; exit 1; }
+  ecran "marges 1. panier ${taille/ /×}"
+  touches Escape; touches ?; attendre "│ Navigation"
+  ecran "marges 2. aide ${taille/ /×}"
+  arreter_jdd
+  echo "----- marges ${taille/ /×} : OK"
+done
+
 echo "----- tous les scénarios sont passés"

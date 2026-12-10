@@ -228,6 +228,40 @@ fn a_80_colonnes_un_nom_de_projet_long_est_coupe_et_suivi_d_un_espace() {
 }
 
 #[test]
+fn a_80_colonnes_la_recette_repliee_reste_alignee_sous_le_dossier() {
+    // AUDIT C-5 : « dépendances Node · ↻ npm install » replié dans la fiche
+    let Some(mut banc) = banc(depot_non_pousse) else {
+        return;
+    };
+    choisir(&mut banc, "appli");
+
+    let texte = rendu_de_taille(&mut banc.app, 80, 24);
+
+    let fiche: Vec<&str> = texte
+        .lines()
+        .filter_map(|l| l.rsplit_once('│').map(|(avant, _)| avant))
+        .filter_map(|l| l.rsplit_once("││").map(|(_, fiche)| fiche))
+        .collect();
+    let debut = fiche
+        .iter()
+        .position(|l| l.contains("dépendances"))
+        .unwrap_or_else(|| panic!("{texte}"));
+    let suite = fiche[debut + 1];
+    // Marge d'une colonne, puis le retrait de 11 sous « node_modules »
+    assert!(
+        suite.starts_with(&" ".repeat(12)) && !suite.trim().is_empty(),
+        "« {suite} » : {texte}"
+    );
+    let recette: String = fiche[debut..]
+        .iter()
+        .take(4)
+        .map(|l| l.trim())
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(recette.contains("npm install"), "{recette}");
+}
+
+#[test]
 fn espace_sur_un_projet_met_ses_dossiers_regenerables_au_panier() {
     // Préparer
     let Some(mut banc) = banc(|_| true) else {

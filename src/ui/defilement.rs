@@ -58,6 +58,14 @@ pub fn debut(demande: usize, total: usize, visible: usize) -> usize {
 /// ligne `demande`. Si elles ne tiennent pas, la dernière ligne de la zone
 /// dit combien il en reste au-dessus et en dessous.
 pub fn texte(frame: &mut Frame, zone: Rect, lignes: Vec<Line<'_>>, demande: usize) {
+    // La marge d'une colonne vient de la zone, plus de l'espace de tête des
+    // lignes : une ligne repliée la garde aussi (AUDIT C-6).
+    let zone = Rect {
+        x: zone.x + 1,
+        width: zone.width.saturating_sub(2),
+        ..zone
+    };
+    let lignes: Vec<Line<'_>> = lignes.into_iter().map(sans_espace_de_tete).collect();
     let paragraphe = Paragraph::new(lignes).wrap(Wrap { trim: false });
     let total = paragraphe.line_count(zone.width);
     let hauteur = usize::from(zone.height);
@@ -85,6 +93,18 @@ pub fn texte(frame: &mut Frame, zone: Rect, lignes: Vec<Line<'_>>, demande: usiz
         Line::from(indication(debut, total - debut - visible)).style(Style::new().dim()),
         bas,
     );
+}
+
+/// La ligne sans la première espace de son premier morceau, s'il en a une.
+fn sans_espace_de_tete(mut ligne: Line<'_>) -> Line<'_> {
+    if let Some(premier) = ligne.spans.first_mut()
+        && premier.content.starts_with(' ')
+    {
+        // `Cow` : le texte est emprunté ou possédé ; `to_mut` le copie
+        // seulement s'il était emprunté.
+        premier.content.to_mut().remove(0);
+    }
+    ligne
 }
 
 /// « ▴ 3 lignes au-dessus · ▾ 12 lignes de plus · ↑↓ ou molette ».
@@ -115,6 +135,33 @@ fn vers_u16(n: usize) -> u16 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn une_ligne_repliee_garde_la_marge_de_la_premiere() {
+        // AUDIT C-6 : Simulation, Compte rendu…
+        use ratatui::{Terminal, backend::TestBackend};
+        let mut terminal = Terminal::new(TestBackend::new(20, 4)).unwrap();
+
+        terminal
+            .draw(|frame| {
+                texte(
+                    frame,
+                    frame.area(),
+                    vec![Line::from(" un texte assez long pour se replier")],
+                    0,
+                );
+            })
+            .unwrap();
+
+        let buffer = terminal.backend().buffer();
+        let ligne = |y: u16| -> String { (0..20).map(|x| buffer[(x, y)].symbol()).collect() };
+        assert!(ligne(0).starts_with(" un texte"), "{}", ligne(0));
+        assert!(
+            ligne(1).starts_with(" ") && !ligne(1).starts_with("  "),
+            "{}",
+            ligne(1)
+        );
+    }
 
     #[test]
     fn le_debut_ne_depasse_jamais_la_derniere_page() {

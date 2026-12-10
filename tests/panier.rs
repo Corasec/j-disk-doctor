@@ -339,6 +339,74 @@ fn p_ouvre_la_fenetre_qui_liste_les_elements_et_echap_la_ferme() {
     assert_eq!(banc.app.fenetre, None);
 }
 
+/// L'écran dessiné à la taille voulue, avec les styles.
+fn ecran(app: &mut App, largeur: u16, hauteur: u16) -> ratatui::buffer::Buffer {
+    let mut terminal = Terminal::new(TestBackend::new(largeur, hauteur)).unwrap();
+    terminal.draw(|frame| dessiner(frame, app)).unwrap();
+    terminal.backend().buffer().clone()
+}
+
+fn lignes_de(buffer: &ratatui::buffer::Buffer) -> Vec<String> {
+    (0..buffer.area.height)
+        .map(|y| {
+            (0..buffer.area.width)
+                .map(|x| buffer[(x, y)].symbol())
+                .collect()
+        })
+        .collect()
+}
+
+#[test]
+fn autour_d_une_fenetre_une_colonne_vide_et_l_arriere_plan_attenue() {
+    // AUDIT C-7 : plus de lettres de la fiche collées au bord de la fenêtre
+    let mut banc = banc_avec_deux_elements();
+    touche(&mut banc.app, KeyCode::Char('p'));
+
+    let buffer = ecran(&mut banc.app, 120, 32);
+
+    let lignes = lignes_de(&buffer);
+    let titre = lignes.iter().position(|l| l.contains("┌ Panier")).unwrap();
+    let ligne: Vec<char> = lignes[titre + 2].chars().collect();
+    // Le coin gauche de la fenêtre, puis son coin droit
+    let bord: Vec<char> = lignes[titre].chars().collect();
+    let gauche = bord.iter().position(|&c| c == '┌').unwrap();
+    let droite = gauche + bord[gauche..].iter().position(|&c| c == '┐').unwrap();
+    assert_eq!(ligne[gauche - 1], ' ', "{}", lignes[titre + 2]);
+    assert_eq!(ligne[droite + 1], ' ', "{}", lignes[titre + 2]);
+    // L'en-tête de jdd, derrière la fenêtre, est atténué
+    let derriere = &buffer[(1, 0)];
+    assert!(
+        derriere.modifier.contains(ratatui::style::Modifier::DIM),
+        "{derriere:?}"
+    );
+}
+
+#[test]
+fn a_80_colonnes_l_avertissement_du_panier_garde_sa_marge_et_tient_en_entier() {
+    // AUDIT C-6
+    let mut banc = banc_avec_deux_elements();
+    touche(&mut banc.app, KeyCode::Char('p'));
+
+    let lignes = lignes_de(&ecran(&mut banc.app, 80, 24));
+
+    let debut = lignes
+        .iter()
+        .position(|l| l.contains("⚠ La corbeille"))
+        .unwrap_or_else(|| panic!("{}", lignes.join("\n")));
+    assert!(
+        lignes[debut].contains("│ ⚠ La corbeille"),
+        "{}",
+        lignes[debut]
+    );
+    let suite = &lignes[debut + 1];
+    assert!(
+        suite.contains("│ ") && !suite.contains("││"),
+        "la suite garde la marge : {suite}"
+    );
+    let texte = lignes[debut..debut + 3].join(" ");
+    assert!(texte.contains("après"), "{texte}");
+}
+
 #[test]
 fn cliquer_sur_le_panier_du_titre_ouvre_la_fenetre() {
     let mut banc = banc_avec_deux_elements();
@@ -721,6 +789,23 @@ fn la_vue_corbeille_liste_le_contenu_avec_l_origine() {
     assert!(
         texte.contains("/Videos") && texte.contains("/Musique"),
         "{texte}"
+    );
+}
+
+#[test]
+fn dans_la_corbeille_la_taille_ne_touche_pas_le_bord() {
+    // AUDIT C-11
+    let mut banc = banc_en_corbeille();
+
+    let lignes = lignes_de(&ecran(&mut banc.app, 100, 24));
+
+    let ligne = lignes
+        .iter()
+        .find(|l| l.contains("/Videos"))
+        .unwrap_or_else(|| panic!("{}", lignes.join("\n")));
+    assert!(
+        ligne.contains("Mo │"),
+        "une colonne avant le bord : {ligne}"
     );
 }
 

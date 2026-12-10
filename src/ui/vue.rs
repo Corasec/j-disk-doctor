@@ -428,10 +428,14 @@ fn dessiner_contenu(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zo
         return;
     }
 
-    let cadre = Block::bordered().title(format!(" {} ", actif.titre()));
+    // Une colonne de marge à gauche : les titres de l'aide ne touchent plus
+    // le cadre (AUDIT C-6).
+    let cadre = Block::bordered()
+        .title(format!(" {} ", actif.titre()))
+        .padding(ratatui::widgets::Padding::left(1));
 
     let lignes = match actif {
-        Onglet::Aide => aide::lignes(app.palette, usize::from(zone.width.saturating_sub(2))),
+        Onglet::Aide => aide::lignes(app.palette, usize::from(zone.width.saturating_sub(3))),
         _ => vec![Line::from("Aucun scan pour l'instant : r pour scanner.").centered()],
     };
 

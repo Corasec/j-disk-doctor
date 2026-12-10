@@ -68,7 +68,8 @@ pub fn dessiner(
     );
     let largeur = usize::from(liste.width);
     let largeur_nom = largeur
-        .saturating_sub(2 + LARGEUR_DATE + 2 + LARGEUR_TAILLE)
+        // Une colonne de marge après la taille (AUDIT C-11).
+        .saturating_sub(2 + LARGEUR_DATE + 2 + LARGEUR_TAILLE + 1)
         .max(10);
     frame.render_widget(
         Line::from(Span::styled(

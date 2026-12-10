@@ -130,6 +130,63 @@ pub fn milieu(texte: &str, largeur: usize) -> String {
     ajuster(&format!("{debut}…{fin}"), largeur)
 }
 
+/// `texte` replié mot par mot à `largeur` colonnes, chaque ligne précédée de
+/// `retrait` espaces : la suite d'une ligne repliée reste alignée sous son
+/// début (retrait suspendu, AUDIT C-5). Un mot trop long est coupé.
+pub fn avec_retrait(texte: &str, retrait: usize, largeur: usize) -> Vec<String> {
+    let place = largeur.saturating_sub(retrait).max(1);
+    let marge = " ".repeat(retrait);
+    let mut lignes = Vec::new();
+    let mut ligne = String::new();
+    for mot in texte.split_whitespace() {
+        let mut mot = mot.to_string();
+        loop {
+            let besoin = if ligne.is_empty() {
+                0
+            } else {
+                ligne.width() + 1
+            };
+            if besoin + mot.width() <= place {
+                if !ligne.is_empty() {
+                    ligne.push(' ');
+                }
+                ligne.push_str(&mot);
+                break;
+            }
+            if !ligne.is_empty() {
+                lignes.push(format!("{marge}{ligne}"));
+                ligne.clear();
+                continue;
+            }
+            // Seul sur sa ligne et trop long : coupé à la place disponible.
+            let mut tete = String::new();
+            let mut reste = mot.chars();
+            for c in reste.by_ref() {
+                if tete.width() + c.width().unwrap_or(0) > place {
+                    lignes.push(format!("{marge}{tete}"));
+                    tete = c.to_string();
+                    break;
+                }
+                tete.push(c);
+            }
+            let suite: String = reste.collect();
+            if suite.is_empty() && tete.width() <= place {
+                ligne = tete;
+                break;
+            }
+            mot = format!("{tete}{suite}");
+            if mot.width() <= place {
+                ligne = mot;
+                break;
+            }
+        }
+    }
+    if !ligne.is_empty() || lignes.is_empty() {
+        lignes.push(format!("{marge}{ligne}"));
+    }
+    lignes
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -201,5 +258,19 @@ mod tests {
         // Vérifier
         assert_eq!(d.width(), 7);
         assert!(d.starts_with('…'), "{d}");
+    }
+
+    #[test]
+    fn le_retrait_suspendu_aligne_la_suite_sous_le_debut() {
+        let lignes = avec_retrait("dépendances Node · ↻ npm install", 4, 20);
+
+        assert_eq!(lignes, vec!["    dépendances Node", "    · ↻ npm install"]);
+    }
+
+    #[test]
+    fn un_mot_trop_long_pour_le_retrait_est_coupe() {
+        let lignes = avec_retrait("abcdefghij", 2, 6);
+
+        assert_eq!(lignes, vec!["  abcd", "  efgh", "  ij"]);
     }
 }

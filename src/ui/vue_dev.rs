@@ -334,11 +334,12 @@ fn dessiner_fiche(frame: &mut Frame, zone: Rect, app: &App) {
     let cadre = Block::bordered()
         .title(" Fiche ")
         .padding(Padding::horizontal(1));
+    let largeur = usize::from(cadre.inner(zone).width);
     let lignes = match app.dev.sous_onglet {
         SousOnglet::Projets => app
             .dev
             .projet_choisi()
-            .map(|p| lignes_fiche(app, p))
+            .map(|p| lignes_fiche(app, p, largeur))
             .unwrap_or_default(),
         SousOnglet::Outils => app
             .dev
@@ -361,7 +362,7 @@ fn dessiner_fiche(frame: &mut Frame, zone: Rect, app: &App) {
 
 /// La fiche d'un projet : où il est, son activité, git, ses dossiers
 /// régénérables et comment les recréer.
-pub(super) fn lignes_fiche(app: &App, p: usize) -> Vec<Line<'static>> {
+pub(super) fn lignes_fiche(app: &App, p: usize, largeur: usize) -> Vec<Line<'static>> {
     let projet = &app.dev.projets[p];
     let home = Environnement::actuel().map(|e| e.home);
     let attention = Style::new().fg(app.palette.couleur_risque(Risque::AVerifier));
@@ -436,24 +437,24 @@ pub(super) fn lignes_fiche(app: &App, p: usize) -> Vec<Line<'static>> {
         )));
         // La commande exacte qui le recrée, d'après les fichiers du projet (E5-12).
         let recette = reg.recette();
-        lignes.push(Line::from(Span::styled(
-            format!(
-                "           {} · {}{}",
-                reg.sorte.libelle(),
-                if recette.etapes.is_empty() {
-                    ""
-                } else {
-                    "↻ "
-                },
-                format::nom_affichable(&recette.etapes_texte())
-            ),
-            Style::new().dim(),
-        )));
+        // Sous le nom, aligné même replié (AUDIT C-5).
+        let detail = format!(
+            "{} · {}{}",
+            reg.sorte.libelle(),
+            if recette.etapes.is_empty() {
+                ""
+            } else {
+                "↻ "
+            },
+            format::nom_affichable(&recette.etapes_texte())
+        );
+        for texte in colonne::avec_retrait(&detail, 11, largeur) {
+            lignes.push(Line::from(Span::styled(texte, Style::new().dim())));
+        }
         if let Some(note) = recette.note {
-            lignes.push(Line::from(Span::styled(
-                format!("           ⚠ {note}"),
-                attention,
-            )));
+            for texte in colonne::avec_retrait(&format!("⚠ {note}"), 11, largeur) {
+                lignes.push(Line::from(Span::styled(texte, attention)));
+            }
         }
     }
     lignes.push(Line::default());
