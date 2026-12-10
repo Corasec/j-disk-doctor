@@ -588,10 +588,9 @@ for taille in "80 24" "120 32" "200 50"; do
   touches 8; touches c; attendre "~/archives"
   # La corbeille est triée par date : l'élément du jour est en haut.
   touches Home; touches r
-  # (le message « restauré » est caché par la fenêtre : AUDIT C-13)
-  for _ in $(seq 1 50); do
-    tmux capture-pane -p -t "$SESSION" | grep -qF "~/archives" || break; sleep 0.2
-  done
+  # La confirmation s'écrit dans la fenêtre corbeille (AUDIT C-13)
+  attendre "restauré dans"
+  ecran "restauration 1b. confirmée dans la fenêtre ${taille/ /×}"
   touches Escape
   touches 3;  attendre "sauvegarde.tar"
   ecran "restauration 2. de retour dans Gros fichiers ${taille/ /×}"
@@ -671,6 +670,24 @@ for taille in "80 24" "120 32" "200 50"; do
   ecran "colonnes 2. Réglages ${taille/ /×}"
   arreter_jdd
   echo "----- colonnes ${taille/ /×} : OK"
+done
+
+# --- Scénario : textes (AUDIT C-9, D-3) ----------------------------------------------
+# L'accueil des Doublons annonce le seuil des dossiers, replié sans rien couper ;
+# le compteur de l'Aide commence à la ligne 1.
+for taille in "80 24" "120 32" "200 50"; do
+  preparer
+  # shellcheck disable=SC2086
+  lancer_jdd $taille
+  touches r;  attendre "Scan terminé"
+  touches 7;  attendre "10 Mo et plus"
+  attendre "[Images similaires]"
+  ecran "textes 1. Doublons ${taille/ /×}"
+  touches ?;  attendre "Navigation"
+  if [ "$taille" != "200 50" ]; then attendre " lignes 1–"; fi
+  ecran "textes 2. Aide ${taille/ /×}"
+  arreter_jdd
+  echo "----- textes ${taille/ /×} : OK"
 done
 
 echo "----- tous les scénarios sont passés"

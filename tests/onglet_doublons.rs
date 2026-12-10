@@ -166,6 +166,31 @@ fn avant_la_recherche_l_onglet_explique_et_propose_de_lancer() {
 }
 
 #[test]
+fn a_80_colonnes_l_accueil_annonce_le_seuil_des_dossiers_sans_rien_couper() {
+    // AUDIT D-3 : le seuil de 10 Mo des dossiers identiques est annoncé
+    let mut banc = banc();
+    touche(&mut banc.app, KeyCode::Char('7'));
+
+    let texte = rendu_de_taille(&mut banc.app, 80, 24);
+
+    // Le panneau de gauche seulement (la fiche est à droite)
+    let accueil: String = texte
+        .lines()
+        .map(|l| l.chars().take(50).filter(|c| *c != '│').collect::<String>())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mots = accueil.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(mots.contains("10 Mo et plus"), "{texte}");
+    // Replié à la largeur : la fin des phrases reste visible
+    assert!(mots.contains("leurs copies sont voulues"), "{texte}");
+    assert!(texte.contains("[Chercher les doublons]"), "{texte}");
+    assert!(
+        texte.contains("[Images similaires]"),
+        "bouton entier : {texte}"
+    );
+}
+
+#[test]
 fn la_recherche_trouve_le_groupe_et_garde_la_copie_rangee() {
     let mut banc = banc();
 

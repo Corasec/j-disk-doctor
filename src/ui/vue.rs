@@ -444,9 +444,12 @@ fn dessiner_contenu(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zo
 
     let cadre = if app.defilement_max > 0 {
         cadre.title_bottom(
+            // AUDIT C-9 : les lignes visibles, comme dans la liste des
+            // Doublons, plutôt que « 0/102 ».
             Line::from(format!(
-                " ↑↓ molette · {}/{} ",
-                app.defilement, app.defilement_max
+                " lignes {}–{} sur {nb_lignes} · ↑↓ molette ",
+                app.defilement + 1,
+                (app.defilement + hauteur_visible).min(nb_lignes)
             ))
             .alignment(Alignment::Right),
         )
@@ -1173,6 +1176,8 @@ mod tests {
         // Vérifier
         assert!(app.defilement_max > 0, "l'aide devrait dépasser l'écran");
         assert!(texte.contains("molette"), "indicateur de défilement absent");
+        // AUDIT C-9 : les lignes visibles, à partir de 1 (7 sous les bandeaux et le cadre)
+        assert!(texte.contains(" lignes 1–7 sur "), "{texte}");
     }
 
     #[test]
@@ -1292,6 +1297,7 @@ mod tests {
             fenetre: Some(Fenetre::Corbeille(super::super::app::VueCorbeille {
                 entrees,
                 selection: 0,
+                message: None,
             })),
             ..App::default()
         };

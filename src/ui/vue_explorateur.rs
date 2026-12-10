@@ -1169,7 +1169,7 @@ fn phrase(ligne: &Ligne, maintenant: i64) -> String {
         ),
         Ligne::Fichier(f) => format!("Fichier modifié {}.", modifie(f.modifie)),
         Ligne::PetitsFichiers(_) => {
-            "Les fichiers de moins de 1 Mio, comptés ensemble : l'index ne les garde pas un par un."
+            "Les fichiers de moins de 1 Mo, comptés ensemble : l'index ne les garde pas un par un."
                 .to_string()
         }
     }

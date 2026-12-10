@@ -285,6 +285,9 @@ pub enum LecturePaquets {
 pub struct VueCorbeille {
     pub entrees: Vec<EntreeCorbeille>,
     pub selection: usize,
+    /// Le résultat de la dernière restauration ou suppression, écrit dans la
+    /// fenêtre : la barre d'état est cachée dessous (AUDIT C-13).
+    pub message: Option<String>,
 }
 
 impl VueCorbeille {
@@ -3131,7 +3134,11 @@ impl App {
         };
         let entrees = contenu::lister(&contenu::corbeilles_connues(&ctx));
         let selection = selection.min(entrees.len().saturating_sub(1));
-        self.fenetre = Some(Fenetre::Corbeille(VueCorbeille { entrees, selection }));
+        self.fenetre = Some(Fenetre::Corbeille(VueCorbeille {
+            entrees,
+            selection,
+            message: None,
+        }));
     }
 
     /// Remet l'élément choisi à sa place d'origine.
@@ -3156,7 +3163,10 @@ impl App {
         self.message = Some(match &resultat {
             Ok(origine) => format!(
                 "« {nom} » restauré dans {}.",
-                format::nom_affichable(&origine.display().to_string())
+                format::nom_affichable(&super::vue_panier::abreger(
+                    origine,
+                    self.environnement.as_ref().map(|e| e.home.as_path())
+                ))
             ),
             Err(raison) => format!("« {nom} » n'a pas été restauré : {raison}."),
         });
@@ -3183,7 +3193,15 @@ impl App {
             ),
         );
         self.ouvrir_corbeille();
+        self.message_dans_la_corbeille();
         self.relire_journal();
+    }
+
+    /// Recopie le message de la barre d'état dans la vue corbeille ouverte.
+    fn message_dans_la_corbeille(&mut self) {
+        if let Some(Fenetre::Corbeille(vue)) = &mut self.fenetre {
+            vue.message.clone_from(&self.message);
+        }
     }
 
     /// Demande confirmation avant de supprimer l'élément choisi, ou tout.
@@ -3277,6 +3295,7 @@ impl App {
         self.message = Some(message);
         self.fenetre = Some(Fenetre::Corbeille(vue));
         self.ouvrir_corbeille();
+        self.message_dans_la_corbeille();
         self.relire_journal();
     }
 
@@ -4430,20 +4449,51 @@ fn message_rescan(greffe: Option<&crate::index::Greffe>, duree: std::time::Durat
         _ => format!("{ecart} de plus"),
     };
     let quoi = match greffe.dossiers.as_slice() {
-        [seul] => format!("« {} »", nom_court(&seul.chemin)),
+        [seul] => format!("« {} » rescanné", nom_court(&seul.chemin)),
         [] => {
             return "Rescan terminé : ces dossiers ne sont plus dans l'index (r pour un scan complet)."
                 .to_string();
         }
-        plusieurs => format!("{} dossiers", plusieurs.len()),
+        // AUDIT C-2 : l'accord suit le nombre de dossiers.
+        plusieurs => format!("{} dossiers rescannés", plusieurs.len()),
     };
-    format!("{quoi} rescanné en {} : {variation}.", format::duree(duree))
+    format!("{quoi} en {} : {variation}.", format::duree(duree))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use ratatui::layout::Rect;
+
+    #[test]
+    fn le_message_de_rescan_accorde_rescanne_avec_le_nombre_de_dossiers() {
+        // AUDIT C-2
+        let variation = |nom: &str| crate::index::greffe::Variation {
+            chemin: format!("/home/ana/{nom}").into(),
+            avant: 2048,
+            apres: 1024,
+        };
+        let duree = std::time::Duration::from_millis(4);
+        let un = crate::index::Greffe {
+            dossiers: vec![variation("musique")],
+            ..Default::default()
+        };
+        let cinq = crate::index::Greffe {
+            dossiers: ["a", "b", "c", "d", "e"].map(variation).to_vec(),
+            ..Default::default()
+        };
+
+        assert!(
+            message_rescan(Some(&un), duree).starts_with("« musique » rescanné en "),
+            "{}",
+            message_rescan(Some(&un), duree)
+        );
+        assert!(
+            message_rescan(Some(&cinq), duree).starts_with("5 dossiers rescannés en "),
+            "{}",
+            message_rescan(Some(&cinq), duree)
+        );
+    }
 
     /// Fabrique un appui de touche simple, sans modificateur.
     fn appui(code: KeyCode) -> KeyEvent {
