@@ -58,6 +58,8 @@ const OUVERTES_MAX: usize = 8;
 pub struct App {
     pub onglet_actif: Onglet,
     pub doit_quitter: bool,
+    /// Ctrl+Z : suspendre l'outil (AUDIT L8-1) ; la boucle s'en charge.
+    pub suspendre: bool,
     pub palette: Palette,
     /// Ce qui est sous la souris, pour le mettre en valeur.
     pub survol: Option<Cible>,
@@ -329,6 +331,7 @@ impl Default for App {
         Self {
             onglet_actif: Onglet::Explorer,
             doit_quitter: false,
+            suspendre: false,
             palette: Palette::COULEURS_256,
             survol: None,
             zones: Zones::default(),
@@ -1665,6 +1668,7 @@ impl App {
         match touche.code {
             KeyCode::Char('q') => self.doit_quitter = true,
             KeyCode::Char('c') if ctrl => self.doit_quitter = true,
+            KeyCode::Char('z') if ctrl => self.suspendre = true,
             KeyCode::Char('r') => self.lancer_scan(),
             KeyCode::Char('C') => self.copier_commande(),
             KeyCode::Char('p') => self.ouvrir_panier(),
@@ -4837,6 +4841,19 @@ mod tests {
 
         // Vérifier
         assert!(app.doit_quitter);
+    }
+
+    #[test]
+    fn ctrl_z_demande_de_suspendre_meme_fenetre_ouverte() {
+        let mut app = App::default();
+        app.ouvrir_reglages();
+        assert!(app.fenetre.is_some());
+
+        app.gerer_touche(KeyEvent::new(KeyCode::Char('z'), KeyModifiers::CONTROL));
+
+        assert!(app.suspendre);
+        assert!(!app.doit_quitter);
+        assert!(app.fenetre.is_some(), "la fenêtre reste ouverte au retour");
     }
 
     #[test]
