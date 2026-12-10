@@ -7,15 +7,25 @@
 //!   L2-1) : l'interface continue. Le terminal ne doit donc pas être rendu,
 //!   et le message ne doit pas s'écrire par-dessus l'écran : il est gardé,
 //!   puis affiché dans la barre d'état par la boucle ([`prendre_message`]).
-//! - **SIGTERM, SIGHUP** (`kill`, fermeture de la session, AUDIT L2-4) :
-//!   au lieu de mourir sur place en laissant le terminal en mode brut,
-//!   l'outil note la demande ([`arret_demande`]) et la boucle sort
-//!   normalement, en remettant le terminal en état.
+//! - **SIGTERM** (`kill`, AUDIT L2-4) : au lieu de mourir sur place en
+//!   laissant le terminal en mode brut, l'outil note la demande
+//!   ([`arret_demande`]) et la boucle sort normalement, en remettant le
+//!   terminal en état.
+//! - **Terminal fermé** (fenêtre fermée, session coupée) : SIGHUP garde son
+//!   effet par défaut, l'arrêt immédiat (il n'y a plus de terminal à remettre
+//!   en état). Si le signal n'arrive pas (ignoré, ou envoyé à un autre
+//!   programme), l'attente du clavier voit la fermeture
+//!   ([`attendre_le_terminal`]) et la boucle sort.
 
 use std::io::stdout;
+use std::os::fd::AsFd;
 use std::panic::PanicHookInfo;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use rustix::event::{PollFd, PollFlags};
+use rustix::io::Errno;
 
 use ratatui::crossterm::event::DisableMouseCapture;
 use ratatui::crossterm::execute;
@@ -94,7 +104,11 @@ extern "C" fn demander_arret(_signal: nix::libc::c_int) {
     ARRET.store(true, Ordering::Relaxed);
 }
 
-/// SIGTERM et SIGHUP demandent un arrêt propre au lieu de tuer l'outil.
+/// SIGTERM demande un arrêt propre au lieu de tuer l'outil.
+///
+/// Pas SIGHUP : rattrapé, il empêchait l'arrêt quand on ferme la fenêtre du
+/// terminal, et `crossterm` tournait alors en boucle sur un terminal disparu,
+/// en occupant un cœur du processeur (voir [`attendre_le_terminal`]).
 pub(super) fn rattraper_les_signaux_d_arret() {
     use nix::sys::signal::{SaFlags, SigAction, SigHandler, SigSet, Signal, sigaction};
     // `SA_RESTART` : une lecture du clavier interrompue par le signal
@@ -104,10 +118,79 @@ pub(super) fn rattraper_les_signaux_d_arret() {
         SaFlags::SA_RESTART,
         SigSet::empty(),
     );
-    for signal in [Signal::SIGTERM, Signal::SIGHUP] {
-        // `unsafe` : le compilateur ne peut pas vérifier qu'un gestionnaire
-        // de signal est sûr ; le nôtre ne fait qu'une écriture atomique.
-        let _ = unsafe { sigaction(signal, &action) };
+    // `unsafe` : le compilateur ne peut pas vérifier qu'un gestionnaire de
+    // signal est sûr ; le nôtre ne fait qu'une écriture atomique.
+    let _ = unsafe { sigaction(Signal::SIGTERM, &action) };
+}
+
+/// Ce qu'a donné l'attente du terminal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Attente {
+    /// Rien pendant le délai (ou un signal l'a interrompue).
+    Rien,
+    /// Une touche, un clic ou un redimensionnement est prêt à être lu.
+    Evenement,
+    /// Le terminal a été fermé : il faut sortir.
+    Ferme,
+}
+
+/// Attend une touche ou un clic, `delai` au plus.
+///
+/// Pourquoi ne pas simplement appeler `crossterm::event::poll` ? Quand le
+/// terminal est fermé, sa lecture répond « fin de fichier » ; `crossterm`
+/// (0.29) relit alors **sans fin**, sans jamais rendre la main : l'outil
+/// restait en vie, invisible, un cœur du processeur à 100 %. On attend donc
+/// d'abord nous-mêmes (`poll`) sur le terminal, qui signale sa fermeture
+/// (`POLLHUP`), et on n'appelle `crossterm` que quand il y a quelque chose à
+/// lire. Un SIGTERM interrompt aussi cette attente aussitôt.
+pub(super) fn attendre_le_terminal(delai: Duration) -> std::io::Result<Attente> {
+    use ratatui::crossterm::event;
+    use std::io::IsTerminal;
+    let entree = std::io::stdin();
+    // `crossterm` lit l'entrée standard quand c'est un terminal (sinon
+    // `/dev/tty`, qu'on laisse alors à sa seule attente).
+    if !entree.is_terminal() {
+        return Ok(if event::poll(delai)? {
+            Attente::Evenement
+        } else {
+            Attente::Rien
+        });
+    }
+    // Déjà fermé ? (avant de laisser `crossterm` lire)
+    if etat_du_terminal(&entree, Duration::ZERO)? == Attente::Ferme {
+        return Ok(Attente::Ferme);
+    }
+    // Des événements déjà lus et gardés par `crossterm` (il en lit parfois
+    // plusieurs d'un coup), ou des octets en attente.
+    if event::poll(Duration::ZERO)? {
+        return Ok(Attente::Evenement);
+    }
+    etat_du_terminal(&entree, delai)
+}
+
+/// `poll` sur le terminal : prêt, fermé, ou rien pendant `delai`.
+fn etat_du_terminal(entree: &impl AsFd, delai: Duration) -> std::io::Result<Attente> {
+    let attente = rustix::time::Timespec {
+        tv_sec: i64::try_from(delai.as_secs()).unwrap_or(i64::MAX),
+        tv_nsec: i64::from(delai.subsec_nanos()),
+    };
+    let mut attendus = [PollFd::new(entree, PollFlags::IN)];
+    match rustix::event::poll(&mut attendus, Some(&attente)) {
+        Ok(0) | Err(Errno::INTR) => Ok(Attente::Rien),
+        Ok(_) => Ok(attente_d_apres(attendus[0].revents())),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Fermeture (`HUP`), erreur ou descripteur invalide l'emportent sur des
+/// octets à lire : ce qui reste à lire n'a plus personne pour y répondre.
+fn attente_d_apres(revents: PollFlags) -> Attente {
+    if revents.intersects(PollFlags::HUP | PollFlags::ERR | PollFlags::NVAL) {
+        Attente::Ferme
+    } else if revents.contains(PollFlags::IN) {
+        Attente::Evenement
+    } else {
+        Attente::Rien
     }
 }
 
@@ -125,6 +208,31 @@ mod tests {
         assert!(est_le_fil_principal(Some("main")));
         assert!(!est_le_fil_principal(None), "fil lancé sans nom (scan…)");
         assert!(!est_le_fil_principal(Some("rayon-1")));
+    }
+
+    #[test]
+    fn un_terminal_ferme_l_emporte_sur_ce_qui_reste_a_lire() {
+        assert_eq!(
+            attente_d_apres(PollFlags::IN | PollFlags::HUP),
+            Attente::Ferme
+        );
+        assert_eq!(attente_d_apres(PollFlags::ERR), Attente::Ferme);
+        assert_eq!(attente_d_apres(PollFlags::IN), Attente::Evenement);
+        assert_eq!(attente_d_apres(PollFlags::empty()), Attente::Rien);
+    }
+
+    #[test]
+    fn la_fermeture_de_l_autre_bout_est_vue_sans_attendre() {
+        // Un tube dont l'écrivain est fermé : comme un terminal fermé, sa
+        // lecture répond « fin de fichier » et `poll` signale `HUP`.
+        let (lecture, ecriture) = std::io::pipe().unwrap();
+        drop(ecriture);
+
+        let debut = std::time::Instant::now();
+        let attente = etat_du_terminal(&lecture, Duration::from_secs(5)).unwrap();
+
+        assert_eq!(attente, Attente::Ferme);
+        assert!(debut.elapsed() < Duration::from_secs(1));
     }
 
     #[test]

@@ -886,8 +886,9 @@ done
 # jdd tourne dans un petit shell qui, à sa sortie, note les réglages du
 # terminal (`stty`) ; tmux dit si l'écran secondaire et la souris sont encore
 # pris. Un fil d'arrière-plan qui plante (JDD_ESSAI_PLANTAGE) ne doit pas
-# rendre le terminal pendant que l'interface continue ; SIGTERM et SIGHUP
-# doivent laisser le terminal comme avant.
+# rendre le terminal pendant que l'interface continue ; SIGTERM doit laisser
+# le terminal comme avant ; un terminal fermé doit arrêter jdd (sans quoi il
+# tournait en boucle, invisible, un cœur à 100 %).
 lancer_jdd_dans_un_shell() {
   tmux new-session -d -s "$SESSION" -x 120 -y 30 \
     env -i HOME="$H" PATH="/usr/bin:/bin" TERM=xterm-256color COLORTERM=truecolor LANG=C.UTF-8 \
@@ -915,15 +916,37 @@ touches ?;  attendre "Navigation";          ecran "plantage 2. l'interface répo
 touches q;  terminal_rendu "q après le plantage"
 tmux kill-session -t "$SESSION"
 echo "----- plantage d'un fil : OK"
-for signal in TERM HUP; do
+preparer
+lancer_jdd_dans_un_shell
+touches r;  attendre "Scan terminé"
+kill -TERM "$(pgrep -P "$(etat '#{pane_pid}')")"
+terminal_rendu "SIGTERM"
+attendre "sortie=0";  ecran "signal SIGTERM"
+tmux kill-session -t "$SESSION"
+echo "----- SIGTERM : OK"
+# Terminal fermé (tmux ferme la session) : avec SIGHUP, et avec SIGHUP
+# ignoré (`trap '' HUP`, hérité par jdd) pour que seule l'attente du
+# clavier puisse voir la fermeture.
+jdd_de_l_essai() { { pgrep -f -x "$J" || true; } | while read -r p; do
+  tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | grep -qxF "JDD_RACINE_SCAN=$H" && echo "$p"; done; }
+for piege in "" "trap '' HUP;"; do
   preparer
-  lancer_jdd_dans_un_shell
-  touches r;  attendre "Scan terminé"
-  kill "-$signal" "$(pgrep -P "$(etat '#{pane_pid}')")"
-  terminal_rendu "SIG$signal"
-  attendre "sortie=0";  ecran "signal SIG$signal"
+  tmux new-session -d -s "$SESSION" -x 100 -y 30 \
+    env -i HOME="$H" PATH="/usr/bin:/bin" TERM=xterm-256color LANG=C.UTF-8 \
+    XDG_CONFIG_HOME="$T/config" XDG_DATA_HOME="$T/donnees" \
+    XDG_CACHE_HOME="$T/cache" XDG_STATE_HOME="$T/etat" JDD_RACINE_SCAN="$H" \
+    sh -c "$piege exec \"\$0\"" "$J"
+  attendre "aucun scan"
+  [ -n "$(jdd_de_l_essai)" ] || { echo "!!! ÉCHEC : jdd introuvable avant la fermeture"; exit 1; }
   tmux kill-session -t "$SESSION"
-  echo "----- SIG$signal : OK"
+  for _ in $(seq 1 20); do [ -z "$(jdd_de_l_essai)" ] && break; sleep 0.2; done
+  [ -z "$(jdd_de_l_essai)" ] || { echo "!!! ÉCHEC : jdd encore en vie après la fermeture du terminal (${piege:-SIGHUP})"; exit 1; }
+  echo "----- terminal fermé ${piege:+(SIGHUP ignoré) }: OK"
 done
 
+# Garde finale : aucun jdd des essais ne doit survivre (un jdd orphelin
+# tournerait en boucle sans terminal).
+restants=$({ pgrep -f -x "$J" || true; } | while read -r p; do
+  tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | grep -q "^JDD_RACINE_SCAN=$T/" && echo "$p"; done)
+[ -z "$restants" ] || { echo "!!! ÉCHEC : jdd encore en vie après les essais : $restants"; exit 1; }
 echo "----- tous les scénarios sont passés"

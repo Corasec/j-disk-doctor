@@ -110,7 +110,7 @@ fn verifier_pas_root(est_root: bool) -> anyhow::Result<()> {
 
 /// Boucle principale : dessiner, attendre un événement (ou un délai), mettre à jour.
 fn boucle(terminal: &mut DefaultTerminal, app: &mut App) -> anyhow::Result<()> {
-    // SIGTERM ou SIGHUP : on sort comme avec `q` (AUDIT L2-4).
+    // SIGTERM : on sort comme avec `q` (AUDIT L2-4).
     while !app.doit_quitter && !plantage::arret_demande() {
         // Une commande confirmée : l'interface s'efface le temps qu'elle tourne.
         if let Some(lot) = app.lot_a_lancer.take() {
@@ -157,8 +157,13 @@ fn boucle(terminal: &mut DefaultTerminal, app: &mut App) -> anyhow::Result<()> {
         } else {
             Duration::from_millis(500)
         };
-        if !event::poll(attente)? {
-            continue;
+        // Notre propre attente, pas celle de `crossterm` : elle voit un
+        // terminal fermé (voir `plantage::attendre_le_terminal`).
+        match plantage::attendre_le_terminal(attente)? {
+            plantage::Attente::Rien => continue,
+            plantage::Attente::Evenement => {}
+            // Plus de terminal : rien à remettre en état, on sort.
+            plantage::Attente::Ferme => break,
         }
 
         // L'opérateur `?` : si `event::read()` échoue, la fonction s'arrête ici
