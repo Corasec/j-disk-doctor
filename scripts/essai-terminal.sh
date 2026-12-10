@@ -971,6 +971,32 @@ for taille in "80 24" "120 32" "200 50"; do
   echo "----- compte rendu $taille : OK"
 done
 
+# --- Scénario : sans terminal, ligne de commande en français (AUDIT L3-7, L3-8) --
+preparer
+env_jdd() { env -i HOME="$H" PATH=/usr/bin:/bin LANG=C.UTF-8 XDG_CONFIG_HOME="$T/config" \
+  XDG_DATA_HOME="$T/donnees" XDG_CACHE_HOME="$T/cache" XDG_STATE_HOME="$T/etat" "$@"; }
+# `setsid` : jdd sans terminal du tout, comme une tâche planifiée.
+sortie=$(env_jdd setsid -w "$J" < /dev/null 2>&1) && code=0 || code=$?
+echo "----- sans terminal (code $code) : $sortie"
+[ "$code" = 1 ] && echo "$sortie" | grep -q "^Erreur : aucun terminal.*jdd scan" \
+  || { echo "!!! ÉCHEC : lancement sans terminal mal expliqué"; exit 1; }
+sortie=$(env_jdd "$J" scan --vite 2>&1) && code=0 || code=$?
+echo "----- option inconnue (code $code) : $sortie"
+[ "$code" = 2 ] && echo "$sortie" | grep -q "^Erreur : argument inconnu : --vite" \
+  || { echo "!!! ÉCHEC : option inconnue mal expliquée"; exit 1; }
+sortie=$(env_jdd "$J" scan "$T/absent" 2>&1) && code=0 || code=$?
+echo "----- dossier absent (code $code) : $sortie"
+[ "$code" = 1 ] && echo "$sortie" | grep -q "^Erreur : .*introuvable" && ! echo "$sortie" | grep -qE "Caused by|os error" \
+  || { echo "!!! ÉCHEC : dossier absent mal expliqué"; exit 1; }
+# Dans un vrai terminal, mais la sortie redirigée vers un fichier.
+tmux new-session -d -s "$SESSION" -x 100 -y 20 \
+  env -i HOME="$H" PATH=/usr/bin:/bin TERM=xterm-256color LANG=C.UTF-8 XDG_CONFIG_HOME="$T/config" \
+  XDG_DATA_HOME="$T/donnees" sh -c '"$0" > "$1"; echo "code=$?"; exec sleep 600' "$J" "$T/sortie.txt"
+attendre "code=1";  ecran "sortie redirigée"
+attendre "la sortie n'est pas un terminal"
+tmux kill-session -t "$SESSION"
+echo "----- sans terminal, ligne de commande : OK"
+
 # --- Scénario : terminal rendu en bon état (AUDIT L2-1, L2-4) -------------------
 # jdd tourne dans un petit shell qui, à sa sortie, note les réglages du
 # terminal (`stty`) ; tmux dit si l'écran secondaire et la souris sont encore

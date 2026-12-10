@@ -154,7 +154,7 @@ Principe : l'**état** (`app.rs`) est séparé du **dessin** (`vue.rs`). Le comp
 
 **Souris.** Ratatui dessine mais ne sait pas ce qui est cliquable. À chaque dessin, la vue enregistre le rectangle de chaque élément cliquable avec sa *cible* (`Zones`). Un clic en (colonne, ligne) est ensuite traduit en cible par `Zones::cible_en`. Pour rendre un nouvel élément cliquable : l'ajouter à `Cible`, l'enregistrer dans la vue (par exemple avec `ligne_cliquable`), puis gérer la cible dans `App::activer`.
 
-**Messages d'erreur.** Un message dit ce qui s'est passé et quoi faire. Une erreur du système ou d'une bibliothèque n'y est jamais collée telle quelle (`{e}`, `{erreur:#}`, `e.to_string()`, en anglais) : `erreur.fr()` (trait `crate::erreur::EnFrancais`) ou `crate::erreur::chaine(&erreur)` pour une erreur `anyhow`, `crate::erreur::toml` pour un fichier TOML mal écrit.
+**Messages d'erreur.** Un message dit ce qui s'est passé et quoi faire. Une erreur du système ou d'une bibliothèque n'y est jamais collée telle quelle (`{e}`, `{erreur:#}`, `e.to_string()`, en anglais) : `erreur.fr()` (trait `crate::erreur::EnFrancais`) ou `crate::erreur::chaine(&erreur)` pour une erreur `anyhow`, `crate::erreur::toml` pour un fichier TOML mal écrit. La ligne de commande se lit par `cli::analyser` (aide de `clap` francisée par `cli::commande`), jamais `Cli::parse`.
 
 ## Utilisation prévue
 

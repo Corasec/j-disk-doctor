@@ -71,6 +71,13 @@ use crate::commande::{self, Demande};
 /// Ouvre l'interface et la fait tourner jusqu'à ce que l'utilisateur quitte.
 pub fn lancer() -> anyhow::Result<()> {
     verifier_pas_root(rustix::process::geteuid().is_root())?;
+    {
+        use std::io::IsTerminal;
+        verifier_terminal(
+            std::io::stdout().is_terminal(),
+            std::io::stdin().is_terminal() || std::fs::File::open("/dev/tty").is_ok(),
+        )?;
+    }
     let mut app = App::nouvelle()?;
 
     // `init` passe le terminal en plein écran et installe une protection qui
@@ -103,6 +110,23 @@ fn verifier_pas_root(est_root: bool) -> anyhow::Result<()> {
         anyhow::bail!(
             "l'interface ne se lance pas en root. Lancez « jdd » sans sudo ; \
              seul « sudo jdd scan --privileged » utilise les droits root, en lecture seule."
+        );
+    }
+    Ok(())
+}
+
+/// L'interface a besoin d'un terminal (AUDIT L3-7) : pour y dessiner
+/// (`sortie_terminal` : la sortie standard en est un) et pour lire le
+/// clavier (`clavier` : l'entrée standard, ou à défaut `/dev/tty`). Sans
+/// cette vérification, `ratatui` plantait avec un message anglais.
+fn verifier_terminal(sortie_terminal: bool, clavier: bool) -> anyhow::Result<()> {
+    let conseil = "l'interface de jdd a besoin d'un terminal ; sans interface : « jdd scan »";
+    if !clavier {
+        anyhow::bail!("aucun terminal (tâche planifiée, service ?) : {conseil}");
+    }
+    if !sortie_terminal {
+        anyhow::bail!(
+            "la sortie n'est pas un terminal (redirigée vers un fichier ou un tube ?) : {conseil}"
         );
     }
     Ok(())
@@ -257,5 +281,21 @@ mod tests {
     #[test]
     fn l_interface_se_lance_en_utilisateur_normal() {
         assert!(verifier_pas_root(false).is_ok());
+    }
+
+    #[test]
+    fn sans_terminal_l_interface_dit_quoi_faire() {
+        let sans_clavier = verifier_terminal(true, false).unwrap_err().to_string();
+        let sortie_redirigee = verifier_terminal(false, true).unwrap_err().to_string();
+
+        assert!(sans_clavier.starts_with("aucun terminal"), "{sans_clavier}");
+        assert!(
+            sortie_redirigee.starts_with("la sortie n'est pas un terminal"),
+            "{sortie_redirigee}"
+        );
+        for message in [sans_clavier, sortie_redirigee] {
+            assert!(message.contains("jdd scan"), "{message}");
+        }
+        assert!(verifier_terminal(true, true).is_ok());
     }
 }
