@@ -495,6 +495,71 @@ fn vider_n_efface_jamais_un_autre_element_arrive_sous_le_meme_nom() {
 }
 
 #[test]
+fn un_nom_tres_long_va_a_la_corbeille_et_revient_avec_son_vrai_nom() {
+    // 255 octets, le maximum d'un nom : `nom.trashinfo` ne tiendrait pas,
+    // le nom est raccourci dans la corbeille seulement (AUDIT L1-7).
+    for longueur in [246, 251] {
+        let banc = Banc::nouveau();
+        let nom = format!("{}.pdf", "n".repeat(longueur));
+        let fichier = banc.chemin(&nom);
+        ecrire(&fichier, "contenu");
+
+        let dans_la_corbeille = corbeille::mettre(&element(&fichier), &banc.ctx).unwrap();
+        let entree = contenu::lister(&emplacements(&banc)).remove(0);
+        let origine = contenu::restaurer(&entree).unwrap();
+
+        assert!(dans_la_corbeille.to_str().unwrap().ends_with("~.pdf"));
+        assert_eq!(origine, fichier);
+        assert_eq!(fs::read_to_string(&fichier).unwrap(), "contenu");
+    }
+}
+
+#[test]
+fn deux_noms_tres_longs_au_meme_debut_ne_s_ecrasent_pas() {
+    let banc = Banc::nouveau();
+    let debut = "n".repeat(248);
+    for fin in ["a.pdf", "b.pdf"] {
+        let fichier = banc.chemin(&format!("{debut}{fin}"));
+        ecrire(&fichier, fin);
+        corbeille::mettre(&element(&fichier), &banc.ctx).unwrap();
+    }
+
+    let entrees = contenu::lister(&emplacements(&banc));
+
+    assert_eq!(entrees.len(), 2);
+    for entree in entrees {
+        contenu::restaurer(&entree).unwrap();
+    }
+    assert_eq!(
+        fs::read_to_string(banc.chemin(&format!("{debut}b.pdf"))).unwrap(),
+        "b.pdf"
+    );
+}
+
+#[test]
+fn une_origine_avec_point_point_n_est_pas_restauree() {
+    // Un `.trashinfo` écrit par un autre programme, ou à la main.
+    let banc = Banc::nouveau();
+    ecrire(&banc.chemin("f"), "x");
+    fs::create_dir(banc.chemin("sous")).unwrap();
+    corbeille::mettre(&element(&banc.chemin("f")), &banc.ctx).unwrap();
+    fs::write(
+        banc.corbeille("info/f.trashinfo"),
+        format!(
+            "[Trash Info]\nPath={}\nDeletionDate=2026-01-01T00:00:00\n",
+            banc.chemin("sous/../g").display()
+        ),
+    )
+    .unwrap();
+    let entree = contenu::lister(&emplacements(&banc)).remove(0);
+
+    let erreur = contenu::restaurer(&entree).unwrap_err();
+
+    assert!(erreur.contains("chemin d'origine anormal"), "{erreur}");
+    assert!(banc.corbeille("files/f").exists());
+}
+
+#[test]
 fn un_element_sans_trashinfo_est_liste_sans_origine_et_non_restaurable() {
     let banc = Banc::nouveau();
     ecrire(&banc.chemin("x"), "x");
