@@ -139,7 +139,13 @@ fn dessiner_graphique(frame: &mut Frame, zone: Rect, app: &App) {
             .style(Style::new().fg(accent).bold())
             .data(&choisi),
     ])
-    .block(Block::new().title(titre.bold()))
+    // Une colonne de marge : les tailles de l'axe ne touchent plus le cadre
+    // (AUDIT C-6).
+    .block(
+        Block::new()
+            .title(titre.bold())
+            .padding(ratatui::widgets::Padding::left(1)),
+    )
     .x_axis(
         Axis::default()
             .bounds([debut, fin.max(debut + 1.0)])

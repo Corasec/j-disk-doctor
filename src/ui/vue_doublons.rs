@@ -651,12 +651,13 @@ fn dessiner_fiche(frame: &mut Frame, zone: Rect, app: &App) {
     let cadre = Block::bordered()
         .title(" Fiche ")
         .padding(Padding::horizontal(1));
+    let largeur = usize::from(cadre.inner(zone).width);
     let lignes = if app.doublons.recherche.is_some() {
         Vec::new()
     } else if let Some(g) = app.doublons.groupe_choisi() {
-        lignes_fiche(app, g)
+        lignes_fiche(app, g, largeur)
     } else if let Some(g) = app.doublons.groupe_images_choisi() {
-        lignes_fiche_images(app, &app.doublons.images[g])
+        lignes_fiche_images(app, &app.doublons.images[g], largeur)
     } else if app.doublons.selection() == Some(LigneDoublons::SectionImages) {
         lignes_bilan_images(app)
     } else if let Some(p) = app.doublons.paire_choisie() {
@@ -683,10 +684,42 @@ fn dessiner_fiche(frame: &mut Frame, zone: Rect, app: &App) {
     );
 }
 
+/// Une copie dans une fiche : sa case, puis son chemin complet, replié sous
+/// lui-même (AUDIT C-5) : la case n'est jamais coupée, la suite du chemin
+/// reste alignée.
+fn lignes_copie(
+    marque: Span<'static>,
+    chemin: &str,
+    protegee: bool,
+    largeur: usize,
+) -> Vec<Line<'static>> {
+    let mut lignes: Vec<Line<'static>> = colonne::avec_retrait(chemin, 6, largeur)
+        .into_iter()
+        .map(Line::from)
+        .collect();
+    if let Some(premiere) = lignes.first_mut() {
+        let texte = premiere.to_string().trim_start().to_string();
+        *premiere = Line::from(vec![
+            Span::raw("  "),
+            marque.clone(),
+            // « ■ » (protégée) ne prend qu'une colonne : le chemin reste aligné.
+            Span::raw(" ".repeat(4usize.saturating_sub(marque.width()))),
+            Span::raw(texte),
+        ]);
+    }
+    if protegee {
+        lignes.push(Line::from(Span::styled(
+            "      (protégée : gardée aussi)",
+            Style::new().dim(),
+        )));
+    }
+    lignes
+}
+
 /// La fiche d'un groupe : l'exemplaire gardé, puis **toutes les copies à
 /// supprimer**, chemins complets (renvoyés à la ligne, jamais coupés), pour
 /// les consulter avant de les mettre au panier.
-pub(super) fn lignes_fiche(app: &App, g: usize) -> Vec<Line<'static>> {
+pub(super) fn lignes_fiche(app: &App, g: usize, largeur: usize) -> Vec<Line<'static>> {
     let groupe = &app.doublons.groupes[g];
     let garde = groupe.exemplaire_garde();
     let home = Environnement::actuel().map(|e| e.home);
@@ -734,8 +767,12 @@ pub(super) fn lignes_fiche(app: &App, g: usize) -> Vec<Line<'static>> {
             Span::styled("★ gardé : ", Style::new().fg(app.palette.accent())),
             Span::raw(groupe.raison.explication().to_string()),
         ]),
-        Line::from(format!("  {}", chemin(garde))),
     ];
+    lignes.extend(
+        colonne::avec_retrait(&chemin(garde), 2, largeur)
+            .into_iter()
+            .map(Line::from),
+    );
     lignes.extend(date_si_details(garde));
 
     let autres: Vec<(usize, &crate::doublons::Copie)> = groupe
@@ -758,21 +795,12 @@ pub(super) fn lignes_fiche(app: &App, g: usize) -> Vec<Line<'static>> {
         } else {
             span_case(Case::Vide, app.palette)
         };
-        // Espace insécable entre la case et le chemin : le renvoi à la ligne
-        // ne les sépare pas (Ratatui ne coupe pas sur U+00A0).
-        let mut spans = vec![
-            Span::raw("  "),
+        lignes.extend(lignes_copie(
             marque,
-            Span::raw("\u{a0}"),
-            Span::raw(chemin(copie)),
-        ];
-        if copie.protegee {
-            spans.push(Span::styled(
-                " (protégée : gardée aussi)",
-                Style::new().dim(),
-            ));
-        }
-        lignes.push(Line::from(spans));
+            &chemin(copie),
+            copie.protegee,
+            largeur,
+        ));
         lignes.extend(date_si_details(copie));
     }
     lignes.push(Line::default());
@@ -794,7 +822,11 @@ pub(super) fn lignes_fiche(app: &App, g: usize) -> Vec<Line<'static>> {
 /// La fiche d'un groupe d'images similaires : l'exemplaire gardé et
 /// pourquoi, puis chaque image proposée avec ses dimensions, sa taille et
 /// sa ressemblance ; et l'avertissement : ressembler n'est pas être identique.
-pub(super) fn lignes_fiche_images(app: &App, groupe: &GroupeImages) -> Vec<Line<'static>> {
+pub(super) fn lignes_fiche_images(
+    app: &App,
+    groupe: &GroupeImages,
+    largeur: usize,
+) -> Vec<Line<'static>> {
     let home = Environnement::actuel().map(|e| e.home);
     let garde = groupe.exemplaire_garde();
     let chemin =
@@ -835,13 +867,19 @@ pub(super) fn lignes_fiche_images(app: &App, groupe: &GroupeImages) -> Vec<Line<
             Span::styled("★ gardée : ", Style::new().fg(app.palette.accent())),
             Span::raw(groupe.raison.explication().to_string()),
         ]),
-        Line::from(format!("  {}", chemin(&garde.copie))),
+    ];
+    lignes.extend(
+        colonne::avec_retrait(&chemin(&garde.copie), 2, largeur)
+            .into_iter()
+            .map(Line::from),
+    );
+    lignes.extend([
         Line::from(Span::styled(
             format!("  {}", mesures(garde)),
             Style::new().dim(),
         )),
         Line::default(),
-    ];
+    ]);
     let autres: Vec<usize> = (0..groupe.images.len())
         .filter(|&i| i != groupe.garde)
         .collect();
@@ -862,19 +900,12 @@ pub(super) fn lignes_fiche_images(app: &App, groupe: &GroupeImages) -> Vec<Line<
         } else {
             span_case(Case::Vide, app.palette)
         };
-        let mut spans = vec![
-            Span::raw("  "),
+        lignes.extend(lignes_copie(
             marque,
-            Span::raw("\u{a0}"),
-            Span::raw(chemin(&image.copie)),
-        ];
-        if image.copie.protegee {
-            spans.push(Span::styled(
-                " (protégée : gardée aussi)",
-                Style::new().dim(),
-            ));
-        }
-        lignes.push(Line::from(spans));
+            &chemin(&image.copie),
+            image.copie.protegee,
+            largeur,
+        ));
         lignes.push(Line::from(Span::styled(
             format!(
                 "    {} · ressemble à {} %",

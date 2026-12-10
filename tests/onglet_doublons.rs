@@ -354,6 +354,32 @@ fn la_fiche_liste_les_chemins_complets_des_copies_a_supprimer() {
 }
 
 #[test]
+fn a_80_colonnes_le_chemin_d_une_copie_se_replie_sous_lui_meme() {
+    // AUDIT C-5 : la case n'est pas coupée, la suite du chemin reste alignée
+    let mut banc = banc();
+    chercher(&mut banc);
+
+    let texte = rendu_de_taille(&mut banc.app, 80, 24);
+
+    // La colonne de la fiche : entre « ││ » et le dernier « │ »
+    let fiche: Vec<&str> = texte
+        .lines()
+        .filter_map(|l| l.rsplit_once('│').map(|(avant, _)| avant))
+        .filter_map(|l| l.rsplit_once("││").map(|(_, fiche)| fiche))
+        .collect();
+    let case = fiche
+        .iter()
+        .position(|l| l.starts_with("   [ ] "))
+        .unwrap_or_else(|| panic!("{texte}"));
+    // Marge d'une colonne, puis le retrait de 6 sous le début du chemin
+    let suite = fiche[case + 1];
+    assert!(
+        suite.starts_with("       ") && !suite.starts_with("        "),
+        "« {suite} » : {texte}"
+    );
+}
+
+#[test]
 fn un_nouveau_scan_efface_les_resultats_perimes() {
     let mut banc = banc();
     chercher(&mut banc);

@@ -5,7 +5,7 @@ use std::path::Path;
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::Style;
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Clear, Paragraph, Wrap};
 
@@ -220,8 +220,21 @@ pub fn dessiner_fenetre(frame: &mut Frame, ecran: Rect, app: &App, zones: &mut Z
 
 /// Efface la zone, dessine le cadre et renvoie l'intérieur (s'il est assez grand).
 fn cadre(frame: &mut Frame, fenetre: Rect, titre: &str) -> Option<Rect> {
+    // Ce qui reste visible autour est atténué, et une colonne vide borde la
+    // fenêtre de chaque côté : plus de lettres isolées de la fiche collées à
+    // son bord (AUDIT C-7).
+    let ecran = frame.area();
+    frame
+        .buffer_mut()
+        .set_style(ecran, Style::new().add_modifier(Modifier::DIM));
+    let gauche = fenetre.x.saturating_sub(1).max(ecran.x);
+    let bordee = Rect {
+        x: gauche,
+        width: (fenetre.right() + 1).min(ecran.right()) - gauche,
+        ..fenetre
+    };
     // `Clear` efface ce qui était dessiné dessous.
-    frame.render_widget(Clear, fenetre);
+    frame.render_widget(Clear, bordee);
     let bloc = Block::bordered().title(titre.to_string());
     let interieur = bloc.inner(fenetre);
     frame.render_widget(bloc, fenetre);
@@ -246,11 +259,19 @@ pub(super) fn bouton(
 }
 
 fn dessiner_panier(frame: &mut Frame, interieur: Rect, app: &App, zones: &mut Zones) {
+    // Règle S-7 : l'espace n'est libéré qu'une fois la corbeille vidée.
+    let avertissement_texte = Paragraph::new(
+        "⚠ La corbeille est sur le même disque : l'espace n'est libéré qu'une fois \
+         la corbeille vidée. Vous pourrez le faire juste après l'exécution.",
+    )
+    .wrap(Wrap { trim: true })
+    .style(Style::new().fg(app.palette.couleur_risque(crate::risque::Risque::AVerifier)));
+    let hauteur = avertissement_texte.line_count(avec_marge(interieur).width);
     let [resume, entete, liste, avertissement, boutons] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Length(1),
         Constraint::Min(1),
-        Constraint::Length(2),
+        Constraint::Length(u16::try_from(hauteur).unwrap_or(2)),
         Constraint::Length(1),
     ])
     .areas(interieur);
@@ -324,16 +345,7 @@ fn dessiner_panier(frame: &mut Frame, interieur: Rect, app: &App, zones: &mut Zo
         }
     }
 
-    // Règle S-7 : l'espace n'est libéré qu'une fois la corbeille vidée.
-    frame.render_widget(
-        Paragraph::new(
-            " ⚠ La corbeille est sur le même disque : l'espace n'est libéré qu'une fois \
-             la corbeille vidée. Vous pourrez le faire juste après l'exécution.",
-        )
-        .wrap(Wrap { trim: true })
-        .style(Style::new().fg(app.palette.couleur_risque(crate::risque::Risque::AVerifier))),
-        avertissement,
-    );
+    frame.render_widget(avertissement_texte, avec_marge(avertissement));
 
     let bouton = |libelle: &str, action: Action| bouton(app, libelle, action, false);
     let espace = || (Span::raw("  "), None);
@@ -352,7 +364,13 @@ fn dessiner_panier(frame: &mut Frame, interieur: Rect, app: &App, zones: &mut Zo
             bouton("Exécuter…", Action::Executer),
             espace(),
             bouton("Fermer", Action::FermerPanier),
-            aide("   ↑↓ · Espace retirer · s simuler · Échap fermer"),
+            // Redite de la barre du bas : seulement si elle tient (63
+            // colonnes de boutons, 49 d'aide).
+            aide(if boutons.width >= 63 + 49 {
+                "   ↑↓ · Espace retirer · s simuler · Échap fermer"
+            } else {
+                ""
+            }),
         ],
         zones,
     );
@@ -809,6 +827,16 @@ fn ligne_element(
 pub use crate::format::abreger;
 
 /// Un rectangle centré de taille fixe (réduite si l'écran est trop petit).
+/// La zone sans sa première et sa dernière colonne : un texte replié y garde
+/// une marge à gauche sur toutes ses lignes (AUDIT C-6).
+pub(super) fn avec_marge(zone: Rect) -> Rect {
+    Rect {
+        x: zone.x + 1,
+        width: zone.width.saturating_sub(2),
+        ..zone
+    }
+}
+
 pub(super) fn centrer_fixe(ecran: Rect, largeur: u16, hauteur: u16) -> Rect {
     let largeur = largeur.min(ecran.width);
     let hauteur = hauteur.min(ecran.height);
