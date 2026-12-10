@@ -276,8 +276,8 @@ sortie corrects (1 erreur, 2 mauvais usage).
 | L3-4 ✅ | faible | Index, journal, historique abîmés | « Index illisible : file is not a database… », « Journal illisible : … » : ne disent ni quel fichier ni quoi faire. Pour l'index : un scan (`r`) le remplace ; pour le journal et l'historique (à garder), il faut l'écarter soi-même | Dire le fichier et la marche à suivre (« r : un nouveau scan le recrée » ; « mettez-le de côté (renommez-le) pour en commencer un nouveau ; l'outil n'y touche pas ») |
 | L3-5 ✅ | faible | Règles de l'utilisateur | Une règle invalide donne l'erreur TOML brute, sur plusieurs lignes aplaties : « TOML parse error at line 1, column 1 \|1 \| [[regle]] \| ^^^^^^^^^missing field `nom` » | Ligne et champ en français (« ligne 1 : champ « nom » manquant »), renvoi au format des règles |
 | L3-6 ✅ | faible | Compte rendu de la corbeille | Échec dans un dossier non modifiable : « droits insuffisants : le système refuse de le déplacer » ne dit ni quel dossier ni quoi faire (le refus du panier, lui, le dit). Le même compte rendu propose « l libérer l'espace maintenant » et annonce un rescan alors que rien n'a bougé | Nommer le dossier en cause ; masquer « libérer » et le rescan quand rien n'est parti |
-| L3-7 | faible | Lancement sans terminal | `jdd < /dev/null` (tâche planifiée, tube) : plantage de `ratatui` en anglais (« failed to initialize terminal: … No such device or address »), code 101 | Vérifier le terminal avant : « jdd a besoin d'un terminal ; sans interface : jdd scan » |
-| L3-8 | cosmétique | Ligne de commande | « Error: … Caused by: No such file or directory (os error 2) » (anyhow) et les messages de `clap` en anglais (« error: unexpected argument », « Usage », « Print help ») | Écrire l'erreur nous-mêmes (« Erreur : … », cause traduite par L3-2) ; textes d'aide de `clap` en français là où c'est possible |
+| L3-7 ✅ | faible | Lancement sans terminal | `jdd < /dev/null` (tâche planifiée, tube) : plantage de `ratatui` en anglais (« failed to initialize terminal: … No such device or address »), code 101 | Vérifier le terminal avant : « jdd a besoin d'un terminal ; sans interface : jdd scan » |
+| L3-8 ✅ | cosmétique | Ligne de commande | « Error: … Caused by: No such file or directory (os error 2) » (anyhow) et les messages de `clap` en anglais (« error: unexpected argument », « Usage », « Print help ») | Écrire l'erreur nous-mêmes (« Erreur : … », cause traduite par L3-2) ; textes d'aide de `clap` en français là où c'est possible |
 
 **D-L3 (à décider).** Pour les messages longs (L3-3), trois possibilités :
 (a) le message passe à la ligne, sur 2 ou 3 lignes, dans l'Explorateur et
@@ -287,7 +287,7 @@ fenêtre « Messages » garde les derniers messages en entier. Recommandation :
 (b), en marquant « … (clic : lire en entier) » quand le message est coupé ;
 simple, rien ne bouge à l'écran, et il reste lisible à 80 colonnes.
 
-**D-L3 : (b) validé le 2026-12-10, avec l'ordre de correction.** `fix/erreurs-systeme` fait (D-73), `fix/messages-visibles` fait (D-74), `fix/compte-rendu` fait (D-75).
+**D-L3 : (b) validé le 2026-12-10, avec l'ordre de correction.** `fix/erreurs-systeme` fait (D-73), `fix/messages-visibles` fait (D-74), `fix/compte-rendu` fait (D-75), `fix/ligne-de-commande` fait (D-76) : **lot 3 terminé**.
 
 **Ordre de correction.** `fix/erreurs-systeme` (L3-2, L3-4, L3-5 :
 le module de traduction d'abord, il sert aux autres) ; `fix/messages-visibles`

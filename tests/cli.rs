@@ -4,7 +4,7 @@
 //! la bibliothèque `j_disk_doctor` de l'extérieur, comme le ferait le binaire.
 
 use clap::Parser;
-use j_disk_doctor::cli::{Cli, Commande};
+use j_disk_doctor::cli::{self, Cli, Commande};
 
 #[test]
 fn sans_argument_jdd_ouvre_l_interface() {
@@ -73,4 +73,56 @@ fn l_option_privileged_n_existe_pas_sans_scan() {
     let resultat = Cli::try_parse_from(["jdd", "--privileged"]);
 
     assert!(resultat.is_err());
+}
+
+// --- En français (AUDIT L3-8) -------------------------------------------------
+
+#[test]
+fn l_aide_est_en_francais() {
+    let aide = cli::commande().render_long_help().to_string();
+    let aide_scan = cli::commande()
+        .find_subcommand_mut("scan")
+        .expect("sous-commande scan")
+        .render_long_help()
+        .to_string();
+
+    for texte in [&aide, &aide_scan] {
+        // Rendue seule, la sous-commande ne connaît pas encore « jdd ».
+        assert!(texte.contains("Utilisation : "), "{texte}");
+        assert!(texte.contains("Affiche l'aide"), "{texte}");
+        assert!(!texte.contains("Print help"), "{texte}");
+        assert!(!texte.contains("Usage:"), "{texte}");
+    }
+    assert!(aide.contains("Commandes"), "{aide}");
+    assert!(aide.contains("Affiche la version"), "{aide}");
+}
+
+#[test]
+fn une_option_inconnue_est_expliquee_en_francais() {
+    let erreur = cli::analyser(["jdd", "scan", "--vite"]).unwrap_err();
+
+    assert_eq!(cli::expliquer(&erreur), "argument inconnu : --vite");
+}
+
+#[test]
+fn une_sous_commande_mal_tapee_propose_la_bonne() {
+    let erreur = cli::analyser(["jdd", "scna"]).unwrap_err();
+
+    assert_eq!(
+        cli::expliquer(&erreur),
+        "sous-commande inconnue : scna (vouliez-vous dire « scan » ?)"
+    );
+}
+
+#[test]
+fn la_version_francisee_lit_les_memes_commandes() {
+    let cli = cli::analyser(["jdd", "scan", "--privileged"]).expect("accepté");
+
+    assert_eq!(
+        cli.commande,
+        Some(Commande::Scan {
+            chemin: None,
+            privilegie: true
+        })
+    );
 }
