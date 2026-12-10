@@ -86,7 +86,7 @@ const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
                 "←→↑↓",
                 "bloc suivant ou précédent, du plus gros au plus petit",
             ),
-            ("c", "couleur : par risque ou par ancienneté"),
+            ("m", "couleur : par risque ou par ancienneté"),
             ("t", "Explorateur : afficher ou masquer la bande de treemap"),
         ],
     ),
@@ -223,7 +223,7 @@ const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
             ("s", "gros fichiers : ordre (taille, âge, nom)"),
             (
                 "",
-                "gros fichiers : ceux de la corbeille n'y figurent pas (onglet Journal, c)",
+                "gros fichiers : ceux de la corbeille n'y figurent pas (c pour la voir)",
             ),
             ("Espace", "caches : tous les dossiers du cache au panier"),
             ("x", "lancer la commande officielle (après confirmation)"),
@@ -271,7 +271,7 @@ const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
             ("l", "après l'exécution : libérer l'espace maintenant"),
             (
                 "c",
-                "onglet Journal : voir la corbeille (r restaurer, Suppr, v vider)",
+                "voir la corbeille, depuis tous les onglets (r restaurer, Suppr, v vider)",
             ),
         ],
     ),

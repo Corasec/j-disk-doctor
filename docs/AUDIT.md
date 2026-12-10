@@ -56,7 +56,7 @@ A-1 et A-6, puis A-5 et A-11, puis A-7 à A-10, puis les cosmétiques.
 Mise en œuvre validée par l'utilisateur (2026-12-10), à faire dans cet ordre,
 une branche chacune :
 
-1. **D-4** : `c` ouvre la corbeille depuis tous les onglets ; dans la Treemap,
+1. ✅ **D-4** (`fix/corbeille-partout`, D-63) : `c` ouvre la corbeille depuis tous les onglets ; dans la Treemap,
    le mode de couleur passe de `c` à `m` (aide et barre du bas suivent) ;
    « c corbeille » dans la barre du bas (parmi les premières touches à
    disparaître sur petit écran, toujours dans l'aide).
@@ -92,7 +92,7 @@ une branche chacune :
 | D-1 | Onglet Dev | Un projet git jamais poussé (projet purement local, sans remote, cas courant) ne peut jamais aller au panier, même pour `target/` ou `node_modules/` ignorés par git, qui ne contiennent aucun travail | Le principe 5 de `docs/SCOPE.md` protège le travail git ; faut-il l'appliquer aux dossiers régénérables ignorés par git ? (les autoriser avec un avertissement ?) |
 | D-2 | Doublons | Seuls les fichiers de 1 Mo et plus sont comparés : trois copies d'une facture PDF de 300 Ko ne sont pas trouvées | Un mode « petits fichiers aussi » (relecture du disque, plus lent) ? |
 | D-3 | Doublons, dossiers presque identiques | `projet-a` et sa copie avec un fichier en plus ressortent seulement comme un fichier `.odp` en double, pas comme dossiers presque identiques | Seuil voulu (dossier trop petit) ou manque ? |
-| D-4 | Corbeille | Accessible seulement par Journal puis `c` ; rien dans la barre du bas des autres onglets ni dans le titre | Un accès plus visible (titre, compte rendu) ? |
+| D-4 ✅ | Corbeille | Accessible seulement par Journal puis `c` ; rien dans la barre du bas des autres onglets ni dans le titre | Un accès plus visible (titre, compte rendu) ? |
 
 ### Cosmétiques
 

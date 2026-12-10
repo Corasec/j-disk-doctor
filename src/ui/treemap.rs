@@ -16,7 +16,7 @@ use ratatui::layout::Rect;
 
 use super::explorateur::Ligne;
 
-/// Ce que dit la couleur des blocs (`c` pour changer).
+/// Ce que dit la couleur des blocs (`m` pour changer).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Coloration {
     /// Vert, orange, rouge selon les règles ; gris si inconnu.

@@ -1512,7 +1512,8 @@ impl App {
             KeyCode::Char('C') => self.copier_commande(),
             KeyCode::Char('p') => self.ouvrir_panier(),
             KeyCode::Char(',') => self.ouvrir_reglages(),
-            KeyCode::Char('c') if self.onglet_actif == Onglet::Journal => self.ouvrir_corbeille(),
+            // La corbeille s'ouvre depuis tous les onglets (AUDIT D-4).
+            KeyCode::Char('c') => self.ouvrir_corbeille(),
             KeyCode::Esc => self.annuler_scan(),
             KeyCode::Tab => self.ouvrir(self.onglet_actif.suivant()),
             KeyCode::BackTab => self.ouvrir(self.onglet_actif.precedent()),
@@ -1570,7 +1571,7 @@ impl App {
             KeyCode::End => self.deplacer_dans_treemap(isize::MAX),
             KeyCode::Enter => self.explorateur.ouvrir_selection(),
             KeyCode::Backspace => self.explorateur.remonter(),
-            KeyCode::Char('c') => self.couleur_treemap = self.couleur_treemap.suivante(),
+            KeyCode::Char('m') => self.couleur_treemap = self.couleur_treemap.suivante(),
             KeyCode::Char('e') => self.basculer_exclusion(),
             KeyCode::Char('R') => self.rescanner_selection(),
             KeyCode::Char('g') => self.ouvrir_repartition(),
