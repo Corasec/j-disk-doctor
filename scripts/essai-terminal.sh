@@ -1176,6 +1176,44 @@ touches Escape;  touches q;  attendre "jdd sorti"
 tmux kill-session -t "$SESSION"
 echo "----- Ctrl+Z sans contrôle des tâches : OK"
 
+# --- Scénario : restes d'une écriture interrompue, dossier en cause nommé -----
+# (AUDIT L8-4, L8-8) Les restes d'un `kill -9` pendant l'écriture de l'index
+# (fichier temporaire à côté de l'index, brouillon dans TMPDIR), d'un
+# processus disparu et vieux de deux heures, sont retirés par le scan
+# suivant ; un reste récent est laissé. Puis un TMPDIR inutilisable : le
+# message nomme le dossier temporaire (pas le disque de l'utilisateur).
+for taille in "80 24" "120 32" "200 50"; do
+  preparer
+  mort=$(sh -c 'echo $$')   # un numéro de processus fini
+  mkdir -p "$T/donnees/j-disk-doctor" "$T/tmp/jdd-$mort-Ab9x" "$T/tmp-ro"
+  echo x > "$T/donnees/j-disk-doctor/index.sqlite.tmp-$mort"
+  echo x > "$T/donnees/j-disk-doctor/index.sqlite.tmp-$((mort + 1))"
+  echo x > "$T/tmp/jdd-$mort-Ab9x/index.sqlite"
+  touch -d "2 hours ago" "$T/donnees/j-disk-doctor/index.sqlite.tmp-$mort" \
+    "$T/tmp/jdd-$mort-Ab9x/index.sqlite" "$T/tmp/jdd-$mort-Ab9x"
+  # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
+  ENV_JDD="TMPDIR=$T/tmp" lancer_jdd $taille
+  touches r;  attendre "Scan terminé"
+  arreter_jdd
+  [ ! -e "$T/donnees/j-disk-doctor/index.sqlite.tmp-$mort" ] \
+    || { echo "!!! ÉCHEC : fichier temporaire abandonné non retiré"; exit 1; }
+  [ ! -e "$T/tmp/jdd-$mort-Ab9x" ] || { echo "!!! ÉCHEC : brouillon abandonné non retiré"; exit 1; }
+  [ -e "$T/donnees/j-disk-doctor/index.sqlite.tmp-$((mort + 1))" ] \
+    || { echo "!!! ÉCHEC : un reste récent a été retiré"; exit 1; }
+  # TMPDIR sans droit d'écriture.
+  chmod 500 "$T/tmp-ro"
+  rm -f "$T/donnees/j-disk-doctor/index.sqlite"
+  # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
+  ENV_JDD="TMPDIR=$T/tmp-ro" lancer_jdd $taille
+  touches r;  attendre "Échec du scan"
+  touches M;  attendre "dossier temporaire"
+  ecran "restes 1. TMPDIR inutilisable, dossier nommé ${taille/ /×}"
+  touches Escape
+  arreter_jdd
+  chmod 700 "$T/tmp-ro"
+  echo "----- restes et dossier nommé ${taille/ /×} : OK"
+done
+
 # Garde finale : aucun jdd des essais ne doit survivre (un jdd orphelin
 # tournerait en boucle sans terminal).
 restants=$({ pgrep -f -x "$J" || true; } | while read -r p; do

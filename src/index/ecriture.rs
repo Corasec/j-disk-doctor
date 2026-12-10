@@ -51,16 +51,23 @@ pub fn enregistrer(
     let dossier = index.parent().context("index sans dossier parent")?;
     let nom = index.file_name().context("index sans nom de fichier")?;
     let dossier_fd = emplacement::ouvrir_dossier_prive(dossier, proprietaire)?;
+    let temporaires = dossier_brouillon(proprietaire.is_some());
+    // Les restes d'une écriture interrompue par un `kill -9` (AUDIT L8-4).
+    super::restes::retirer(&dossier_fd, nom, &temporaires);
 
     // 1. Construire la base dans un brouillon privé. Le brouillon (et tout
     //    son contenu) est supprimé automatiquement quand `brouillon` sort de
-    //    la portée, même en cas d'erreur.
+    //    la portée, même en cas d'erreur. Le numéro du processus dans son nom
+    //    permet de retirer celui d'un processus disparu.
+    // Le dossier en cause est nommé (AUDIT L8-8) : le dossier temporaire
+    // (souvent `/tmp`, un petit disque en mémoire) n'est pas celui de l'index.
+    let dans_temporaires = || format!("dossier temporaire {}", temporaires.display());
     let brouillon = tempfile::Builder::new()
-        .prefix("jdd-")
-        .tempdir_in(dossier_brouillon(proprietaire.is_some()))
-        .context("création du brouillon de l'index impossible")?;
+        .prefix(&super::restes::prefixe_brouillon())
+        .tempdir_in(&temporaires)
+        .with_context(dans_temporaires)?;
     let base = brouillon.path().join("index.sqlite");
-    construire(&base, scan)?;
+    construire(&base, scan).with_context(dans_temporaires)?;
 
     // 2. Copier à côté de l'index, puis remplacer.
     let temporaire = nom_temporaire(nom);
@@ -69,7 +76,7 @@ pub fn enregistrer(
         Err(erreur) => {
             // On ne laisse pas de déchet. `unlinkat` ne suit pas les liens.
             let _ = rustix::fs::unlinkat(&dossier_fd, &temporaire, AtFlags::empty());
-            Err(erreur)
+            Err(erreur.context(format!("dossier de l'index {}", dossier.display())))
         }
     }
 }

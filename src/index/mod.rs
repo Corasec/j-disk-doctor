@@ -13,6 +13,7 @@ pub mod ecriture;
 pub mod emplacement;
 pub mod greffe;
 pub mod lecture;
+mod restes;
 
 pub use ecriture::{Scan, enregistrer};
 pub use greffe::{Greffe, greffer};

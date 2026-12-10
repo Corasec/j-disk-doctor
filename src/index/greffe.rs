@@ -74,10 +74,13 @@ pub fn greffer(
 
     // 1. Copier l'index actuel dans un brouillon privé. Il est ouvert par
     //    rapport au dossier vérifié, sans suivre de lien.
+    let temporaires = ecriture::dossier_brouillon(proprietaire.is_some());
+    super::restes::retirer(&dossier_fd, nom, &temporaires);
+    let dans_temporaires = || format!("dossier temporaire {}", temporaires.display());
     let brouillon = tempfile::Builder::new()
-        .prefix("jdd-")
-        .tempdir_in(ecriture::dossier_brouillon(proprietaire.is_some()))
-        .context("création du brouillon de l'index impossible")?;
+        .prefix(&super::restes::prefixe_brouillon())
+        .tempdir_in(&temporaires)
+        .with_context(dans_temporaires)?;
     let base = brouillon.path().join("index.sqlite");
     let source = rustix::fs::openat(
         &dossier_fd,
@@ -86,8 +89,10 @@ pub fn greffer(
         Mode::empty(),
     )
     .context("aucun index à mettre à jour : lancez d'abord un scan complet")?;
-    std::io::copy(&mut File::from(source), &mut File::create(&base)?)
-        .context("copie de l'index impossible")?;
+    File::create(&base)
+        .and_then(|mut copie| std::io::copy(&mut File::from(source), &mut copie))
+        .context("copie de l'index impossible")
+        .with_context(dans_temporaires)?;
 
     // 2. Greffer dans la copie, en une seule transaction : tout ou rien.
     let greffe = greffer_dans(&base, rapports)?;
@@ -98,7 +103,7 @@ pub fn greffer(
         ecriture::copier_puis_remplacer(&dossier_fd, &base, &temporaire, nom, proprietaire)
     {
         let _ = rustix::fs::unlinkat(&dossier_fd, &temporaire, AtFlags::empty());
-        return Err(erreur);
+        return Err(erreur.context(format!("dossier de l'index {}", dossier.display())));
     }
     Ok(greffe)
 }
