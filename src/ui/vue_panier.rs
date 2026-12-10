@@ -32,7 +32,13 @@ pub fn dessiner_fenetre(frame: &mut Frame, ecran: Rect, app: &App, zones: &mut Z
     zones.ajouter(ecran, Cible::Fond);
     match &app.fenetre {
         Some(Fenetre::Panier) => {
-            if let Some(interieur) = cadre(frame, centrer(ecran, 96, 80), " Panier ") {
+            // Vide, la fenêtre reste petite : rien à lister (AUDIT C-10).
+            let fenetre = if app.panier.is_empty() {
+                centrer_fixe(ecran, 80, 12)
+            } else {
+                centrer(ecran, 96, 80)
+            };
+            if let Some(interieur) = cadre(frame, fenetre, " Panier ") {
                 dessiner_panier(frame, interieur, app, zones);
             }
         }
@@ -266,7 +272,12 @@ fn dessiner_panier(frame: &mut Frame, interieur: Rect, app: &App, zones: &mut Zo
     )
     .wrap(Wrap { trim: true })
     .style(Style::new().fg(app.palette.couleur_risque(crate::risque::Risque::AVerifier)));
-    let hauteur = avertissement_texte.line_count(avec_marge(interieur).width);
+    // Panier vide : rien ne partirait, pas d'avertissement.
+    let hauteur = if app.panier.is_empty() {
+        0
+    } else {
+        avertissement_texte.line_count(avec_marge(interieur).width)
+    };
     let [resume, entete, liste, avertissement, boutons] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Length(1),
@@ -309,12 +320,16 @@ fn dessiner_panier(frame: &mut Frame, interieur: Rect, app: &App, zones: &mut Zo
     );
 
     if panier.is_empty() {
+        // Tous les onglets à cases savent remplir le panier (AUDIT C-10).
         frame.render_widget(
             Paragraph::new(
-                "  Le panier est vide. Dans l'Explorateur : Espace, ou clic sur la case [ ].",
+                "Le panier est vide. Dans chaque onglet qui montre des cases [ ] \
+                 (Explorateur, Gros fichiers, Caches, Dev, Doublons…) : Espace, \
+                 ou clic sur la case, ajoute l'élément choisi.",
             )
+            .wrap(Wrap { trim: true })
             .style(Style::new().dim()),
-            liste,
+            avec_marge(liste),
         );
     } else {
         let home = Environnement::actuel().map(|e| e.home);

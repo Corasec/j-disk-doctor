@@ -247,6 +247,7 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
         let ctx = vue_treemap::Contexte {
             ex,
             regles,
+            projets,
             palette,
             couleur,
             survol,
@@ -368,16 +369,16 @@ fn risque_de<'a>(
 
 /// Le risque montré dans la colonne Risque.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct RisqueAffiche {
-    risque: Risque,
+pub(super) struct RisqueAffiche {
+    pub risque: Risque,
     /// Faux : hérité d'un dossier parent (affiché atténué).
-    exacte: bool,
+    pub exacte: bool,
 }
 
 /// Le risque d'une ligne : celui de la règle qui s'applique, sinon ce que
 /// sait l'onglet Dev (dossier régénérable d'un projet, historique git :
 /// AUDIT A-2, A-3).
-fn risque_affiche(
+pub(super) fn risque_affiche(
     ex: &Explorateur,
     regles: &Regles,
     projets: &[Projet],
