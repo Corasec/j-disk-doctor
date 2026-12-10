@@ -175,6 +175,27 @@ fn le_node_modules_d_un_projet_est_regenerable_dans_l_explorateur() {
 }
 
 #[test]
+fn dans_la_treemap_le_node_modules_prend_aussi_la_couleur_regenerable() {
+    // AUDIT : couleur par risque de la Treemap, ce que sait l'onglet Dev
+    let mut banc = banc(|_| {});
+    ouvrir(&mut banc.app, &["site"]);
+    choisir(&mut banc.app, "node_modules");
+
+    touche(&mut banc.app, KeyCode::Char('2'));
+    let texte = rendu(&mut banc.app);
+
+    let bloc = texte
+        .lines()
+        .find(|l| l.contains("node_modules/"))
+        .unwrap_or_else(|| panic!("{texte}"));
+    assert!(
+        bloc.contains("node_modules/") && bloc.contains('●'),
+        "{bloc}"
+    );
+    assert!(texte.contains("● régén. · dépendances Node"), "{texte}");
+}
+
+#[test]
 fn target_rust_et_environnement_python_sont_regenerables_aussi() {
     let mut banc = banc(|_| {});
 

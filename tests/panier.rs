@@ -408,6 +408,30 @@ fn a_80_colonnes_l_avertissement_du_panier_garde_sa_marge_et_tient_en_entier() {
 }
 
 #[test]
+fn le_panier_vide_reste_une_petite_fenetre_qui_dit_comment_le_remplir() {
+    // AUDIT C-10 : à 200×50, plus de grande fenêtre vide
+    let mut banc = banc();
+    touche(&mut banc.app, KeyCode::Char('p'));
+
+    let lignes = lignes_de(&ecran(&mut banc.app, 200, 50));
+
+    let haut = lignes.iter().position(|l| l.contains("┌ Panier")).unwrap();
+    let bas = haut
+        + lignes[haut..]
+            .iter()
+            .position(|l| l.contains('┘') && l.contains("└"))
+            .unwrap();
+    assert!(bas - haut < 14, "{}", lignes.join("\n"));
+    let texte = lignes[haut..=bas].join(" ");
+    let mots = texte.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(mots.contains("Dans chaque onglet"), "{mots}");
+    assert!(
+        !mots.contains("même disque"),
+        "pas d'avertissement : {mots}"
+    );
+}
+
+#[test]
 fn cliquer_sur_le_panier_du_titre_ouvre_la_fenetre() {
     let mut banc = banc_avec_deux_elements();
     rendu(&mut banc.app);

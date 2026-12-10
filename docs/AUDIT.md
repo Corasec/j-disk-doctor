@@ -23,7 +23,7 @@ onglets et cases à la souris ; mise en page des trois tailles dans l'ensemble.
 Les clés SSH et le profil Firefox sont bien protégés, le dossier illisible est
 signalé.
 
-Corrigés : ✅ (branche et décision dans `docs/DECISIONS.md`). A-2, A-3, A-4 : `fix/risques-explorateur` (D-53). A-1, A-6, C-1 : `fix/premiers-pas` (D-54). A-5, A-11 : `fix/apres-restauration` (D-55). A-7 : `fix/sous-totaux-caches` (D-56). A-8 : `fix/journal-80` (D-57). A-9, A-10 : `fix/colonnes-80`. C-2, C-3, C-9, C-13 et le texte de D-3 : `fix/textes` (D-58). C-5, C-6, C-7, C-11 : `fix/marges-fenetres` (D-59). C-4, C-8 : `fix/comptes` (D-60).
+Corrigés : ✅ (branche et décision dans `docs/DECISIONS.md`). A-2, A-3, A-4 : `fix/risques-explorateur` (D-53). A-1, A-6, C-1 : `fix/premiers-pas` (D-54). A-5, A-11 : `fix/apres-restauration` (D-55). A-7 : `fix/sous-totaux-caches` (D-56). A-8 : `fix/journal-80` (D-57). A-9, A-10 : `fix/colonnes-80`. C-2, C-3, C-9, C-13 et le texte de D-3 : `fix/textes` (D-58). C-5, C-6, C-7, C-11 : `fix/marges-fenetres` (D-59). C-4, C-8 : `fix/comptes` (D-60). C-10 et les couleurs de risque de la Treemap pour les dossiers reconnus par Dev : `fix/grands-ecrans` (D-61). C-12 : à décider (contredit D-39).
 
 Gravité : **gênant** (trompe ou bloque l'utilisateur), **cosmétique**,
 **à discuter** (choix de conception à revoir ensemble), **à vérifier**.
@@ -73,7 +73,7 @@ A-1 et A-6, puis A-5 et A-11, puis A-7 à A-10, puis les cosmétiques.
 | C-7 ✅ | Fenêtres superposées | Une colonne de lettres de la fiche reste visible à droite de la fenêtre (Panier, Simulation, Compte rendu) |
 | C-8 ✅ | Doublons | « 22,3 Mo récupérables » devient « 22,3 Mo » après la recherche d'images |
 | C-9 ✅ | Aide | Compteur « 0/102 » : commence à 0 |
-| C-10 | Panier vide à 200×50 | Très grande fenêtre vide ; « Dans l'Explorateur : Espace » alors que tous les onglets savent remplir le panier |
+| C-10 ✅ | Panier vide à 200×50 | Très grande fenêtre vide ; « Dans l'Explorateur : Espace » alors que tous les onglets savent remplir le panier |
 | C-11 ✅ | Corbeille | Colonne Taille collée au bord droit |
 | C-12 | Explorateur, Dev à 200×50 | Colonnes groupées à gauche, grand vide à droite (largeurs fixes) |
 | C-13 ✅ | Vue corbeille | Après `r` (restaurer), le message « … restauré dans … » s'écrit dans la barre d'état, cachée par la fenêtre : rien ne confirme la restauration, sinon la ligne qui disparaît |

@@ -742,4 +742,34 @@ for taille in "80 24" "120 32" "200 50"; do
   echo "----- comptes ${taille/ /×} : OK"
 done
 
+# --- Scénario : grands écrans (AUDIT C-10, couleurs de la Treemap) -------------------
+# Le panier vide reste une petite fenêtre ; dans la Treemap, le node_modules
+# d'un projet porte le symbole et le libellé de son risque.
+for taille in "80 24" "120 32" "200 50"; do
+  preparer
+  P="$H/Projets/site"; mkdir -p "$P/node_modules/lib" "$P/src"; echo '{}' > "$P/package.json"
+  head -c 2097152 /dev/zero > "$P/node_modules/lib/index.js"
+  head -c 1048576 /dev/zero > "$P/src/app.js"
+  # shellcheck disable=SC2086
+  lancer_jdd $taille
+  touches r;  attendre "Scan terminé"
+  touches p;  attendre "Dans chaque onglet"
+  hauteur=$(tmux capture-pane -p -t "$SESSION" | awk '/┌ Panier/{d=NR} d && /└─*┘/ && !f{f=NR} END{print f-d+1}')
+  [ "$hauteur" -le 12 ] || { echo "!!! ÉCHEC : panier vide de $hauteur lignes"; ecran "état"; exit 1; }
+  ecran "grands écrans 1. panier vide ${taille/ /×}"
+  touches Escape; touches 1; touches Home
+  for nom in Projets site; do
+    for _ in $(seq 1 30); do
+      tmux capture-pane -p -t "$SESSION" | grep -q "││ $nom " && break; touches Down
+    done
+    touches Enter
+  done
+  touches 2;  attendre "node_modules/"
+  touches Home; attendre "node_modules · 2,0 Mo"
+  attendre "● régén."
+  ecran "grands écrans 2. Treemap ${taille/ /×}"
+  arreter_jdd
+  echo "----- grands écrans ${taille/ /×} : OK"
+done
+
 echo "----- tous les scénarios sont passés"

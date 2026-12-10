@@ -45,6 +45,9 @@ enum Bloc {
 pub(super) struct Contexte<'a> {
     pub ex: &'a Explorateur,
     pub regles: &'a Regles,
+    /// Les projets de l'onglet Dev : `node_modules`, `target`… prennent la
+    /// couleur de leur risque, comme dans l'Explorateur (D-53).
+    pub projets: &'a [crate::dev::projets::Projet],
     pub palette: Palette,
     pub couleur: Coloration,
     pub survol: Option<Cible>,
@@ -55,6 +58,7 @@ impl<'a> Contexte<'a> {
         Self {
             ex: &app.explorateur,
             regles: &app.regles,
+            projets: &app.dev.projets,
             palette: app.palette,
             couleur: app.couleur_treemap,
             survol: app.survol,
@@ -176,10 +180,8 @@ fn dessiner_bloc(
     let (nom, fond, risque, choisi, survole) = match bloc {
         Bloc::Element(i) => {
             let ligne = &ex.lignes[i];
-            let risque = ex
-                .chemin_de(ligne)
-                .and_then(|c| ctx.regles.pour(&c))
-                .map(|c| c.regle.risque);
+            let risque = super::vue_explorateur::risque_affiche(ex, ctx.regles, ctx.projets, ligne)
+                .map(|r| r.risque);
             let fond = match ctx.couleur {
                 Coloration::Risque => risque.map_or_else(
                     || palette.fond_neutre(!ligne.est_ouvrable()),
@@ -311,7 +313,8 @@ fn dessiner_info(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
             format::pourcentage(ligne.taille(), ex.taille_totale())
         )),
     ];
-    if let Some(c) = ex.chemin_de(ligne).and_then(|c| app.regles.pour(&c)) {
+    let chemin = ex.chemin_de(ligne);
+    if let Some(c) = chemin.as_deref().and_then(|c| app.regles.pour(c)) {
         spans.push(Span::raw(" · "));
         spans.push(app.palette.span_risque(c.regle.risque));
         if c.regle.risque != Risque::Protege || c.exacte {
@@ -320,6 +323,17 @@ fn dessiner_info(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
                 Style::new().dim(),
             ));
         }
+    } else if let Some(reconnu) = chemin
+        .as_deref()
+        .and_then(|c| crate::dev::projets::reconnaitre(&app.dev.projets, c))
+    {
+        // Ce que sait l'onglet Dev, comme dans l'Explorateur.
+        spans.push(Span::raw(" · "));
+        spans.push(app.palette.span_risque(reconnu.risque()));
+        spans.push(Span::styled(
+            format!(" · {}", reconnu.libelle()),
+            Style::new().dim(),
+        ));
     }
     frame.render_widget(Line::from(spans), texte);
 }
