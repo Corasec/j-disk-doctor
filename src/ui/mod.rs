@@ -54,7 +54,7 @@ pub use theme::Palette;
 pub use vue::dessiner;
 pub use zones::{Action, Cible, Zones};
 
-use std::io::{BufRead, Write, stdout};
+use std::io::{Write, stdout};
 use std::time::Duration;
 
 use ratatui::DefaultTerminal;
@@ -92,7 +92,7 @@ pub fn lancer() -> anyhow::Result<()> {
     // Demande au terminal de nous envoyer les clics, la molette et les mouvements.
     execute!(stdout(), EnableMouseCapture)?;
     plantage::proteger_le_terminal();
-    plantage::rattraper_les_signaux_d_arret();
+    plantage::rattraper_les_signaux();
 
     let resultat = boucle(&mut terminal, &mut app);
     app.arreter();
@@ -139,6 +139,29 @@ fn verifier_terminal(sortie_terminal: bool, clavier: bool) -> anyhow::Result<()>
 fn boucle(terminal: &mut DefaultTerminal, app: &mut App) -> anyhow::Result<()> {
     // SIGTERM : on sort comme avec `q` (AUDIT L2-4).
     while !app.doit_quitter && !plantage::arret_demande() {
+        // Ctrl+Z ou SIGTSTP : suspendre ; SIGCONT après un arrêt subi
+        // (SIGSTOP) : remettre l'interface que le shell a défaite (AUDIT L8-1).
+        let ctrl_z = std::mem::take(&mut app.suspendre);
+        if ctrl_z || plantage::suspension_demandee() {
+            if plantage::suspension_possible() {
+                suspendre(terminal)?;
+            } else if ctrl_z {
+                app.message = Some(
+                    "Ctrl+Z sans effet : jdd n'a pas été lancé depuis un shell qui gère les \
+                     tâches (fg), personne ne pourrait le reprendre."
+                        .into(),
+                );
+            }
+            continue;
+        }
+        if plantage::reprise_notee() {
+            // Le shell a remis le terminal en mode ligne sans que `crossterm`
+            // le sache : il croit le mode brut toujours actif et
+            // `enable_raw_mode` ne ferait rien. On défait donc d'abord.
+            quitter_l_interface()?;
+            rentrer(terminal)?;
+            continue;
+        }
         // Une commande confirmée : l'interface s'efface le temps qu'elle tourne.
         if let Some(lot) = app.lot_a_lancer.take() {
             let bilans = lancer_lot_hors_interface(terminal, &lot)?;
@@ -206,6 +229,28 @@ fn boucle(terminal: &mut DefaultTerminal, app: &mut App) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Rend le terminal au shell, s'arrête jusqu'à `fg`, puis remet l'interface.
+fn suspendre(terminal: &mut DefaultTerminal) -> anyhow::Result<()> {
+    quitter_l_interface()?;
+    plantage::se_suspendre();
+    rentrer(terminal)
+}
+
+/// Écran normal, clavier normal, sans souris.
+fn quitter_l_interface() -> anyhow::Result<()> {
+    execute!(stdout(), DisableMouseCapture, LeaveAlternateScreen)?;
+    disable_raw_mode()?;
+    Ok(())
+}
+
+/// Plein écran, clavier brut, souris, écran redessiné en entier.
+fn rentrer(terminal: &mut DefaultTerminal) -> anyhow::Result<()> {
+    enable_raw_mode()?;
+    execute!(stdout(), EnterAlternateScreen, EnableMouseCapture)?;
+    terminal.clear()?;
+    Ok(())
+}
+
 /// Rend le terminal à la commande (écran normal, clavier normal, sans
 /// souris), la lance, attend Entrée, puis remet l'interface.
 ///
@@ -223,20 +268,23 @@ fn lancer_hors_interface(
     if demande.avec_sudo() {
         println!("(sudo demande votre mot de passe ; J Disk Doctor ne le voit pas.)\n");
     }
-    let bilan = commande::executer(demande);
+    let bilan = {
+        let _garde = plantage::SuspensionParDefaut::installer();
+        commande::executer(demande)
+    };
     match bilan.raison_echec() {
         None => println!("\nTerminé."),
         Some(raison) => println!("\n{raison}."),
     }
-    print!("Entrée pour revenir à J Disk Doctor… ");
-    let _ = stdout().flush();
-    // Une erreur de lecture (entrée fermée) ne doit pas empêcher de revenir.
-    let _ = std::io::stdin().lock().read_line(&mut String::new());
+    if !plantage::arret_demande() {
+        print!("Entrée pour revenir à J Disk Doctor… ");
+        let _ = stdout().flush();
+        plantage::attendre_entree();
+    }
 
-    // Retour à l'interface : plein écran, clavier brut, souris, écran redessiné.
-    enable_raw_mode()?;
-    execute!(stdout(), EnterAlternateScreen, EnableMouseCapture)?;
-    terminal.clear()?;
+    // Retour à l'interface (même pour sortir aussitôt : la sortie remet le
+    // terminal en état depuis l'interface).
+    rentrer(terminal)?;
     Ok(bilan)
 }
 
@@ -255,6 +303,7 @@ fn lancer_lot_hors_interface(
         crate::format::pluriel(lot.len())
     );
     let mut bilans = Vec::new();
+    let garde = plantage::SuspensionParDefaut::installer();
     for demande in lot {
         println!("\n· {}\n$ {}\n", demande.nom, demande.texte());
         let bilan = commande::executer(demande);
@@ -263,12 +312,13 @@ fn lancer_lot_hors_interface(
         }
         bilans.push(bilan);
     }
-    print!("\nTerminé. Entrée pour revenir à J Disk Doctor… ");
-    let _ = stdout().flush();
-    let _ = std::io::stdin().lock().read_line(&mut String::new());
-    enable_raw_mode()?;
-    execute!(stdout(), EnterAlternateScreen, EnableMouseCapture)?;
-    terminal.clear()?;
+    drop(garde);
+    if !plantage::arret_demande() {
+        print!("\nTerminé. Entrée pour revenir à J Disk Doctor… ");
+        let _ = stdout().flush();
+        plantage::attendre_entree();
+    }
+    rentrer(terminal)?;
     Ok(bilans)
 }
 

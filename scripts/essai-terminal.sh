@@ -15,7 +15,10 @@
 #
 # Chaque scénario capture l'écran à chaque étape et vérifie un texte attendu.
 # Ajouter les scénarios des nouvelles fonctions à la suite.
-set -euo pipefail
+set -Eeuo pipefail
+# Une commande qui échoue arrête le script (set -e) : on dit laquelle, sinon
+# l'arrêt est muet. `-E` : le piège vaut aussi dans les fonctions.
+trap 'echo "!!! ÉCHEC : « $BASH_COMMAND » a échoué (ligne $LINENO)"' ERR
 
 J="$(realpath "${1:-target/release/jdd}")"
 command -v tmux >/dev/null || { echo "tmux est nécessaire (CONTRIBUTING.md § Prérequis)"; exit 1; }
@@ -1108,6 +1111,70 @@ sleep 0.5
 [ -z "$(git_restants)" ] || { echo "!!! ÉCHEC : git encore en vie après la sortie : $(git_restants)"; exit 1; }
 tmux kill-session -t "$SESSION" 2>/dev/null || true
 echo "----- git muet : OK"
+
+# --- Scénario : suspension et signaux venus de l'extérieur (AUDIT L8-1, L8-6) --
+# jdd lancé depuis un vrai bash interactif (contrôle des tâches) : Ctrl+Z,
+# SIGTSTP et SIGSTOP venus de l'extérieur suspendent l'outil (« Stopped ») ;
+# après `fg`, l'interface répond de nouveau au clavier. SIGINT venu de
+# l'extérieur : sortie propre, le shell revient sur l'écran normal. Lancé
+# par `sh -c` (sans contrôle des tâches), Ctrl+Z est refusé avec un message.
+pid_jdd_essai() { { pgrep -f -x "$J" || true; } | while read -r p; do
+  tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | grep -qxF "JDD_RACINE_SCAN=$H" && echo "$p"; done; }
+lancer_dans_bash() { # largeur hauteur
+  tmux new-session -d -s "$SESSION" -x "$1" -y "$2" \
+    env -i HOME="$H" PATH="/usr/bin:/bin" TERM=xterm-256color LANG=C.UTF-8 PS1='$ ' \
+    XDG_CONFIG_HOME="$T/config" XDG_DATA_HOME="$T/donnees" \
+    XDG_CACHE_HOME="$T/cache" XDG_STATE_HOME="$T/etat" JDD_RACINE_SCAN="$H" \
+    bash --norc --noprofile -i
+  sleep 0.3
+  tmux send-keys -t "$SESSION" "clear; '$J'; echo \"jdd sorti : \$?\"" Enter
+  attendre "aucun scan"
+}
+reprendre() { # après une suspension : fg, puis l'interface doit répondre
+  attendre "Stopped"
+  tmux send-keys -t "$SESSION" "clear; fg" Enter; sleep 0.8
+  touches j
+  tmux capture-pane -p -t "$SESSION" | grep -qF "Panier" \
+    || { echo "!!! ÉCHEC : l'interface ne revient pas après fg ($1)"; ecran "état"; exit 1; }
+}
+for taille in "80 24" "120 32" "200 50"; do
+  preparer
+  # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
+  lancer_dans_bash $taille
+  touches C-z;  reprendre "Ctrl+Z ${taille/ /×}"
+  ecran "suspension 1. retour après Ctrl+Z puis fg ${taille/ /×}"
+  kill -TSTP "$(pid_jdd_essai)";  reprendre "SIGTSTP"
+  kill -STOP "$(pid_jdd_essai)";  reprendre "SIGSTOP"
+  # (« jdd sorti » s'affiche dès la première suspension : on suit le processus.)
+  touches q
+  for _ in $(seq 1 20); do [ -z "$(pid_jdd_essai)" ] && break; sleep 0.2; done
+  [ -z "$(pid_jdd_essai)" ] || { echo "!!! ÉCHEC : q sans effet après les reprises"; ecran "état"; exit 1; }
+  tmux kill-session -t "$SESSION"
+  echo "----- suspension ${taille/ /×} : OK"
+done
+preparer
+lancer_dans_bash 100 30
+kill -INT "$(pid_jdd_essai)"
+attendre "jdd sorti : 0"
+if tmux capture-pane -p -t "$SESSION" | grep -qF "Explorer"; then
+  echo "!!! ÉCHEC : après SIGINT, l'écran de l'interface est resté"; ecran "état"; exit 1
+fi
+ecran "suspension 2. après SIGINT venu de l'extérieur"
+tmux kill-session -t "$SESSION"
+echo "----- SIGINT : OK"
+# Sans contrôle des tâches : refusé, l'interface continue.
+preparer
+tmux new-session -d -s "$SESSION" -x 80 -y 24 \
+  env -i HOME="$H" PATH="/usr/bin:/bin" TERM=xterm-256color LANG=C.UTF-8 \
+  XDG_CONFIG_HOME="$T/config" XDG_DATA_HOME="$T/donnees" \
+  XDG_CACHE_HOME="$T/cache" XDG_STATE_HOME="$T/etat" JDD_RACINE_SCAN="$H" \
+  sh -c '"$0"; echo "jdd sorti"; sleep 600' "$J"
+attendre "aucun scan"
+touches C-z;  touches M;  attendre "Ctrl+Z sans effet"
+ecran "suspension 3. Ctrl+Z refusé sans contrôle des tâches (80×24)"
+touches Escape;  touches q;  attendre "jdd sorti"
+tmux kill-session -t "$SESSION"
+echo "----- Ctrl+Z sans contrôle des tâches : OK"
 
 # Garde finale : aucun jdd des essais ne doit survivre (un jdd orphelin
 # tournerait en boucle sans terminal).

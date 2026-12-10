@@ -31,6 +31,10 @@ const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
                 "réglages : retenus d'une session à l'autre (ou clic sur « réglages »)",
             ),
             ("q, Ctrl+C", "quitter"),
+            (
+                "Ctrl+Z",
+                "suspendre (le shell reprend la main ; fg pour revenir)",
+            ),
         ],
     ),
     (

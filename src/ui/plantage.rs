@@ -16,6 +16,14 @@
 //!   en état). Si le signal n'arrive pas (ignoré, ou envoyé à un autre
 //!   programme), l'attente du clavier voit la fermeture
 //!   ([`attendre_le_terminal`]) et la boucle sort.
+//! - **SIGINT, SIGQUIT** venus de l'extérieur (`kill -INT`, AUDIT L8-6) :
+//!   comme SIGTERM. (Au clavier, Ctrl+C est une touche : le mode brut ne
+//!   produit pas le signal.)
+//! - **Suspension** (Ctrl+Z, SIGTSTP venu de l'extérieur, AUDIT L8-1) : la
+//!   boucle rend le terminal, puis l'outil s'arrête vraiment
+//!   ([`se_suspendre`]) ; à la reprise (`fg`), elle remet l'interface. Après
+//!   un arrêt qu'on ne peut pas rattraper (SIGSTOP), SIGCONT est noté
+//!   ([`reprise_notee`]) pour remettre l'interface que le shell a défaite.
 
 use std::io::stdout;
 use std::os::fd::AsFd;
@@ -35,6 +43,10 @@ static MESSAGE: Mutex<Option<String>> = Mutex::new(None);
 
 /// Un signal d'arrêt est arrivé.
 static ARRET: AtomicBool = AtomicBool::new(false);
+/// SIGTSTP est arrivé : la boucle doit suspendre l'outil.
+static SUSPENSION: AtomicBool = AtomicBool::new(false);
+/// SIGCONT est arrivé : l'outil reprend après un arrêt.
+static REPRISE: AtomicBool = AtomicBool::new(false);
 
 /// Installe le gestionnaire de plantage, **après** `ratatui::init` (qui
 /// installe le sien, appelé ensuite pour le seul fil principal).
@@ -104,23 +116,119 @@ extern "C" fn demander_arret(_signal: nix::libc::c_int) {
     ARRET.store(true, Ordering::Relaxed);
 }
 
-/// SIGTERM demande un arrêt propre au lieu de tuer l'outil.
-///
-/// Pas SIGHUP : rattrapé, il empêchait l'arrêt quand on ferme la fenêtre du
-/// terminal, et `crossterm` tournait alors en boucle sur un terminal disparu,
-/// en occupant un cœur du processeur (voir [`attendre_le_terminal`]).
-pub(super) fn rattraper_les_signaux_d_arret() {
-    use nix::sys::signal::{SaFlags, SigAction, SigHandler, SigSet, Signal, sigaction};
-    // `SA_RESTART` : une lecture du clavier interrompue par le signal
-    // reprend d'elle-même au lieu d'échouer.
+extern "C" fn demander_suspension(_signal: nix::libc::c_int) {
+    SUSPENSION.store(true, Ordering::Relaxed);
+}
+
+extern "C" fn noter_reprise(_signal: nix::libc::c_int) {
+    REPRISE.store(true, Ordering::Relaxed);
+}
+
+/// Installe `gestionnaire` pour `signal`. `SA_RESTART` : une lecture
+/// interrompue par le signal reprend d'elle-même au lieu d'échouer.
+fn installer(signal: nix::sys::signal::Signal, gestionnaire: extern "C" fn(nix::libc::c_int)) {
+    use nix::sys::signal::{SaFlags, SigAction, SigHandler, SigSet, sigaction};
     let action = SigAction::new(
-        SigHandler::Handler(demander_arret),
+        SigHandler::Handler(gestionnaire),
         SaFlags::SA_RESTART,
         SigSet::empty(),
     );
     // `unsafe` : le compilateur ne peut pas vérifier qu'un gestionnaire de
-    // signal est sûr ; le nôtre ne fait qu'une écriture atomique.
-    let _ = unsafe { sigaction(Signal::SIGTERM, &action) };
+    // signal est sûr ; les nôtres ne font qu'une écriture atomique.
+    let _ = unsafe { sigaction(signal, &action) };
+}
+
+/// SIGTERM, SIGINT et SIGQUIT demandent un arrêt propre au lieu de tuer
+/// l'outil ; SIGTSTP une suspension propre ; SIGCONT est noté.
+///
+/// Pas SIGHUP : rattrapé, il empêchait l'arrêt quand on ferme la fenêtre du
+/// terminal, et `crossterm` tournait alors en boucle sur un terminal disparu,
+/// en occupant un cœur du processeur (voir [`attendre_le_terminal`]).
+pub(super) fn rattraper_les_signaux() {
+    use nix::sys::signal::Signal;
+    for signal in [Signal::SIGTERM, Signal::SIGINT, Signal::SIGQUIT] {
+        installer(signal, demander_arret);
+    }
+    installer(Signal::SIGTSTP, demander_suspension);
+    installer(Signal::SIGCONT, noter_reprise);
+}
+
+/// Un SIGTSTP est-il arrivé ? (La demande est consommée.)
+pub(super) fn suspension_demandee() -> bool {
+    SUSPENSION.swap(false, Ordering::Relaxed)
+}
+
+/// Un SIGCONT est-il arrivé ? (La reprise est consommée.)
+pub(super) fn reprise_notee() -> bool {
+    REPRISE.swap(false, Ordering::Relaxed)
+}
+
+/// Peut-on se suspendre ? Il faut un shell qui gère les tâches (`fg`) : il
+/// a mis l'outil dans son propre groupe de processus, distinct de la
+/// session. Lancé directement par le terminal (`gnome-terminal -- jdd`) ou
+/// par `sh -c`, l'outil est dans le groupe de la session : le système
+/// ignorerait l'arrêt (groupe « orphelin »), et personne ne pourrait le
+/// reprendre.
+pub(super) fn suspension_possible() -> bool {
+    rustix::process::getsid(None).is_ok_and(|session| session != rustix::process::getpgrp())
+}
+
+/// Arrête vraiment l'outil, jusqu'à `fg` (le terminal a été rendu avant).
+///
+/// Notre gestionnaire de SIGTSTP n'arrête rien : on remet l'effet par
+/// défaut (l'arrêt), on s'envoie le signal, et l'exécution reprend ici au
+/// retour ; on remet alors notre gestionnaire.
+pub(super) fn se_suspendre() {
+    use nix::sys::signal::{SaFlags, SigAction, SigHandler, SigSet, Signal, raise, sigaction};
+    let defaut = SigAction::new(SigHandler::SigDfl, SaFlags::empty(), SigSet::empty());
+    // `unsafe` : l'effet par défaut d'un signal est toujours sûr.
+    let _ = unsafe { sigaction(Signal::SIGTSTP, &defaut) };
+    let _ = raise(Signal::SIGTSTP);
+    installer(Signal::SIGTSTP, demander_suspension);
+    // La reprise est traitée par l'appelant : la noter ne servirait à rien.
+    REPRISE.store(false, Ordering::Relaxed);
+}
+
+/// Pendant une commande lancée hors de l'interface, Ctrl+Z doit arrêter la
+/// commande **et** l'outil, comme avant (le shell les reprend ensemble
+/// avec `fg`) : SIGTSTP retrouve son effet par défaut le temps de la
+/// commande. Notre gestionnaire laisserait l'outil attendre une commande
+/// arrêtée, et le shell attendre l'outil.
+pub(super) struct SuspensionParDefaut;
+
+impl SuspensionParDefaut {
+    pub(super) fn installer() -> Self {
+        use nix::sys::signal::{SaFlags, SigAction, SigHandler, SigSet, Signal, sigaction};
+        let defaut = SigAction::new(SigHandler::SigDfl, SaFlags::empty(), SigSet::empty());
+        // `unsafe` : l'effet par défaut d'un signal est toujours sûr.
+        let _ = unsafe { sigaction(Signal::SIGTSTP, &defaut) };
+        Self
+    }
+}
+
+impl Drop for SuspensionParDefaut {
+    fn drop(&mut self) {
+        installer(nix::sys::signal::Signal::SIGTSTP, demander_suspension);
+    }
+}
+
+/// Attend Entrée après une commande lancée hors de l'interface, sauf si un
+/// arrêt est demandé (SIGTERM pendant la commande, AUDIT L8-7) ou si le
+/// terminal est fermé. Le terminal est alors en mode ligne : il n'est
+/// « prêt à lire » qu'une fois la ligne entière tapée.
+pub(super) fn attendre_entree() {
+    use std::io::BufRead;
+    let entree = std::io::stdin();
+    while !arret_demande() {
+        match etat_du_terminal(&entree, Duration::from_millis(200)) {
+            Ok(Attente::Rien) => {}
+            Ok(Attente::Evenement) => {
+                let _ = entree.lock().read_line(&mut String::new());
+                return;
+            }
+            Ok(Attente::Ferme) | Err(_) => return,
+        }
+    }
 }
 
 /// Ce qu'a donné l'attente du terminal.
@@ -233,6 +341,17 @@ mod tests {
 
         assert_eq!(attente, Attente::Ferme);
         assert!(debut.elapsed() < Duration::from_secs(1));
+    }
+
+    #[test]
+    fn une_reprise_est_notee_une_seule_fois() {
+        // SIGCONT seulement : un SIGTSTP mal rattrapé arrêterait les tests.
+        installer(nix::sys::signal::Signal::SIGCONT, noter_reprise);
+
+        nix::sys::signal::raise(nix::sys::signal::Signal::SIGCONT).unwrap();
+
+        assert!(reprise_notee());
+        assert!(!reprise_notee(), "consommée");
     }
 
     #[test]
