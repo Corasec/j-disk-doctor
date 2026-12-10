@@ -882,4 +882,48 @@ for taille in "80 24" "120 32" "200 50"; do
   echo "----- petits fichiers ${taille/ /×} : OK"
 done
 
+# --- Scénario : terminal rendu en bon état (AUDIT L2-1, L2-4) -------------------
+# jdd tourne dans un petit shell qui, à sa sortie, note les réglages du
+# terminal (`stty`) ; tmux dit si l'écran secondaire et la souris sont encore
+# pris. Un fil d'arrière-plan qui plante (JDD_ESSAI_PLANTAGE) ne doit pas
+# rendre le terminal pendant que l'interface continue ; SIGTERM et SIGHUP
+# doivent laisser le terminal comme avant.
+lancer_jdd_dans_un_shell() {
+  tmux new-session -d -s "$SESSION" -x 120 -y 30 \
+    env -i HOME="$H" PATH="/usr/bin:/bin" TERM=xterm-256color COLORTERM=truecolor LANG=C.UTF-8 \
+    XDG_CONFIG_HOME="$T/config" XDG_DATA_HOME="$T/donnees" \
+    XDG_CACHE_HOME="$T/cache" XDG_STATE_HOME="$T/etat" \
+    JDD_RACINE_SCAN="$H" ${ENV_JDD:-} \
+    sh -c '"$0"; echo "sortie=$?"; stty -a > "$1"; echo JDD-FINI; exec sleep 600' "$J" "$T/stty.txt"
+  attendre "aucun scan"
+}
+etat() { tmux display -p -t "$SESSION" "$1"; }
+terminal_rendu() { # $1 : nom de l'étape
+  attendre "JDD-FINI"
+  [ "$(etat '#{alternate_on}')" = 0 ] || { echo "!!! ÉCHEC ($1) : écran secondaire encore pris"; exit 1; }
+  [ "$(etat '#{mouse_any_flag}')" = 0 ] || { echo "!!! ÉCHEC ($1) : souris encore captée"; exit 1; }
+  grep -qE '(^| )icanon' "$T/stty.txt" && grep -qE '(^| )echo( |$)' "$T/stty.txt" \
+    || { echo "!!! ÉCHEC ($1) : clavier encore en mode brut"; cat "$T/stty.txt"; exit 1; }
+}
+preparer
+ENV_JDD="JDD_ESSAI_PLANTAGE=1" lancer_jdd_dans_un_shell
+touches r;  attendre "arrêté brutalement";  ecran "plantage 1. le fil du scan plante"
+attendre "à signaler"
+[ "$(etat '#{alternate_on}')" = 1 ] || { echo "!!! ÉCHEC : terminal rendu alors que l'interface continue"; exit 1; }
+[ "$(etat '#{mouse_any_flag}')" = 1 ] || { echo "!!! ÉCHEC : souris rendue alors que l'interface continue"; exit 1; }
+touches ?;  attendre "Navigation";          ecran "plantage 2. l'interface répond encore"
+touches q;  terminal_rendu "q après le plantage"
+tmux kill-session -t "$SESSION"
+echo "----- plantage d'un fil : OK"
+for signal in TERM HUP; do
+  preparer
+  lancer_jdd_dans_un_shell
+  touches r;  attendre "Scan terminé"
+  kill "-$signal" "$(pgrep -P "$(etat '#{pane_pid}')")"
+  terminal_rendu "SIG$signal"
+  attendre "sortie=0";  ecran "signal SIG$signal"
+  tmux kill-session -t "$SESSION"
+  echo "----- SIG$signal : OK"
+done
+
 echo "----- tous les scénarios sont passés"

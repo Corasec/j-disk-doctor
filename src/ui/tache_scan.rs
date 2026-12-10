@@ -127,6 +127,11 @@ pub fn executer(
     ecriture: &Ecriture,
     progression: &Progression,
 ) -> anyhow::Result<Bilan> {
+    // Pour les essais dans un vrai terminal (`scripts/essai-terminal.sh`) :
+    // un plantage volontaire du fil du scan (AUDIT L2-1).
+    if std::env::var_os("JDD_ESSAI_PLANTAGE").is_some() {
+        panic!("plantage d'essai demandé par JDD_ESSAI_PLANTAGE");
+    }
     let debut = Instant::now();
     let rapports = scan::executer(plan, progression)?;
     let duree = debut.elapsed();

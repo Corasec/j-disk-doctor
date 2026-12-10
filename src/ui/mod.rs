@@ -9,7 +9,8 @@
 //! - `theme` : couleurs et styles ;
 //! - `aide` : le contenu de l'onglet Aide ;
 //! - `explorateur` / `vue_explorateur` : navigation dans l'index, et son dessin ;
-//! - `tache_scan` : le scan en arrière-plan.
+//! - `tache_scan` : le scan en arrière-plan ;
+//! - `plantage` : le terminal toujours rendu dans un bon état (plantages, signaux).
 
 mod aide;
 mod app;
@@ -25,6 +26,7 @@ pub mod onglet_dev;
 pub mod onglet_docker;
 pub mod onglet_doublons;
 pub mod onglet_journal;
+mod plantage;
 pub mod reglages;
 mod tache_scan;
 pub mod theme;
@@ -82,7 +84,8 @@ pub fn lancer() -> anyhow::Result<()> {
     }
     // Demande au terminal de nous envoyer les clics, la molette et les mouvements.
     execute!(stdout(), EnableMouseCapture)?;
-    proteger_souris_en_cas_de_plantage();
+    plantage::proteger_le_terminal();
+    plantage::rattraper_les_signaux_d_arret();
 
     let resultat = boucle(&mut terminal, &mut app);
     app.arreter();
@@ -105,28 +108,10 @@ fn verifier_pas_root(est_root: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Si le programme plante, rend la souris au terminal avant tout le reste.
-///
-/// Sans cela, le terminal continuerait d'afficher des codes bizarres à chaque
-/// mouvement de souris après le plantage.
-fn proteger_souris_en_cas_de_plantage() {
-    let precedent = std::panic::take_hook();
-    // `Box::new(move |info| …)` : une fonction anonyme (« closure ») qui
-    // emporte avec elle (`move`) le gestionnaire précédent, appelé ensuite.
-    std::panic::set_hook(Box::new(move |info| {
-        // Un décodeur d'image qui plante est rattrapé (E7-5) : l'image est
-        // écartée, l'interface continue. Rien à rendre au terminal.
-        if crate::doublons::images::plantage_rattrape() {
-            return;
-        }
-        let _ = execute!(stdout(), DisableMouseCapture);
-        precedent(info);
-    }));
-}
-
 /// Boucle principale : dessiner, attendre un événement (ou un délai), mettre à jour.
 fn boucle(terminal: &mut DefaultTerminal, app: &mut App) -> anyhow::Result<()> {
-    while !app.doit_quitter {
+    // SIGTERM ou SIGHUP : on sort comme avec `q` (AUDIT L2-4).
+    while !app.doit_quitter && !plantage::arret_demande() {
         // Une commande confirmée : l'interface s'efface le temps qu'elle tourne.
         if let Some(lot) = app.lot_a_lancer.take() {
             let bilans = lancer_lot_hors_interface(terminal, &lot)?;
@@ -152,6 +137,11 @@ fn boucle(terminal: &mut DefaultTerminal, app: &mut App) -> anyhow::Result<()> {
         app.docker.relever();
         app.applis.relever();
         app.relever_paquets();
+        // Un fil d'arrière-plan a planté : on le dit, l'interface continue.
+        // Après les `verifier_*`, pour remplacer leur message plus vague.
+        if let Some(message) = plantage::prendre_message() {
+            app.message = Some(message);
+        }
         terminal.draw(|frame| dessiner(frame, app))?;
 
         // On attend un événement, mais pas indéfiniment : pendant un scan, on
