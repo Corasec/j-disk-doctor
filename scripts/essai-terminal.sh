@@ -1214,6 +1214,44 @@ for taille in "80 24" "120 32" "200 50"; do
   echo "----- restes et dossier nommé ${taille/ /×} : OK"
 done
 
+# --- Scénario : terminaux qui ne savent pas dessiner, langue non UTF-8 (AUDIT L4-5)
+shell_seul() { # largeur hauteur : un bash interactif, sans jdd
+  tmux new-session -d -s "$SESSION" -x "$1" -y "$2" \
+    env -i HOME="$H" PATH="/usr/bin:/bin" TERM=xterm-256color LANG=C.UTF-8 PS1='$ ' \
+    XDG_CONFIG_HOME="$T/config" XDG_DATA_HOME="$T/donnees" \
+    XDG_CACHE_HOME="$T/cache" XDG_STATE_HOME="$T/etat" JDD_RACINE_SCAN="$H" \
+    bash --norc --noprofile -i
+  sleep 0.3
+}
+for taille in "80 24" "120 32" "200 50"; do
+  preparer
+  shell_seul $taille
+  # TERM=dumb : refus avant de dessiner, retour au shell avec un conseil.
+  tmux send-keys -t "$SESSION" "clear; TERM=dumb '$J'; echo \"jdd sorti : \$?\"" Enter
+  attendre "jdd sorti : 1"
+  attendre "TERM=dumb"
+  ecran "terminaux 1. TERM=dumb refusé ${taille/ /×}"
+  # Langue en latin-1 : l'interface s'ouvre, avertit, et l'avertissement
+  # reste dans le shell en quittant.
+  tmux send-keys -t "$SESSION" "clear; LANG=fr_FR.ISO-8859-1 '$J'; echo \"jdd sorti : \$?\"" Enter
+  attendre "aucun scan"
+  attendre "pas en UTF-8"
+  touches M; attendre "LC_ALL=C.UTF-8 jdd"
+  ecran "terminaux 2. langue latin-1 avertie ${taille/ /×}"
+  touches Escape; touches q
+  attendre "jdd sorti : 0"
+  attendre "jdd : langue du système LANG=fr_FR.ISO-8859-1"
+  # Locale C : rien à dire.
+  tmux send-keys -t "$SESSION" "clear; LANG=C '$J'; echo \"jdd sorti : \$?\"" Enter
+  attendre "aucun scan"
+  if tmux capture-pane -p -t "$SESSION" | grep -qF "UTF-8"; then
+    echo "!!! ÉCHEC : avertissement de langue sous LANG=C"; ecran "état"; exit 1
+  fi
+  touches q; attendre "jdd sorti : 0"
+  tmux kill-session -t "$SESSION" 2>/dev/null || true
+  echo "----- terminaux ${taille/ /×} : OK"
+done
+
 # Garde finale : aucun jdd des essais ne doit survivre (un jdd orphelin
 # tournerait en boucle sans terminal).
 restants=$({ pgrep -f -x "$J" || true; } | while read -r p; do
