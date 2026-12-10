@@ -352,7 +352,9 @@ l'ignorer et seulement réparer le retour après un SIGTSTP extérieur ?
 (2) Délai de git (L8-2) : 30 secondes recommandées (un `git status` d'un
 très gros dépôt peut prendre une dizaine de secondes).
 
-**Ordre de correction proposé.** `fix/regles-xdg` (L8-5 : plantage au
+**D-L8 validé le 2026-12-10, avec l'ordre de correction** : Ctrl+Z suspend l'outil ; délai de git : 30 secondes.
+
+**Ordre de correction.** `fix/regles-xdg` (L8-5 : plantage au
 lancement, le plus simple) ; `fix/git-delai` (L8-2, L8-3) ;
 `fix/suspension` (L8-1, L8-6, L8-7, selon D-L8) ; `fix/restes-temporaires`
 (L8-4, L8-8). L8-9 rejoint le lot 4.
