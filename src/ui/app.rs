@@ -208,6 +208,15 @@ impl Fenetre {
 /// Une fenêtre affichée par-dessus l'écran. Une seule à la fois.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Fenetre {
+    /// Le dernier message en entier (`M`, ou clic sur le message coupé ;
+    /// AUDIT L3-3). `retour` : la fenêtre qu'il recouvre, rouverte à sa
+    /// fermeture. `Box` : une fenêtre ne peut pas en contenir une autre
+    /// directement (sa taille serait infinie) ; une `Box` la range ailleurs
+    /// en mémoire et n'en garde que l'adresse.
+    Message {
+        texte: String,
+        retour: Option<Box<Fenetre>>,
+    },
     Panier,
     /// « Mettre à la corbeille ? ». `confirmer_choisi` : le bouton qui réagit
     /// à Entrée ; au départ, c'est « Annuler ».
@@ -1186,6 +1195,29 @@ impl App {
         }
     }
 
+    /// Ouvre le dernier message en entier, par-dessus la fenêtre ouverte s'il
+    /// y en a une. `false` s'il n'y a pas de message, ou s'il est déjà ouvert.
+    fn lire_message(&mut self) -> bool {
+        let Some(texte) = self.message.clone() else {
+            return false;
+        };
+        if matches!(self.fenetre, Some(Fenetre::Message { .. })) {
+            return false;
+        }
+        // `take` : la fenêtre ouverte passe dans `retour`, `None` à sa place.
+        let retour = self.fenetre.take().map(Box::new);
+        self.fenetre = Some(Fenetre::Message { texte, retour });
+        true
+    }
+
+    /// Ferme le message et rouvre la fenêtre qu'il recouvrait.
+    fn fermer_message(&mut self) {
+        if let Some(Fenetre::Message { retour, .. }) = self.fenetre.take() {
+            // `*b` : sort la fenêtre de sa `Box`.
+            self.fenetre = retour.map(|b| *b);
+        }
+    }
+
     fn montrer_perdus(&mut self) {
         let (paire, part_a) = match self.doublons.selection() {
             Some(LigneDoublons::Version(p, part_a)) => (p, part_a),
@@ -1577,6 +1609,10 @@ impl App {
             }
         }
 
+        // Le dernier message en entier, partout, fenêtres comprises.
+        if touche.code == KeyCode::Char('M') && !ctrl && self.lire_message() {
+            return;
+        }
         if self.fenetre.is_some() && !ctrl {
             self.gerer_touche_fenetre(touche.code);
             return;
@@ -2260,6 +2296,14 @@ impl App {
             return;
         }
         match &mut self.fenetre {
+            Some(Fenetre::Message { .. }) => {
+                if matches!(
+                    code,
+                    KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q' | 'M')
+                ) {
+                    self.fermer_message();
+                }
+            }
             Some(Fenetre::Panier) => self.gerer_touche_panier(code),
             Some(Fenetre::Confirmation { confirmer_choisi }) => match code {
                 // Le bouton choisi au départ est « Annuler » : Entrée seule ne
@@ -4284,9 +4328,17 @@ impl App {
 
     /// Un clic gauche : un second clic rapide sur la même ligne l'ouvre (double-clic).
     fn cliquer(&mut self, cible: Cible) {
+        // Le message coupé de la barre du bas : cliquable partout.
+        if cible == Cible::Action(Action::LireMessage) {
+            self.lire_message();
+            return;
+        }
         // Une fenêtre ouverte : seules ses propres cibles réagissent.
         let autorisee = match self.fenetre {
             None => true,
+            Some(Fenetre::Message { .. }) => {
+                matches!(cible, Cible::Action(Action::FermerMessage))
+            }
             Some(Fenetre::Panier) => matches!(
                 cible,
                 Cible::LignePanier(_)
@@ -4570,6 +4622,10 @@ impl App {
                 | Action::FermerPerdus
                 | Action::FermerRepartition,
             ) => self.fenetre = None,
+            Cible::Action(Action::FermerMessage) => self.fermer_message(),
+            Cible::Action(Action::LireMessage) => {
+                self.lire_message();
+            }
             Cible::Action(Action::Repartition) => self.ouvrir_repartition(),
             Cible::Action(Action::Confirmer) => self.confirmer(),
             Cible::Action(Action::Liberer) => self.demander_liberation(),
