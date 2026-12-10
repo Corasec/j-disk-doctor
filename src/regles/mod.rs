@@ -680,7 +680,10 @@ c_est_quoi = "x"
             assert_eq!(c.regle.id, "jdd", "{chemin}");
             assert_eq!(c.regle.risque, Risque::Protege, "{chemin}");
         }
-        assert!(r.protege_a_l_interieur(Path::new("/home/ana/.config")).is_some());
+        assert!(
+            r.protege_a_l_interieur(Path::new("/home/ana/.config"))
+                .is_some()
+        );
     }
 
     #[test]
