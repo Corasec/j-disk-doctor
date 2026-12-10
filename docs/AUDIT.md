@@ -178,7 +178,8 @@ l'autre. Rien n'est installé avec `sudo`.
 |---|---|---|---|---|
 | Image Docker `ubuntu:24.04` (≈ 80 Mo) | 2026-12-10 | Essais en root (montages) : lot 1, `scripts/essai-root.sh` | Fin d'E11 (après le lot 4) ; à re-télécharger d'elle-même si le script resert | `docker rmi ubuntu:24.04` |
 | Dossier factice `scripts/dossier-factice.sh` (≈ 240 Mo) et `maison/` (HOME redirigé), dans le brouillon de session | 2026-12-10 | Tests exploratoires des lots 2 (et suivants) ; copies de travail jetables supprimées par les tests | Fin d'E11-2 (le brouillon disparaît aussi au redémarrage) | `chmod -R u+rwx <dossier> && rm -rf <dossier>` |
-| *Prévu, lot 4* : images `fedora`, `archlinux`, `opensuse/tumbleweed`, `alpine` (quelques centaines de Mo chacune) | — | Compiler et lancer `jdd` sur d'autres distributions | Fin du lot 4 | `docker rmi …` (et `docker builder prune` si des images ont été construites) |
+| Images Docker `fedora:latest`, `archlinux:latest`, `opensuse/tumbleweed`, `alpine:latest` (quelques centaines de Mo chacune) et conteneurs `l4-*` (outils de compilation installés dedans) | 2026-12-10 | Lot 4 : compiler, tester et lancer `jdd` sur d'autres distributions | Fin du lot 4 | `docker rm -f l4-fedora l4-arch l4-suse l4-alpine && docker rmi fedora:latest archlinux:latest opensuse/tumbleweed alpine:latest` |
+| Dépendances Rust copiées (`cargo vendor`, 323 Mo) et archive des sources, dans le brouillon de session | 2026-12-10 | Lot 4 : compiler dans les conteneurs sans retélécharger | Fin du lot 4 | `rm -rf` du dossier `l4` du brouillon |
 | *Prévu, lot 5* : arborescence factice de 1 à 2 millions de fichiers vides, dans le brouillon de session | — | Mesures de performance | Dans la même session, juste après les mesures | `rm -rf` du dossier |
 | *Prévu, lot 7* : `cargo-audit` (`cargo install cargo-audit`, dans `~/.cargo/bin`) et sa base RustSec (`~/.cargo/advisory-db`) | — | Failles connues des dépendances | Fin d'E11, sauf si on le garde pour la CI | `cargo uninstall cargo-audit && rm -rf ~/.cargo/advisory-db` |
 
@@ -373,3 +374,58 @@ très gros dépôt peut prendre une dizaine de secondes).
 lancement, le plus simple) ; `fix/git-delai` (L8-2, L8-3) ;
 `fix/suspension` (L8-1, L8-6, L8-7, selon D-L8) ; `fix/restes-temporaires`
 (L8-4, L8-8). L8-9 rejoint le lot 4.
+
+### Lot 4 · Portabilité
+
+**Méthode (2026-12-10).** Par échantillons, dans des conteneurs Docker
+jetables. **Distributions** : Fedora 45 (rpm, dnf), Arch (pacman),
+openSUSE Tumbleweed (rpm, zypper), Alpine (musl, apk) ; `jdd` compilé
+dans chacune avec le Rust de la distribution (dépendances copiées une fois
+par `cargo vendor`), toute la suite de tests lancée en utilisateur normal,
+puis l'interface dans tmux. **Systèmes de fichiers** : images de 400 Mo
+en ext4, vfat, exFAT, btrfs et xfs montées dans un conteneur privilégié ;
+scan, panier, corbeille, vue Corbeille, restauration ; remontage entre le
+scan et l'exécution (clé débranchée puis rebranchée). **Terminaux** :
+`TERM=linux`, `vt100`, `dumb`, locales `C` et ISO-8859-1 (dans tmux).
+
+**Ce qui tient.**
+
+- **996 tests sur 996** sur les quatre distributions, musl compris.
+- **Onglet Applis** : rpm (Fedora 262 paquets, openSUSE 178), pacman et apk
+  lus pour la première fois sur une vraie distribution, avec taille,
+  version, origine et la bonne commande (`sudo dnf remove`,
+  `sudo zypper remove`, `sudo pacman -R`, `sudo apk del`).
+- **Corbeille sur les cinq systèmes de fichiers** : `.Trash-<uid>` à la
+  racine du disque (norme freedesktop), vue Corbeille et restauration
+  correctes.
+- Un disque monté dont la racine est illisible est compté à 0, le scan
+  continue.
+- Affichage identique avec les quatre `TERM` et les deux locales (tmux
+  traduit pour son propre terminal : voir L4-5 et L4-6).
+- **Non essayés** : NTFS (ntfs3), NFS et SMB, Podman, Nix, Flatpak, Bottles,
+  itch.
+
+| N° | Gravité | Où | Constat | Piste |
+|---|---|---|---|---|
+| L4-1 | moyen | `scan/mod.rs`, `montages.rs` | **Tout le scan échoue** si un point de montage n'est pas un dossier (L8-9) : « scan de /etc/hostname impossible : n'est pas un dossier ». Cas réels : conteneurs Docker et Podman, toolbox, distrobox (on y travaille souvent), fichiers montés seuls par des outils. Plus largement, la boucle des racines s'arrête à la première qui échoue (`?`) | Ignorer les montages qui ne sont pas des dossiers (nouvelle catégorie « fichier monté ») ; une racine en échec devient une zone illisible, le scan continue |
+| L4-2 | faible | Identité S-4, vfat et exFAT (L1-9) | Essai : clé démontée puis remontée entre le scan et l'exécution : les numéros d'inode changent (20 → 23), l'exécution refuse : « il a changé depuis le scan (ce n'est plus le même élément) : relancez un scan ». Sûr, rien ne bouge, mais **le message est faux**. Sans remontage, tout marche (numéro stable tant que le noyau garde le fichier en mémoire) | Voir D-L4 |
+| L4-3 | à décider (E11-3) | Binaire publié | Compilé sur la machine de développement, le binaire demande glibc 2.39 : il ne tourne pas sur Debian 12 (2.36) ni RHEL/Alma/Rocky 9 (2.34) | **Piste validée le 2026-12-10** : deux binaires. Un binaire glibc compilé pour une vieille glibc (2.28, par exemple avec `cargo-zigbuild`), le principal : il garde la recherche des comptes par le système (NSS : comptes LDAP, SSSD, annuaire d'entreprise, nécessaires à `sudo jdd scan --privileged`). Un binaire statique musl pour Alpine et les systèmes minimaux (musl ne lit que `/etc/passwd`, et son allocateur est plus lent sur les gros scans). Paquets des distributions ensuite. À mettre en œuvre en E11-3 |
+| L4-4 | cosmétique | Onglet Applis | Le message « Aucun paquet n'apporte de lanceur au menu… » passe à la ligne sans marge : « la demande. » colle au bord | Marge sur toutes les lignes |
+| L4-5 | faible | Terminaux | `jdd` dessine toujours en UTF-8 avec des séquences d'échappement, même sous `TERM=dumb` (shell d'Emacs, certains outils) ou dans un terminal non UTF-8 : écran illisible | `TERM=dumb` : refuser comme sans terminal, avec un message ; locale non UTF-8 : le signaler au lancement |
+| L4-6 | à vérifier (utilisateur) | Vraie console texte Linux | Non reproductible en conteneur : glyphes (`▸ ● ▉`) selon la police de la console, 16 couleurs (le noyau approche les 256 couleurs), souris (gpm). L'outil n'a pas de mode 16 couleurs | Essai de deux minutes par l'utilisateur sur une console (Ctrl+Alt+F3), sur un petit dossier et avec les dossiers XDG redirigés ; selon le résultat, un mode 16 couleurs |
+
+**D-L4 (à décider).** Pour L4-2 (clé USB remontée) : (a) garder le refus,
+qui est sûr, mais avec un message juste et le geste qui débloque : « sur ce
+système de fichiers (vfat, exFAT), l'outil ne peut plus reconnaître le
+fichier après un débranchement : R pour rescanner ce dossier, puis
+réessayez » ; (b) sur ces systèmes, reconnaître le fichier par sa taille,
+sa date de modification et son chemin plutôt que par son numéro. Plus
+souple, mais moins sûr : un fichier remplacé par un autre de même taille et
+de même date passerait. Recommandation : **(a)**, conforme à S-4 ; le
+rescan d'un dossier (`R`) prend une seconde.
+
+**D-L4 : (a) validé le 2026-12-10, avec l'ordre de correction.**
+
+**Ordre de correction.** `fix/montages-fichiers` (L4-1) ;
+`fix/cle-usb` (L4-2 selon D-L4) ; `fix/terminaux` (L4-5) ; `fix/marge-applis`
+(L4-4). L4-3 en E11-3 ; L4-6 quand l'utilisateur pourra l'essayer.
