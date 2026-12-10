@@ -768,15 +768,19 @@ pub fn verifier_avant_corbeille(
         return dossiers::verifier_avant_corbeille(copie, identite_copie, garde);
     }
     let taille = infos_copie.len();
-    let mut a = ouvrir_verifie(copie, identite_copie, taille)
-        .map_err(|e| format!("la copie ne peut pas être relue ({e})"))?;
+    let mut a = ouvrir_verifie(copie, identite_copie, taille).map_err(|e| {
+        format!(
+            "la copie ne peut pas être relue ({})",
+            crate::erreur::io(&e)
+        )
+    })?;
     let infos_garde = std::fs::symlink_metadata(&garde.chemin)
         .map_err(|_| "l'exemplaire gardé n'existe plus".to_string())?;
     if infos_garde.len() != taille {
         return Err("l'exemplaire gardé n'a plus la même taille".into());
     }
     let mut b = ouvrir_verifie(&garde.chemin, garde.identite, taille)
-        .map_err(|e| format!("l'exemplaire gardé a changé ({e})"))?;
+        .map_err(|e| format!("l'exemplaire gardé a changé ({})", crate::erreur::io(&e)))?;
     comparer(&mut a, &mut b)
         .map_err(|_| "son contenu n'est plus identique à celui de l'exemplaire gardé".to_string())
 }

@@ -325,7 +325,7 @@ impl Contexte<'_> {
     fn noter_illisible(&self, chemin: &Path, erreur: &io::Error) {
         let raison = match erreur.kind() {
             io::ErrorKind::PermissionDenied => "accès refusé".to_string(),
-            _ => erreur.to_string(),
+            _ => crate::erreur::io(erreur),
         };
         self.illisibles
             .lock()

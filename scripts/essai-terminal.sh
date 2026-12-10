@@ -882,6 +882,33 @@ for taille in "80 24" "120 32" "200 50"; do
   echo "----- petits fichiers ${taille/ /×} : OK"
 done
 
+# --- Scénario : fichiers abîmés, erreurs en français (AUDIT L3-2, L3-4, L3-5) ---
+# Chaque panne dit sa cause en français et quoi faire, sans texte anglais.
+pas_d_anglais() { ! tmux capture-pane -p -t "$SESSION" | grep -qE "Error code|os error|parse error|Permission denied" \
+  || { echo "!!! ÉCHEC : texte d'erreur anglais à l'écran ($1)"; exit 1; }; }
+preparer
+D="$T/donnees/j-disk-doctor"; mkdir -p "$D"
+echo "pas une base" > "$D/index.sqlite"
+lancer_jdd 200 30
+attendre "un nouveau scan (r) le remplace";  ecran "abîmés 1. index abîmé";  pas_d_anglais "index"
+touches r;  attendre "Scan terminé"
+echo "pas une base" > "$D/journal.sqlite"
+touches 8;  attendre "jdd n'y touche pas";  ecran "abîmés 2. journal abîmé";  pas_d_anglais "journal"
+arreter_jdd
+preparer
+mkdir -p "$T/config/j-disk-doctor/regles"
+printf '[[regle]]\nid = "x"\n' > "$T/config/j-disk-doctor/regles/mes.toml"
+lancer_jdd 200 30
+attendre "ligne 1 : champ « nom » manquant";  ecran "abîmés 3. règle incomplète";  pas_d_anglais "règle"
+arreter_jdd
+preparer
+chmod 500 "$T/donnees"
+lancer_jdd 200 30
+touches r;  attendre "droits insuffisants";  ecran "abîmés 4. dossier de données non modifiable";  pas_d_anglais "droits"
+arreter_jdd
+chmod 700 "$T/donnees"
+echo "----- fichiers abîmés : OK"
+
 # --- Scénario : terminal rendu en bon état (AUDIT L2-1, L2-4) -------------------
 # jdd tourne dans un petit shell qui, à sa sortie, note les réglages du
 # terminal (`stty`) ; tmux dit si l'écran secondaire et la souris sont encore

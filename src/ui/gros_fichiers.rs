@@ -120,7 +120,10 @@ impl GrosFichiers {
             }
             Err(erreur) => {
                 self.tous.clear();
-                self.erreur = Some(format!("Lecture de l'index impossible : {erreur:#}"));
+                self.erreur = Some(format!(
+                    "Lecture de l'index impossible : {}",
+                    crate::erreur::chaine(&erreur)
+                ));
             }
         }
         self.filtrer();

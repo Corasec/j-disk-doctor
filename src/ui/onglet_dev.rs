@@ -118,7 +118,10 @@ impl OngletDev {
         match projets::lister(index, home) {
             Ok(trouves) => self.projets = trouves,
             Err(erreur) => {
-                self.erreur = Some(format!("Lecture de l'index impossible : {erreur:#}"));
+                self.erreur = Some(format!(
+                    "Lecture de l'index impossible : {}",
+                    crate::erreur::chaine(&erreur)
+                ));
                 return;
             }
         }
@@ -137,7 +140,10 @@ impl OngletDev {
                     self.inutilises = inutilises::inutilises(&self.outils, &self.besoins);
                 }
                 Err(erreur) => {
-                    self.erreur = Some(format!("Lecture de l'index impossible : {erreur:#}"));
+                    self.erreur = Some(format!(
+                        "Lecture de l'index impossible : {}",
+                        crate::erreur::chaine(&erreur)
+                    ));
                 }
             }
         }

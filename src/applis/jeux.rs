@@ -306,8 +306,9 @@ fn lutris(sources: &Sources, avertissements: &mut Vec<String>) -> Vec<Appli> {
                 }
             }
             Err(e) => avertissements.push(format!(
-                "Base de Lutris illisible ({}) : {e}",
-                base.display()
+                "Base de Lutris illisible ({}) : {}",
+                base.display(),
+                crate::erreur::sqlite(&e)
             )),
         }
     }

@@ -258,7 +258,7 @@ pub fn executer(demande: &Demande) -> Bilan {
                     code: statut.code(),
                 },
                 Err(erreur) => Issue::NonLancee {
-                    erreur: erreur.to_string(),
+                    erreur: crate::erreur::io(&erreur),
                 },
             }
         }

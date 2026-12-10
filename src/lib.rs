@@ -15,6 +15,7 @@ pub mod corbeille;
 pub mod dev;
 pub mod docker;
 pub mod doublons;
+pub mod erreur;
 pub mod format;
 pub mod historique;
 pub mod index;

@@ -176,7 +176,10 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
     let [entete, corps] = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(zone);
 
     if let Some(erreur) = &app.dev.erreur {
-        frame.render_widget(Paragraph::new(format!(" {erreur}")), corps);
+        frame.render_widget(
+            Paragraph::new(format!(" {erreur}")).wrap(Wrap { trim: false }),
+            corps,
+        );
         return;
     }
     if app.dev.projets.is_empty() {
