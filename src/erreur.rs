@@ -55,14 +55,40 @@ pub fn io(e: &io::Error) -> String {
         // Une erreur du système : on se fie à son numéro, le même partout
         // sous Linux, plus précis que `kind()`.
         Some(numero) => systeme(Errno::from_raw_os_error(numero), e),
-        // Une erreur fabriquée par une bibliothèque : son texte est à elle.
-        None => match e.kind() {
-            ErrorKind::UnexpectedEof => format!("fichier tronqué ({e})"),
-            ErrorKind::InvalidData => format!("contenu invalide ({e})"),
-            ErrorKind::OutOfMemory => "mémoire insuffisante".into(),
-            _ => e.to_string(),
+        // Une erreur système enveloppée par une bibliothèque (`tempfile`
+        // ajoute « at path … » et perd le numéro) : son genre suffit.
+        None => match numero_du_genre(e.kind()) {
+            Some(numero) => systeme(numero, e),
+            // Une erreur fabriquée par une bibliothèque : son texte est à elle.
+            None => match e.kind() {
+                ErrorKind::UnexpectedEof => format!("fichier tronqué ({e})"),
+                ErrorKind::InvalidData => format!("contenu invalide ({e})"),
+                ErrorKind::OutOfMemory => "mémoire insuffisante".into(),
+                _ => e.to_string(),
+            },
         },
     }
+}
+
+/// Le numéro d'erreur système qui correspond à un genre d'erreur, pour les
+/// genres traduits par [`systeme`].
+fn numero_du_genre(genre: ErrorKind) -> Option<Errno> {
+    Some(match genre {
+        ErrorKind::PermissionDenied => Errno::ACCESS,
+        ErrorKind::NotFound => Errno::NOENT,
+        ErrorKind::NotADirectory => Errno::NOTDIR,
+        ErrorKind::IsADirectory => Errno::ISDIR,
+        ErrorKind::AlreadyExists => Errno::EXIST,
+        ErrorKind::DirectoryNotEmpty => Errno::NOTEMPTY,
+        ErrorKind::CrossesDevices => Errno::XDEV,
+        ErrorKind::ResourceBusy => Errno::BUSY,
+        ErrorKind::ExecutableFileBusy => Errno::TXTBSY,
+        ErrorKind::ReadOnlyFilesystem => Errno::ROFS,
+        ErrorKind::StorageFull => Errno::NOSPC,
+        ErrorKind::QuotaExceeded => Errno::DQUOT,
+        ErrorKind::FileTooLarge => Errno::FBIG,
+        _ => return None,
+    })
 }
 
 /// Une erreur de `rustix` (appel système direct), en français.
@@ -252,6 +278,22 @@ mod tests {
             errno(Errno::NOTDIR),
             "un élément du chemin n'est pas un dossier"
         );
+    }
+
+    #[test]
+    fn une_erreur_systeme_enveloppee_par_une_bibliotheque_est_traduite() {
+        // Comme `tempfile` : son propre texte, le numéro perdu, le genre gardé.
+        let e = io::Error::new(
+            ErrorKind::PermissionDenied,
+            "Permission denied (os error 13) at path \"/tmp/x\"",
+        );
+        let plein = io::Error::new(ErrorKind::StorageFull, "No space left on device");
+
+        assert_eq!(
+            io(&plein),
+            "disque plein : libérez de la place, puis réessayez"
+        );
+        assert_eq!(io(&e), "droits insuffisants");
     }
 
     #[test]

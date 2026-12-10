@@ -461,3 +461,31 @@ fn les_fichiers_reperes_d_un_dossier_sont_notes_au_scan_et_relus() {
     assert_eq!(reperes("site"), ["package.json", ".nvmrc"]);
     assert!(reperes("notes").is_empty(), "un lien n'est pas un repère");
 }
+
+#[test]
+fn un_scan_retire_le_fichier_temporaire_laisse_par_un_kill_9() {
+    // Préparer : le reste d'une écriture interrompue, d'un processus
+    // disparu, vieux de deux heures (AUDIT L8-4)
+    let (_arbre, rapport) = arbre_scanne();
+    let donnees = TempDir::new().unwrap();
+    let mut enfant = std::process::Command::new("true").spawn().unwrap();
+    let mort = enfant.id();
+    enfant.wait().unwrap();
+    let reste = donnees.path().join(format!("index.sqlite.tmp-{mort}"));
+    fichier(&reste, 4096);
+    File::open(&reste)
+        .unwrap()
+        .set_modified(std::time::SystemTime::now() - Duration::from_secs(7200))
+        .unwrap();
+
+    // Agir
+    let chemin = enregistrer_rapport(&rapport, donnees.path());
+
+    // Vérifier : il ne reste que l'index
+    let fichiers: Vec<_> = fs::read_dir(donnees.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(fichiers, [OsStr::new("index.sqlite")]);
+    assert!(Index::ouvrir(&chemin).is_ok());
+}
