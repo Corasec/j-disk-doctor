@@ -72,8 +72,17 @@ nom = "Corbeille"
 famille = "Données personnelles"
 chemins = ["$XDG_DATA_HOME/Trash"]
 risque = "protege"
-c_est_quoi = "Les fichiers que vous avez mis à la corbeille. Elle se vide depuis la vue Corbeille (à venir), jamais par le panier."
+c_est_quoi = "Les fichiers que vous avez mis à la corbeille. Elle se vide depuis la vue Corbeille (touche c), jamais par le panier."
 on_perd = "Vider la corbeille supprime définitivement son contenu."
+
+[[regle]]
+id = "jdd"
+nom = "Données de J Disk Doctor"
+famille = "Données personnelles"
+chemins = ["$XDG_DATA_HOME/j-disk-doctor", "$XDG_CONFIG_HOME/j-disk-doctor"]
+risque = "protege"
+c_est_quoi = "L'index du disque, le journal de ce qui a été mis à la corbeille ou supprimé (avec les commandes pour réinstaller), vos réglages et vos règles."
+on_perd = "Le journal et l'historique de l'occupation du disque, vos réglages et vos règles. L'index se reconstruit par un nouveau scan."
 
 # --- Système ------------------------------------------------------------------------
 
