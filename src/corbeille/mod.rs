@@ -407,13 +407,48 @@ fn a_l_identite(dossier: &OwnedFd, nom: &OsStr, identite: Identite) -> bool {
         .is_ok_and(|i| (i.st_dev, i.st_ino) == (identite.peripherique, identite.inode))
 }
 
+/// Longueur maximale d'un nom dans `files/` : `nom.trashinfo` doit tenir
+/// dans les 255 octets d'un nom de fichier.
+const NOM_MAX: usize = 255 - ".trashinfo".len();
+
+/// Le `n`-ième nom essayé dans la corbeille : `nom`, puis `nom.2`, `nom.3`…
+///
+/// Un nom trop long (AUDIT L1-7) est raccourci : début du nom, `~`, numéro
+/// éventuel, puis l'extension gardée (`très-long-début~.pdf`). Le
+/// `.trashinfo` garde le chemin complet : la restauration rend le vrai nom.
 fn nom_candidat(nom: &OsStr, n: u32) -> OsString {
-    if n == 1 {
-        return nom.to_os_string();
+    let octets = nom.as_bytes();
+    let numero = if n == 1 {
+        String::new()
+    } else {
+        format!(".{n}")
+    };
+    if octets.len() + numero.len() <= NOM_MAX {
+        let mut candidat = octets.to_vec();
+        candidat.extend_from_slice(numero.as_bytes());
+        return OsString::from_vec(candidat);
     }
-    let mut octets = nom.as_bytes().to_vec();
-    octets.extend_from_slice(format!(".{n}").as_bytes());
-    OsString::from_vec(octets)
+    // L'extension : après le dernier point, si elle est courte.
+    let extension = match octets.iter().rposition(|&o| o == b'.') {
+        Some(i) if i > 0 && octets.len() - i <= 16 => &octets[i..],
+        _ => &[][..],
+    };
+    let place = NOM_MAX - 1 - numero.len() - extension.len();
+    let mut fin = place.min(octets.len());
+    // Ne pas couper un caractère UTF-8 en deux : on recule tant que l'octet
+    // suivant est une « suite » de caractère (10xxxxxx).
+    while fin > 0
+        && octets
+            .get(fin)
+            .is_some_and(|&o| o & 0b1100_0000 == 0b1000_0000)
+    {
+        fin -= 1;
+    }
+    let mut candidat = octets[..fin].to_vec();
+    candidat.push(b'~');
+    candidat.extend_from_slice(numero.as_bytes());
+    candidat.extend_from_slice(extension);
+    OsString::from_vec(candidat)
 }
 
 /// Le contenu du `.trashinfo` : chemin d'origine (encodé comme dans une URL)
@@ -560,5 +595,31 @@ mod tests {
     fn les_noms_suivants_sont_numerotes() {
         assert_eq!(nom_candidat(OsStr::new("pip"), 1), "pip");
         assert_eq!(nom_candidat(OsStr::new("pip"), 2), "pip.2");
+    }
+
+    #[test]
+    fn un_nom_trop_long_est_raccourci_en_gardant_son_extension() {
+        let nom = format!("{}.pdf", "r".repeat(250));
+
+        let premier = nom_candidat(OsStr::new(&nom), 1);
+        let second = nom_candidat(OsStr::new(&nom), 2);
+
+        assert_eq!(premier.len(), NOM_MAX);
+        assert!(premier.to_str().unwrap().ends_with("r~.pdf"));
+        assert!(second.len() <= NOM_MAX);
+        assert!(second.to_str().unwrap().ends_with("r~.2.pdf"));
+    }
+
+    #[test]
+    fn un_nom_trop_long_n_est_jamais_coupe_au_milieu_d_un_caractere() {
+        // « é » fait deux octets : la coupe tombe forcément sur l'un d'eux.
+        for longueur in [130, 131] {
+            let nom = "é".repeat(longueur);
+
+            let candidat = nom_candidat(OsStr::new(&nom), 1);
+
+            assert!(candidat.to_str().is_some(), "UTF-8 valide");
+            assert!(candidat.len() <= NOM_MAX);
+        }
     }
 }

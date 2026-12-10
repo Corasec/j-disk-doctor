@@ -9,7 +9,7 @@ use std::ffi::{CString, OsStr, OsString};
 use std::io::Read;
 use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStringExt;
-use std::path::PathBuf;
+use std::path::{Component, PathBuf};
 
 use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags};
 use rustix::io::Errno;
@@ -124,6 +124,14 @@ pub fn restaurer(entree: &EntreeCorbeille) -> Result<PathBuf, String> {
     let (Some(parent), Some(nom_origine)) = (origine.parent(), origine.file_name()) else {
         return Err("emplacement d'origine invalide".into());
     };
+    // `.` ou `..` dans un `.trashinfo` : écrit à la main ou par un autre
+    // programme ; on ne restaure pas ailleurs que là où il est dit.
+    if origine
+        .components()
+        .any(|c| matches!(c, Component::ParentDir | Component::CurDir))
+    {
+        return Err("chemin d'origine anormal (« .. » ou « . ») : restauration refusée".into());
+    }
     // Comme pour la mise à la corbeille : aucun lien dans le chemin, ouvert
     // dossier par dossier.
     let fd_parent = super::ouvrir_sans_lien(parent).map_err(|e| match e {
