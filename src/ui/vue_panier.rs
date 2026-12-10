@@ -31,6 +31,11 @@ pub fn dessiner_fenetre(frame: &mut Frame, ecran: Rect, app: &App, zones: &mut Z
     // Tout l'écran derrière la fenêtre absorbe les clics (fenêtre « modale »).
     zones.ajouter(ecran, Cible::Fond);
     match &app.fenetre {
+        Some(Fenetre::Message { texte, .. }) => {
+            if let Some(interieur) = cadre(frame, centrer_fixe(ecran, 80, 12), " Message ") {
+                dessiner_message(frame, interieur, app, texte, zones);
+            }
+        }
         Some(Fenetre::Panier) => {
             // Vide, la fenêtre reste petite : rien à lister (AUDIT C-10).
             let fenetre = if app.panier.is_empty() {
@@ -847,6 +852,24 @@ fn dessiner_liberation(
         vec![
             (Span::raw(" "), None),
             bouton(app, "Fermer", Action::FermerCompteRendu, true),
+        ],
+        zones,
+    );
+}
+
+/// Le dernier message en entier (AUDIT L3-3), replié à la largeur de la
+/// fenêtre ; s'il ne tient pas, il défile.
+fn dessiner_message(frame: &mut Frame, interieur: Rect, app: &App, texte: &str, zones: &mut Zones) {
+    let [corps, boutons] =
+        Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(interieur);
+    let lignes = vec![Line::from(format!(" {texte}"))];
+    super::defilement::texte(frame, corps, lignes, app.defilement_fenetre);
+    ligne_cliquable(
+        frame,
+        boutons,
+        vec![
+            (Span::raw(" "), None),
+            bouton(app, "Fermer", Action::FermerMessage, true),
         ],
         zones,
     );

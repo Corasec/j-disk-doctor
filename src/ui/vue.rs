@@ -8,7 +8,7 @@ use ratatui::Frame;
 use ratatui::layout::{Alignment, Constraint, Layout, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Gauge, Paragraph};
+use ratatui::widgets::{Block, Gauge, Paragraph, Wrap};
 
 use super::aide;
 use super::app::{App, Fenetre};
@@ -141,6 +141,9 @@ fn dessiner_titre(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
 /// Une ligne d'un panneau (accueil, scan en cours).
 enum LignePanneau {
     Texte(Line<'static>),
+    /// Un texte qui passe à la ligne : autant de lignes d'écran qu'il en
+    /// faut (un message long, AUDIT L3-3).
+    Paragraphe(Line<'static>),
     /// Des morceaux dont certains sont cliquables (boutons).
     Boutons(Vec<(Span<'static>, Option<Cible>)>),
     /// Une jauge d'avancement : proportion (0 à 1) et libellé.
@@ -163,16 +166,30 @@ fn dessiner_panneau(
     // Une marge de 2 colonnes à gauche, pour aérer.
     let x = interieur.x.saturating_add(2);
     let largeur = interieur.width.saturating_sub(4);
-    for (i, ligne) in lignes.into_iter().enumerate() {
-        let y = interieur
-            .y
-            .saturating_add(u16::try_from(i).unwrap_or(u16::MAX));
+    let mut y = interieur.y;
+    for ligne in lignes {
         if y >= interieur.bottom() {
             break;
         }
         let rect = Rect::new(x, y, largeur, 1);
+        y = y.saturating_add(1);
         match ligne {
             LignePanneau::Texte(texte) => frame.render_widget(texte, rect),
+            LignePanneau::Paragraphe(texte) => {
+                let paragraphe = Paragraph::new(texte).wrap(Wrap { trim: true });
+                // `line_count` : le nombre de lignes une fois replié.
+                let hauteur = u16::try_from(paragraphe.line_count(largeur).max(1))
+                    .unwrap_or(u16::MAX)
+                    .min(interieur.bottom() - rect.y);
+                frame.render_widget(
+                    paragraphe,
+                    Rect {
+                        height: hauteur,
+                        ..rect
+                    },
+                );
+                y = rect.y.saturating_add(hauteur);
+            }
             LignePanneau::Boutons(morceaux) => ligne_cliquable(frame, rect, morceaux, zones),
             LignePanneau::Jauge(proportion, libelle) => {
                 let jauge = Gauge::default()
@@ -258,7 +275,7 @@ fn panneau_scan(app: &App) -> Vec<LignePanneau> {
 fn panneau_accueil(app: &App, actif: Onglet) -> Vec<LignePanneau> {
     let mut lignes = Vec::new();
     if let Some(message) = &app.message {
-        lignes.push(LignePanneau::Texte(Line::from(Span::styled(
+        lignes.push(LignePanneau::Paragraphe(Line::from(Span::styled(
             message.clone(),
             Style::new().bold(),
         ))));
@@ -474,6 +491,7 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
     // Une fenêtre ouverte capte le clavier : on n'affiche que ses touches.
     if let Some(fenetre) = &app.fenetre {
         let touches: &[(&str, &str)] = match fenetre {
+            Fenetre::Message { .. } => &[("Entrée", "fermer")],
             Fenetre::Panier => &[
                 ("↑↓", "choisir"),
                 ("Espace", "retirer"),
@@ -542,6 +560,23 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
             morceaux.push((Span::raw(format!(" {description}")), Some(cible)));
             morceaux.push((Span::styled(" · ", Style::new().dim()), None));
         }
+        // Un message à montrer (AUDIT L3-1) : s'il manque de la place, les
+        // premières touches (les plus évidentes : ↑↓, Tab…) s'effacent, les
+        // deux dernières (valider, fermer) restent.
+        let mut touches = touches;
+        if app.message.is_some() && !matches!(fenetre, Fenetre::Message { .. }) {
+            let deja: usize = morceaux.iter().map(|(s, _)| s.width()).sum();
+            let largeur = |t: &[(&str, &str)]| {
+                t.iter()
+                    .map(|(a, b)| a.width() + 1 + b.width())
+                    .sum::<usize>()
+                    + 3 * t.len().saturating_sub(1)
+            };
+            let place = usize::from(zone.width).saturating_sub(1);
+            while touches.len() > 2 && deja + largeur(touches) + " · M message".width() > place {
+                touches = &touches[1..];
+            }
+        }
         for (i, (touche, description)) in touches.iter().enumerate() {
             if i > 0 {
                 morceaux.push((Span::styled(" · ", Style::new().dim()), None));
@@ -556,7 +591,31 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
             morceaux.push((Span::styled("C".to_string(), palette.touche()), None));
             morceaux.push((Span::raw(" copier".to_string()), None));
         }
+        // Le dernier message, à droite des touches (AUDIT L3-1 : sans quoi
+        // un refus posé pendant que la fenêtre est ouverte restait
+        // invisible). S'il n'y a pas la place, au moins « M message ».
+        let message = app
+            .message
+            .as_deref()
+            .filter(|_| !matches!(fenetre, Fenetre::Message { .. }));
+        let place = usize::from(zone.width).saturating_sub(1);
+        let occupe: usize = morceaux.iter().map(|(s, _)| s.width()).sum();
+        let reste = place.saturating_sub(occupe);
+        let mut a_droite = None;
+        if let Some(message) = message {
+            if reste >= 3 + LARGEUR_MESSAGE_MINIMUM {
+                a_droite = Some((message, reste));
+            } else if reste >= " · M message".width() {
+                let cible = Cible::Action(Action::LireMessage);
+                morceaux.push((Span::styled(" · ", Style::new().dim()), None));
+                morceaux.push((Span::styled("M", palette.touche()), Some(cible)));
+                morceaux.push((Span::raw(" message"), Some(cible)));
+            }
+        }
         ligne_cliquable(frame, zone, morceaux, zones);
+        if let Some((message, largeur)) = a_droite {
+            dessiner_message(frame, zone, message, largeur, app, zones);
+        }
         return;
     }
 
@@ -831,15 +890,62 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
     }
     ligne_cliquable(frame, zone, morceaux, zones);
     if let Some(message) = message {
-        let texte = vue_explorateur::ajuster(message, largeur_message.saturating_sub(3));
-        let texte = texte.trim_end().to_string();
-        let largeur = u16::try_from(texte.width()).unwrap_or(0);
-        let x = zone.right().saturating_sub(largeur + 1);
-        frame.render_widget(
-            Span::styled(texte, Style::new().dim()),
-            Rect::new(x, zone.y, largeur, 1),
-        );
+        dessiner_message(frame, zone, message, largeur_message, app, zones);
     }
+}
+
+/// La place en dessous de laquelle un message n'est plus lisible.
+const LARGEUR_MESSAGE_MINIMUM: usize = 12;
+
+/// Ce qui termine un message coupé : la touche qui l'ouvre en entier.
+pub(super) const LIRE_EN_ENTIER: &str = " M lire en entier";
+
+/// Le texte qu'un message coupé garde au moins avant « lire en entier » ;
+/// en dessous, seule la touche « M » suit le texte.
+pub(super) const TEXTE_AVANT_DESCRIPTION: usize = 30;
+
+/// Le dernier message, aligné à droite de la ligne `zone`, sur `largeur`
+/// colonnes au plus (marges comprises). Coupé, il finit par « … M lire en
+/// entier », et un clic dessus l'ouvre en entier (AUDIT L3-3).
+fn dessiner_message(
+    frame: &mut Frame,
+    zone: Rect,
+    message: &str,
+    largeur: usize,
+    app: &App,
+    zones: &mut Zones,
+) {
+    let dispo = largeur.saturating_sub(3);
+    let cible = Cible::Action(Action::LireMessage);
+    let style = if app.survol == Some(cible) {
+        app.palette.survol()
+    } else {
+        Style::new().dim()
+    };
+    let spans: Vec<Span<'static>> = if message.width() <= dispo {
+        vec![Span::styled(message.to_string(), style)]
+    } else {
+        // Le plus de texte possible, puis la touche ; sa description
+        // seulement s'il reste assez de texte à lire à côté.
+        let (touche, description) = if dispo >= LIRE_EN_ENTIER.width() + TEXTE_AVANT_DESCRIPTION {
+            (" M", " lire en entier")
+        } else {
+            (" M", "")
+        };
+        let texte_max = dispo.saturating_sub(touche.width() + description.width());
+        let texte = vue_explorateur::ajuster(message, texte_max);
+        vec![
+            Span::styled(texte.trim_end().to_string(), style),
+            Span::styled(touche, app.palette.touche()),
+            Span::styled(description, style),
+        ]
+    };
+    let ligne = Line::from(spans);
+    let largeur = u16::try_from(ligne.width()).unwrap_or(0).min(zone.width);
+    let x = zone.right().saturating_sub(largeur + 1);
+    let rect = Rect::new(x.max(zone.x), zone.y, largeur, 1);
+    frame.render_widget(ligne, rect);
+    zones.ajouter(rect, cible);
 }
 
 /// La largeur des actions de la barre du bas, séparateurs compris.
@@ -1121,6 +1227,124 @@ mod tests {
         assert!(bas.contains("? aide") && bas.contains("q quitter"), "{bas}");
         assert!(bas.contains("Scan terminé") && bas.contains('…'), "{bas}");
         assert!(!bas.contains("1…8"), "{bas}");
+    }
+
+    /// Un message assez long pour être coupé partout, avec une fin
+    /// reconnaissable.
+    const LONG: &str = "Journal inaccessible, rien n'a été fait : droits insuffisants ; \
+        le dossier des données n'est pas modifiable, vérifiez son propriétaire et ses droits, \
+        puis réessayez : FIN-DU-MESSAGE";
+
+    fn touche(app: &mut App, code: ratatui::crossterm::event::KeyCode) {
+        app.gerer_touche(ratatui::crossterm::event::KeyEvent::new(
+            code,
+            KeyModifiers::NONE,
+        ));
+    }
+
+    #[test]
+    fn un_message_pose_sous_une_fenetre_reste_visible_dans_la_barre_du_bas() {
+        // Préparer : le panier ouvert, et un refus posé pendant ce temps
+        // (AUDIT L3-1 : il était caché par les touches de la fenêtre).
+        let mut app = App {
+            fenetre: Some(Fenetre::Panier),
+            message: Some("Journal inaccessible, rien n'a été fait".into()),
+            ..App::default()
+        };
+
+        let texte = rendu_texte(&mut app, 140, 30);
+
+        let bas = texte.lines().last().unwrap();
+        assert!(bas.contains("Échap fermer"), "{bas}");
+        assert!(
+            bas.contains("Journal inaccessible, rien n'a été fait"),
+            "{bas}"
+        );
+    }
+
+    #[test]
+    fn a_80_colonnes_une_fenetre_laisse_au_moins_m_message() {
+        let mut app = App {
+            fenetre: Some(Fenetre::Panier),
+            message: Some(LONG.into()),
+            ..App::default()
+        };
+
+        let texte = rendu_texte(&mut app, 80, 24);
+
+        let bas = texte.lines().last().unwrap();
+        assert!(bas.contains("Échap fermer"), "{bas}");
+        assert!(bas.contains("M message") || bas.contains(" M"), "{bas}");
+        assert!(bas.contains("Entrée exécuter"), "{bas}");
+    }
+
+    #[test]
+    fn un_message_coupe_s_ouvre_en_entier_avec_m_puis_rend_la_fenetre() {
+        // Préparer : le panier ouvert, un message trop long pour la barre.
+        let mut app = App {
+            onglet_actif: Onglet::Journal,
+            fenetre: Some(Fenetre::Panier),
+            message: Some(LONG.into()),
+            ..App::default()
+        };
+        let avant = rendu_texte(&mut app, 160, 30);
+        assert!(
+            avant.lines().last().unwrap().contains("M lire en entier"),
+            "{avant}"
+        );
+        assert!(!avant.contains("FIN-DU-MESSAGE"), "{avant}");
+
+        // Agir : M ouvre le message en entier.
+        touche(&mut app, ratatui::crossterm::event::KeyCode::Char('M'));
+        let ouvert = rendu_texte(&mut app, 100, 30);
+
+        // Vérifier : tout le texte se lit, puis Échap rend le panier.
+        assert!(matches!(app.fenetre, Some(Fenetre::Message { .. })));
+        assert!(ouvert.contains("FIN-DU-MESSAGE"), "{ouvert}");
+        touche(&mut app, ratatui::crossterm::event::KeyCode::Esc);
+        assert_eq!(app.fenetre, Some(Fenetre::Panier));
+    }
+
+    #[test]
+    fn cliquer_sur_un_message_coupe_l_ouvre_en_entier() {
+        let mut app = App {
+            onglet_actif: Onglet::Journal,
+            message: Some(LONG.into()),
+            ..App::default()
+        };
+        rendu_texte(&mut app, 100, 30);
+        let rect = app
+            .zones
+            .rect_de(Cible::Action(Action::LireMessage))
+            .expect("message cliquable dans la barre du bas");
+
+        clic_sur(&mut app, rect);
+
+        assert!(
+            matches!(&app.fenetre, Some(Fenetre::Message { texte, retour: None }) if texte == LONG)
+        );
+    }
+
+    #[test]
+    fn sans_message_m_ne_fait_rien() {
+        let mut app = App::default();
+        touche(&mut app, ratatui::crossterm::event::KeyCode::Char('M'));
+        assert_eq!(app.fenetre, None);
+    }
+
+    #[test]
+    fn a_l_accueil_un_long_message_passe_a_la_ligne() {
+        // Sans index, l'Explorateur montre le message au-dessus de
+        // l'invitation à scanner : il doit se lire jusqu'au bout.
+        let mut app = App {
+            message: Some(LONG.into()),
+            ..App::default()
+        };
+
+        let texte = rendu_texte(&mut app, 80, 24);
+
+        assert!(texte.contains("FIN-DU-MESSAGE"), "{texte}");
+        assert!(texte.contains("Aucun scan pour l'instant."), "{texte}");
     }
 
     #[test]

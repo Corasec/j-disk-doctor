@@ -214,8 +214,31 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
         // compteur de lignes à droite.
         let compteur = if ex.lignes.len() > ex.hauteur { 16 } else { 0 };
         let place = usize::from(zone.width).saturating_sub(4 + compteur);
-        let texte = ajuster(message, place.min(message.width()));
-        cadre = cadre.title_bottom(Line::from(format!(" {texte} ")).left_aligned());
+        if message.width() <= place {
+            cadre = cadre.title_bottom(Line::from(format!(" {message} ")).left_aligned());
+        } else {
+            // Coupé : « … M lire en entier », et un clic l'ouvre en entier
+            // (AUDIT L3-3).
+            let lire = if place
+                >= super::vue::LIRE_EN_ENTIER.width() + super::vue::TEXTE_AVANT_DESCRIPTION
+            {
+                super::vue::LIRE_EN_ENTIER
+            } else {
+                " M"
+            };
+            let texte = ajuster(message, place.saturating_sub(lire.width()));
+            let ligne = Line::from(vec![
+                Span::raw(format!(" {}", texte.trim_end())),
+                Span::styled(" M", palette.touche()),
+                Span::raw(format!("{} ", &lire[2..])),
+            ]);
+            let largeur = u16::try_from(ligne.width()).unwrap_or(0);
+            if zone.height > 0 {
+                let rect = Rect::new(zone.x + 1, zone.bottom() - 1, largeur, 1).intersection(zone);
+                zones.ajouter(rect, Cible::Action(Action::LireMessage));
+            }
+            cadre = cadre.title_bottom(ligne.left_aligned());
+        }
     }
     if ex.lignes.len() > ex.hauteur {
         let fin = (ex.defilement + ex.hauteur).min(ex.lignes.len());

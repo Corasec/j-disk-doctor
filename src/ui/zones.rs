@@ -131,6 +131,9 @@ pub enum Action {
     /// Ouvrir la répartition complète du dossier choisi (E2-7).
     Repartition,
     FermerRepartition,
+    /// Lire en entier le dernier message, coupé dans la barre (AUDIT L3-3).
+    LireMessage,
+    FermerMessage,
     /// Changer le tri des projets (onglet Dev).
     TriDev,
     /// Réinterroger le moteur de conteneurs (onglet Docker).

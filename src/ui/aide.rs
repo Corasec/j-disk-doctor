@@ -14,6 +14,10 @@ const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
         &[
             ("1 … 9", "ouvrir un onglet (ou clic sur l'onglet)"),
             ("?", "ouvrir cette aide"),
+            (
+                "M",
+                "lire en entier le dernier message, s'il est coupé (« … M lire en entier », ou clic dessus)",
+            ),
             ("Tab / Maj+Tab", "onglet suivant / précédent"),
             ("↑ ↓", "défiler d'une ligne (ou molette)"),
             ("PgUp PgDn", "défiler d'une page"),

@@ -69,7 +69,9 @@ touches r;                  attendre "Scan terminé";          ecran "exclusions
 touches e;                  attendre "sera exclu";            ecran "exclusions 2. e sur archives"
 touches ,;                  attendre "Exclusions des scans";  ecran "exclusions 3. fenêtre Réglages"
 touches Escape
-touches r;                  attendre "1 dossier exclu";       ecran "exclusions 4. second scan"
+touches r;                  attendre "Scan terminé";          ecran "exclusions 4. second scan"
+touches M;                  attendre "1 dossier exclu";       ecran "exclusions 4b. M : le message en entier"
+touches Escape
 touches End; touches Space; attendre "contenu est inconnu";   ecran "exclusions 5. Espace sur le dossier exclu"
 attendre "Taille inconnue"
 arreter_jdd
@@ -831,9 +833,11 @@ for taille in "80 24" "120 32" "200 50"; do
   lancer_jdd $taille
   touches r;     attendre "Scan terminé"
   touches Home;  touches Enter;   attendre "▸ target"
-  touches Home;  touches Space;   attendre "⚠ Ignoré par git"
+  touches Home;  touches Space;   attendre "ajouté au panier"
+  touches M;     attendre "⚠ Ignoré par git"
   ecran "git 1. target au panier ${taille/ /×}"
-  touches Down;  touches Space;   attendre "ne peut pas aller au panier"
+  touches Escape
+  touches Down;  touches Space;   attendre "ne peut pas aller"
   ecran "git 2. src refusé ${taille/ /×}"
   touches p;     attendre "target : Ignoré par git"
   tmux capture-pane -p -t "$SESSION" | grep -F "appli/target" | grep -qF "⚠" \
@@ -908,6 +912,46 @@ touches r;  attendre "droits insuffisants";  ecran "abîmés 4. dossier de donn�
 arreter_jdd
 chmod 700 "$T/donnees"
 echo "----- fichiers abîmés : OK"
+
+# --- Scénario : messages visibles et lisibles en entier (AUDIT L3-1, L3-3) ---
+# Un refus posé pendant que le panier est ouvert se voit dans la barre du
+# bas ; M l'ouvre en entier, Échap rend le panier ; un clic sur un message
+# coupé l'ouvre aussi.
+clic_texte() { # clic gauche au milieu de la première occurrence d'un texte
+  local pos
+  pos=$(tmux capture-pane -p -t "$SESSION" | python3 -c '
+import sys
+t = sys.argv[1]
+for y, l in enumerate(sys.stdin.read().split("\n")):
+    x = l.find(t)
+    if x >= 0:
+        print(x + 1 + len(t) // 2, y + 1)
+        break' "$1")
+  [ -n "$pos" ] || { echo "!!! ÉCHEC : « $1 » introuvable pour le clic"; exit 1; }
+  set -- $pos
+  tmux send-keys -t "$SESSION" -l "$(printf '\e[<0;%s;%sM\e[<0;%s;%sm' "$1" "$2" "$1" "$2")"; sleep 0.6
+}
+for taille in "80 24" "120 32" "200 50"; do
+  preparer
+  lancer_jdd $taille
+  touches r;  attendre "Scan terminé"
+  echo "pas une base" > "$T/donnees/j-disk-doctor/journal.sqlite"
+  touches 3;  touches Space;  touches p;  attendre "Exécuter…"
+  touches Enter;  touches Tab;  touches Enter;  sleep 0.5
+  bas=$(tmux capture-pane -p -t "$SESSION" | tail -1)
+  echo "$bas" | grep -qE "Journal inaccessible|M message| M" \
+    || { echo "!!! ÉCHEC : refus invisible sous le panier ($taille) : $bas"; exit 1; }
+  ecran "messages $taille 1. refus visible sous le panier"
+  touches M;  attendre "renommez-le";  ecran "messages $taille 2. M : le message en entier"
+  touches Escape;  attendre "Exécuter…"
+  touches Escape
+  if tmux capture-pane -p -t "$SESSION" | tail -1 | grep -q "lire en entier"; then
+    clic_texte "lire en entier";  attendre "renommez-le";  ecran "messages $taille 3. clic sur le message coupé"
+    touches Escape
+  fi
+  arreter_jdd
+  echo "----- messages $taille : OK"
+done
 
 # --- Scénario : terminal rendu en bon état (AUDIT L2-1, L2-4) -------------------
 # jdd tourne dans un petit shell qui, à sa sortie, note les réglages du
