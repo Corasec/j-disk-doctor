@@ -248,10 +248,13 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
                         Span::raw(" "),
                         span_case(case, app.palette),
                         Span::raw(format!(" {fleche} ")),
+                        // Une colonne gardée vide après le nom : un nom long ne
+                        // se colle jamais à la colonne suivante (AUDIT A-9).
                         Span::styled(
-                            colonne::nom(&projet.nom(), place_nom, app.decalage),
+                            colonne::nom(&projet.nom(), place_nom.saturating_sub(1), app.decalage),
                             Style::new().bold(),
                         ),
+                        Span::raw(" "),
                         // Un projet inactif ressort : ses dossiers sont les
                         // premiers candidats (E5-11).
                         Span::styled(

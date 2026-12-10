@@ -23,7 +23,7 @@ onglets et cases à la souris ; mise en page des trois tailles dans l'ensemble.
 Les clés SSH et le profil Firefox sont bien protégés, le dossier illisible est
 signalé.
 
-Corrigés : ✅ (branche et décision dans `docs/DECISIONS.md`). A-2, A-3, A-4 : `fix/risques-explorateur` (D-53). A-1, A-6, C-1 : `fix/premiers-pas` (D-54). A-5, A-11 : `fix/apres-restauration` (D-55). A-7 : `fix/sous-totaux-caches` (D-56). A-8 : `fix/journal-80` (D-57).
+Corrigés : ✅ (branche et décision dans `docs/DECISIONS.md`). A-2, A-3, A-4 : `fix/risques-explorateur` (D-53). A-1, A-6, C-1 : `fix/premiers-pas` (D-54). A-5, A-11 : `fix/apres-restauration` (D-55). A-7 : `fix/sous-totaux-caches` (D-56). A-8 : `fix/journal-80` (D-57). A-9, A-10 : `fix/colonnes-80`.
 
 Gravité : **gênant** (trompe ou bloque l'utilisateur), **cosmétique**,
 **à discuter** (choix de conception à revoir ensemble), **à vérifier**.
@@ -40,8 +40,8 @@ Gravité : **gênant** (trompe ou bloque l'utilisateur), **cosmétique**,
 | A-6 ✅ | Fenêtres de confirmation | Le bouton qui a le focus est **souligné**, le bouton d'action est en **gras** : on lit « Mettre à la corbeille » comme sélectionné alors que c'est « Annuler » | Un seul repère du focus, sans ambiguïté (vidéo inverse ou `›[Annuler]‹`) |
 | A-7 ✅ | Onglet Caches | Les sous-totaux se recouvrent : « Caches des applications » (tout `~/.cache`, 16,1 Mo) contient déjà pip, Yarn, Firefox, Miniatures ; Bureau 18,5 + Dev 11,3 + Navigateurs 4,9 ≠ 24,5 Mo de l'en-tête | « Caches des applications » sans ce qui a déjà une ligne à soi (« le reste de ~/.cache »), ou l'imbrication montrée |
 | A-8 ✅ | Journal à 80×24 | « ~/Proj…_modules » pour deux projets différents : impossible de savoir lequel ; la colonne Résultat garde de la place vide | Colonne Élément plus large, coupe qui garde le nom du projet |
-| A-9 | Onglet Dev à 80×24 | « analyse-donnees⚠ non commité », « vieux-prototypepropre » : nom collé à la colonne suivante | Une espace au moins, nom coupé avec « … » |
-| A-10 | Réglages, 80 et 120 colonnes | « Exclusions des scans · dossiers jamais parcourus (e sur un dossier de l'Explo » : coupé net | Phrase repliée sur deux lignes |
+| A-9 ✅ | Onglet Dev à 80×24 | « analyse-donnees⚠ non commité », « vieux-prototypepropre » : nom collé à la colonne suivante | Une espace au moins, nom coupé avec « … » |
+| A-10 ✅ | Réglages, 80 et 120 colonnes | « Exclusions des scans · dossiers jamais parcourus (e sur un dossier de l'Explo » : coupé net | Phrase repliée sur deux lignes |
 | A-11 ✅ | Gros fichiers | Après une relance, les fichiers mis à la corbeille apparaissent (sans case, « ■ protégé ») ; pendant la session ils n'y étaient pas : liste incohérente et bruit | Fichiers de la corbeille absents de la liste (ou regroupés « dans la corbeille ») |
 
 ### À discuter

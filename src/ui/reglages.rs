@@ -7,6 +7,7 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Wrap};
+use unicode_width::UnicodeWidthStr;
 
 use super::app::App;
 use super::gros_fichiers::{SEUILS_AGE, SEUILS_TAILLE};
@@ -164,6 +165,14 @@ pub fn hauteur(app: &App) -> u16 {
 /// Dessine l'intérieur de la fenêtre Réglages.
 pub fn dessiner(frame: &mut Frame, zone: Rect, app: &App, selection: usize, zones: &mut Zones) {
     let refus = u16::from(!app.exclusions_resolues.refusees.is_empty());
+    // Le titre des exclusions passe sur deux lignes s'il ne tient pas sur une
+    // (AUDIT A-10) : jamais coupé net.
+    let hauteur_titre =
+        if TITRE_EXCLUSIONS.width() + DETAIL_EXCLUSIONS.width() <= usize::from(zone.width) {
+            1
+        } else {
+            2
+        };
     let nombre_exclusions = u16::try_from(app.exclusions.len().max(1)).unwrap_or(u16::MAX);
     let [
         liste,
@@ -178,7 +187,7 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &App, selection: usize, zone
     ] = Layout::vertical([
         Constraint::Length(Reglage::TOUS.len() as u16),
         Constraint::Length(1),
-        Constraint::Length(1),
+        Constraint::Length(hauteur_titre),
         Constraint::Max(nombre_exclusions),
         Constraint::Length(refus),
         Constraint::Length(1),
@@ -296,6 +305,9 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &App, selection: usize, zone
     );
 }
 
+const TITRE_EXCLUSIONS: &str = " Exclusions des scans";
+const DETAIL_EXCLUSIONS: &str = " · dossiers jamais parcourus (e dans l'Explorateur)";
+
 /// La partie « Exclusions » : le titre, puis une ligne par dossier exclu,
 /// avec `✕` pour le retirer. Si la liste dépasse la place, elle défile pour
 /// garder la ligne choisie visible.
@@ -307,14 +319,18 @@ fn dessiner_exclusions(
     selection: usize,
     zones: &mut Zones,
 ) {
+    // Repliée, la suite garde la marge d'une colonne.
+    let titre = Rect {
+        x: titre.x + 1,
+        width: titre.width.saturating_sub(1),
+        ..titre
+    };
     frame.render_widget(
-        Line::from(vec![
-            Span::styled(" Exclusions des scans", Style::new().bold()),
-            Span::styled(
-                " · dossiers jamais parcourus (e sur un dossier de l'Explorateur)",
-                Style::new().dim(),
-            ),
-        ]),
+        Paragraph::new(Line::from(vec![
+            Span::styled(TITRE_EXCLUSIONS.trim_start(), Style::new().bold()),
+            Span::styled(DETAIL_EXCLUSIONS, Style::new().dim()),
+        ]))
+        .wrap(Wrap { trim: true }),
         titre,
     );
     if app.exclusions.is_empty() {
