@@ -357,7 +357,7 @@ terminal, `PRAGMA integrity_check` de l'index et de l'historique.
 | L8-6 ✅ | faible | Signaux | SIGINT et SIGQUIT venus de l'extérieur (`kill -INT`, superviseur de tâches) tuent `jdd` sans remettre le terminal : écran secondaire et souris capturée restent, le shell s'affiche par-dessus l'ancienne image. (Ctrl+C au clavier est une touche : sortie propre) | Les rattraper comme SIGTERM |
 | L8-7 ✅ | faible | SIGTERM pendant une commande lancée | `jdd` attend la fin de la commande, puis « Entrée pour revenir » : il ne s'arrête qu'après Entrée | Après la commande, si un arrêt est demandé, sortir sans attendre Entrée |
 | L8-8 ✅ | cosmétique | Messages « disque plein » | Le brouillon de l'index est construit dans `$TMPDIR` (souvent `/tmp`, un petit disque en mémoire). Plein : « enregistrement de l'index impossible : disque plein : libérez de la place » ; l'utilisateur libère son disque, rien ne change | Dire lequel : « dossier temporaire /tmp plein » ou « dossier de l'index … plein » |
-| L8-9 | à vérifier | Scan des partitions | Essai en conteneur : `jdd scan` échoue en entier : « scan de /etc/hostname impossible : n'est pas un dossier » (un fichier monté seul est pris pour une partition). Concerne aussi toolbox et distrobox | Ignorer les points de montage qui ne sont pas des dossiers ; à traiter au lot 4 (portabilité) |
+| L8-9 ✅ (L4-1) | à vérifier | Scan des partitions | Essai en conteneur : `jdd scan` échoue en entier : « scan de /etc/hostname impossible : n'est pas un dossier » (un fichier monté seul est pris pour une partition). Concerne aussi toolbox et distrobox | Ignorer les points de montage qui ne sont pas des dossiers ; à traiter au lot 4 (portabilité) |
 
 **D-L8 (à décider).** (1) Ctrl+Z : suspendre l'outil, comme `less`, `vim`
 ou `mc` (recommandé : c'est le geste attendu dans un terminal, et la
@@ -407,7 +407,7 @@ scan et l'exécution (clé débranchée puis rebranchée). **Terminaux** :
 
 | N° | Gravité | Où | Constat | Piste |
 |---|---|---|---|---|
-| L4-1 | moyen | `scan/mod.rs`, `montages.rs` | **Tout le scan échoue** si un point de montage n'est pas un dossier (L8-9) : « scan de /etc/hostname impossible : n'est pas un dossier ». Cas réels : conteneurs Docker et Podman, toolbox, distrobox (on y travaille souvent), fichiers montés seuls par des outils. Plus largement, la boucle des racines s'arrête à la première qui échoue (`?`) | Ignorer les montages qui ne sont pas des dossiers (nouvelle catégorie « fichier monté ») ; une racine en échec devient une zone illisible, le scan continue |
+| L4-1 ✅ | moyen | `scan/mod.rs`, `montages.rs` | **Tout le scan échoue** si un point de montage n'est pas un dossier (L8-9) : « scan de /etc/hostname impossible : n'est pas un dossier ». Cas réels : conteneurs Docker et Podman, toolbox, distrobox (on y travaille souvent), fichiers montés seuls par des outils. Plus largement, la boucle des racines s'arrête à la première qui échoue (`?`) | Ignorer les montages qui ne sont pas des dossiers (nouvelle catégorie « fichier monté ») ; une racine en échec devient une zone illisible, le scan continue |
 | L4-2 | faible | Identité S-4, vfat et exFAT (L1-9) | Essai : clé démontée puis remontée entre le scan et l'exécution : les numéros d'inode changent (20 → 23), l'exécution refuse : « il a changé depuis le scan (ce n'est plus le même élément) : relancez un scan ». Sûr, rien ne bouge, mais **le message est faux**. Sans remontage, tout marche (numéro stable tant que le noyau garde le fichier en mémoire) | Voir D-L4 |
 | L4-3 | à décider (E11-3) | Binaire publié | Compilé sur la machine de développement, le binaire demande glibc 2.39 : il ne tourne pas sur Debian 12 (2.36) ni RHEL/Alma/Rocky 9 (2.34) | **Piste validée le 2026-12-10** : deux binaires. Un binaire glibc compilé pour une vieille glibc (2.28, par exemple avec `cargo-zigbuild`), le principal : il garde la recherche des comptes par le système (NSS : comptes LDAP, SSSD, annuaire d'entreprise, nécessaires à `sudo jdd scan --privileged`). Un binaire statique musl pour Alpine et les systèmes minimaux (musl ne lit que `/etc/passwd`, et son allocateur est plus lent sur les gros scans). Paquets des distributions ensuite. À mettre en œuvre en E11-3 |
 | L4-4 | cosmétique | Onglet Applis | Le message « Aucun paquet n'apporte de lanceur au menu… » passe à la ligne sans marge : « la demande. » colle au bord | Marge sur toutes les lignes |
@@ -426,6 +426,6 @@ rescan d'un dossier (`R`) prend une seconde.
 
 **D-L4 : (a) validé le 2026-12-10, avec l'ordre de correction.**
 
-**Ordre de correction.** `fix/montages-fichiers` (L4-1) ;
+**Ordre de correction.** `fix/montages-fichiers` (L4-1) fait (D-81) ;
 `fix/cle-usb` (L4-2 selon D-L4) ; `fix/terminaux` (L4-5) ; `fix/marge-applis`
 (L4-4). L4-3 en E11-3 ; L4-6 quand l'utilisateur pourra l'essayer.

@@ -77,6 +77,20 @@ pub fn rediger(
                 crate::format::pluriel(r.racine.totaux.fichiers)
             );
         }
+        if selection.a_scanner.is_empty() {
+            // Aucune partition de disque reconnue (conteneur, système
+            // minimal) : `/` a été parcouru tel quel.
+            for r in rapports {
+                let _ = writeln!(
+                    s,
+                    "  {:<14} {:>10}   {} fichier{}   (aucune partition de disque reconnue : parcouru tel quel)",
+                    r.chemin.display(),
+                    taille(r.racine.totaux.taille_disque),
+                    nombre(r.racine.totaux.fichiers),
+                    crate::format::pluriel(r.racine.totaux.fichiers)
+                );
+            }
+        }
         let ignores = resumer_ignores(selection);
         if !ignores.is_empty() {
             let _ = writeln!(s, "  Ignorés : {ignores}");
@@ -327,5 +341,23 @@ mod tests {
         let texte = rediger(&[r], None, Duration::from_secs(1), false);
 
         assert!(texte.starts_with("Scan interrompu"));
+    }
+
+    #[test]
+    fn sans_partition_reconnue_la_racine_parcourue_est_nommee() {
+        // Conteneur : `/` est une couche overlay, les fichiers montés seuls
+        // sont écartés ; `/` est alors parcouru tel quel.
+        let mut r = rapport(dossier("/", 3 * 1024 * 1024, vec![]));
+        r.chemin = PathBuf::from("/");
+        let selection = Selection::default();
+
+        let texte = rediger(&[r], Some(&selection), Duration::from_millis(5), false);
+
+        let ligne = texte
+            .lines()
+            .find(|l| l.contains("aucune partition de disque reconnue"))
+            .expect("la racine parcourue doit être nommée");
+        assert!(ligne.trim_start().starts_with("/ "), "{ligne}");
+        assert!(ligne.contains("3,0 Mo"), "{ligne}");
     }
 }

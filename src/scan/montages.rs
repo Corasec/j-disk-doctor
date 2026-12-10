@@ -58,6 +58,9 @@ pub enum Categorie {
     Instantane,
     /// Type inconnu : ignoré par prudence.
     Inconnu,
+    /// Un fichier monté seul, et non un dossier (`/etc/hostname` dans les
+    /// conteneurs Docker et Podman, toolbox, distrobox) : rien à parcourir.
+    FichierMonte,
 }
 
 impl Categorie {
@@ -72,6 +75,7 @@ impl Categorie {
             Categorie::Amovible => "support amovible",
             Categorie::Instantane => "instantanés",
             Categorie::Inconnu => "type inconnu",
+            Categorie::FichierMonte => "fichier monté seul",
         }
     }
 }
@@ -272,6 +276,29 @@ pub fn selectionner(montages: &[Montage]) -> Selection {
     // Ordre d'affichage stable : par point de montage.
     selection.a_scanner.sort_by(|a, b| a.point.cmp(&b.point));
     selection
+}
+
+/// Écarte des montages à scanner ceux qui ne sont pas des dossiers
+/// (fichier monté seul, AUDIT L4-1). `est_dossier` dit ce qu'il en est sur
+/// le disque ; il est passé en paramètre pour que les tests n'aient pas
+/// besoin de vrais montages.
+pub fn ecarter_fichiers(selection: &mut Selection, est_dossier: impl Fn(&Path) -> bool) {
+    // `std::mem::take` vide le vecteur et nous le rend : on peut alors le
+    // répartir sans copier les montages.
+    let montages = std::mem::take(&mut selection.a_scanner);
+    for m in montages {
+        if est_dossier(&m.point) {
+            selection.a_scanner.push(m);
+        } else {
+            selection.ignores.push((m, Categorie::FichierMonte));
+        }
+    }
+}
+
+/// Le point de montage est-il un dossier ? Dans le doute (illisible), oui :
+/// le scan le comptera alors comme une zone illisible, sans s'arrêter.
+pub fn est_un_dossier(point: &Path) -> bool {
+    std::fs::symlink_metadata(point).map_or(true, |m| m.is_dir())
 }
 
 #[cfg(test)]
@@ -500,5 +527,48 @@ mod tests {
         let selection = selectionner(&[]);
 
         assert!(selection.a_scanner.is_empty());
+    }
+
+    #[test]
+    fn un_fichier_monte_seul_est_ecarte_avec_sa_raison() {
+        // Dans un conteneur : `/` est une couche overlay, les fichiers montés
+        // seuls viennent du disque de l'hôte, et un vrai disque est monté.
+        let texte = [
+            ligne("0:52", "/", "/", "overlay", "overlay"),
+            ligne(
+                "8:1",
+                "/var/lib/docker/conteneur/hostname",
+                "/etc/hostname",
+                "ext4",
+                "/dev/sda1",
+            ),
+            ligne("8:2", "/", "/home", "ext4", "/dev/sda2"),
+        ]
+        .join("\n");
+        let mut selection = selectionner(&analyser(&texte));
+
+        ecarter_fichiers(&mut selection, |p| p != Path::new("/etc/hostname"));
+
+        assert_eq!(points(&selection.a_scanner), vec!["/home"]);
+        let ecartes: Vec<_> = selection
+            .ignores
+            .iter()
+            .filter(|(_, c)| *c == Categorie::FichierMonte)
+            .map(|(m, c)| (m.point.to_str().unwrap(), *c))
+            .collect();
+        assert_eq!(ecartes, vec![("/etc/hostname", Categorie::FichierMonte)]);
+        assert_eq!(Categorie::FichierMonte.description(), "fichier monté seul");
+    }
+
+    #[test]
+    fn un_point_de_montage_illisible_ou_disparu_reste_a_scanner() {
+        let dossier = tempfile::tempdir().unwrap();
+        let fichier = dossier.path().join("hostname");
+        std::fs::write(&fichier, "ana-pc").unwrap();
+
+        assert!(est_un_dossier(dossier.path()));
+        assert!(!est_un_dossier(&fichier));
+        // Disparu : le scan le dira lui-même, sans s'arrêter.
+        assert!(est_un_dossier(&dossier.path().join("absent")));
     }
 }
