@@ -368,9 +368,20 @@ fn deplacer(
                 annuler_info();
                 return Err(match e {
                     Errno::XDEV => Blocage::AutrePartition,
-                    Errno::ACCESS | Errno::PERM => Blocage::Panier(Refus::PasLesDroits {
-                        raison: "le système refuse de le déplacer".into(),
-                    }),
+                    // La raison précise (quel dossier, AUDIT L3-6) : le même
+                    // contrôle qu'à la mise au panier, refait maintenant.
+                    Errno::ACCESS | Errno::PERM => {
+                        let est_dossier = chemin.symlink_metadata().is_ok_and(|m| m.is_dir());
+                        Blocage::Panier(
+                            crate::panier::admissibilite::verifier_droits(chemin, est_dossier)
+                                .unwrap_or_else(|| Refus::PasLesDroits {
+                                    raison: format!(
+                                        "le système refuse de le déplacer (droits du dossier {} ?)",
+                                        chemin.parent().unwrap_or(chemin).display()
+                                    ),
+                                }),
+                        )
+                    }
                     Errno::BUSY => Blocage::Erreur("élément occupé (point de montage ?)".into()),
                     e => Blocage::Erreur(format!("déplacement impossible : {}", e.fr())),
                 });

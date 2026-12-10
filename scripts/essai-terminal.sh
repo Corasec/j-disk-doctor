@@ -953,6 +953,24 @@ for taille in "80 24" "120 32" "200 50"; do
   echo "----- messages $taille : OK"
 done
 
+# --- Scénario : compte rendu d'un échec (AUDIT L3-6) --------------------------
+# Le dossier devient non modifiable entre le panier et l'exécution : le
+# compte rendu nomme le dossier, sans proposer « libérer » ni de rescan.
+for taille in "80 24" "120 32" "200 50"; do
+  preparer
+  lancer_jdd $taille
+  touches r;  attendre "Scan terminé"
+  touches 3;  touches Space;  attendre "Panier :"
+  chmod 555 "$H/archives/2019"
+  touches p;  touches Enter;  touches Tab;  touches Enter
+  attendre "n'est pas modifiable";  ecran "compte rendu $taille"
+  ! tmux capture-pane -p -t "$SESSION" | grep -qE "ibérer|rescannés" \
+    || { echo "!!! ÉCHEC ($taille) : « libérer » ou rescan proposé alors que rien n'est parti"; exit 1; }
+  chmod 755 "$H/archives/2019"
+  arreter_jdd
+  echo "----- compte rendu $taille : OK"
+done
+
 # --- Scénario : terminal rendu en bon état (AUDIT L2-1, L2-4) -------------------
 # jdd tourne dans un petit shell qui, à sa sortie, note les réglages du
 # terminal (`stty`) ; tmux dit si l'écran secondaire et la souris sont encore

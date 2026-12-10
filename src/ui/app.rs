@@ -3251,11 +3251,15 @@ impl App {
             "Tailles à jour au prochain scan."
         };
         let reussis = compte_rendu.reussis().count();
-        self.message = Some(format!(
-            "{reussis} élément{} mis à la corbeille ({}). {suite}",
-            format::pluriel(reussis),
-            format::taille(compte_rendu.taille_deplacee())
-        ));
+        self.message = Some(if reussis == 0 {
+            "Rien n'a été mis à la corbeille : les raisons sont dans le compte rendu.".to_string()
+        } else {
+            format!(
+                "{reussis} élément{} mis à la corbeille ({}). {suite}",
+                format::pluriel(reussis),
+                format::taille(compte_rendu.taille_deplacee())
+            )
+        });
         self.fenetre = Some(Fenetre::CompteRendu(compte_rendu));
         self.relire_journal();
     }

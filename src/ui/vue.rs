@@ -505,9 +505,11 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
                 ("Échap", "revenir au panier"),
             ],
             Fenetre::Simulation(_) => &[("Entrée", "exécuter…"), ("Échap", "revenir au panier")],
-            Fenetre::CompteRendu(_) => {
+            // « l » seulement si quelque chose est parti (AUDIT L3-6).
+            Fenetre::CompteRendu(c) if c.reussis().count() > 0 => {
                 &[("l", "libérer l'espace maintenant"), ("Entrée", "fermer")]
             }
+            Fenetre::CompteRendu(_) => &[("Entrée", "fermer")],
             Fenetre::ConfirmerLiberation { .. } => &[
                 ("Tab", "changer de bouton"),
                 ("Entrée", "valider"),
@@ -1482,6 +1484,42 @@ mod tests {
                 .collect(),
             erreur_journal: None,
         }
+    }
+
+    #[test]
+    fn un_compte_rendu_sans_reussite_ne_propose_ni_liberer_ni_rescan() {
+        // Préparer : un seul élément, laissé en place (AUDIT L3-6).
+        let compte_rendu = crate::corbeille::execution::CompteRendu {
+            issues: vec![crate::corbeille::execution::Issue {
+                element: element(1),
+                resultat: Err(crate::corbeille::Blocage::Erreur("occupé".into())),
+            }],
+            erreur_journal: None,
+        };
+        let mut app = App {
+            fenetre: Some(Fenetre::CompteRendu(compte_rendu)),
+            ..App::default()
+        };
+
+        let texte = rendu_texte(&mut app, 120, 30);
+
+        assert!(texte.contains("0 mis à la corbeille"), "{texte}");
+        assert!(!texte.contains("libérer"), "{texte}");
+        assert!(!texte.contains("Libérer"), "{texte}");
+        assert!(!texte.contains("rescannés"), "{texte}");
+    }
+
+    #[test]
+    fn un_compte_rendu_avec_reussite_propose_de_liberer() {
+        let mut app = App {
+            fenetre: Some(Fenetre::CompteRendu(compte_rendu(1))),
+            ..App::default()
+        };
+
+        let texte = rendu_texte(&mut app, 120, 30);
+
+        assert!(texte.contains("l libérer l'espace maintenant"), "{texte}");
+        assert!(texte.contains("rescannés"), "{texte}");
     }
 
     #[test]
