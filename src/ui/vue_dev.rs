@@ -459,11 +459,11 @@ pub(super) fn lignes_fiche(app: &App, p: usize, largeur: usize) -> Vec<Line<'sta
     }
     lignes.push(Line::default());
     lignes.push(Line::from(Span::styled(
-        match app.dev.blocage(p) {
-            Some(raison) => format!(
-                "Pas de panier pour l'instant : {raison}. Le travail git passe d'abord."
-            ),
-            None => "Espace : au panier (sur le projet : tous ses dossiers). → : les voir un par un. Un dossier suivi par git n'est jamais pris.".into(),
+        match app.dev.probleme_git(p) {
+            // La raison est déjà dans la fiche, plus haut.
+            Some(_) => "Espace : au panier, seulement les dossiers ignorés par git (le code \
+                 reste) ; les autres attendent un dépôt commité et poussé.",
+            None => "Espace : au panier (sur le projet : tous ses dossiers). → : les voir un par un. Un dossier suivi par git n'est jamais pris.",
         },
         Style::new().dim(),
     )));

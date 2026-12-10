@@ -81,7 +81,7 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 | E4-1 | Panier global avec total récupérable, en mémoire pour la session (D-27) | P0 | ✅ cases, total dans le titre, fenêtre, confirmation (« Annuler » choisi au départ), compte rendu |
 | E4-2 | Mise à la corbeille (spec freedesktop) | P0 | ✅ renommage + `.trashinfo`, restaurable depuis le gestionnaire de fichiers ; le cache `directorysizes` n'est pas tenu (facultatif) |
 | E4-3 | Chemins protégés (`~/.ssh`, `~/.gnupg`, chemins système critiques…) | P0 | ✅ par les règles `protege` ; refusés au panier, ainsi que les dossiers qui en contiennent |
-| E4-4 | Protection des dépôts git avec travail non commité / non poussé | P0 | ✅ modifications, fichiers non suivis, stash, branche jamais poussée, commits non poussés ; git lancé en lecture seule |
+| E4-4 | Protection des dépôts git avec travail non commité / non poussé | P0 | ✅ modifications, fichiers non suivis, stash, branche jamais poussée, commits non poussés ; git lancé en lecture seule ; dépôt *qui contient* l'élément vérifié aussi, dossiers ignorés par git admis avec avertissement (D-64) |
 | E4-5 | Journal des actions | P0 | ✅ `journal.sqlite` privé, une ligne par élément (fait ou refusé, avec la raison) ; sans journal, rien n'est exécuté. Onglet Journal : les 500 dernières actions |
 | E4-9 | Refuser de lancer l'interface en root (D-11) ; seul `jdd scan --privileged` y est autorisé | P0 | ✅ |
 | E4-10 | Index privé et écriture sans suivre de lien (S-2, S-3) | P0 | ✅ |
@@ -184,7 +184,7 @@ Reconnaître les logiciels et jeux installés, et la bonne méthode pour les enl
 
 | ID | Tâche | Prio | Statut |
 |---|---|---|---|
-| E11-1 | **Test de parcours utilisateur** de bout en bout, « casquette de testeur » : premier lancement, scan, chaque onglet, panier, corbeille, restauration, petits et grands écrans, souris et clavier | P1 | 🔶 parcours fait le 2026-12-09 (`docs/AUDIT.md`, `scripts/dossier-factice.sh`) ; corrections à choisir |
+| E11-1 | **Test de parcours utilisateur** de bout en bout, « casquette de testeur » : premier lancement, scan, chaque onglet, panier, corbeille, restauration, petits et grands écrans, souris et clavier | P1 | 🔶 parcours fait le 2026-12-09 (`docs/AUDIT.md`, `scripts/dossier-factice.sh`) ; A-, C-, D-4 et D-1 corrigés ; reste D-2 |
 | E11-2 | **Audit** : ce qui aurait échappé pendant la conception (sécurité, cas limites, systèmes de fichiers, distributions, terminaux, messages d'erreur, performance sur gros disques ; test instable de `tests/commandes.rs` sur le presse-papiers) | P1 | ⬜ après E11-1 |
 | E11-3 | **Publication** : **d'abord réécrire l'historique git** (`git filter-repo`) pour en retirer les anciens chemins et noms de dossiers réels de la machine de développement (laissés tant que le dépôt est privé, décision du 2026-12-08) ; où et comment distribuer (GitHub Releases, binaire statique musl, paquets .deb/.rpm, AUR, Flatpak ?), licence, signature des binaires | P1 | ⬜ à discuter à la fin |
 | E11-4 | **Installation et mise à jour** pour une large gamme de distributions : commande de téléchargement et d'installation, commande de mise à jour (`jdd --mise-a-jour` ou gestionnaire de paquets), désinstallation propre | P1 | ⬜ à discuter à la fin, avec E11-3 |

@@ -139,7 +139,7 @@ const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
             ),
             (
                 "Espace",
-                "un dossier, ou tous ceux du projet, au panier (jamais si le travail git n'est pas poussé)",
+                "un dossier, ou tous ceux du projet, au panier ; dépôt pas encore poussé : seulement les dossiers ignorés par git",
             ),
             ("o / O", "ouvrir le projet ou le dossier / le montrer"),
             (

@@ -65,6 +65,8 @@ fn element(chemin: &Path) -> Element {
         regle: None,
         fermer_avant: Vec::new(),
         depots: Vec::new(),
+        ignore_dans: None,
+        avertissement: None,
         doublon: None,
         reinstaller: None,
     }

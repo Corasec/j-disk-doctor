@@ -814,4 +814,39 @@ for taille in "80 24" "120 32" "200 50"; do
   echo "----- corbeille partout ${taille/ /×} : OK"
 done
 
+# --- Scénario : dossiers ignorés par git dans un projet jamais poussé (AUDIT D-1) --
+# target/ (ignoré) part avec un avertissement ; src/ (le code) est refusé ; le
+# panier garde « ⚠ » sur la ligne ; la fiche Dev dit ce qui peut partir.
+for taille in "80 24" "120 32" "200 50"; do
+  preparer
+  mkdir -p "$H/appli/src" "$H/appli/target/debug"
+  printf '[package]\nname = "appli"\n' > "$H/appli/Cargo.toml"
+  printf 'target/\n' > "$H/appli/.gitignore"
+  head -c 1572864 /dev/zero > "$H/appli/src/donnees.bin"
+  head -c 3145728 /dev/zero > "$H/appli/target/debug/appli"
+  git -C "$H/appli" init -q -b main && git -C "$H/appli" add . \
+    && git -C "$H/appli" -c user.name=ana -c user.email=ana@exemple.invalid \
+       -c commit.gpgsign=false commit -q -m premier
+  # shellcheck disable=SC2086
+  lancer_jdd $taille
+  touches r;     attendre "Scan terminé"
+  touches Home;  touches Enter;   attendre "▸ target"
+  touches Home;  touches Space;   attendre "⚠ Ignoré par git"
+  ecran "git 1. target au panier ${taille/ /×}"
+  touches Down;  touches Space;   attendre "ne peut pas aller au panier"
+  ecran "git 2. src refusé ${taille/ /×}"
+  touches p;     attendre "target : Ignoré par git"
+  tmux capture-pane -p -t "$SESSION" | grep -F "appli/target" | grep -qF "⚠" \
+    || { echo "!!! ÉCHEC ($taille) : ligne du panier sans ⚠"; ecran "état"; exit 1; }
+  ecran "git 3. panier ${taille/ /×}"
+  touches Escape
+  touches 5;     attendre "appli"
+  attendre "Espace : au panier,"
+  # Replié dans la fiche : à 80×24, la suite est sous le bord.
+  [ "$taille" = "80 24" ] || attendre "ignorés par git"
+  ecran "git 4. fiche Dev ${taille/ /×}"
+  arreter_jdd
+  echo "----- git panier ${taille/ /×} : OK"
+done
+
 echo "----- tous les scénarios sont passés"

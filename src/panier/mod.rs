@@ -39,8 +39,16 @@ pub struct Element {
     pub regle: Option<String>,
     /// Programmes à fermer avant (d'après la règle), revérifiés à l'action.
     pub fermer_avant: Vec<String>,
-    /// Dépôts git trouvés à l'intérieur à l'ajout, revérifiés à l'action.
+    /// Dépôts git à revérifier à l'action : ceux trouvés à l'intérieur à
+    /// l'ajout, et celui qui le contient s'il n'est pas ignoré par git ; tous
+    /// doivent rester propres et poussés.
     pub depots: Vec<PathBuf>,
+    /// Le dépôt qui le contient, s'il y est ignoré par git sans fichier
+    /// suivi (AUDIT D-1) : à l'action, il doit l'être encore.
+    pub ignore_dans: Option<PathBuf>,
+    /// Ce que l'utilisateur doit savoir en le mettant au panier (dépôt au
+    /// travail non poussé, par exemple), montré sur sa ligne.
+    pub avertissement: Option<String>,
     /// Si l'élément est la copie d'un doublon : l'exemplaire gardé. Il doit
     /// rester en place, et être encore identique au moment d'agir (S-14).
     pub doublon: Option<ExemplaireGarde>,
@@ -211,6 +219,8 @@ mod tests {
             regle: None,
             fermer_avant: Vec::new(),
             depots: Vec::new(),
+            ignore_dans: None,
+            avertissement: None,
             doublon: None,
             reinstaller: None,
         }

@@ -60,7 +60,7 @@ une branche chacune :
    le mode de couleur passe de `c` à `m` (aide et barre du bas suivent) ;
    « c corbeille » dans la barre du bas (parmi les premières touches à
    disparaître sur petit écran, toujours dans l'aide).
-2. **D-1** : une **règle unique**, dans tous les onglets, pour tout élément
+2. ✅ **D-1** (`fix/git-panier`, D-64) : une **règle unique**, dans tous les onglets, pour tout élément
    situé dans un dépôt git (sauf `.git` lui-même) : s'il est **ignoré par git**
    (`git check-ignore`) et ne contient **aucun fichier suivi**
    (`suivi_par_git`), il passe au panier quel que soit l'état du dépôt (jamais
@@ -89,7 +89,7 @@ une branche chacune :
 
 | N° | Où | Constat | Question |
 |---|---|---|---|
-| D-1 | Onglet Dev | Un projet git jamais poussé (projet purement local, sans remote, cas courant) ne peut jamais aller au panier, même pour `target/` ou `node_modules/` ignorés par git, qui ne contiennent aucun travail | Le principe 5 de `docs/SCOPE.md` protège le travail git ; faut-il l'appliquer aux dossiers régénérables ignorés par git ? (les autoriser avec un avertissement ?) |
+| D-1 ✅ | Onglet Dev | Un projet git jamais poussé (projet purement local, sans remote, cas courant) ne peut jamais aller au panier, même pour `target/` ou `node_modules/` ignorés par git, qui ne contiennent aucun travail | Le principe 5 de `docs/SCOPE.md` protège le travail git ; faut-il l'appliquer aux dossiers régénérables ignorés par git ? (les autoriser avec un avertissement ?) |
 | D-2 | Doublons | Seuls les fichiers de 1 Mo et plus sont comparés : trois copies d'une facture PDF de 300 Ko ne sont pas trouvées | Un mode « petits fichiers aussi » (relecture du disque, plus lent) ? |
 | D-3 | Doublons, dossiers presque identiques | `projet-a` et sa copie avec un fichier en plus ressortent seulement comme un fichier `.odp` en double, pas comme dossiers presque identiques | Seuil voulu (dossier trop petit) ou manque ? |
 | D-4 ✅ | Corbeille | Accessible seulement par Journal puis `c` ; rien dans la barre du bas des autres onglets ni dans le titre | Un accès plus visible (titre, compte rendu) ? |

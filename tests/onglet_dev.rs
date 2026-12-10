@@ -288,19 +288,33 @@ fn espace_sur_un_projet_met_ses_dossiers_regenerables_au_panier() {
 }
 
 #[test]
-fn un_projet_au_travail_non_pousse_ne_met_rien_au_panier() {
-    // Préparer
+fn un_projet_jamais_pousse_met_ses_dossiers_ignores_au_panier_avec_un_avertissement() {
+    // Préparer : node_modules est ignoré par git (AUDIT D-1).
     let Some(mut banc) = banc(depot_non_pousse) else {
         return;
     };
     choisir(&mut banc, "appli");
+    let fiche = rendu(&mut banc.app);
 
     // Agir
     touche(&mut banc.app, KeyCode::Char(' '));
 
     // Vérifier
-    assert!(banc.app.panier.is_empty());
+    assert!(fiche.contains("les dossiers ignorés par git"), "{fiche}");
+    let au_panier: Vec<_> = banc
+        .app
+        .panier
+        .elements()
+        .iter()
+        .map(|e| &e.chemin)
+        .collect();
+    assert_eq!(au_panier, [&banc.chemin("appli/node_modules")]);
     let message = banc.app.message.clone().unwrap();
+    assert!(
+        message.contains("1 dossier de « appli » ajouté"),
+        "{message}"
+    );
+    assert!(message.contains("⚠ Ignoré par git dans appli"), "{message}");
     assert!(message.contains("jamais poussée"), "{message}");
 }
 
