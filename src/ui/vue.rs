@@ -1131,6 +1131,8 @@ mod tests {
             regle: None,
             fermer_avant: Vec::new(),
             depots: Vec::new(),
+            ignore_dans: None,
+            avertissement: None,
             doublon: None,
             reinstaller: None,
         });
@@ -1216,6 +1218,8 @@ mod tests {
             regle: None,
             fermer_avant: Vec::new(),
             depots: Vec::new(),
+            ignore_dans: None,
+            avertissement: None,
             doublon: None,
             reinstaller: None,
         }

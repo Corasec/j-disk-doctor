@@ -42,7 +42,8 @@ pub enum Refus {
     PasLesDroits { raison: String },
     /// Il n'existe plus sur le disque.
     Disparu,
-    /// Un dépôt git à l'intérieur a du travail qui n'existe nulle part ailleurs (E4-4).
+    /// Le dépôt git qui le contient, ou un dépôt à l'intérieur, a du travail
+    /// qui n'existe nulle part ailleurs (E4-4, AUDIT D-1).
     DepotGit { depot: PathBuf, raison: String },
     /// `git` n'est pas installé : les dépôts ne peuvent pas être vérifiés.
     GitIntrouvable,
@@ -98,7 +99,8 @@ impl Refus {
                 )
             }
             Refus::GitIntrouvable => {
-                "contient un dépôt git, mais git est introuvable pour le vérifier".into()
+                "dans un dépôt git ou en contient un, mais git est introuvable pour le vérifier"
+                    .into()
             }
             Refus::Index(erreur) => format!("lecture de l'index impossible : {erreur}"),
         }
@@ -243,28 +245,114 @@ pub fn verifier_droits(chemin: &Path, est_dossier: bool) -> Option<Refus> {
 /// commande définie dans la configuration du dépôt). Un dépôt qui appartient
 /// à quelqu'un d'autre n'est pas examiné du tout : il est refusé.
 pub fn probleme_depot(depot: &Path) -> Option<Refus> {
-    use std::os::unix::fs::MetadataExt;
-
-    let refus = |raison: String| Refus::DepotGit {
-        depot: depot.to_path_buf(),
-        raison,
-    };
-    match std::fs::metadata(depot) {
-        Ok(infos) if infos.uid() == rustix::process::geteuid().as_raw() => {}
-        Ok(_) => {
-            return Some(refus(
-                "appartient à un autre utilisateur, impossible à vérifier".into(),
-            ));
-        }
-        Err(_) => return Some(Refus::Disparu),
+    if let Err(refus) = verifier_proprietaire(depot) {
+        return Some(refus);
     }
     // `examiner` renvoie `Ok(Some(raison))` s'il y a du travail à perdre,
     // `Ok(None)` si tout est en sécurité, `Err` si git n'a pas pu répondre.
     match examiner(depot) {
         Ok(None) => None,
-        Ok(Some(raison)) => Some(refus(raison)),
+        Ok(Some(raison)) => Some(Refus::DepotGit {
+            depot: depot.to_path_buf(),
+            raison,
+        }),
         Err(refus) => Some(refus),
     }
+}
+
+/// Un dépôt qui appartient à quelqu'un d'autre n'est pas examiné : git
+/// pourrait y lancer des commandes de sa configuration.
+fn verifier_proprietaire(depot: &Path) -> Result<(), Refus> {
+    use std::os::unix::fs::MetadataExt;
+
+    match std::fs::metadata(depot) {
+        Ok(infos) if infos.uid() == rustix::process::geteuid().as_raw() => Ok(()),
+        Ok(_) => Err(Refus::DepotGit {
+            depot: depot.to_path_buf(),
+            raison: "appartient à un autre utilisateur, impossible à vérifier".into(),
+        }),
+        Err(_) => Err(Refus::Disparu),
+    }
+}
+
+/// Le dépôt git qui contient `chemin` : le plus proche de ses dossiers
+/// parents qui a une entrée `.git` (dossier, ou fichier pour un worktree ou
+/// un sous-module). `chemin` lui-même ne compte pas : un dépôt *dans*
+/// l'élément se cherche dans l'index (`Index::depots_git`).
+pub fn depot_contenant(chemin: &Path) -> Option<PathBuf> {
+    // `skip(1)` : `ancestors` commence par le chemin lui-même.
+    chemin
+        .ancestors()
+        .skip(1)
+        .find(|parent| std::fs::symlink_metadata(parent.join(".git")).is_ok())
+        .map(Path::to_path_buf)
+}
+
+/// Ce que permet le dépôt qui contient un élément (AUDIT D-1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DepotContenant {
+    /// Aucun dépôt au-dessus de l'élément.
+    Aucun,
+    /// Ignoré par git, sans fichier suivi dedans : il part quel que soit
+    /// l'état du dépôt, car il ne contient aucun travail. `avertissement` :
+    /// le dépôt a du travail non poussé (le code, lui, reste en place).
+    Ignore {
+        depot: PathBuf,
+        avertissement: Option<String>,
+    },
+    /// Le dépôt est propre et poussé ; à revérifier avant la corbeille.
+    Propre(PathBuf),
+}
+
+/// La règle git unique du panier, pour le dépôt qui contient `chemin` :
+/// un élément ignoré par git et sans fichier suivi passe toujours ; sinon,
+/// le dépôt doit être propre et poussé. Git muet, ou dépôt d'un autre
+/// utilisateur : refusé.
+pub fn verifier_depot_contenant(chemin: &Path) -> Result<DepotContenant, Refus> {
+    let Some(depot) = depot_contenant(chemin) else {
+        return Ok(DepotContenant::Aucun);
+    };
+    verifier_proprietaire(&depot)?;
+    if ignore_sans_suivi(&depot, chemin)? {
+        // L'état du dépôt ne décide plus rien : il sert seulement à prévenir.
+        // `.ok().flatten()` : `Result<Option<_>>` vers `Option<_>`, une
+        // erreur de git comptant comme « rien à signaler ».
+        let avertissement = examiner(&depot).ok().flatten().map(|raison| {
+            format!(
+                "Ignoré par git dans {} ({raison}) : le code reste",
+                crate::format::nom_affichable(
+                    &depot.file_name().unwrap_or_default().to_string_lossy()
+                )
+            )
+        });
+        return Ok(DepotContenant::Ignore {
+            depot,
+            avertissement,
+        });
+    }
+    match probleme_depot(&depot) {
+        Some(refus) => Err(refus),
+        None => Ok(DepotContenant::Propre(depot)),
+    }
+}
+
+/// `chemin`, dans `depot`, est-il ignoré par git (`git check-ignore`) sans
+/// contenir aucun fichier suivi (`git ls-files`) ? Un fichier suivi reste
+/// suivi même s'il correspond à une règle d'ignorance (ajouté avec `-f`).
+pub fn ignore_sans_suivi(depot: &Path, chemin: &Path) -> Result<bool, Refus> {
+    let Ok(relatif) = chemin.strip_prefix(depot) else {
+        return Ok(false);
+    };
+    let relatif = relatif.to_string_lossy();
+    let sortie = lancer_git(depot, &["check-ignore", "-q", "--", &relatif])?;
+    // `check-ignore` : 0 ignoré, 1 pas ignoré, autre chose une erreur.
+    match sortie.status.code() {
+        Some(0) => {}
+        Some(1) => return Ok(false),
+        _ => return Err(echec_git(depot, &sortie)),
+    }
+    let suivis = git(depot, &["ls-files", "--", &relatif])?;
+    Ok(suivis.trim().is_empty())
 }
 
 /// Interroge git sur le dépôt. L'opérateur `?` arrête la fonction à la
@@ -311,11 +399,17 @@ fn examiner(depot: &Path) -> Result<Option<String>, Refus> {
 
 /// Lance une commande git en lecture seule dans le dépôt et renvoie sa sortie.
 pub(crate) fn git(depot: &Path, arguments: &[&str]) -> Result<String, Refus> {
-    let refus = |raison: String| Refus::DepotGit {
-        depot: depot.to_path_buf(),
-        raison,
-    };
-    let sortie = Command::new("git")
+    let sortie = lancer_git(depot, arguments)?;
+    if !sortie.status.success() {
+        return Err(echec_git(depot, &sortie));
+    }
+    Ok(String::from_utf8_lossy(&sortie.stdout).into_owned())
+}
+
+/// Lance git en lecture seule, sans juger son code de sortie (certaines
+/// commandes, comme `check-ignore`, répondent par lui).
+fn lancer_git(depot: &Path, arguments: &[&str]) -> Result<std::process::Output, Refus> {
+    Command::new("git")
         .arg("-C")
         .arg(depot)
         .args(["-c", "core.fsmonitor=false", "--no-optional-locks"])
@@ -326,16 +420,23 @@ pub(crate) fn git(depot: &Path, arguments: &[&str]) -> Result<String, Refus> {
         .output()
         .map_err(|erreur| match erreur.kind() {
             std::io::ErrorKind::NotFound => Refus::GitIntrouvable,
-            _ => refus(format!("git n'a pas pu être lancé ({erreur})")),
-        })?;
-    if !sortie.status.success() {
-        let message = String::from_utf8_lossy(&sortie.stderr);
-        return Err(refus(format!(
+            _ => Refus::DepotGit {
+                depot: depot.to_path_buf(),
+                raison: format!("git n'a pas pu être lancé ({erreur})"),
+            },
+        })
+}
+
+/// Le refus quand git a répondu par une erreur : sa première ligne.
+fn echec_git(depot: &Path, sortie: &std::process::Output) -> Refus {
+    let message = String::from_utf8_lossy(&sortie.stderr);
+    Refus::DepotGit {
+        depot: depot.to_path_buf(),
+        raison: format!(
             "vérification impossible ({})",
             message.lines().next().unwrap_or("erreur de git")
-        )));
+        ),
     }
-    Ok(String::from_utf8_lossy(&sortie.stdout).into_owned())
 }
 
 #[cfg(test)]
@@ -619,5 +720,35 @@ commande = ["go", "clean", "-modcache"]
         let refus = probleme_depot(&depot).unwrap();
 
         assert!(refus.explication().contains("stash"), "{refus:?}");
+    }
+
+    // --- Le dépôt qui contient un élément (AUDIT D-1) ---------------------------------
+
+    #[test]
+    fn le_depot_le_plus_proche_au_dessus_de_l_element_le_contient() {
+        // Un dépôt rangé dans un autre (sous-module) : le plus proche compte.
+        let tmp = TempDir::new().unwrap();
+        let externe = tmp.path().join("projet-a");
+        let interne = externe.join("vendor/lib");
+        fs::create_dir_all(externe.join(".git")).unwrap();
+        fs::create_dir_all(interne.join("src")).unwrap();
+        // Un sous-module ou un worktree a un fichier `.git`, pas un dossier.
+        fs::write(interne.join(".git"), "gitdir: ../../.git/modules/lib").unwrap();
+
+        assert_eq!(depot_contenant(&interne.join("src")), Some(interne.clone()));
+        assert_eq!(depot_contenant(&interne), Some(externe.clone()));
+        assert_eq!(depot_contenant(&externe), None, "lui-même ne compte pas");
+    }
+
+    #[test]
+    fn hors_de_tout_depot_rien_ne_le_contient() {
+        let tmp = TempDir::new().unwrap();
+        let dossier = tmp.path().join("Documents");
+        fs::create_dir(&dossier).unwrap();
+
+        assert_eq!(
+            verifier_depot_contenant(&dossier),
+            Ok(DepotContenant::Aucun)
+        );
     }
 }

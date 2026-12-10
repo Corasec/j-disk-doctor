@@ -25,7 +25,7 @@ Ces ordres de grandeur servent de cas d'usage pour valider l'outil.
 2. **Corbeille par défaut** (spécification freedesktop, restaurable). La suppression définitive est une option explicite.
 3. **Expliquer avant d'agir** : chaque élément proposé indique ce que c'est, ce qu'on perd, comment le régénérer.
 4. **Niveaux de risque** visibles partout : `● régén.` (vert) · `▲ vérif.` (orange) · `■ protégé` (rouge). Forme, couleur et mot à la fois (voir `MAQUETTES.md`).
-5. **Chemins protégés** jamais proposés (`~/.ssh`, `~/.gnupg`, dépôts git avec travail non poussé, etc.).
+5. **Chemins protégés** jamais proposés (`~/.ssh`, `~/.gnupg`, dépôts git avec travail non poussé, etc.). Dans un dépôt git, la règle est la même dans tous les onglets (D-64) : un élément **ignoré par git et sans fichier suivi** ne contient aucun travail et peut partir, avec un avertissement si le dépôt a du travail non poussé ; tout autre élément d'un dépôt (ou qui en contient un) attend que ce dépôt soit commité et poussé.
 6. **Journal** de toutes les actions (quoi, quand, taille, destination).
 7. **Lecture seule par défaut** : scanner ne modifie rien. Les actions système (sudo) sont d'abord proposées sous forme de commandes.
 8. **100 % local** : aucune donnée ne sort de la machine ; interface terminal, sans serveur réseau.

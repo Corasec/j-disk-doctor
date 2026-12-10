@@ -395,10 +395,11 @@ impl OngletDev {
         }
     }
 
-    /// Pourquoi les dossiers d'un projet ne peuvent pas aller au panier, le
-    /// cas échéant (principe 5) : travail git en danger, ou état pas encore
-    /// connu.
-    pub fn blocage(&self, p: usize) -> Option<String> {
+    /// Le travail git en danger d'un projet (principe 5), ou son état pas
+    /// encore connu. Il n'interdit rien à lui seul : un dossier ignoré par
+    /// git part quand même, les autres attendent un dépôt propre et poussé
+    /// (règle commune du panier, AUDIT D-1).
+    pub fn probleme_git(&self, p: usize) -> Option<String> {
         match self.git.get(p)? {
             Git::Aucun => None,
             Git::EnCours => Some("vérification git en cours, patientez un instant".into()),
@@ -494,13 +495,13 @@ mod tests {
         let mut o = onglet();
 
         // Agir / vérifier : en cours, puis connu.
-        assert!(o.blocage(0).unwrap().contains("en cours"));
+        assert!(o.probleme_git(0).unwrap().contains("en cours"));
         o.git[0] = Git::Connu(EtatGit {
             dernier_commit: None,
             probleme: Some("branche « main » jamais poussée".into()),
         });
-        assert!(o.blocage(0).unwrap().contains("jamais poussée"));
-        assert_eq!(o.blocage(1), None, "sans git, rien à protéger");
+        assert!(o.probleme_git(0).unwrap().contains("jamais poussée"));
+        assert_eq!(o.probleme_git(1), None, "sans git, rien à protéger");
     }
 
     #[test]

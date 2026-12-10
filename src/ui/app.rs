@@ -37,7 +37,7 @@ use crate::format;
 use crate::index::emplacement::{self, Destination};
 use crate::index::{Index, Resume};
 use crate::journal::{self, Journal};
-use crate::panier::admissibilite::{self, Candidat, Refus};
+use crate::panier::admissibilite::{self, Candidat, DepotContenant, Refus};
 use crate::panier::{Ajout, Element, Etat, ExemplaireGarde, Panier};
 use crate::preferences as prefs;
 use crate::regles::{self, Environnement, Regles};
@@ -368,6 +368,16 @@ impl Default for App {
             dernier_clic: None,
         }
     }
+}
+
+/// Ce que les vérifications git d'un ajout laissent au panier.
+/// `#[derive(Default)]` : `VerifGit::default()` donne une liste vide et deux
+/// `None`, sans avoir à l'écrire.
+#[derive(Debug, Default)]
+struct VerifGit {
+    depots: Vec<PathBuf>,
+    ignore_dans: Option<PathBuf>,
+    avertissement: Option<String>,
 }
 
 impl App {
@@ -1925,14 +1935,12 @@ impl App {
             self.message = Some(format!("Dossiers de « {nom} » retirés du panier."));
             return;
         }
-        if let Some(raison) = self.dev.blocage(p) {
-            self.message = Some(format!("« {nom} » : pas de panier, {raison}."));
-            return;
-        }
         let depot = projet.git.then(|| projet.chemin.clone());
         let mut ajoutes = 0;
         let mut octets = 0;
         let mut refus: Option<String> = None;
+        // Le même pour tous les dossiers d'un projet : affiché une fois.
+        let mut avertissement = String::new();
         for r in rangs {
             let reg = self.dev.projets[p].regenerables[r].clone();
             if self.panier.etat(&reg.chemin) != Etat::Absent {
@@ -1960,6 +1968,9 @@ impl App {
                 Ok(Ajout::Ajoute { .. }) => {
                     ajoutes += 1;
                     octets += reg.taille_disque;
+                    if avertissement.is_empty() {
+                        avertissement = self.avertissement_ajout(&reg.chemin);
+                    }
                 }
                 Ok(_) => {}
                 Err(r) => refus = Some(r.explication()),
@@ -1973,6 +1984,7 @@ impl App {
         if let Some(r) = refus {
             texte.push_str(&format!(" Refusé : {r}."));
         }
+        texte.push_str(&avertissement);
         self.message = Some(texte);
     }
 
@@ -2426,11 +2438,16 @@ impl App {
                 ));
             }
             Etat::Absent => {
+                let chemin = candidat.chemin.clone();
                 self.message = Some(match self.ajouter_candidat(candidat) {
-                    Ok(Ajout::Ajoute { remplaces: 0 }) => format!("« {nom} » ajouté au panier."),
+                    Ok(Ajout::Ajoute { remplaces: 0 }) => format!(
+                        "« {nom} » ajouté au panier.{}",
+                        self.avertissement_ajout(&chemin)
+                    ),
                     Ok(Ajout::Ajoute { remplaces }) => format!(
-                        "« {nom} » ajouté au panier ; il remplace {remplaces} élément{} qu'il contient.",
-                        format::pluriel(remplaces)
+                        "« {nom} » ajouté au panier ; il remplace {remplaces} élément{} qu'il contient.{}",
+                        format::pluriel(remplaces),
+                        self.avertissement_ajout(&chemin)
                     ),
                     Ok(Ajout::DejaPresent | Ajout::DejaCouvert(_)) => {
                         format!("« {nom} » est déjà dans le panier.")
@@ -2447,6 +2464,18 @@ impl App {
                 });
             }
         }
+    }
+
+    /// « ⚠ … » à ajouter au message si l'élément mis au panier porte un
+    /// avertissement (dépôt git au travail non poussé, AUDIT D-1).
+    fn avertissement_ajout(&self, chemin: &Path) -> String {
+        self.panier
+            .elements()
+            .iter()
+            .find(|e| e.chemin == chemin)
+            .and_then(|e| e.avertissement.as_deref())
+            .map(|a| format!(" ⚠ {a}."))
+            .unwrap_or_default()
     }
 
     /// Vérifie puis ajoute au panier (sans retirer s'il y est déjà).
@@ -2469,7 +2498,7 @@ impl App {
         if let Some(refus) = self.refus_paquet(&candidat.chemin, candidat.est_dossier) {
             return Err(refus);
         }
-        let depots = self.verifier_ajout(&candidat)?;
+        let git = self.verifier_ajout(&candidat)?;
         let identite = candidat.identite.ok_or(Refus::PetitsFichiers)?;
         let correspondance = self.regles.pour(&candidat.chemin);
         // Sans règle : ce que sait l'onglet Dev (dossier régénérable,
@@ -2499,7 +2528,9 @@ impl App {
             fermer_avant: correspondance
                 .map(|c| c.regle.fermer_avant.clone())
                 .unwrap_or_default(),
-            depots,
+            depots: git.depots,
+            ignore_dans: git.ignore_dans,
+            avertissement: git.avertissement,
             doublon,
             reinstaller: if candidat.est_dossier {
                 crate::dev::recettes::pour_dossier(&candidat.chemin).and_then(|r| r.commande())
@@ -2885,10 +2916,9 @@ impl App {
         })
     }
 
-    /// Toutes les vérifications avant l'ajout : règles, droits, dépôts git.
-    /// Renvoie les dépôts git trouvés dedans (tous propres), revérifiés à
-    /// l'exécution.
-    fn verifier_ajout(&self, candidat: &Candidat) -> Result<Vec<PathBuf>, Refus> {
+    /// Toutes les vérifications avant l'ajout : règles, droits, dépôts git
+    /// (dedans, et celui qui le contient : AUDIT D-1).
+    fn verifier_ajout(&self, candidat: &Candidat) -> Result<VerifGit, Refus> {
         if let Some(refus) = candidat.refus_immediat(&self.regles) {
             return Err(refus);
         }
@@ -2896,16 +2926,15 @@ impl App {
         {
             return Err(refus);
         }
-        let depots = if candidat.chemin.file_name().is_some_and(|n| n == ".git") {
-            // Le dossier `.git` lui-même : c'est le dépôt qui le contient.
-            candidat
-                .chemin
-                .parent()
-                .map(PathBuf::from)
-                .into_iter()
-                .collect()
+        let mut verif = VerifGit::default();
+        if candidat.chemin.file_name().is_some_and(|n| n == ".git") {
+            // Le dossier `.git` lui-même : c'est le dépôt qui le contient,
+            // et il doit être propre et poussé, ignoré ou pas.
+            verif
+                .depots
+                .extend(candidat.chemin.parent().map(PathBuf::from));
         } else {
-            match (candidat.id_dossier, self.explorateur.index()) {
+            verif.depots = match (candidat.id_dossier, self.explorateur.index()) {
                 (Some(id), Some(index)) => index
                     .depots_git(id)
                     .map_err(|erreur| Refus::Index(format!("{erreur:#}")))?,
@@ -2918,15 +2947,27 @@ impl App {
                     .filter(|d| d.starts_with(&candidat.chemin))
                     .collect(),
                 _ => Vec::new(),
+            };
+            match admissibilite::verifier_depot_contenant(&candidat.chemin)? {
+                DepotContenant::Aucun => {}
+                DepotContenant::Ignore {
+                    depot,
+                    avertissement,
+                } => {
+                    verif.ignore_dans = Some(depot);
+                    verif.avertissement = avertissement;
+                }
+                DepotContenant::Propre(depot) => verif.depots.push(depot),
             }
-        };
+        }
         // `?` sur un `Option` dans un `Result` ne marche pas : on passe par
         // `map_or` pour transformer le premier problème trouvé en erreur.
-        depots
+        verif
+            .depots
             .iter()
             .find_map(|d| admissibilite::probleme_depot(d))
             .map_or(Ok(()), Err)?;
-        Ok(depots)
+        Ok(verif)
     }
 
     pub fn ouvrir_panier(&mut self) {

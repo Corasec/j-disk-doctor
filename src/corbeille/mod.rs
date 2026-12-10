@@ -222,6 +222,15 @@ fn verifier(element: &Element, ctx: &Contexte) -> Result<Verifie, Blocage> {
     {
         return Err(Blocage::Panier(refus));
     }
+    // Ignoré par git à l'ajout (AUDIT D-1) : s'il ne l'est plus (fichiers
+    // commités dedans entre-temps), la règle ordinaire s'applique, le dépôt
+    // doit être propre et poussé.
+    if let Some(depot) = &element.ignore_dans {
+        let toujours = admissibilite::ignore_sans_suivi(depot, chemin).map_err(Blocage::Panier)?;
+        if !toujours && let Some(refus) = admissibilite::probleme_depot(depot) {
+            return Err(Blocage::Panier(refus));
+        }
+    }
     // S-14 : la copie d'un doublon ne part que si l'exemplaire gardé est
     // toujours là et identique, octet par octet.
     if let Some(garde) = &element.doublon {

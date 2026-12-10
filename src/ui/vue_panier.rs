@@ -265,13 +265,29 @@ pub(super) fn bouton(
 }
 
 fn dessiner_panier(frame: &mut Frame, interieur: Rect, app: &App, zones: &mut Zones) {
-    // Règle S-7 : l'espace n'est libéré qu'une fois la corbeille vidée.
-    let avertissement_texte = Paragraph::new(
+    // L'avertissement de l'élément sélectionné (dépôt git au travail non
+    // poussé, AUDIT D-1), puis la règle S-7 : l'espace n'est libéré qu'une
+    // fois la corbeille vidée.
+    let mut avertissements: Vec<Line> = app
+        .panier
+        .elements()
+        .get(app.selection_panier)
+        .and_then(|e| e.avertissement.as_deref())
+        .map(|a| {
+            Line::from(format!(
+                "⚠ {} : {a}.",
+                format::nom_affichable(&nom_court(app))
+            ))
+        })
+        .into_iter()
+        .collect();
+    avertissements.push(Line::from(
         "⚠ La corbeille est sur le même disque : l'espace n'est libéré qu'une fois \
          la corbeille vidée. Vous pourrez le faire juste après l'exécution.",
-    )
-    .wrap(Wrap { trim: true })
-    .style(Style::new().fg(app.palette.couleur_risque(crate::risque::Risque::AVerifier)));
+    ));
+    let avertissement_texte = Paragraph::new(avertissements)
+        .wrap(Wrap { trim: true })
+        .style(Style::new().fg(app.palette.couleur_risque(crate::risque::Risque::AVerifier)));
     // Panier vide : rien ne partirait, pas d'avertissement.
     let hauteur = if app.panier.is_empty() {
         0
@@ -303,12 +319,12 @@ fn dessiner_panier(frame: &mut Frame, interieur: Rect, app: &App, zones: &mut Zo
 
     let largeur = usize::from(liste.width);
     let largeur_nom = largeur
-        .saturating_sub(2 + LARGEUR_TAILLE + 2 + LARGEUR_RISQUE + 2 + LARGEUR_ACTION)
+        .saturating_sub(3 + LARGEUR_TAILLE + 2 + LARGEUR_RISQUE + 2 + LARGEUR_ACTION)
         .max(10);
     frame.render_widget(
         Line::from(Span::styled(
             format!(
-                "  {}{:>LARGEUR_TAILLE$}  {:<LARGEUR_RISQUE$}  {:<LARGEUR_ACTION$}",
+                "   {}{:>LARGEUR_TAILLE$}  {:<LARGEUR_RISQUE$}  {:<LARGEUR_ACTION$}",
                 ajuster("Élément", largeur_nom),
                 "Taille",
                 "Risque",
@@ -354,7 +370,16 @@ fn dessiner_panier(frame: &mut Frame, interieur: Rect, app: &App, zones: &mut Zo
             } else {
                 Style::new()
             };
-            spans.insert(0, Span::raw("  "));
+            // « ⚠ » : son avertissement s'affiche sous la liste quand il est
+            // sélectionné.
+            spans.insert(
+                0,
+                Span::raw(if element.avertissement.is_some() {
+                    " ⚠ "
+                } else {
+                    "   "
+                }),
+            );
             frame.render_widget(Line::from(spans).style(style), rect);
             zones.ajouter(rect, cible);
         }
@@ -835,6 +860,16 @@ fn ligne_element(
         Span::raw(" ".repeat(LARGEUR_RISQUE.saturating_sub(largeur_risque) + 2)),
         Span::styled("corbeille", Style::new().dim()),
     ]
+}
+
+/// Le nom de l'élément sélectionné dans le panier, pour son avertissement.
+fn nom_court(app: &App) -> String {
+    app.panier
+        .elements()
+        .get(app.selection_panier)
+        .and_then(|e| e.chemin.file_name())
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 // Déplacé dans `format`, utile aussi hors de l'interface ; `pub use`
