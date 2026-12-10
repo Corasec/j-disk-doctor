@@ -130,6 +130,19 @@ Docker, terminaux) ; 5. performance sur une arborescence factice de 1 à 2
 millions de fichiers ; 6. tests instables (suite lancée une vingtaine de
 fois) ; 7. dépendances (`cargo audit`). Lots 3 à 7 par échantillons.
 
+**Lot 6 élargi le 2026-12-10 (validé par l'utilisateur) : stratégie des
+tests**, le script d'essais complet durant environ 15 minutes. Trois
+niveaux : pendant le travail, les tests du module touché et clippy ; avant
+chaque fusion, `cargo test` complet et, dans `scripts/essai-terminal.sh`,
+les scénarios de la fonction touchée et de ses voisines (scénarios choisis
+par leur nom) ; aux jalons (fin d'un lot, avant publication), le script
+complet, les essais en root et la robustesse. En plus : le script complet
+lancé par la CI à chaque fusion dans `main` (une régression ailleurs est
+rattrapée aussitôt, corrigée par une branche `fix/…`) ; le script accéléré
+(attendre que l'écran change au lieu des pauses fixes de 0,6 s après chaque
+touche, scénarios en parallèle, chacun avec son serveur tmux et son dossier
+jetable ; objectif 3 à 4 minutes) ; la règle écrite dans `CONTRIBUTING.md`.
+
 **Lot 8 ajouté le 2026-12-10, fait juste après le lot 3** : cycle de vie,
 ressources et pannes. Angle mort révélé par L2-6 : les essais vérifiaient
 ce que l'outil affiche, jamais qu'il s'arrête ni ce qu'il consomme. Au
