@@ -46,7 +46,7 @@ pub fn dessiner(frame: &mut Frame, corps: Rect, fiche: Rect, app: &mut App, zone
 
     // Le graphique prend un peu moins de la moitié, la liste garde au moins
     // trois lignes.
-    let hauteur_graphique = (corps.height * 45 / 100)
+    let hauteur_graphique = (super::vue_panier::pourcent(corps.height, 45))
         .max(5)
         .min(corps.height.saturating_sub(4));
     let [graphique, entete, liste] = Layout::vertical([

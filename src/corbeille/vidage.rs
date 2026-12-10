@@ -114,6 +114,12 @@ pub fn supprimer_selon(
 }
 
 /// Supprime une entrée de `parent` (et tout son contenu si c'est un dossier).
+///
+/// **Sans récursion** (AUDIT L2-3) : une fonction qui s'appelle elle-même
+/// pour chaque niveau ferait déborder la pile sur une arborescence très
+/// profonde (des dizaines de milliers de niveaux), et le programme
+/// s'arrêterait net. On garde à la place une pile explicite (`Vec`) des
+/// dossiers ouverts, du plus haut au plus profond.
 fn supprimer_entree(
     parent: &OwnedFd,
     nom: &OsStr,
@@ -121,43 +127,88 @@ fn supprimer_entree(
     peripherique: u64,
     bilan: &mut Bilan,
 ) -> Result<(), String> {
-    if FileType::from_raw_mode(infos.st_mode) != FileType::Directory {
+    if !est_dossier(infos) {
         compter(infos, bilan);
         return rustix::fs::unlinkat(parent, nom, AtFlags::empty()).map_err(|e| erreur(nom, e));
     }
-    // S-5, ensuite en chemin (un montage apparu pendant la suppression) :
-    // autre numéro de disque, ou racine d'un montage selon le noyau.
-    if infos.st_dev != peripherique || est_point_de_montage(parent, nom) == Some(true) {
-        return Err(format!(
-            "un disque ou un dossier est monté dans « {} » : suppression arrêtée",
-            crate::format::nom_affichable(&nom.to_string_lossy())
-        ));
-    }
-    let dossier = ouvrir_pour_vider(parent, nom, infos)?;
-    vider(&dossier, peripherique, bilan)?;
-    compter(infos, bilan);
-    rustix::fs::unlinkat(parent, nom, AtFlags::REMOVEDIR).map_err(|e| erreur(nom, e))
-}
-
-/// Supprime tout le contenu d'un dossier ouvert.
-fn vider(dossier: &OwnedFd, peripherique: u64, bilan: &mut Bilan) -> Result<(), String> {
-    // On lit d'abord tous les noms, puis on supprime : modifier un dossier
-    // pendant qu'on le parcourt peut faire sauter des entrées.
-    let mut noms: Vec<CString> = Vec::new();
-    for entree in Dir::read_from(dossier).map_err(|e| format!("lecture impossible : {e}"))? {
-        let entree = entree.map_err(|e| format!("lecture impossible : {e}"))?;
-        let nom = entree.file_name();
-        if nom != c"." && nom != c".." {
-            noms.push(nom.to_owned());
+    let mut pile = vec![Niveau::ouvrir(parent, nom, infos, peripherique)?];
+    // `while let` : tant que la pile n'est pas vide, on regarde le dossier
+    // le plus profond.
+    while let Some(haut) = pile.last_mut() {
+        if let Some(sous) = haut.restants.pop() {
+            let sous = OsStr::from_bytes(sous.as_bytes());
+            let infos_sous = rustix::fs::statat(&haut.fd, sous, AtFlags::SYMLINK_NOFOLLOW)
+                .map_err(|e| erreur(sous, e))?;
+            if est_dossier(&infos_sous) {
+                let niveau = Niveau::ouvrir(&haut.fd, sous, &infos_sous, peripherique)?;
+                pile.push(niveau);
+            } else {
+                compter(&infos_sous, bilan);
+                rustix::fs::unlinkat(&haut.fd, sous, AtFlags::empty())
+                    .map_err(|e| erreur(sous, e))?;
+            }
+            continue;
         }
-    }
-    for nom in noms {
-        let nom = OsStr::from_bytes(nom.as_bytes());
-        let infos = rustix::fs::statat(dossier, nom, AtFlags::SYMLINK_NOFOLLOW)
-            .map_err(|e| erreur(nom, e))?;
-        supprimer_entree(dossier, nom, &infos, peripherique, bilan)?;
+        // Dossier vidé : on le retire de son parent (le niveau au-dessus,
+        // ou `parent` pour le premier).
+        let Some(vide) = pile.pop() else { break };
+        compter(&vide.infos, bilan);
+        let au_dessus = pile.last().map_or(parent, |n| &n.fd);
+        let nom_vide = OsStr::from_bytes(vide.nom.as_bytes());
+        rustix::fs::unlinkat(au_dessus, nom_vide, AtFlags::REMOVEDIR)
+            .map_err(|e| erreur(nom_vide, e))?;
     }
     Ok(())
+}
+
+fn est_dossier(infos: &Stat) -> bool {
+    FileType::from_raw_mode(infos.st_mode) == FileType::Directory
+}
+
+/// Un dossier en cours de vidage : ouvert, avec les noms qu'il reste à
+/// supprimer.
+struct Niveau {
+    fd: OwnedFd,
+    /// Son nom dans le dossier au-dessus.
+    nom: CString,
+    infos: Stat,
+    restants: Vec<CString>,
+}
+
+impl Niveau {
+    /// Ouvre le dossier `nom` de `parent` après les gardes (S-5) et lit ses
+    /// noms. On lit tous les noms d'abord, puis on supprime : modifier un
+    /// dossier pendant qu'on le parcourt peut faire sauter des entrées.
+    fn ouvrir(
+        parent: &OwnedFd,
+        nom: &OsStr,
+        infos: &Stat,
+        peripherique: u64,
+    ) -> Result<Self, String> {
+        // S-5, ensuite en chemin (un montage apparu pendant la suppression) :
+        // autre numéro de disque, ou racine d'un montage selon le noyau.
+        if infos.st_dev != peripherique || est_point_de_montage(parent, nom) == Some(true) {
+            return Err(format!(
+                "un disque ou un dossier est monté dans « {} » : suppression arrêtée",
+                crate::format::nom_affichable(&nom.to_string_lossy())
+            ));
+        }
+        let fd = ouvrir_pour_vider(parent, nom, infos)?;
+        let mut restants = Vec::new();
+        for entree in Dir::read_from(&fd).map_err(|e| format!("lecture impossible : {e}"))? {
+            let entree = entree.map_err(|e| format!("lecture impossible : {e}"))?;
+            let sous = entree.file_name();
+            if sous != c"." && sous != c".." {
+                restants.push(sous.to_owned());
+            }
+        }
+        Ok(Self {
+            fd,
+            nom: CString::new(nom.as_bytes()).map_err(|_| erreur(nom, Errno::INVAL))?,
+            infos: *infos,
+            restants,
+        })
+    }
 }
 
 /// Ouvre un sous-dossier pour le vider. Un dossier à nous en lecture seule
@@ -266,7 +317,7 @@ fn erreur(nom: &OsStr, e: Errno) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::super::emplacement;
     use super::*;
     use std::fs;
@@ -450,6 +501,45 @@ mod tests {
 
         // `None` admis : noyau d'avant 5.8.
         assert_ne!(est_point_de_montage(&parent, OsStr::new("d")), Some(true));
+    }
+
+    /// Une arborescence de `niveaux` dossiers imbriqués, créée par rapport à
+    /// des dossiers ouverts (un chemin aussi long serait refusé).
+    pub(crate) fn imbriquer(racine: &Path, niveaux: usize) {
+        fs::create_dir(racine).unwrap();
+        let mut fd =
+            rustix::fs::open(racine, OFlags::RDONLY | OFlags::DIRECTORY, Mode::empty()).unwrap();
+        for _ in 0..niveaux {
+            rustix::fs::mkdirat(&fd, "d", Mode::from_raw_mode(0o700)).unwrap();
+            fd = rustix::fs::openat(&fd, "d", OFlags::RDONLY | OFlags::DIRECTORY, Mode::empty())
+                .unwrap();
+        }
+        let f = rustix::fs::openat(
+            &fd,
+            "f",
+            OFlags::WRONLY | OFlags::CREATE,
+            Mode::from_raw_mode(0o600),
+        )
+        .unwrap();
+        rustix::io::write(&f, b"x").unwrap();
+    }
+
+    #[test]
+    fn une_arborescence_tres_profonde_est_videe_sans_deborder_la_pile() {
+        // 900 niveaux dans un fil à la pile minuscule (64 Kio) : une
+        // fonction récursive déborderait (AUDIT L2-3).
+        let tmp = TempDir::new().unwrap();
+        let corbeille = corbeille_avec(&tmp, "profond", |p| imbriquer(p, 900));
+
+        let resultat = std::thread::Builder::new()
+            .stack_size(64 * 1024)
+            .spawn(move || supprimer(&corbeille, OsStr::new("profond"), None))
+            .unwrap()
+            .join()
+            .unwrap();
+
+        assert!(resultat.is_ok(), "{resultat:?}");
+        assert!(!tmp.path().join("Trash/files/profond").exists());
     }
 
     #[test]

@@ -237,7 +237,9 @@ pub fn date(texte: &str) -> Option<i64> {
         _ => return None,
     };
     let chiffres = &decalage[1..];
-    if chiffres.len() != 4 {
+    // Quatre chiffres ASCII : sinon, couper à l'octet 2 pourrait tomber au
+    // milieu d'un caractère, et la découpe planterait (AUDIT L2-5).
+    if chiffres.len() != 4 || !chiffres.bytes().all(|o| o.is_ascii_digit()) {
         return None;
     }
     let heures: i64 = chiffres[..2].parse().ok()?;
@@ -802,6 +804,13 @@ mod tests {
             date("2024-11-12 21:37:55 +0000 UTC")
         );
         assert_eq!(date("pas une date"), None);
+    }
+
+    #[test]
+    fn un_fuseau_mal_forme_donne_aucune_date_sans_planter() {
+        // « 1é1 » fait 4 octets : couper à l'octet 2 tomberait dans le « é ».
+        assert_eq!(date("2026-12-04 17:22:02 +1é1 X"), None);
+        assert_eq!(date("2026-12-04 17:22:02 +01 X"), None);
     }
 
     #[test]
