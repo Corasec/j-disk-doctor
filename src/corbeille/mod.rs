@@ -63,6 +63,11 @@ pub enum Blocage {
     Disparu,
     /// Ce n'est plus le même élément qu'au scan (S-4).
     Change(String),
+    /// Numéro différent sur un système de fichiers qui en redonne de
+    /// nouveaux à chaque montage (vfat, exFAT : clé USB débranchée puis
+    /// rebranchée, redémarrage) : peut-être le même fichier, mais on ne peut
+    /// plus le prouver (S-4, AUDIT L4-2).
+    Remonte,
     /// Un système de fichiers est monté dedans (S-5).
     Montage(PathBuf),
     /// Des programmes y ont des fichiers ouverts (S-9).
@@ -85,11 +90,22 @@ pub enum Blocage {
     Erreur(String),
 }
 
+/// Le geste qui débloque un élément qu'on ne reconnaît plus. Le panier
+/// garde l'identité vue à l'ajout, même après un rescan : il ne suit jamais
+/// en silence un autre fichier (S-4). C'est à l'utilisateur de le remettre,
+/// après avoir vu ce qu'est devenu le fichier.
+const POUR_REPRENDRE: &str = "retirez-le du panier, rescannez son dossier (R dans l'Explorateur), \
+     puis remettez-le au panier si c'est toujours lui que vous voulez enlever";
+
 impl Blocage {
     pub fn explication(&self) -> String {
         match self {
             Blocage::Disparu => "il n'existe plus".into(),
-            Blocage::Change(detail) => format!("il a changé depuis le scan ({detail}) : relancez un scan"),
+            Blocage::Change(detail) => format!("il a changé depuis le scan ({detail}) : {POUR_REPRENDRE}"),
+            Blocage::Remonte => format!(
+                "sur une clé USB ou une carte mémoire (vfat, exFAT), jdd ne reconnaît plus \
+                 un fichier après un débranchement ou un redémarrage : {POUR_REPRENDRE}"
+            ),
             Blocage::Montage(point) => format!(
                 "un disque est monté à l'intérieur ({}) : démontez-le d'abord",
                 crate::format::nom_affichable(&point.display().to_string())
@@ -152,6 +168,20 @@ struct Verifie {
     peripherique: u64,
 }
 
+/// Numéros (`statfs`) de vfat et d'exFAT.
+const MSDOS: u32 = 0x4d44;
+const EXFAT: u32 = 0x2011_bab0;
+
+/// Ce système de fichiers redonne-t-il de nouveaux numéros d'inode à chaque
+/// montage ? vfat et exFAT n'en stockent pas : le noyau en invente tant que
+/// le disque est monté. (exFAT par FUSE se présente comme « fuseblk », comme
+/// NTFS dont les numéros sont stables : on ne peut pas les distinguer, le
+/// message général reste alors.) Les 32 bits bas suffisent (voir
+/// `vidage::a_instantanes`).
+fn numeros_instables(type_fs: u32) -> bool {
+    matches!(type_fs, MSDOS | EXFAT)
+}
+
 /// Les vérifications de dernière minute, communes à l'exécution et à la
 /// simulation : identité (S-4), montages (S-5), programmes (S-9), dépôts
 /// git, doublons (S-14). Ne modifie rien.
@@ -180,7 +210,15 @@ fn verifier(element: &Element, ctx: &Contexte) -> Result<Verifie, Blocage> {
     };
     let est_dossier = FileType::from_raw_mode(infos.st_mode) == FileType::Directory;
     if (infos.st_dev, infos.st_ino) != (element.identite.peripherique, element.identite.inode) {
-        return Err(Blocage::Change("ce n'est plus le même élément".into()));
+        // `i64::from` : `f_type` est `i64` ici, `i32` ou `u32` ailleurs (D-23).
+        #[allow(clippy::useless_conversion)]
+        let instable = rustix::fs::fstatfs(&fd_parent)
+            .is_ok_and(|s| numeros_instables(i64::from(s.f_type) as u32));
+        return Err(if instable {
+            Blocage::Remonte
+        } else {
+            Blocage::Change("ce n'est plus le même élément".into())
+        });
     }
     if est_dossier != element.est_dossier {
         return Err(Blocage::Change("sa nature a changé".into()));
@@ -635,5 +673,26 @@ mod tests {
             assert!(candidat.to_str().is_some(), "UTF-8 valide");
             assert!(candidat.len() <= NOM_MAX);
         }
+    }
+
+    #[test]
+    fn vfat_et_exfat_redonnent_de_nouveaux_numeros_les_autres_non() {
+        assert!(numeros_instables(0x4d44)); // vfat, msdos
+        assert!(numeros_instables(0x2011_bab0)); // exFAT
+        assert!(!numeros_instables(0xef53)); // ext4
+        assert!(!numeros_instables(0x9123_683e)); // btrfs
+        assert!(!numeros_instables(0x6573_5546)); // fuseblk (NTFS, exFAT par FUSE)
+    }
+
+    #[test]
+    fn apres_un_remontage_le_message_dit_quoi_faire() {
+        let texte = Blocage::Remonte.explication();
+
+        assert!(texte.contains("clé USB"), "{texte}");
+        assert!(
+            texte.contains("retirez-le du panier, rescannez son dossier (R"),
+            "{texte}"
+        );
+        assert!(!texte.contains("a changé"), "{texte}");
     }
 }
