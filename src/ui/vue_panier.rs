@@ -913,10 +913,20 @@ pub(super) fn centrer_fixe(ecran: Rect, largeur: u16, hauteur: u16) -> Rect {
     )
 }
 
+/// `pct` % de `valeur`. Le produit est calculé en `u32` : en `u16`, il
+/// déborde dès 656 colonnes (grand écran, petite police ; AUDIT L2-2).
+pub(super) fn pourcent(valeur: u16, pct: u16) -> u16 {
+    let resultat = u32::from(valeur) * u32::from(pct) / 100;
+    // Au plus `valeur` tant que `pct` ≤ 100 : la conversion ne perd rien.
+    u16::try_from(resultat).unwrap_or(u16::MAX)
+}
+
 /// Un rectangle centré, en pourcentage de l'écran.
 fn centrer(ecran: Rect, largeur_pct: u16, hauteur_pct: u16) -> Rect {
-    let largeur = ecran.width * largeur_pct / 100;
-    let hauteur = (ecran.height * hauteur_pct / 100).max(10).min(ecran.height);
+    let largeur = pourcent(ecran.width, largeur_pct);
+    let hauteur = pourcent(ecran.height, hauteur_pct)
+        .max(10)
+        .min(ecran.height);
     Rect::new(
         ecran.x + (ecran.width - largeur) / 2,
         ecran.y + (ecran.height - hauteur) / 2,
@@ -928,6 +938,14 @@ fn centrer(ecran: Rect, largeur_pct: u16, hauteur_pct: u16) -> Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn un_pourcentage_d_un_tres_grand_ecran_ne_deborde_pas() {
+        // 700 × 100 dépasse 65 535, la limite d'un `u16`.
+        assert_eq!(pourcent(700, 100), 700);
+        assert_eq!(pourcent(1000, 90), 900);
+        assert_eq!(pourcent(80, 45), 36);
+    }
 
     #[test]
     fn le_dossier_personnel_est_abrege_en_tilde() {

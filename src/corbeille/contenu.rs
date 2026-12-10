@@ -10,6 +10,7 @@ use std::io::Read;
 use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStringExt;
 use std::path::{Component, PathBuf};
+use std::rc::Rc;
 
 use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags};
 use rustix::io::Errno;
@@ -234,23 +235,39 @@ fn absolu(octets: Vec<u8>, emplacement: &Emplacement) -> PathBuf {
 
 /// Place occupée par une entrée et tout son contenu, sans suivre de lien ni
 /// changer de disque, ni entrer dans un montage *bind*.
+///
+/// Sans récursion (AUDIT L2-3) : une pile explicite des dossiers à lire, pour
+/// ne jamais déborder la pile du programme sur une arborescence très profonde.
 fn mesurer(parent: &OwnedFd, nom: &OsStr, peripherique: u64) -> u64 {
-    let Ok(infos) = rustix::fs::statat(parent, nom, AtFlags::SYMLINK_NOFOLLOW) else {
+    // Une copie du descripteur (`try_clone`), pour la partager avec `Rc`.
+    let Ok(parent) = parent.try_clone() else {
         return 0;
     };
-    let mut total = u64::try_from(infos.st_blocks).unwrap_or(0) * 512;
-    if FileType::from_raw_mode(infos.st_mode) == FileType::Directory
-        && infos.st_dev == peripherique
-        && super::vidage::est_point_de_montage(parent, nom) != Some(true)
-        && let Ok(dossier) = rustix::fs::openat(
-            parent,
-            nom,
-            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-            Mode::empty(),
-        )
-    {
-        for sous in noms(&dossier) {
-            total += mesurer(&dossier, &sous, peripherique);
+    // Les entrées à mesurer : leur dossier, partagé (`Rc`, un compteur de
+    // références : le dossier reste ouvert tant qu'une entrée en dépend), et
+    // leur nom. On garde des noms en attente, pas des dossiers ouverts : un
+    // dossier très large n'ouvre pas des milliers de descripteurs à la fois.
+    let mut a_mesurer: Vec<(Rc<OwnedFd>, OsString)> = vec![(Rc::new(parent), nom.to_os_string())];
+    let mut total = 0;
+    while let Some((dossier, nom)) = a_mesurer.pop() {
+        let Ok(infos) = rustix::fs::statat(&*dossier, &nom, AtFlags::SYMLINK_NOFOLLOW) else {
+            continue;
+        };
+        total += u64::try_from(infos.st_blocks).unwrap_or(0) * 512;
+        if FileType::from_raw_mode(infos.st_mode) == FileType::Directory
+            && infos.st_dev == peripherique
+            && super::vidage::est_point_de_montage(&dossier, &nom) != Some(true)
+            && let Ok(sous) = rustix::fs::openat(
+                &*dossier,
+                &nom,
+                OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+                Mode::empty(),
+            )
+        {
+            let sous = Rc::new(sous);
+            for nom_sous in noms(&sous) {
+                a_mesurer.push((Rc::clone(&sous), nom_sous));
+            }
         }
     }
     total
@@ -273,6 +290,22 @@ fn mesurer_chemin(chemin: &std::path::Path) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn une_arborescence_tres_profonde_est_mesuree_sans_deborder_la_pile() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let racine = tmp.path().join("profond");
+        crate::corbeille::vidage::tests::imbriquer(&racine, 900);
+
+        let taille = std::thread::Builder::new()
+            .stack_size(64 * 1024)
+            .spawn(move || mesurer_chemin(&racine))
+            .unwrap()
+            .join()
+            .unwrap();
+
+        assert!(taille >= 900 * 512, "{taille}");
+    }
 
     #[test]
     fn un_trashinfo_est_lu_et_decode() {

@@ -382,7 +382,9 @@ fn dessiner_conteneurs(
 /// identifiant, raccourci.
 fn nom_volume(nom: &str, anonyme: bool) -> String {
     if anonyme || (nom.len() >= 48 && nom.chars().all(|c| c.is_ascii_hexdigit())) {
-        format!("{}… (anonyme)", &nom[..nom.len().min(12)])
+        // 12 caractères, pas 12 octets : un nom non ASCII ne plante pas.
+        let debut: String = nom.chars().take(12).collect();
+        format!("{debut}… (anonyme)")
     } else {
         nom.to_string()
     }
@@ -659,4 +661,15 @@ fn fiche_image(app: &App, inv: &Inventaire, i: usize) -> Vec<Line<'static>> {
         }
     }
     lignes
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn un_volume_anonyme_au_nom_non_ascii_est_raccourci_sans_planter() {
+        assert_eq!(nom_volume("ééééééééééééé", true), "éééééééééééé… (anonyme)");
+        assert_eq!(nom_volume("donnees", false), "donnees");
+    }
 }
