@@ -504,6 +504,12 @@ fn colonnes(largeur: usize, detaille: bool) -> Colonnes {
         }
     }
     c.nom = reste.clamp(6, NOM_MAX);
+    // Grand écran (AUDIT C-12) : le nom reste borné pour que la taille reste
+    // près de lui, et la place libre va à la barre, qui gagne en précision,
+    // plutôt qu'à un vide à droite. Le risque finit au bord de la liste.
+    if c.barre > 0 {
+        c.barre += reste.saturating_sub(c.nom);
+    }
     c
 }
 
@@ -1325,9 +1331,21 @@ mod tests {
     }
 
     #[test]
-    fn sur_un_grand_ecran_le_nom_est_borne() {
+    fn sur_un_grand_ecran_le_nom_est_borne_et_la_barre_prend_le_reste() {
         let c = colonnes(140, false);
         assert_eq!(c.nom, NOM_MAX, "{c:?}");
+        // Plus de vide à droite : marque, nom, taille, barre et risque
+        // remplissent exactement la ligne.
+        let occupe = LARGEUR_MARQUE + c.nom + 1 + LARGEUR_TAILLE + 2 + c.barre + 2 + LARGEUR_RISQUE;
+        assert_eq!(occupe, 140, "{c:?}");
+        assert!(c.barre > LARGEUR_BARRE, "{c:?}");
+    }
+
+    #[test]
+    fn sur_un_ecran_moyen_la_barre_garde_sa_largeur() {
+        // Le nom n'atteint pas sa borne : la barre ne grandit pas à ses dépens.
+        let c = colonnes(82, false);
+        assert!(c.nom < NOM_MAX, "{c:?}");
         assert_eq!(c.barre, LARGEUR_BARRE, "{c:?}");
     }
 
