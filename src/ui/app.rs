@@ -3399,7 +3399,9 @@ impl App {
         for entree in &choisies {
             let resultat = crate::corbeille::emplacement::ouvrir_existante(&entree.corbeille, None)
                 .map_err(|e| format!("{e:#}"))
-                .and_then(|corbeille| vidage::supprimer(&corbeille, &entree.nom, None));
+                .and_then(|corbeille| {
+                    vidage::supprimer(&corbeille, &entree.nom, Some(entree.identite))
+                });
             match &resultat {
                 Ok(bilan) => total += *bilan,
                 Err(_) => echecs += 1,

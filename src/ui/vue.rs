@@ -1310,6 +1310,10 @@ mod tests {
                 date: None,
                 taille: 10,
                 est_dossier: false,
+                identite: crate::panier::Identite {
+                    peripherique: 1,
+                    inode: i,
+                },
             })
             .collect();
         let mut app = App {

@@ -23,8 +23,8 @@ use std::path::{Path, PathBuf};
 use rustix::fs::{AtFlags, FileType, Mode, OFlags, RenameFlags};
 use rustix::io::Errno;
 
-use crate::panier::Element;
 use crate::panier::admissibilite::{self, Refus};
+use crate::panier::{Element, Identite};
 use crate::scan::montages::Montage;
 use emplacement::Corbeille;
 use verifications::Processus;
@@ -127,6 +127,7 @@ pub fn mettre(element: &Element, ctx: &Contexte) -> Result<PathBuf, Blocage> {
         &verifie.fd_parent,
         &verifie.nom,
         &element.chemin,
+        element.identite,
         &corbeille,
     )
 }
@@ -160,22 +161,15 @@ fn verifier(element: &Element, ctx: &Contexte) -> Result<Verifie, Blocage> {
     };
 
     // S-4, chemin : aucun dossier au-dessus ne doit être devenu un lien
-    // symbolique (sinon on agirait ailleurs que prévu).
-    match std::fs::canonicalize(parent) {
-        Ok(reel) if reel == parent => {}
-        Ok(_) => {
-            return Err(Blocage::Change(
-                "un dossier du chemin est devenu un lien".into(),
-            ));
+    // symbolique (sinon on agirait ailleurs que prévu). Ouvert dossier par
+    // dossier : rien ne peut changer entre la vérification et l'ouverture.
+    let fd_parent = ouvrir_sans_lien(parent).map_err(|e| match e {
+        Errno::NOENT => Blocage::Disparu,
+        Errno::NOTDIR | Errno::LOOP => {
+            Blocage::Change("un dossier du chemin est devenu un lien".into())
         }
-        Err(_) => return Err(Blocage::Disparu),
-    }
-    let fd_parent = rustix::fs::open(
-        parent,
-        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
-        Mode::empty(),
-    )
-    .map_err(|_| Blocage::Disparu)?;
+        e => Blocage::Erreur(format!("ouverture du dossier impossible : {e}")),
+    })?;
 
     // S-4, élément : même système de fichiers, même inode, même nature.
     let infos = match rustix::fs::statat(&fd_parent, nom, AtFlags::SYMLINK_NOFOLLOW) {
@@ -244,6 +238,50 @@ fn verifier(element: &Element, ctx: &Contexte) -> Result<Verifie, Blocage> {
     })
 }
 
+/// Ouvre le dossier `chemin` (absolu) **sans suivre aucun lien** : chaque
+/// dossier est ouvert depuis le précédent avec `O_NOFOLLOW`. Un lien dans le
+/// chemin donne `NOTDIR` (ou `LOOP`) ; `.` ou `..` aussi, refusés d'office
+/// (un chemin d'origine anormal).
+///
+/// Les dossiers intermédiaires sont ouverts en `O_PATH` (« seulement pour
+/// s'y repérer ») : il suffit de pouvoir les traverser, pas de les lire.
+pub(crate) fn ouvrir_sans_lien(chemin: &Path) -> Result<OwnedFd, Errno> {
+    use std::path::Component;
+    let mut composants = chemin.components();
+    if composants.next() != Some(Component::RootDir) {
+        return Err(Errno::INVAL);
+    }
+    let mut noms = Vec::new();
+    for composant in composants {
+        let Component::Normal(nom) = composant else {
+            return Err(Errno::NOTDIR);
+        };
+        noms.push(nom);
+    }
+    // Le dernier dossier est ouvert en lecture : on y lira et renommera.
+    let mode = |dernier: bool| {
+        if dernier {
+            OFlags::RDONLY
+        } else {
+            OFlags::PATH
+        }
+    };
+    let mut fd = rustix::fs::open(
+        "/",
+        mode(noms.is_empty()) | OFlags::DIRECTORY | OFlags::CLOEXEC,
+        Mode::empty(),
+    )?;
+    for (i, nom) in noms.iter().enumerate() {
+        fd = rustix::fs::openat(
+            &fd,
+            *nom,
+            mode(i + 1 == noms.len()) | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        )?;
+    }
+    Ok(fd)
+}
+
 /// L'élément ne doit ni contenir la corbeille ni être dedans.
 fn hors_de_la_corbeille(chemin: &Path, corbeille: &Path) -> Result<(), Blocage> {
     if chemin.starts_with(corbeille) || corbeille.starts_with(chemin) {
@@ -254,12 +292,18 @@ fn hors_de_la_corbeille(chemin: &Path, corbeille: &Path) -> Result<(), Blocage> 
 
 /// Écrit le `.trashinfo` puis renomme l'élément dans `files/`, sous un nom
 /// libre (`nom`, `nom.2`, `nom.3`…).
+///
+/// Les vérifications ont pu durer (comparaison octet par octet d'un gros
+/// doublon) : l'identité est **revérifiée juste avant le renommage**, et
+/// celle de ce qui est arrivé dans la corbeille juste après (AUDIT L1-2).
 fn deplacer(
     fd_parent: &OwnedFd,
     nom: &OsStr,
     chemin: &Path,
+    identite: Identite,
     corbeille: &Corbeille,
 ) -> Result<PathBuf, Blocage> {
+    let remplace = || Blocage::Change("il a été remplacé pendant les vérifications".into());
     let info = contenu_trashinfo(chemin, corbeille.racine.as_deref(), &date_locale());
     for n in 1..10_000 {
         let candidat = nom_candidat(nom, n);
@@ -296,8 +340,23 @@ fn deplacer(
             )));
         }
 
+        if !a_l_identite(fd_parent, nom, identite) {
+            annuler_info();
+            return Err(remplace());
+        }
         match renommer(fd_parent, nom, &corbeille.fichiers, &candidat) {
-            Ok(()) => return Ok(corbeille.dossier.join("files").join(&candidat)),
+            Ok(()) if a_l_identite(&corbeille.fichiers, &candidat, identite) => {
+                return Ok(corbeille.dossier.join("files").join(&candidat));
+            }
+            Ok(()) => {
+                // Remplacé dans l'instant entre les deux : on le remet en
+                // place. Si c'est impossible, il reste dans la corbeille
+                // avec son `.trashinfo`, donc restaurable.
+                if renommer(&corbeille.fichiers, &candidat, fd_parent, nom).is_ok() {
+                    annuler_info();
+                }
+                return Err(remplace());
+            }
             Err(Errno::EXIST) => {
                 annuler_info();
                 continue;
@@ -340,6 +399,12 @@ pub(super) fn renommer(
         }
         resultat => resultat,
     }
+}
+
+/// L'entrée `nom` de `dossier` a-t-elle cette identité (disque, inode) ?
+fn a_l_identite(dossier: &OwnedFd, nom: &OsStr, identite: Identite) -> bool {
+    rustix::fs::statat(dossier, nom, AtFlags::SYMLINK_NOFOLLOW)
+        .is_ok_and(|i| (i.st_dev, i.st_ino) == (identite.peripherique, identite.inode))
 }
 
 fn nom_candidat(nom: &OsStr, n: u32) -> OsString {
@@ -414,6 +479,81 @@ mod tests {
         );
 
         assert!(info.contains("\nPath=films/x.mkv\n"), "{info}");
+    }
+
+    use std::os::unix::fs::MetadataExt;
+    use tempfile::TempDir;
+
+    #[test]
+    fn un_chemin_ordinaire_s_ouvre_sans_lien() {
+        let tmp = TempDir::new().unwrap();
+        std::fs::create_dir_all(tmp.path().join("a/b")).unwrap();
+        let reel = std::fs::canonicalize(tmp.path().join("a/b")).unwrap();
+
+        let fd = ouvrir_sans_lien(&reel).unwrap();
+
+        let attendu = std::fs::metadata(&reel).unwrap();
+        assert_eq!(rustix::fs::fstat(&fd).unwrap().st_ino, attendu.ino());
+    }
+
+    #[test]
+    fn un_lien_dans_le_chemin_est_refuse() {
+        let tmp = TempDir::new().unwrap();
+        let reel = std::fs::canonicalize(tmp.path()).unwrap();
+        std::fs::create_dir(reel.join("vrai")).unwrap();
+        std::os::unix::fs::symlink(reel.join("vrai"), reel.join("lien")).unwrap();
+        std::fs::create_dir(reel.join("vrai/sous")).unwrap();
+
+        assert_eq!(
+            ouvrir_sans_lien(&reel.join("lien")).unwrap_err(),
+            Errno::NOTDIR
+        );
+        assert_eq!(
+            ouvrir_sans_lien(&reel.join("lien/sous")).unwrap_err(),
+            Errno::NOTDIR
+        );
+    }
+
+    #[test]
+    fn point_point_et_chemin_relatif_sont_refuses() {
+        assert!(ouvrir_sans_lien(Path::new("/tmp/../tmp")).is_err());
+        assert!(ouvrir_sans_lien(Path::new("tmp")).is_err());
+    }
+
+    #[test]
+    fn un_element_remplace_pendant_les_verifications_reste_en_place() {
+        // L'élément vérifié est remplacé par un autre du même nom avant le
+        // renommage (pendant une longue comparaison de doublon, par
+        // exemple) : rien ne part, aucun `.trashinfo` ne reste.
+        let arbre = TempDir::new().unwrap();
+        let donnees = TempDir::new().unwrap();
+        let racine = std::fs::canonicalize(arbre.path()).unwrap();
+        let chemin = racine.join("video.mkv");
+        std::fs::write(&chemin, "vérifiée").unwrap();
+        let meta = std::fs::metadata(&chemin).unwrap();
+        let identite = Identite {
+            peripherique: meta.dev(),
+            inode: meta.ino(),
+        };
+        let fd_parent = ouvrir_sans_lien(&racine).unwrap();
+        let corbeille = emplacement::ouvrir_personnelle(&donnees.path().join("Trash")).unwrap();
+        std::fs::rename(&chemin, racine.join("ailleurs.mkv")).unwrap();
+        std::fs::write(&chemin, "remplaçante").unwrap();
+
+        let resultat = deplacer(
+            &fd_parent,
+            OsStr::new("video.mkv"),
+            &chemin,
+            identite,
+            &corbeille,
+        );
+
+        assert!(matches!(resultat, Err(Blocage::Change(_))), "{resultat:?}");
+        assert_eq!(std::fs::read_to_string(&chemin).unwrap(), "remplaçante");
+        let infos: Vec<_> = std::fs::read_dir(donnees.path().join("Trash/info"))
+            .unwrap()
+            .collect();
+        assert!(infos.is_empty(), "pas de .trashinfo orphelin");
     }
 
     #[test]
