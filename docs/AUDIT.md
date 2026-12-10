@@ -424,6 +424,8 @@ souple, mais moins sûr : un fichier remplacé par un autre de même taille et
 de même date passerait. Recommandation : **(a)**, conforme à S-4 ; le
 rescan d'un dossier (`R`) prend une seconde.
 
-**Ordre de correction proposé.** `fix/montages-fichiers` (L4-1) ;
+**D-L4 : (a) validé le 2026-12-10, avec l'ordre de correction.**
+
+**Ordre de correction.** `fix/montages-fichiers` (L4-1) ;
 `fix/cle-usb` (L4-2 selon D-L4) ; `fix/terminaux` (L4-5) ; `fix/marge-applis`
 (L4-4). L4-3 en E11-3 ; L4-6 quand l'utilisateur pourra l'essayer.
