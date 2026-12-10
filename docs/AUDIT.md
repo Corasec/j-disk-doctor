@@ -142,6 +142,18 @@ Gravité : **grave** (des données hors de la corbeille peuvent être perdues),
 définitive), **faible** (cas rare, ou conséquence bénigne), **cosmétique**,
 **à vérifier**.
 
+### Téléchargements de l'audit (à supprimer)
+
+Tenu à jour à chaque téléchargement, pour ne rien oublier d'une session à
+l'autre. Rien n'est installé avec `sudo`.
+
+| Quoi | Téléchargé le | Pourquoi | À supprimer quand | Commande |
+|---|---|---|---|---|
+| Image Docker `ubuntu:24.04` (≈ 80 Mo) | 2026-12-10 | Essais en root (montages) : lot 1, `scripts/essai-root.sh` | Fin d'E11 (après le lot 4) ; à re-télécharger d'elle-même si le script resert | `docker rmi ubuntu:24.04` |
+| *Prévu, lot 4* : images `fedora`, `archlinux`, `opensuse/tumbleweed`, `alpine` (quelques centaines de Mo chacune) | — | Compiler et lancer `jdd` sur d'autres distributions | Fin du lot 4 | `docker rmi …` (et `docker builder prune` si des images ont été construites) |
+| *Prévu, lot 5* : arborescence factice de 1 à 2 millions de fichiers vides, dans le brouillon de session | — | Mesures de performance | Dans la même session, juste après les mesures | `rm -rf` du dossier |
+| *Prévu, lot 7* : `cargo-audit` (`cargo install cargo-audit`, dans `~/.cargo/bin`) et sa base RustSec (`~/.cargo/advisory-db`) | — | Failles connues des dépendances | Fin d'E11, sauf si on le garde pour la CI | `cargo uninstall cargo-audit && rm -rf ~/.cargo/advisory-db` |
+
 ### Lot 1 · Sécurité des suppressions
 
 **Relu ligne à ligne** : `corbeille/mod.rs` (mise à la corbeille),
