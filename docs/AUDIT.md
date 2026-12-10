@@ -23,7 +23,7 @@ onglets et cases à la souris ; mise en page des trois tailles dans l'ensemble.
 Les clés SSH et le profil Firefox sont bien protégés, le dossier illisible est
 signalé.
 
-Corrigés : ✅ (branche et décision dans `docs/DECISIONS.md`). A-2, A-3, A-4 : `fix/risques-explorateur` (D-53). A-1, A-6, C-1 : `fix/premiers-pas` (D-54). A-5, A-11 : `fix/apres-restauration` (D-55). A-7 : `fix/sous-totaux-caches` (D-56). A-8 : `fix/journal-80` (D-57). A-9, A-10 : `fix/colonnes-80`. C-2, C-3, C-9, C-13 et le texte de D-3 : `fix/textes` (D-58). C-5, C-6, C-7, C-11 : `fix/marges-fenetres` (D-59).
+Corrigés : ✅ (branche et décision dans `docs/DECISIONS.md`). A-2, A-3, A-4 : `fix/risques-explorateur` (D-53). A-1, A-6, C-1 : `fix/premiers-pas` (D-54). A-5, A-11 : `fix/apres-restauration` (D-55). A-7 : `fix/sous-totaux-caches` (D-56). A-8 : `fix/journal-80` (D-57). A-9, A-10 : `fix/colonnes-80`. C-2, C-3, C-9, C-13 et le texte de D-3 : `fix/textes` (D-58). C-5, C-6, C-7, C-11 : `fix/marges-fenetres` (D-59). C-4, C-8 : `fix/comptes` (D-60).
 
 Gravité : **gênant** (trompe ou bloque l'utilisateur), **cosmétique**,
 **à discuter** (choix de conception à revoir ensemble), **à vérifier**.
@@ -67,11 +67,11 @@ A-1 et A-6, puis A-5 et A-11, puis A-7 à A-10, puis les cosmétiques.
 | C-1 ✅ | Aide | Section « Affichage (à venir) : / filtrer » : fonction absente |
 | C-2 ✅ | Barre d'état | « 5 dossiers rescanné en 4 ms » : accord du pluriel |
 | C-3 ✅ | Fiche des petits fichiers | « moins de 1 Mio » alors que partout ailleurs Mo, Ko |
-| C-4 | Explorateur | « (2 petits fichiers) 0 o » : un lien symbolique et un tube nommé comptés comme fichiers |
+| C-4 ✅ | Explorateur | « (2 petits fichiers) 0 o » : un lien symbolique et un tube nommé comptés comme fichiers |
 | C-5 ✅ | Fiches | Ligne repliée qui repart en colonne 0 : « compilation Rust · ↻ » puis « cargo build » (Dev) ; case « [ ] » coupée sur deux lignes devant le chemin d'une copie (Doublons) |
 | C-6 ✅ | Fenêtres | Texte replié sans marge à gauche : avertissement du panier, Simulation, Aide (« │Navigation »), axe de l'Évolution (« │240,7 Mo ») |
 | C-7 ✅ | Fenêtres superposées | Une colonne de lettres de la fiche reste visible à droite de la fenêtre (Panier, Simulation, Compte rendu) |
-| C-8 | Doublons | « 22,3 Mo récupérables » devient « 22,3 Mo » après la recherche d'images |
+| C-8 ✅ | Doublons | « 22,3 Mo récupérables » devient « 22,3 Mo » après la recherche d'images |
 | C-9 ✅ | Aide | Compteur « 0/102 » : commence à 0 |
 | C-10 | Panier vide à 200×50 | Très grande fenêtre vide ; « Dans l'Explorateur : Espace » alors que tous les onglets savent remplir le panier |
 | C-11 ✅ | Corbeille | Colonne Taille collée au bord droit |

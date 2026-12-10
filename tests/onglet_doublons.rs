@@ -1042,6 +1042,22 @@ fn une_image_partie_a_la_corbeille_fait_disparaitre_son_groupe() {
 }
 
 #[test]
+fn apres_la_recherche_d_images_le_resume_dit_encore_recuperables() {
+    // AUDIT C-8 : le décompte des images s'efface avant « récupérables »
+    let mut banc = banc_avec_photos(&[]);
+    chercher(&mut banc);
+    chercher_images(&mut banc);
+
+    let texte = rendu_de_taille(&mut banc.app, 120, 32);
+
+    let resume = texte
+        .lines()
+        .find(|l| l.contains(" groupe"))
+        .unwrap_or_else(|| panic!("{texte}"));
+    assert!(resume.contains("récupérables"), "{resume}");
+}
+
+#[test]
 fn sans_recherche_de_doublons_le_resume_ne_parle_que_des_images() {
     let mut banc = banc_avec_photos(&[]);
     chercher_images(&mut banc);

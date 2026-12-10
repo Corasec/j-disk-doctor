@@ -284,15 +284,21 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
         "{groupes} · {} récupérables{paires}{partiel}",
         format::taille(onglet.total())
     );
+    // Sans le décompte des presque identiques et des images (redit dans la
+    // liste) : « récupérables » reste (AUDIT C-8).
+    let titre_moyen = format!(
+        "{groupes} · {} récupérables{partiel}",
+        format::taille(onglet.total())
+    );
     let titre_court = format!("{groupes} · {}{partiel}", format::taille(onglet.total()));
     // Seulement les images cherchées : pas de « 0 groupe » qui laisserait
     // croire qu'il n'y a aucun doublon.
-    let (titre_long, titre_court) = if onglet.faite {
-        (titre_long, titre_court)
+    let (titre_long, titre_moyen, titre_court) = if onglet.faite {
+        (titre_long, titre_moyen, titre_court)
     } else {
         let n = onglet.images.len();
         let images = format!(" {n} groupe{} d'images similaires", format::pluriel(n));
-        (images.clone(), images)
+        (images.clone(), images.clone(), images)
     };
     // Libellé selon l'état : tout est-il déjà au panier ?
     let tout_au_panier = (!onglet.groupes.is_empty()).then(|| {
@@ -346,6 +352,8 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
     let essais = [
         (&titre_long, "  ", true, false, true),
         (&titre_long, "  ", true, false, false),
+        (&titre_moyen, "  ", true, false, false),
+        (&titre_moyen, "  ", false, false, false),
         (&titre_court, "  ", true, false, false),
         (&titre_court, "  ", false, false, false),
         (&titre_court, " ", false, false, false),

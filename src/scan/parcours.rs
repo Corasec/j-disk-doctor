@@ -273,7 +273,10 @@ impl Dossier {
         }
         let (taille_apparente, taille_disque) = ctx.tailles_a_compter(meta);
         let totaux = Totaux {
-            fichiers: 1,
+            // Seuls les vrais fichiers se comptent : un lien symbolique, un
+            // tube nommé ou une socket ajoutent leur taille (presque nulle)
+            // sans gonfler « (2 petits fichiers) 0 o » (AUDIT C-4).
+            fichiers: u64::from(meta.is_file()),
             dossiers: 0,
             taille_apparente,
             taille_disque,

@@ -713,4 +713,33 @@ for taille in "80 24" "120 32" "200 50"; do
   echo "----- marges ${taille/ /×} : OK"
 done
 
+# --- Scénario : comptes (AUDIT C-4, C-8) ---------------------------------------------
+# Un dossier qui ne contient qu'un lien et un tube nommé : pas de « (2 petits
+# fichiers) ». Doublons puis images cherchés : le résumé dit encore
+# « récupérables » quand la place le permet.
+for taille in "80 24" "120 32" "200 50"; do
+  preparer
+  "$F" "$H"
+  mkdir -p "$H/speciaux"; ln -s ../photos "$H/speciaux/lien"; mkfifo "$H/speciaux/tube"
+  head -c 2097152 /dev/urandom > "$H/photos/copie-a.bin"; cp "$H/photos/copie-a.bin" "$H/archives/copie-b.bin"
+  # shellcheck disable=SC2086
+  lancer_jdd $taille
+  touches r;  attendre "Scan terminé"
+  touches 1; touches End
+  for _ in $(seq 1 30); do   # remonter jusqu'à « speciaux » (titre de la fiche)
+    tmux capture-pane -p -t "$SESSION" | grep -q "││ speciaux " && break; touches Up
+  done
+  attendre "Dossier de 0 fichier"
+  touches Enter; attendre "› speciaux"
+  tmux capture-pane -p -t "$SESSION" | grep -q "petits fichiers)" \
+    && { echo "!!! ÉCHEC : lien et tube comptés comme petits fichiers"; ecran "état"; exit 1; }
+  ecran "comptes 1. lien et tube ${taille/ /×}"
+  touches 7;  touches Enter; attendre "Relancer"
+  touches i;  attendre "Images similaires (1)"
+  if [ "$taille" != "80 24" ]; then attendre "récupérables"; fi
+  ecran "comptes 2. résumé des doublons ${taille/ /×}"
+  arreter_jdd
+  echo "----- comptes ${taille/ /×} : OK"
+done
+
 echo "----- tous les scénarios sont passés"
