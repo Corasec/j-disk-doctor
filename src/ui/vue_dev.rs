@@ -177,7 +177,9 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
 
     if let Some(erreur) = &app.dev.erreur {
         frame.render_widget(
-            Paragraph::new(format!(" {erreur}")).wrap(Wrap { trim: false }),
+            Paragraph::new(erreur.as_str())
+                .block(Block::new().padding(Padding::horizontal(1)))
+                .wrap(Wrap { trim: true }),
             corps,
         );
         return;
