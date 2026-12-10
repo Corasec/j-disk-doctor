@@ -607,48 +607,10 @@ pub(crate) fn lire_texte(chemin: &Path, maximum: u64) -> Option<String> {
 /// Lance un programme sans shell et rend sa sortie, ou `None` s'il échoue
 /// ou dépasse 60 secondes (il est alors arrêté).
 pub(crate) fn executer(programme: &Path, arguments: &[&str]) -> Option<String> {
-    use std::io::Read;
-    use std::process::{Command, Stdio};
-    use std::time::{Duration, Instant};
-    // « Text file busy » : un programme tout juste écrit (cas des tests).
-    const ETXTBSY: i32 = 26;
-    let mut essais = 0;
-    let mut enfant = loop {
-        match Command::new(programme)
-            .args(arguments)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-        {
-            Ok(enfant) => break enfant,
-            Err(e) if e.raw_os_error() == Some(ETXTBSY) && essais < 10 => {
-                essais += 1;
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            Err(_) => return None,
-        }
-    };
-    let mut sortie = enfant.stdout.take()?;
-    let lecteur = std::thread::spawn(move || {
-        let mut texte = Vec::new();
-        let _ = sortie.read_to_end(&mut texte);
-        texte
-    });
-    let limite = Instant::now() + Duration::from_secs(60);
-    let statut = loop {
-        match enfant.try_wait() {
-            Ok(Some(statut)) => break statut,
-            Ok(None) if Instant::now() < limite => std::thread::sleep(Duration::from_millis(10)),
-            _ => {
-                let _ = enfant.kill();
-                let _ = enfant.wait();
-                return None;
-            }
-        }
-    };
-    let texte = lecteur.join().ok()?;
-    statut
+    let mut commande = std::process::Command::new(programme);
+    commande.args(arguments);
+    let s = crate::externe::interroger(&mut commande, std::time::Duration::from_secs(60)).ok()?;
+    s.statut
         .success()
-        .then(|| String::from_utf8_lossy(&texte).into_owned())
+        .then(|| String::from_utf8_lossy(&s.sortie).into_owned())
 }

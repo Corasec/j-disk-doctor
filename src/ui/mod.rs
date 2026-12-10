@@ -96,6 +96,9 @@ pub fn lancer() -> anyhow::Result<()> {
 
     let resultat = boucle(&mut terminal, &mut app);
     app.arreter();
+    // git, docker, gestionnaires de paquets encore interrogés : arrêtés,
+    // pour ne rien laisser tourner derrière l'outil (AUDIT L8-3).
+    crate::externe::arreter_tout();
 
     // On restaure le terminal dans tous les cas, avant de renvoyer une erreur éventuelle.
     // `let _ =` : on ignore volontairement une erreur ici, on est déjà en train de sortir.

@@ -1059,6 +1059,56 @@ for piege in "" "trap '' HUP;"; do
   echo "----- terminal fermé ${piege:+(SIGHUP ignoré) }: OK"
 done
 
+# --- Scénario : git qui ne répond pas (AUDIT L8-2, L8-3) -----------------------
+# Un faux « git » qui ne rend jamais la main, en tête du PATH de jdd. Espace
+# sur un dossier d'un dépôt : l'interface rend la main au bout du délai
+# (30 s) avec un refus clair ; à la sortie, aucun git ne reste en vie (ni
+# celui du panier, ni celui de l'onglet Dev lancé après le scan). Une seule
+# taille, la plus étroite : 30 s d'attente par essai.
+preparer
+mkdir -p "$H/projet/.git" "$H/projet/build" "$T/bin"
+head -c 3145728 /dev/zero > "$H/projet/build/sortie.bin"
+printf '#!/bin/sh\nwhile :; do sleep 1; done\n' > "$T/bin/git"; chmod +x "$T/bin/git"
+git_restants() { pgrep -f "$T/bin/git" || true; }
+CHEMINS="$T/bin:/usr/bin:/bin" lancer_jdd 80 24
+touches r;      attendre "Scan terminé"
+touches Enter;  attendre "build"
+debut=$(date +%s)
+touches Space
+for _ in $(seq 1 45); do
+  tmux capture-pane -p -t "$SESSION" | grep -qF "ne peut pas aller au panier" && break; sleep 1
+done
+attendu=$(( $(date +%s) - debut ))
+tmux capture-pane -p -t "$SESSION" | grep -qF "ne peut pas aller au panier" \
+  || { echo "!!! ÉCHEC : pas de refus après 45 s"; ecran "état"; exit 1; }
+[ "$attendu" -ge 25 ] || { echo "!!! ÉCHEC : refus trop tôt ($attendu s), est-ce bien le délai ?"; exit 1; }
+echo "refus au bout de $attendu s"
+touches M;      attendre "après 30 s (dépôt très gros";  ecran "git muet 1. le refus en entier (80×24)"
+touches Escape
+grep -q 'Panier vide' <(tmux capture-pane -p -t "$SESSION") \
+  || { echo "!!! ÉCHEC : l'élément est entré au panier"; exit 1; }
+arreter_jdd
+# Sortie pendant que l'onglet Dev interroge git (lancé après le scan) : il
+# doit être arrêté avec jdd. jdd est lancé depuis un shell, comme chez
+# l'utilisateur : lancé directement par tmux, il serait le processus de
+# contrôle du terminal, et sa sortie enverrait SIGHUP à git, ce qui
+# cacherait le défaut. (Index retiré : le lancement attend « aucun scan ».)
+rm -rf "${T:?}/donnees/"*
+tmux new-session -d -s "$SESSION" -x 80 -y 24 \
+  env -i HOME="$H" PATH="$T/bin:/usr/bin:/bin" TERM=xterm-256color LANG=C.UTF-8 \
+  XDG_CONFIG_HOME="$T/config" XDG_DATA_HOME="$T/donnees" \
+  XDG_CACHE_HOME="$T/cache" XDG_STATE_HOME="$T/etat" JDD_RACINE_SCAN="$H" \
+  sh -c '"$0"; echo "jdd sorti"; sleep 600' "$J"
+attendre "aucun scan"
+touches r;  attendre "Scan terminé"
+for _ in $(seq 1 25); do [ -n "$(git_restants)" ] && break; sleep 0.2; done
+[ -n "$(git_restants)" ] || { echo "!!! ÉCHEC : aucun git lancé par l'onglet Dev"; exit 1; }
+touches q;  attendre "jdd sorti"
+sleep 0.5
+[ -z "$(git_restants)" ] || { echo "!!! ÉCHEC : git encore en vie après la sortie : $(git_restants)"; exit 1; }
+tmux kill-session -t "$SESSION" 2>/dev/null || true
+echo "----- git muet : OK"
+
 # Garde finale : aucun jdd des essais ne doit survivre (un jdd orphelin
 # tournerait en boucle sans terminal).
 restants=$({ pgrep -f -x "$J" || true; } | while read -r p; do
