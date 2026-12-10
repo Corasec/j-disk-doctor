@@ -142,6 +142,18 @@ Gravité : **grave** (des données hors de la corbeille peuvent être perdues),
 définitive), **faible** (cas rare, ou conséquence bénigne), **cosmétique**,
 **à vérifier**.
 
+### Téléchargements de l'audit (à supprimer)
+
+Tenu à jour à chaque téléchargement, pour ne rien oublier d'une session à
+l'autre. Rien n'est installé avec `sudo`.
+
+| Quoi | Téléchargé le | Pourquoi | À supprimer quand | Commande |
+|---|---|---|---|---|
+| Image Docker `ubuntu:24.04` (≈ 80 Mo) | 2026-12-10 | Essais en root (montages) : lot 1, `scripts/essai-root.sh` | Fin d'E11 (après le lot 4) ; à re-télécharger d'elle-même si le script resert | `docker rmi ubuntu:24.04` |
+| *Prévu, lot 4* : images `fedora`, `archlinux`, `opensuse/tumbleweed`, `alpine` (quelques centaines de Mo chacune) | — | Compiler et lancer `jdd` sur d'autres distributions | Fin du lot 4 | `docker rmi …` (et `docker builder prune` si des images ont été construites) |
+| *Prévu, lot 5* : arborescence factice de 1 à 2 millions de fichiers vides, dans le brouillon de session | — | Mesures de performance | Dans la même session, juste après les mesures | `rm -rf` du dossier |
+| *Prévu, lot 7* : `cargo-audit` (`cargo install cargo-audit`, dans `~/.cargo/bin`) et sa base RustSec (`~/.cargo/advisory-db`) | — | Failles connues des dépendances | Fin d'E11, sauf si on le garde pour la CI | `cargo uninstall cargo-audit && rm -rf ~/.cargo/advisory-db` |
+
 ### Lot 1 · Sécurité des suppressions
 
 **Relu ligne à ligne** : `corbeille/mod.rs` (mise à la corbeille),
@@ -165,7 +177,7 @@ lecture seule : « droits insuffisants », rien ne bouge.
 
 | N° | Gravité | Où | Constat | Piste |
 |---|---|---|---|---|
-| L1-1 | grave | `vidage.rs` | Le vidage ne s'arrête qu'à un **autre numéro de disque** : un montage *bind* du même système de fichiers a le même numéro. Un dossier mis à la corbeille par un autre programme (`mv`, gestionnaire de fichiers) avec un montage *bind* à l'intérieur : « tout supprimer » dans la vue Corbeille efface le contenu du dossier d'origine du montage, hors de la corbeille. `jdd` lui-même ne met pas un tel dossier à la corbeille (S-5 lit la table des montages). **Confirmé** par un essai en conteneur (root) : le fichier du dossier d'origine est effacé, la suppression ne s'arrête qu'au point de montage lui-même (« Device or resource busy ») | Avant de descendre dans un dossier : `statx` et l'attribut « racine de montage » (Linux ≥ 5.8), plus la table des montages au début de chaque suppression |
+| L1-1 ✅ | grave | `vidage.rs` | Le vidage ne s'arrête qu'à un **autre numéro de disque** : un montage *bind* du même système de fichiers a le même numéro. Un dossier mis à la corbeille par un autre programme (`mv`, gestionnaire de fichiers) avec un montage *bind* à l'intérieur : « tout supprimer » dans la vue Corbeille efface le contenu du dossier d'origine du montage, hors de la corbeille. `jdd` lui-même ne met pas un tel dossier à la corbeille (S-5 lit la table des montages). **Confirmé** par un essai en conteneur (root) : le fichier du dossier d'origine est effacé, la suppression ne s'arrête qu'au point de montage lui-même (« Device or resource busy ») | Avant de descendre dans un dossier : `statx` et l'attribut « racine de montage » (Linux ≥ 5.8), plus la table des montages au début de chaque suppression |
 | L1-2 | moyen | `corbeille/mod.rs`, `verifier` puis `deplacer` | L'identité est vérifiée **avant** les autres contrôles ; la comparaison octet par octet d'un doublon (S-14) peut durer des minutes sur un gros fichier. Si l'élément est remplacé entre-temps, c'est le nouveau, non vérifié, qui part à la corbeille (réversible, mais contraire à S-4) | Revérifier l'identité juste avant le renommage, et la destination juste après (sinon la remettre en place) |
 | L1-3 | faible | `verifier`, `restaurer` | Le chemin du parent est vérifié (`canonicalize`) puis rouvert par son nom : un dossier du chemin remplacé par un lien entre les deux passerait. L'identité lue par le dossier ouvert limite l'effet (même inode), mais les contrôles S-5, S-6, S-9 et git portent sur le chemin | Ouvrir le chemin dossier par dossier sans suivre de lien (`O_NOFOLLOW` depuis `/`) |
 | L1-4 | faible | `vidage.rs`, `ouvrir_pour_vider` | Rendre un dossier en lecture seule modifiable (`chmodat`) suit les liens. Seul cas : un sous-dossier modifiable par tous dans un dossier mis à la corbeille, où un autre utilisateur remplacerait l'entrée par un lien vers un dossier à nous | Ouvrir d'abord, puis changer les droits par le descripteur (`fchmod`) |

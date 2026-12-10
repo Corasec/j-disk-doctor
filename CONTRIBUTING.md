@@ -23,7 +23,8 @@ Lire dans cet ordre :
 | `gh` (GitHub CLI) | Suivre la CI depuis le terminal (`gh run list`, `gh run view --log`) | paquets système |
 | `tmux` | Essayer l'interface dans un vrai terminal piloté par script (essais de bout en bout) | paquets système |
 | Un terminal moderne | Couleurs 24 bits et souris (clic, molette) | GNOME Terminal, Kitty, Alacritty, WezTerm… |
-| Docker ou Podman *(facultatif)* | Seulement pour essayer l'onglet Docker | — |
+| Docker ou Podman *(facultatif)* | Essayer l'onglet Docker ; lancer les essais en root dans un conteneur (`scripts/essai-root.sh`) | — |
+| `jq` *(facultatif)* | Trouver le binaire de test pour `scripts/essai-root.sh` | paquets système (`apt`/`dnf`/`pacman`/`zypper`/`apk` `install jq`) |
 
 ### Installer les outils système (avec `sudo`)
 
@@ -206,6 +207,16 @@ cargo build --release && scripts/essai-terminal.sh
 Il ne touche à rien de la machine : environnement vide (`env -i`), `HOME` et dossiers XDG dans un dossier jetable supprimé à la fin (même en cas d'échec), dossier personnel factice aux noms inventés, aucune exécution du panier. La variable **`JDD_RACINE_SCAN=<dossier>`**, prévue pour ces essais, fait scanner à l'interface ce seul dossier au lieu du disque. Chaque fonction d'interface nouvelle y ajoute son scénario. Le script essaie aussi **plusieurs tailles de terminal** (80×24 pour un petit portable, 120×32, 200×50 pour un grand écran, D-39) : une fonction se juge à chacune.
 
 Pour essayer **à la main** sur des données réalistes (parcours utilisateur, `docs/AUDIT.md`), `scripts/dossier-factice.sh <dossier>` fabrique un dossier personnel factice d'environ 240 Mo : projets de développement avec dépôts git, caches, gros fichiers, doublons, images similaires, vieux fichiers, noms difficiles, liens, dossier illisible, corbeille non vide. Le lancer ensuite avec `env -i HOME=<dossier> JDD_RACINE_SCAN=<dossier> …` (commande complète en tête du script) ; pour le supprimer : `chmod -R u+rwx <dossier> && rm -rf <dossier>`.
+
+### Essais en root (vrais montages)
+
+Quelques garanties ne s'essaient qu'avec de vrais montages, qui demandent root : un dossier monté (*bind*) dans la corbeille ne doit jamais être vidé (S-5, `tests/vidage_montages.rs`). Ces tests sont marqués `#[ignore]` : `cargo test` ne les lance pas. En local, on ne les lance **jamais avec `sudo` sur sa machine**, mais dans un conteneur Docker jetable :
+
+```bash
+scripts/essai-root.sh
+```
+
+La CI les lance avec `sudo` sur sa machine virtuelle jetable (étape « Essais en root »).
 
 ### Vérifier l'exactitude du scanner
 

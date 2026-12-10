@@ -222,7 +222,7 @@ fn absolu(octets: Vec<u8>, emplacement: &Emplacement) -> PathBuf {
 }
 
 /// Place occupée par une entrée et tout son contenu, sans suivre de lien ni
-/// changer de disque.
+/// changer de disque, ni entrer dans un montage *bind*.
 fn mesurer(parent: &OwnedFd, nom: &OsStr, peripherique: u64) -> u64 {
     let Ok(infos) = rustix::fs::statat(parent, nom, AtFlags::SYMLINK_NOFOLLOW) else {
         return 0;
@@ -230,6 +230,7 @@ fn mesurer(parent: &OwnedFd, nom: &OsStr, peripherique: u64) -> u64 {
     let mut total = u64::try_from(infos.st_blocks).unwrap_or(0) * 512;
     if FileType::from_raw_mode(infos.st_mode) == FileType::Directory
         && infos.st_dev == peripherique
+        && super::vidage::est_point_de_montage(parent, nom) != Some(true)
         && let Ok(dossier) = rustix::fs::openat(
             parent,
             nom,
