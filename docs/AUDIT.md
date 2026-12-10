@@ -130,6 +130,20 @@ Docker, terminaux) ; 5. performance sur une arborescence factice de 1 à 2
 millions de fichiers ; 6. tests instables (suite lancée une vingtaine de
 fois) ; 7. dépendances (`cargo audit`). Lots 3 à 7 par échantillons.
 
+**Lot 8 ajouté le 2026-12-10, fait juste après le lot 3** : cycle de vie,
+ressources et pannes. Angle mort révélé par L2-6 : les essais vérifiaient
+ce que l'outil affiche, jamais qu'il s'arrête ni ce qu'il consomme. Au
+programme : chaque façon de quitter (`q`, Ctrl+C, SIGTERM, terminal fermé,
+`kill -9`, plantage) dans chaque état (repos, scan, doublons, commande
+lancée, fenêtre ouverte), puis processus disparu, index et journal intacts,
+pas de fichier temporaire restant, relance possible ; deux `jdd` en même
+temps ; programme externe qui ne répond pas (`git`, `docker`) ; longue
+session (mémoire, descripteurs, fils stables) ; disque plein ou en lecture
+seule pendant une écriture (conteneur, petit `tmpfs`) ; Ctrl+Z puis `fg`,
+connexion `ssh` coupée. Méthode : provoquer la panne exprès, et vérifier à
+chaque essai les effets de bord (processus restants, fichiers temporaires,
+consommation au repos).
+
 **Inventaire.** Environ 37 000 lignes hors tests, 15 000 de tests. Aucun
 `unwrap()` ni `expect()` hors tests ; un seul `panic!` (règle intégrée
 invalide, voulu : ces règles sont fixes et testées) ; 4 blocs `unsafe`
@@ -231,3 +245,49 @@ la peine d'être gardés dans la suite : un dossier factice construit dans le
 test (quelques Mo), toutes les tailles et quelques suites au hasard à
 graines fixes, en moins de 30 secondes. Ils attraperaient à l'avenir tout
 nouveau calcul de mise en page faux.
+
+### Lot 3 · Messages d'erreur
+
+**Méthode.** Pannes provoquées dans un vrai terminal (`tmux`, dossier
+jetable, à 120 et 250 colonnes) : index, journal, préférences et règle
+abîmés ; dossier de données en lecture seule ou remplacé par un lien ;
+`git` absent ; Docker sans droit sur son socket ; ouvrir un fichier sans
+session graphique ; mise au panier et mise à la corbeille dans un dossier en
+lecture seule ; `HOME` absent ; pas de terminal ; erreurs de la ligne de
+commande. Puis relecture des quelque 45 endroits du code qui collent une
+erreur dans un message.
+
+**Ce qui tient.** La plupart des messages écrits pour l'outil disent ce qui
+s'est passé et quoi faire : Docker sans droit (« votre compte n'est pas dans
+le groupe docker (sudo usermod -aG docker $USER, puis se reconnecter).
+L'outil ne passe jamais root. (a : réessayer) ») ; `git` absent (le projet
+est marqué « à vérifier », le panier le signale) ; pas de session graphique ;
+préférences abîmées (« valeurs par défaut ; le fichier n'est pas modifié tant
+qu'il n'est pas corrigé ») ; `--privileged` sans root (« Relancez avec :
+sudo jdd scan --privileged ») ; refus du panier pour un dossier non
+modifiable ; simulation. Un scan remplace bien un index abîmé. Codes de
+sortie corrects (1 erreur, 2 mauvais usage).
+
+| N° | Gravité | Où | Constat | Piste |
+|---|---|---|---|---|
+| L3-1 | moyen | Fenêtres superposées (panier, confirmation…) | Un message posé pendant qu'une fenêtre est ouverte s'écrit dans la barre du bas, que la fenêtre remplace par ses propres raccourcis : **il est invisible**. Essai : journal abîmé, « Exécuter » dans le panier : rien ne se passe, aucun message (le refus « Journal inaccessible, rien n'a été fait » existe pourtant) ; idem « Corbeille introuvable » | Montrer le message dans la fenêtre ouverte, ou garder la barre du message visible sous les fenêtres |
+| L3-2 | moyen | Partout (environ 45 endroits) | L'erreur du système est collée telle quelle, **en anglais** : « Permission denied (os error 13) », « Not a directory (os error 20) », « file is not a database: Error code 26 ». Ce qui suit les deux-points, souvent la cause, n'est pas compris d'un utilisateur francophone, et ne dit pas quoi faire | Un module `erreur` qui traduit les cas fréquents (droits insuffisants, introuvable, disque plein, lecture seule, pas un dossier, fichier abîmé) avec un conseil ; l'original gardé entre parenthèses pour les cas rares |
+| L3-3 | moyen | Barre du bas, Explorateur | Les messages longs sont coupés par « … » sur une ligne, **sans moyen de lire la suite** ; la partie coupée est souvent la plus utile (chemin, quoi faire). À 120 colonnes : « Préférences illisibles (… » perd « valeurs par défaut… » ; à 250 colonnes, le refus du panier est encore coupé | Voir D-L3 |
+| L3-4 | faible | Index, journal, historique abîmés | « Index illisible : file is not a database… », « Journal illisible : … » : ne disent ni quel fichier ni quoi faire. Pour l'index : un scan (`r`) le remplace ; pour le journal et l'historique (à garder), il faut l'écarter soi-même | Dire le fichier et la marche à suivre (« r : un nouveau scan le recrée » ; « mettez-le de côté (renommez-le) pour en commencer un nouveau ; l'outil n'y touche pas ») |
+| L3-5 | faible | Règles de l'utilisateur | Une règle invalide donne l'erreur TOML brute, sur plusieurs lignes aplaties : « TOML parse error at line 1, column 1 \|1 \| [[regle]] \| ^^^^^^^^^missing field `nom` » | Ligne et champ en français (« ligne 1 : champ « nom » manquant »), renvoi au format des règles |
+| L3-6 | faible | Compte rendu de la corbeille | Échec dans un dossier non modifiable : « droits insuffisants : le système refuse de le déplacer » ne dit ni quel dossier ni quoi faire (le refus du panier, lui, le dit). Le même compte rendu propose « l libérer l'espace maintenant » et annonce un rescan alors que rien n'a bougé | Nommer le dossier en cause ; masquer « libérer » et le rescan quand rien n'est parti |
+| L3-7 | faible | Lancement sans terminal | `jdd < /dev/null` (tâche planifiée, tube) : plantage de `ratatui` en anglais (« failed to initialize terminal: … No such device or address »), code 101 | Vérifier le terminal avant : « jdd a besoin d'un terminal ; sans interface : jdd scan » |
+| L3-8 | cosmétique | Ligne de commande | « Error: … Caused by: No such file or directory (os error 2) » (anyhow) et les messages de `clap` en anglais (« error: unexpected argument », « Usage », « Print help ») | Écrire l'erreur nous-mêmes (« Erreur : … », cause traduite par L3-2) ; textes d'aide de `clap` en français là où c'est possible |
+
+**D-L3 (à décider).** Pour les messages longs (L3-3), trois possibilités :
+(a) le message passe à la ligne, sur 2 ou 3 lignes, dans l'Explorateur et
+dans la barre du bas (qui grandit le temps du message) ; (b) un clic sur le
+message, ou une touche, ouvre une fenêtre avec le texte entier ; (c) une
+fenêtre « Messages » garde les derniers messages en entier. Recommandation :
+(b), en marquant « … (clic : lire en entier) » quand le message est coupé ;
+simple, rien ne bouge à l'écran, et il reste lisible à 80 colonnes.
+
+**Ordre de correction proposé.** `fix/erreurs-systeme` (L3-2, L3-4, L3-5 :
+le module de traduction d'abord, il sert aux autres) ; `fix/messages-visibles`
+(L3-1, L3-3 selon D-L3) ; `fix/compte-rendu` (L3-6) ; `fix/ligne-de-commande`
+(L3-7, L3-8).
