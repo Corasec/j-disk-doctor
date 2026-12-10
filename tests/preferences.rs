@@ -51,7 +51,11 @@ fn lire(config: &Path) -> String {
 }
 
 fn rendu(app: &mut App) -> String {
-    let mut terminal = Terminal::new(TestBackend::new(110, 30)).unwrap();
+    rendu_de_taille(app, 110, 30)
+}
+
+fn rendu_de_taille(app: &mut App, largeur: u16, hauteur: u16) -> String {
+    let mut terminal = Terminal::new(TestBackend::new(largeur, hauteur)).unwrap();
     terminal.draw(|frame| dessiner(frame, app)).unwrap();
     let buffer = terminal.backend().buffer();
     (0..buffer.area.height)
@@ -375,6 +379,28 @@ fn la_fenetre_reglages_s_ouvre_par_la_barre_et_montre_le_fichier() {
     assert!(
         texte.contains("Enregistré dès qu'un réglage change"),
         "{texte}"
+    );
+}
+
+#[test]
+fn a_80_colonnes_le_titre_des_exclusions_passe_a_la_ligne_sans_etre_coupe() {
+    // AUDIT A-10
+    let config = tempfile::tempdir().unwrap();
+    let mut app = session(config.path());
+    rendu_de_taille(&mut app, 80, 24);
+    cliquer(&mut app, Cible::Action(Action::OuvrirReglages));
+
+    let texte = rendu_de_taille(&mut app, 80, 24);
+
+    let debut = texte
+        .lines()
+        .position(|l| l.contains("Exclusions des scans"))
+        .unwrap_or_else(|| panic!("{texte}"));
+    let deux: String = texte.lines().skip(debut).take(2).collect();
+    assert!(deux.contains("dossiers jamais"), "{texte}");
+    assert!(
+        deux.contains("Explorateur)"),
+        "fin de la phrase visible : {texte}"
     );
 }
 

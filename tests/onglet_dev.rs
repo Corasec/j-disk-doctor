@@ -204,6 +204,30 @@ fn a_80_colonnes_les_sous_onglets_tiennent_sur_la_ligne() {
 }
 
 #[test]
+fn a_80_colonnes_un_nom_de_projet_long_est_coupe_et_suivi_d_un_espace() {
+    // AUDIT A-9 : le nom ne se colle pas à la colonne Git
+    let Some(mut banc) = banc(|h| {
+        let depot = h.join("un-nom-de-projet-vraiment-tres-long-pour-la-colonne");
+        ecrire(&depot.join("package.json"), "{}");
+        ecrire(&depot.join("node_modules/x/i.js"), "x");
+        true
+    }) else {
+        return;
+    };
+
+    let texte = rendu_de_taille(&mut banc.app, 80, 24);
+
+    let ligne = texte
+        .lines()
+        .find(|l| l.contains("▸ un-nom-de"))
+        .unwrap_or_else(|| panic!("{texte}"));
+    assert!(
+        ligne.contains("… "),
+        "coupé par « … » puis un espace : {ligne}"
+    );
+}
+
+#[test]
 fn espace_sur_un_projet_met_ses_dossiers_regenerables_au_panier() {
     // Préparer
     let Some(mut banc) = banc(|_| true) else {

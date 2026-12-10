@@ -650,4 +650,27 @@ for taille in "80 24" "120 32" "200 50"; do
   echo "----- journal ${taille/ /×} : OK"
 done
 
+# --- Scénario : colonnes à 80 (AUDIT A-9, A-10) ---------------------------------------
+# Un nom de projet long ne se colle pas à la colonne Git ; dans les Réglages,
+# le titre des exclusions passe à la ligne au lieu d'être coupé.
+for taille in "80 24" "120 32" "200 50"; do
+  preparer
+  P="$H/Projets/un-nom-de-projet-vraiment-tres-long-pour-la-colonne"
+  mkdir -p "$P/node_modules/lib"; echo '{}' > "$P/package.json"
+  head -c 1048576 /dev/zero > "$P/node_modules/lib/index.js"
+  # shellcheck disable=SC2086
+  lancer_jdd $taille
+  touches r;  attendre "Scan terminé"
+  touches 5;  attendre "▸ un-nom-de"
+  if tmux capture-pane -p -t "$SESSION" | grep -E "▸ un-nom-de" | grep -qE "[^ ]—"; then
+    echo "!!! ÉCHEC : nom collé à la colonne Git"; ecran "état"; exit 1
+  fi
+  ecran "colonnes 1. Dev ${taille/ /×}"
+  touches ,;  attendre "Exclusions des scans"
+  attendre "Explorateur)"
+  ecran "colonnes 2. Réglages ${taille/ /×}"
+  arreter_jdd
+  echo "----- colonnes ${taille/ /×} : OK"
+done
+
 echo "----- tous les scénarios sont passés"
