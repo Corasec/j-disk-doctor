@@ -293,3 +293,66 @@ simple, rien ne bouge à l'écran, et il reste lisible à 80 colonnes.
 le module de traduction d'abord, il sert aux autres) ; `fix/messages-visibles`
 (L3-1, L3-3 selon D-L3) ; `fix/compte-rendu` (L3-6) ; `fix/ligne-de-commande`
 (L3-7, L3-8).
+
+### Lot 8 · Cycle de vie, ressources et pannes
+
+**Méthode (2026-12-10).** Relecture de la boucle principale, des signaux,
+des fichiers temporaires (index, préférences) et de chaque programme
+externe lancé ; puis pannes provoquées dans un vrai terminal (`tmux`,
+serveur à part), sur le dossier factice et sur une arborescence jetable de
+300 000 fichiers, `HOME`, dossiers XDG et `TMPDIR` redirigés vers le
+brouillon. Disque plein et lecture seule : interface lancée dans un
+conteneur (`ubuntu:24.04`, utilisateur non root) avec de petits `tmpfs`.
+Après chaque essai : processus restants, fichiers temporaires, état du
+terminal, `PRAGMA integrity_check` de l'index et de l'historique.
+
+**Ce qui tient.**
+
+- **Quitter** : `q`, Ctrl+C, SIGTERM et terminal fermé, au repos, pendant
+  un scan, pendant une recherche de doublons (2,3 Go) et fenêtre ouverte :
+  arrêt en moins de 60 ms, aucun processus ni fichier temporaire restant,
+  terminal rendu, relance normale.
+- **Commande officielle lancée** (faux programme qui ne rend pas la main) :
+  terminal fermé, la commande s'arrête avec `jdd` ; Ctrl+C n'arrête que la
+  commande (« a été interrompue », retour à l'interface) ; Ctrl+Z suspend
+  les deux, `fg` reprend correctement.
+- **Deux `jdd` en même temps**, scans lancés ensemble six fois : index et
+  historique intègres, rien de perdu.
+- **Longue session** (31 scans, 720 changements d'onglet, 15 recherches de
+  doublons) : mémoire stable (18 Mo), 7 descripteurs, un seul fil au repos ;
+  au repos, 0,2 % d'un cœur.
+- **Disque plein ou en lecture seule** : dossier de données, dossier
+  temporaire, préférences : message clair, rien ne reste derrière ; panier
+  sur un disque plein : « Journal inaccessible, rien n'a été fait », rien
+  ne bouge ; **vider la corbeille sur un disque plein marche**, et c'est
+  noté au journal ; un réglage non enregistré reste valable jusqu'à la
+  fermeture.
+- Docker, gestionnaires de paquets et presse-papiers sont interrogés avec
+  un délai.
+- Connexion `ssh` coupée : même mécanisme que le terminal fermé (non
+  essayée à part). `kill -9` : le terminal reste sur l'écran secondaire, la
+  souris capturée ; rien n'est possible côté outil (`reset` le remet).
+
+| N° | Gravité | Où | Constat | Piste |
+|---|---|---|---|---|
+| L8-1 | moyen | Signaux, suspension | Essai : `kill -TSTP` puis `fg` : l'interface revient **inutilisable**. Le shell a remis le terminal en mode ligne : écran normal, chaque touche s'affiche (« jjq ») et n'arrive qu'après Entrée, `q` ne répond plus. Ctrl+Z, lui, ne fait rien (en mode brut c'est une touche) : impossible de suspendre l'outil comme `less` ou `vim` | Ctrl+Z suspend proprement (terminal rendu, puis arrêt) ; au retour (SIGCONT), mode brut, écran secondaire et souris remis, écran redessiné ; idem pour un SIGTSTP venu de l'extérieur |
+| L8-2 | moyen | `admissibilite.rs`, ajout au panier et mise à la corbeille | `git` est lancé **sans délai, dans le fil de l'interface** (`status --porcelain`, `stash list`…). Essai : faux `git` qui ne répond pas, Espace sur `target` d'un dépôt : l'interface se fige, `q` sans effet, jusqu'à la fin de git. Cas réels : très gros dépôt, dossier sur un partage réseau lent ou coupé | Délai (30 s) puis refus clair (« git ne répond pas : élément laissé de côté, à vérifier ») ; à terme, vérification en arrière-plan |
+| L8-3 | faible | Sortie de l'outil | Les programmes interrogés en arrière-plan ne sont pas arrêtés à la sortie. Essai : le faux `git` lancé par l'analyse de l'onglet Dev survit à `jdd` (rattaché à `systemd`). Docker et gestionnaires de paquets ont un délai, mais il ne joue plus une fois `jdd` parti | Arrêter à la sortie les programmes encore en cours (git, docker, paquets) |
+| L8-4 | faible | `index/ecriture.rs`, `greffe.rs` | `kill -9`, panne de courant ou manque de mémoire pendant l'écriture de l'index : restent `index.sqlite.tmp-<pid>` (la taille de l'index) dans le dossier de données, **jamais retiré** (seul un processus du même numéro le retire), et le brouillon `jdd-XXXXXX` dans `$TMPDIR`. Confirmé par un essai (écriture ralentie avec `strace`, puis `kill -9`) | Au lancement, retirer les `index.sqlite.tmp-<pid>` dont le processus n'existe plus (fichier à nous, jamais un lien) ; brouillons nommés `jdd-<pid>-…` pour en faire autant |
+| L8-5 | moyen | `regles/mod.rs`, règles intégrées | **Plantage au lancement**, à chaque fois, si `XDG_CONFIG_HOME` est un dossier juste sous la racine (`/config`, `/cfg` : conteneurs, configuration rangée à part) : « thread 'main' panicked… règle intégrée invalide : bureau.toml, règle « electron-caches » : « ** » trop près de la racine », code 101. Le `panic!` voulu suppose des règles fixes ; or `$XDG_CONFIG_HOME` y est remplacé par la valeur de l'utilisateur | Le garde-fou « ** trop près de la racine » protège contre un motif trop large ; sous un dossier de configuration choisi par l'utilisateur, le motif reste borné : compter `$XDG_CONFIG_HOME` comme assez profond, ou écarter la règle avec un message au lieu de planter ; test avec `XDG_CONFIG_HOME=/cfg` |
+| L8-6 | faible | Signaux | SIGINT et SIGQUIT venus de l'extérieur (`kill -INT`, superviseur de tâches) tuent `jdd` sans remettre le terminal : écran secondaire et souris capturée restent, le shell s'affiche par-dessus l'ancienne image. (Ctrl+C au clavier est une touche : sortie propre) | Les rattraper comme SIGTERM |
+| L8-7 | faible | SIGTERM pendant une commande lancée | `jdd` attend la fin de la commande, puis « Entrée pour revenir » : il ne s'arrête qu'après Entrée | Après la commande, si un arrêt est demandé, sortir sans attendre Entrée |
+| L8-8 | cosmétique | Messages « disque plein » | Le brouillon de l'index est construit dans `$TMPDIR` (souvent `/tmp`, un petit disque en mémoire). Plein : « enregistrement de l'index impossible : disque plein : libérez de la place » ; l'utilisateur libère son disque, rien ne change | Dire lequel : « dossier temporaire /tmp plein » ou « dossier de l'index … plein » |
+| L8-9 | à vérifier | Scan des partitions | Essai en conteneur : `jdd scan` échoue en entier : « scan de /etc/hostname impossible : n'est pas un dossier » (un fichier monté seul est pris pour une partition). Concerne aussi toolbox et distrobox | Ignorer les points de montage qui ne sont pas des dossiers ; à traiter au lot 4 (portabilité) |
+
+**D-L8 (à décider).** (1) Ctrl+Z : suspendre l'outil, comme `less`, `vim`
+ou `mc` (recommandé : c'est le geste attendu dans un terminal, et la
+réparation du retour, L8-1, est nécessaire de toute façon), ou continuer à
+l'ignorer et seulement réparer le retour après un SIGTSTP extérieur ?
+(2) Délai de git (L8-2) : 30 secondes recommandées (un `git status` d'un
+très gros dépôt peut prendre une dizaine de secondes).
+
+**Ordre de correction proposé.** `fix/regles-xdg` (L8-5 : plantage au
+lancement, le plus simple) ; `fix/git-delai` (L8-2, L8-3) ;
+`fix/suspension` (L8-1, L8-6, L8-7, selon D-L8) ; `fix/restes-temporaires`
+(L8-4, L8-8). L8-9 rejoint le lot 4.
