@@ -118,3 +118,59 @@ une branche chacune :
 |---|---|
 | V-1 | « Scan terminé en 1 ms » pour 147 fichiers : vraisemblable sur un petit dossier en cache, à confirmer sur la mesure de durée |
 | V-2 | Une fois, `c` dans le Journal a semblé sans effet (corbeille non ouverte) ; non reproduit |
+
+## E11-2 · Audit du code (2026-12-10)
+
+**Plan validé le 2026-12-10**, du plus grave au moins grave, un lot après
+l'autre : 1. sécurité des suppressions (relecture ligne à ligne, essais
+« méchants » sur des dossiers jetables) ; 2. plantages (accès par indice,
+conversions `as`, terminal après un plantage ; ligne à ligne) ; 3. messages
+d'erreur ; 4. portabilité (systèmes de fichiers, distributions en conteneurs
+Docker, terminaux) ; 5. performance sur une arborescence factice de 1 à 2
+millions de fichiers ; 6. tests instables (suite lancée une vingtaine de
+fois) ; 7. dépendances (`cargo audit`). Lots 3 à 7 par échantillons.
+
+**Inventaire.** Environ 37 000 lignes hors tests, 15 000 de tests. Aucun
+`unwrap()` ni `expect()` hors tests ; un seul `panic!` (règle intégrée
+invalide, voulu : ces règles sont fixes et testées) ; 4 blocs `unsafe`
+(gestionnaires de signaux) ; environ 237 accès par indice ; 8 `as u16`,
+25 `as usize`. Ce qui détruit est concentré dans `corbeille/vidage.rs` ;
+le reste déplace (`corbeille/mod.rs`) ou retire des fichiers temporaires.
+
+Gravité : **grave** (des données hors de la corbeille peuvent être perdues),
+**moyen** (une garantie de `docs/SCOPE.md` est affaiblie, sans perte
+définitive), **faible** (cas rare, ou conséquence bénigne), **cosmétique**,
+**à vérifier**.
+
+### Lot 1 · Sécurité des suppressions
+
+**Relu ligne à ligne** : `corbeille/mod.rs` (mise à la corbeille),
+`verifications.rs`, `emplacement.rs`, `execution.rs` (exécution, « libérer »),
+`vidage.rs` (suppression définitive), `contenu.rs` (liste, restauration), les
+refus du panier, les autres suppressions (fichiers temporaires de l'index et
+des préférences).
+
+**Ce qui tient** (vérifié par la relecture et par des essais sur des
+dossiers jetables) : identité disque + inode lue par le dossier parent
+ouvert (S-4) ; renommage sans jamais écraser, `.trashinfo` réservé en
+`O_EXCL` ; corbeille ouverte sans suivre les liens et refusée si elle est un
+lien ou appartient à un autre (essai : corbeille remplacée par un lien,
+refusée) ; vidage par rapport à des dossiers ouverts, liens jamais suivis,
+arrêt à un autre système de fichiers ; « libérer » ne vise que les éléments
+de l'exécution ; un élément qui contient la corbeille (le dossier personnel)
+est refusé ; restauration sans écraser, `..` dans le chemin d'origine
+refusé ; noms piégés (retour à la ligne, octets non UTF-8, `-rf`, `%41 %`,
+240 caractères) : corbeille, liste et restauration correctes ; parent en
+lecture seule : « droits insuffisants », rien ne bouge.
+
+| N° | Gravité | Où | Constat | Piste |
+|---|---|---|---|---|
+| L1-1 | grave | `vidage.rs` | Le vidage ne s'arrête qu'à un **autre numéro de disque** : un montage *bind* du même système de fichiers a le même numéro. Un dossier mis à la corbeille par un autre programme (`mv`, gestionnaire de fichiers) avec un montage *bind* à l'intérieur : « tout supprimer » dans la vue Corbeille efface le contenu du dossier d'origine du montage, hors de la corbeille. `jdd` lui-même ne met pas un tel dossier à la corbeille (S-5 lit la table des montages). **Confirmé** par un essai en conteneur (root) : le fichier du dossier d'origine est effacé, la suppression ne s'arrête qu'au point de montage lui-même (« Device or resource busy ») | Avant de descendre dans un dossier : `statx` et l'attribut « racine de montage » (Linux ≥ 5.8), plus la table des montages au début de chaque suppression |
+| L1-2 | moyen | `corbeille/mod.rs`, `verifier` puis `deplacer` | L'identité est vérifiée **avant** les autres contrôles ; la comparaison octet par octet d'un doublon (S-14) peut durer des minutes sur un gros fichier. Si l'élément est remplacé entre-temps, c'est le nouveau, non vérifié, qui part à la corbeille (réversible, mais contraire à S-4) | Revérifier l'identité juste avant le renommage, et la destination juste après (sinon la remettre en place) |
+| L1-3 | faible | `verifier`, `restaurer` | Le chemin du parent est vérifié (`canonicalize`) puis rouvert par son nom : un dossier du chemin remplacé par un lien entre les deux passerait. L'identité lue par le dossier ouvert limite l'effet (même inode), mais les contrôles S-5, S-6, S-9 et git portent sur le chemin | Ouvrir le chemin dossier par dossier sans suivre de lien (`O_NOFOLLOW` depuis `/`) |
+| L1-4 | faible | `vidage.rs`, `ouvrir_pour_vider` | Rendre un dossier en lecture seule modifiable (`chmodat`) suit les liens. Seul cas : un sous-dossier modifiable par tous dans un dossier mis à la corbeille, où un autre utilisateur remplacerait l'entrée par un lien vers un dossier à nous | Ouvrir d'abord, puis changer les droits par le descripteur (`fchmod`) |
+| L1-5 | moyen | Règles | Les dossiers de `jdd` (index, journal, préférences, règles de l'utilisateur) ne sont protégés par aucune règle : on peut les mettre au panier, l'index en cours d'utilisation compris, et perdre le journal (ce qui a été supprimé, commandes pour réinstaller) | Règle protégée intégrée pour `$XDG_DATA_HOME/j-disk-doctor` et `$XDG_CONFIG_HOME/j-disk-doctor` |
+| L1-6 | faible | Vue Corbeille, suppression | Supprime par le nom, sans identité : si un autre programme met un élément du même nom dans la corbeille entre l'affichage et la confirmation, c'est lui qui est supprimé | Noter disque + inode à la lecture de la corbeille et les exiger au vidage |
+| L1-7 | faible | `deplacer` | Essai : un nom de plus de 245 octets ne peut pas aller à la corbeille (`nom.trashinfo` dépasse 255 octets). Message trompeur : « corbeille inutilisable : … File name too long » | Raccourcir le nom dans `files/` (le `.trashinfo` garde le chemin complet, la restauration rend le vrai nom) |
+| L1-8 | cosmétique | `restaurer` | Essai : un chemin d'origine avec `..` est refusé avec « un dossier du chemin d'origine est devenu un lien » | « chemin d'origine anormal » |
+| L1-9 | à vérifier | vfat, exFAT | Ces systèmes n'ont pas de vrais inodes : le numéro peut changer quand le noyau oublie le fichier. S-4 bloquerait alors (« relancez un scan ») sur une clé USB : sûr, mais gênant | Essai au lot 4 (image disque vfat en conteneur) |
