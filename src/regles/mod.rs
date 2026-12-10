@@ -666,6 +666,24 @@ c_est_quoi = "x"
     }
 
     #[test]
+    fn les_donnees_de_jdd_sont_protegees() {
+        // L'index en cours d'utilisation, le journal (ce qui a été supprimé,
+        // commandes pour réinstaller), les réglages et les règles (AUDIT L1-5).
+        let r = Regles::integrees(&env());
+        for chemin in [
+            "/home/ana/.local/share/j-disk-doctor",
+            "/home/ana/.local/share/j-disk-doctor/journal.sqlite",
+            "/home/ana/.config/j-disk-doctor",
+            "/home/ana/.config/j-disk-doctor/regles/mes-regles.toml",
+        ] {
+            let c = r.pour(Path::new(chemin)).unwrap();
+            assert_eq!(c.regle.id, "jdd", "{chemin}");
+            assert_eq!(c.regle.risque, Risque::Protege, "{chemin}");
+        }
+        assert!(r.protege_a_l_interieur(Path::new("/home/ana/.config")).is_some());
+    }
+
+    #[test]
     fn les_donnees_de_docker_et_podman_ne_passent_jamais_par_la_corbeille() {
         let r = Regles::integrees(&env());
         for chemin in [
