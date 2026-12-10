@@ -20,7 +20,9 @@ use super::onglet_applis::{LectureApplis, LigneApplis, OngletApplis, SousOngletA
 use super::onglet_caches::{self, OngletCaches};
 use super::onglet_dev::{LigneDev, OngletDev, SousOnglet};
 use super::onglet_docker::{Lecture, OngletDocker, SousOngletDocker};
-use super::onglet_doublons::{LigneDoublons, OngletDoublons, Recherche, RechercheImages};
+use super::onglet_doublons::{
+    LigneDoublons, OngletDoublons, Recherche, RechercheImages, RecherchePetits,
+};
 use super::reglages::Reglage;
 use super::tache_scan::TacheScan;
 use super::theme::Palette;
@@ -256,6 +258,13 @@ pub enum Fenetre {
     Perdus {
         paire: usize,
         part_a: bool,
+    },
+    /// « Relire le dossier personnel pour les petits fichiers ? » (AUDIT
+    /// D-2) : la recherche est lente, elle ne part jamais toute seule.
+    /// `lancer_choisi` : le bouton qui réagit à Entrée (« Lancer » au
+    /// départ : rien n'est modifié, seulement lu).
+    LancerPetits {
+        lancer_choisi: bool,
     },
     /// La répartition complète d'un dossier par catégorie (E2-7). La
     /// première ligne montrée est `App::defilement_fenetre`.
@@ -655,6 +664,88 @@ impl App {
         ));
     }
 
+    /// `f` dans l'onglet Doublons : d'abord la fenêtre qui prévient de la
+    /// durée (AUDIT D-2).
+    pub fn demander_petits(&mut self) {
+        if self.doublons.cherche() || self.scan.is_some() {
+            return;
+        }
+        self.fenetre = Some(Fenetre::LancerPetits {
+            lancer_choisi: true,
+        });
+    }
+
+    /// Confirmé : relit le dossier personnel (ou la racine de scan choisie
+    /// par `JDD_RACINE_SCAN`) en arrière-plan, en lecture seule.
+    pub fn chercher_petits(&mut self) {
+        self.fenetre = None;
+        if self.doublons.cherche() || self.scan.is_some() {
+            return;
+        }
+        let Some(env) = Environnement::actuel() else {
+            self.message = Some("Dossier personnel inconnu : recherche impossible.".into());
+            return;
+        };
+        let racine = self
+            .config
+            .as_ref()
+            .and_then(|c| c.racine_scan.clone())
+            .unwrap_or_else(|| env.home.clone());
+        self.doublons.erreur = None;
+        self.doublons.recherche_petits = Some(RecherchePetits::demarrer(
+            racine,
+            self.regles.clone(),
+            self.exclusions_resolues.clone(),
+            Preferences::pour(&env),
+        ));
+    }
+
+    /// Si la recherche de petits fichiers est finie, récupère ses groupes.
+    /// À appeler à chaque tour de boucle.
+    pub fn verifier_petits(&mut self) {
+        if !self
+            .doublons
+            .recherche_petits
+            .as_ref()
+            .is_some_and(RecherchePetits::est_finie)
+        {
+            return;
+        }
+        let Some(recherche) = self.doublons.recherche_petits.take() else {
+            return;
+        };
+        let duree = format::duree(recherche.debut.elapsed());
+        match recherche.terminer() {
+            Ok(resultats) => {
+                let groupes = resultats.groupes.len();
+                let gain: u64 = resultats
+                    .groupes
+                    .iter()
+                    .map(crate::doublons::Groupe::gain)
+                    .sum();
+                let fichiers = resultats.bilan.fichiers;
+                self.message = Some(if resultats.bilan.interrompue {
+                    "Recherche des petits fichiers annulée : résultats partiels.".to_string()
+                } else {
+                    format!(
+                        "Petits fichiers : {} groupe{} ({} récupérables) parmi {} fichier{} de 16 Ko à 1 Mo, en {duree}.",
+                        format::nombre(groupes as u64),
+                        format::pluriel(groupes),
+                        format::taille(gain),
+                        format::nombre(fichiers),
+                        format::pluriel(fichiers),
+                    )
+                });
+                self.doublons.recevoir_petits(resultats);
+            }
+            Err(erreur) => {
+                self.doublons.erreur = Some(format!(
+                    "Recherche des petits fichiers impossible : {erreur:#}"
+                ))
+            }
+        }
+    }
+
     /// Si la recherche d'images est finie, récupère ses groupes. À appeler
     /// à chaque tour de boucle.
     pub fn verifier_images(&mut self) {
@@ -936,7 +1027,9 @@ impl App {
                     });
                 }
             }
-            LigneDoublons::Section | LigneDoublons::SectionImages => {}
+            LigneDoublons::Section
+            | LigneDoublons::SectionImages
+            | LigneDoublons::SectionPetits => {}
             LigneDoublons::GroupeImages(g) => self.basculer_image(g, None),
             LigneDoublons::Image(g, i) => self.basculer_image(g, Some(i)),
             LigneDoublons::Paire(_) => {
@@ -1609,6 +1702,10 @@ impl App {
             self.chercher_images();
             return true;
         }
+        if code == KeyCode::Char('f') {
+            self.demander_petits();
+            return true;
+        }
         if !self.doublons.resultats() {
             if code == KeyCode::Enter {
                 self.chercher_doublons();
@@ -1633,7 +1730,6 @@ impl App {
             KeyCode::Char('A') => self.tout_au_panier(),
             KeyCode::Char('o') => self.ouvrir_element(crate::ouvrir::Mode::Ouvrir),
             KeyCode::Char('O') => self.ouvrir_element(crate::ouvrir::Mode::MontrerDansLeDossier),
-            KeyCode::Char('f') => self.chercher_doublons(),
             KeyCode::Char('d') if self.doublons.paire_choisie().is_some() => self.montrer_perdus(),
             KeyCode::Char('d') => self.explorateur.basculer_details(),
             _ => return false,
@@ -2206,6 +2302,14 @@ impl App {
                 }
                 KeyCode::Enter if *confirmer_choisi => self.supprimer_de_la_corbeille(),
                 KeyCode::Enter | KeyCode::Esc => self.annuler_suppression(),
+                _ => {}
+            },
+            Some(Fenetre::LancerPetits { lancer_choisi }) => match code {
+                KeyCode::Tab | KeyCode::BackTab | KeyCode::Left | KeyCode::Right => {
+                    *lancer_choisi = !*lancer_choisi;
+                }
+                KeyCode::Enter if *lancer_choisi => self.chercher_petits(),
+                KeyCode::Enter | KeyCode::Esc | KeyCode::Char('q') => self.fenetre = None,
                 _ => {}
             },
             Some(Fenetre::ConfirmerCommande {
@@ -3507,7 +3611,9 @@ impl App {
                 LigneDoublons::Image(g, i) => {
                     Some(self.doublons.images[g].images[i].copie.chemin.clone())
                 }
-                LigneDoublons::Section | LigneDoublons::SectionImages => None,
+                LigneDoublons::Section
+                | LigneDoublons::SectionImages
+                | LigneDoublons::SectionPetits => None,
             },
             Onglet::GrosFichiers => self.gros.selection().map(|g| g.chemin.clone()),
             Onglet::Dev => self.dev.chemin_choisi(),
@@ -4156,6 +4262,10 @@ impl App {
                     Action::ConfirmerCommande | Action::AnnulerCommande | Action::CopierCommande
                 )
             ),
+            Some(Fenetre::LancerPetits { .. }) => matches!(
+                cible,
+                Cible::Action(Action::LancerPetits | Action::AnnulerPetits)
+            ),
             Some(Fenetre::BilanCommande(_)) => matches!(
                 cible,
                 Cible::Action(Action::FermerCompteRendu | Action::LancerScan)
@@ -4361,6 +4471,9 @@ impl App {
             Cible::Action(Action::ChercherDoublons) => self.chercher_doublons(),
             Cible::Action(Action::AnnulerDoublons) => self.doublons.annuler_recherche(),
             Cible::Action(Action::ChercherImages) => self.chercher_images(),
+            Cible::Action(Action::DemanderPetits) => self.demander_petits(),
+            Cible::Action(Action::LancerPetits) => self.chercher_petits(),
+            Cible::Action(Action::AnnulerPetits) => self.fenetre = None,
             Cible::Action(Action::GarderCopie) => self.garder_copie(),
             Cible::Action(Action::ToutAuPanier) => self.tout_au_panier(),
             Cible::Action(Action::OuvrirAppli) => self.ouvrir_element(crate::ouvrir::Mode::Ouvrir),

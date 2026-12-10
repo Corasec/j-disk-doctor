@@ -147,6 +147,7 @@ fn boucle(terminal: &mut DefaultTerminal, app: &mut App) -> anyhow::Result<()> {
         app.verifier_scan();
         app.verifier_doublons();
         app.verifier_images();
+        app.verifier_petits();
         app.dev.relever();
         app.docker.relever();
         app.applis.relever();

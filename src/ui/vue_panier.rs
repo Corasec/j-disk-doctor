@@ -119,6 +119,21 @@ pub fn dessiner_fenetre(frame: &mut Frame, ecran: Rect, app: &App, zones: &mut Z
                 dessiner_liberation(frame, interieur, app, liberation, zones);
             }
         }
+        Some(Fenetre::LancerPetits { lancer_choisi }) => {
+            if let Some(interieur) = cadre(
+                frame,
+                centrer_fixe(ecran, 76, 15),
+                " Petits fichiers en double ",
+            ) {
+                super::vue_doublons::dessiner_lancer_petits(
+                    frame,
+                    interieur,
+                    app,
+                    *lancer_choisi,
+                    zones,
+                );
+            }
+        }
         Some(Fenetre::ConfirmerCommande {
             demande,
             confirmer_choisi,

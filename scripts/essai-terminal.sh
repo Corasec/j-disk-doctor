@@ -849,4 +849,37 @@ for taille in "80 24" "120 32" "200 50"; do
   echo "----- git panier ${taille/ /×} : OK"
 done
 
+# --- Scénario : petits fichiers en double (AUDIT D-2) ----------------------------
+# f prévient de la durée ([Lancer] choisi) ; la relecture trouve les trois
+# exemplaires d'une facture de 300 Ko (pas celui du dossier caché) ; la fiche
+# de la section dit ce qui n'a pas été relu ; Espace met les deux copies au
+# panier, l'exemplaire ★ reste.
+for taille in "80 24" "120 32" "200 50"; do
+  preparer
+  mkdir -p "$H/Documents" "$H/Téléchargements" "$H/Bureau" "$H/.cache/lecteur"
+  head -c 307200 /dev/urandom > "$H/Documents/facture-mars.pdf"
+  cp "$H/Documents/facture-mars.pdf" "$H/Téléchargements/facture-mars.pdf"
+  cp "$H/Documents/facture-mars.pdf" "$H/Bureau/facture-mars (copie).pdf"
+  cp "$H/Documents/facture-mars.pdf" "$H/.cache/lecteur/facture-mars.pdf"
+  # shellcheck disable=SC2086
+  lancer_jdd $taille
+  touches r;      attendre "Scan terminé"
+  touches 7;      attendre "Petits fichiers en double (f)"
+  touches f;      attendre "plusieurs minutes"
+  inverse_sur "[Lancer]" || { echo "!!! ÉCHEC ($taille) : [Lancer] n'est pas choisi"; ecran "état"; exit 1; }
+  inverse_sur "[Annuler]" && { echo "!!! ÉCHEC ($taille) : [Annuler] en inverse"; ecran "état"; exit 1; }
+  ecran "petits 1. fenêtre ${taille/ /×}"
+  touches Enter;  attendre "Petits fichiers en double (1)"
+  attendre "Dossiers non relus"
+  ecran "petits 2. section et fiche ${taille/ /×}"
+  touches Down;   touches Space;   attendre "Panier : 600,0 Ko (2)"
+  ecran "petits 3. copies au panier ${taille/ /×}"
+  touches Right;  attendre "★"
+  tmux capture-pane -p -t "$SESSION" | grep -F "★" | grep -qF "Documents/facture-mars.pdf" \
+    || { echo "!!! ÉCHEC ($taille) : l'exemplaire gardé n'est pas celui de Documents"; ecran "état"; exit 1; }
+  ecran "petits 4. groupe déplié ${taille/ /×}"
+  arreter_jdd
+  echo "----- petits fichiers ${taille/ /×} : OK"
+done
+
 echo "----- tous les scénarios sont passés"
