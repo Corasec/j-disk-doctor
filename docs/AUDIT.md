@@ -53,6 +53,40 @@ annoncé dans le texte de l'onglet Doublons ; **D-4** oui, `c` ouvre la
 corbeille depuis tous les écrans. Ordre des corrections : A-2, A-3, A-4, puis
 A-1 et A-6, puis A-5 et A-11, puis A-7 à A-10, puis les cosmétiques.
 
+Mise en œuvre validée par l'utilisateur (2026-12-10), à faire dans cet ordre,
+une branche chacune :
+
+1. **D-4** : `c` ouvre la corbeille depuis tous les onglets ; dans la Treemap,
+   le mode de couleur passe de `c` à `m` (aide et barre du bas suivent) ;
+   « c corbeille » dans la barre du bas (parmi les premières touches à
+   disparaître sur petit écran, toujours dans l'aide).
+2. **D-1** : une **règle unique**, dans tous les onglets, pour tout élément
+   situé dans un dépôt git (sauf `.git` lui-même) : s'il est **ignoré par git**
+   (`git check-ignore`) et ne contient **aucun fichier suivi**
+   (`suivi_par_git`), il passe au panier quel que soit l'état du dépôt (jamais
+   poussé, commits non poussés, non commité, stash), avec un avertissement
+   (« Projet jamais poussé : seul ce dossier, ignoré par git, partira ; le code
+   reste. ») gardé sur la ligne du panier ; sinon, le dépôt qui le contient
+   doit être propre et poussé (`probleme_depot`). Restent bloqués : non suivi
+   mais pas ignoré, git muet, dépôt d'un autre utilisateur. Corrige aussi un
+   **trou trouvé en lisant le code** (à confirmer d'abord par un test) :
+   `App::verifier_ajout` ne regarde que les dépôts *dans* l'élément
+   (`Index::depots_git`), jamais le dépôt *qui le contient* : on pourrait
+   mettre au panier `projet-a/src` avec des modifications non commitées
+   (principe 5). Dans l'onglet Dev, `OngletDev::blocage` ne bloque plus les
+   dossiers ignorés. Limite connue : un dossier personnel qui est lui-même un
+   dépôt (dotfiles) bloque tout ce qui n'est pas ignoré tant qu'il n'est pas
+   propre.
+3. **D-2** : touche `f` de l'onglet Doublons ; une fenêtre explique d'abord
+   que l'index ne garde que les fichiers de 1 Mo et plus (D-21), donc qu'il
+   faut relire le dossier personnel, ce qui peut prendre plusieurs minutes
+   ([Lancer] [Annuler]) ; jamais automatique, progression affichée, Échap
+   arrête. Fichiers de **16 Ko à 1 Mo** ; sautés : dossiers cachés, dossiers
+   reconnus par Dev (`node_modules`, `target`, `.venv`, `.git`), caches,
+   exclusions de l'utilisateur. Section « Petits fichiers en double », même
+   fiche, même exemplaire gardé, même vérification octet par octet avant la
+   corbeille (S-14) ; résultats pour la session seulement (pas dans l'index).
+
 | N° | Où | Constat | Question |
 |---|---|---|---|
 | D-1 | Onglet Dev | Un projet git jamais poussé (projet purement local, sans remote, cas courant) ne peut jamais aller au panier, même pour `target/` ou `node_modules/` ignorés par git, qui ne contiennent aucun travail | Le principe 5 de `docs/SCOPE.md` protège le travail git ; faut-il l'appliquer aux dossiers régénérables ignorés par git ? (les autoriser avec un avertissement ?) |
