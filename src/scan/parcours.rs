@@ -78,6 +78,38 @@ pub struct Rapport {
     pub interrompu: bool,
 }
 
+impl Rapport {
+    /// Le rapport d'une racine qu'on n'a pas pu parcourir du tout : un
+    /// dossier vide marqué illisible, avec la raison. Son identité (0, 0) ne
+    /// correspond à rien sur le disque : aucune action ne pourra le viser
+    /// (règle S-4).
+    pub fn illisible(racine: &Path, erreur: &io::Error) -> Self {
+        Rapport {
+            chemin: racine.to_path_buf(),
+            racine: Dossier {
+                nom: racine.as_os_str().into(),
+                illisible: true,
+                ..Dossier::default()
+            },
+            illisibles: vec![Illisible {
+                chemin: racine.to_path_buf(),
+                raison: raison(erreur),
+            }],
+            montages_croises: Vec::new(),
+            exclus: Vec::new(),
+            interrompu: false,
+        }
+    }
+}
+
+/// La raison d'une lecture impossible, en clair.
+fn raison(erreur: &io::Error) -> String {
+    match erreur.kind() {
+        io::ErrorKind::PermissionDenied => "accès refusé".to_string(),
+        _ => crate::erreur::io(erreur),
+    }
+}
+
 /// Ce que partagent tous les fils pendant un parcours.
 struct Contexte<'a> {
     options: &'a Options,
@@ -323,10 +355,7 @@ impl Contexte<'_> {
     }
 
     fn noter_illisible(&self, chemin: &Path, erreur: &io::Error) {
-        let raison = match erreur.kind() {
-            io::ErrorKind::PermissionDenied => "accès refusé".to_string(),
-            _ => crate::erreur::io(erreur),
-        };
+        let raison = raison(erreur);
         self.illisibles
             .lock()
             .unwrap_or_else(|e| e.into_inner())

@@ -104,7 +104,8 @@ pub fn planifier(chemin: Option<&Path>) -> anyhow::Result<Plan> {
             }
         }
         None => {
-            let selection = montages::selectionner(&tous_les_montages);
+            let mut selection = montages::selectionner(&tous_les_montages);
+            montages::ecarter_fichiers(&mut selection, montages::est_un_dossier);
             let mut racines: Vec<PathBuf> = selection
                 .a_scanner
                 .iter()
@@ -173,8 +174,18 @@ pub fn executer(plan: &Plan, progression: &Progression) -> anyhow::Result<Vec<Ra
             exclusions: plan.exclusions.clone(),
             ..Options::default()
         };
-        let rapport = parcours::scanner(racine, &options, progression)
-            .with_context(|| format!("scan de {} impossible", racine.display()))?;
+        let rapport = match parcours::scanner(racine, &options, progression) {
+            Ok(rapport) => rapport,
+            // Scan complet : une partition qu'on ne peut pas parcourir devient
+            // une zone illisible, et les autres sont quand même scannées
+            // (AUDIT L4-1). Un dossier demandé explicitement, lui, doit
+            // l'être : l'erreur arrête tout.
+            Err(erreur) if plan.est_complet() => parcours::Rapport::illisible(racine, &erreur),
+            Err(erreur) => {
+                return Err(erreur)
+                    .with_context(|| format!("scan de {} impossible", racine.display()));
+            }
+        };
         rapports.push(rapport);
         if progression.est_annule() {
             break;
@@ -388,6 +399,57 @@ fn raccourcir(chemin: &Path, max: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn plan(racines: Vec<PathBuf>, complet: bool) -> Plan {
+        Plan {
+            racines,
+            selection: complet.then(Selection::default),
+            points_de_montage: HashSet::new(),
+            exclusions: Exclusions::default(),
+            racines_exclues: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn scan_complet_une_racine_impossible_devient_illisible_et_les_autres_sont_scannees() {
+        let dossier = tempfile::tempdir().unwrap();
+        let fichier = dossier.path().join("hostname");
+        std::fs::write(&fichier, "ana-pc").unwrap();
+        let disque = dossier.path().join("disque");
+        std::fs::create_dir(&disque).unwrap();
+        std::fs::write(disque.join("photo.jpg"), [0u8; 5000]).unwrap();
+
+        let rapports = executer(
+            &plan(vec![fichier.clone(), disque.clone()], true),
+            &progression::Progression::default(),
+        )
+        .unwrap();
+
+        assert_eq!(rapports.len(), 2);
+        assert!(rapports[0].racine.illisible);
+        assert_eq!(rapports[0].illisibles[0].chemin, fichier);
+        assert!(
+            rapports[0].illisibles[0]
+                .raison
+                .contains("n'est pas un dossier")
+        );
+        assert_eq!(rapports[1].racine.totaux.fichiers, 1);
+    }
+
+    #[test]
+    fn un_dossier_demande_qui_ne_peut_pas_etre_parcouru_arrete_le_scan() {
+        let dossier = tempfile::tempdir().unwrap();
+        let fichier = dossier.path().join("hostname");
+        std::fs::write(&fichier, "ana-pc").unwrap();
+
+        let erreur = executer(
+            &plan(vec![fichier], false),
+            &progression::Progression::default(),
+        )
+        .unwrap_err();
+
+        assert!(format!("{erreur:#}").contains("n'est pas un dossier"));
+    }
 
     #[test]
     fn le_mode_privilegie_sans_root_est_refuse() {
