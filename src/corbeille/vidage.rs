@@ -6,8 +6,9 @@
 //!
 //! - Tout se fait par rapport à des dossiers ouverts, sans jamais suivre de
 //!   lien : un lien dans la corbeille est supprimé, pas sa cible.
-//! - On ne traverse pas de point de montage (S-5) : un disque monté dans la
-//!   corbeille arrête la suppression.
+//! - On ne traverse pas de point de montage (S-5) : un disque, ou un dossier
+//!   monté ailleurs (montage *bind*, même numéro de disque), dans l'élément
+//!   arrête la suppression avant qu'elle commence (AUDIT L1-1).
 //! - L'espace libéré est compté honnêtement (S-7) : un fichier qui a d'autres
 //!   noms (liens physiques) ne libère rien ; sur btrfs ou ZFS, un instantané
 //!   peut encore garder les données.
@@ -16,11 +17,12 @@ use std::ffi::{CString, OsStr};
 use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStrExt;
 
-use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags, Stat};
+use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags, Stat, StatxAttributes, StatxFlags};
 use rustix::io::Errno;
 
 use super::emplacement::Corbeille;
 use crate::panier::Identite;
+use crate::scan::montages::{self, Montage};
 
 /// Systèmes de fichiers à instantanés (numéros donnés par `statfs`).
 const BTRFS: u32 = 0x9123_683E;
@@ -52,11 +54,40 @@ impl std::ops::AddAssign for Bilan {
 ///
 /// En cas d'erreur en cours de route, le `.trashinfo` est gardé : ce qui reste
 /// est toujours visible (et supprimable) dans la corbeille.
+///
+/// La table des montages est relue à chaque appel : un montage fait depuis
+/// l'ouverture de la vue Corbeille compte aussi.
 pub fn supprimer(
     corbeille: &Corbeille,
     nom: &OsStr,
     identite: Option<Identite>,
 ) -> Result<Bilan, String> {
+    let montages = montages::lire()
+        .map_err(|e| format!("table des montages illisible, rien n'a été supprimé : {e}"))?;
+    supprimer_selon(corbeille, nom, identite, &montages)
+}
+
+/// [`supprimer`], avec la table des montages donnée par l'appelant (les
+/// essais s'en servent pour simuler une table où le montage manque).
+pub fn supprimer_selon(
+    corbeille: &Corbeille,
+    nom: &OsStr,
+    identite: Option<Identite>,
+    montages: &[Montage],
+) -> Result<Bilan, String> {
+    // S-5, d'abord par la table : un montage *bind* du même système de
+    // fichiers a le même numéro de disque, seul son point le trahit. On
+    // refuse avant d'avoir rien supprimé. Le chemin de la corbeille est
+    // rendu canonique, comme les points de la table (sans lien).
+    let dossier = std::fs::canonicalize(&corbeille.dossier)
+        .map_err(|e| format!("corbeille introuvable : {e}"))?;
+    let chemin = dossier.join("files").join(nom);
+    if let Some(point) = super::verifications::montages_dedans(&chemin, montages).first() {
+        return Err(format!(
+            "un disque ou un dossier est monté à l'intérieur ({}) : démontez-le d'abord ; rien n'a été supprimé",
+            crate::format::nom_affichable(&point.display().to_string())
+        ));
+    }
     let infos = match rustix::fs::statat(&corbeille.fichiers, nom, AtFlags::SYMLINK_NOFOLLOW) {
         Ok(infos) => infos,
         Err(Errno::NOENT) => return Err("il n'est plus dans la corbeille".into()),
@@ -94,10 +125,12 @@ fn supprimer_entree(
         compter(infos, bilan);
         return rustix::fs::unlinkat(parent, nom, AtFlags::empty()).map_err(|e| erreur(nom, e));
     }
-    if infos.st_dev != peripherique {
+    // S-5, ensuite en chemin (un montage apparu pendant la suppression) :
+    // autre numéro de disque, ou racine d'un montage selon le noyau.
+    if infos.st_dev != peripherique || est_point_de_montage(parent, nom) == Some(true) {
         return Err(format!(
-            "un disque est monté dans « {} » : suppression arrêtée",
-            nom.to_string_lossy()
+            "un disque ou un dossier est monté dans « {} » : suppression arrêtée",
+            crate::format::nom_affichable(&nom.to_string_lossy())
         ));
     }
     let dossier = ouvrir_pour_vider(parent, nom, infos)?;
@@ -145,6 +178,25 @@ fn ouvrir_pour_vider(parent: &OwnedFd, nom: &OsStr, infos: &Stat) -> Result<Owne
         Mode::empty(),
     )
     .map_err(|e| erreur(nom, e))
+}
+
+/// L'entrée `nom` de `parent` est-elle la racine d'un montage, *bind*
+/// compris ? Le noyau le dit depuis Linux 5.8 (`statx`, attribut
+/// `MOUNT_ROOT`) ; `None` s'il ne sait pas le dire, la table des montages
+/// lue au début reste alors la seule garde.
+pub(super) fn est_point_de_montage(parent: &OwnedFd, nom: &OsStr) -> Option<bool> {
+    let infos = rustix::fs::statx(
+        parent,
+        nom,
+        AtFlags::SYMLINK_NOFOLLOW | AtFlags::NO_AUTOMOUNT,
+        StatxFlags::empty(),
+    )
+    .ok()?;
+    // `then` : `Some(valeur)` si la condition est vraie, `None` sinon.
+    infos
+        .stx_attributes_mask
+        .contains(StatxAttributes::MOUNT_ROOT)
+        .then(|| infos.stx_attributes.contains(StatxAttributes::MOUNT_ROOT))
 }
 
 /// Le système de fichiers sait-il faire des instantanés (btrfs, ZFS) ?
@@ -277,6 +329,49 @@ mod tests {
         assert!(resultat.is_err());
         assert!(tmp.path().join("Trash/files/x").exists());
         assert!(tmp.path().join("Trash/info/x.trashinfo").exists());
+    }
+
+    #[test]
+    fn un_montage_dans_l_element_arrete_tout_avant_de_commencer() {
+        // La table annonce un montage dans `photos/vacances` (montage *bind*,
+        // même numéro de disque) : rien ne doit être supprimé, pas même le
+        // fichier à côté.
+        let tmp = TempDir::new().unwrap();
+        let corbeille = corbeille_avec(&tmp, "photos", |p| {
+            fs::create_dir_all(p.join("vacances")).unwrap();
+            fs::write(p.join("a-cote.txt"), "x").unwrap();
+        });
+        let point = fs::canonicalize(tmp.path().join("Trash/files/photos/vacances")).unwrap();
+        let montages = [Montage {
+            peripherique: "0:42".into(),
+            racine: "/home/ana/Images".into(),
+            point,
+            type_fs: "ext4".into(),
+            source: "/dev/sda2".into(),
+            options: "rw".into(),
+        }];
+
+        let erreur =
+            supprimer_selon(&corbeille, OsStr::new("photos"), None, &montages).unwrap_err();
+
+        assert!(erreur.contains("monté à l'intérieur"), "{erreur}");
+        assert!(tmp.path().join("Trash/files/photos/a-cote.txt").exists());
+        assert!(tmp.path().join("Trash/info/photos.trashinfo").exists());
+    }
+
+    #[test]
+    fn un_dossier_ordinaire_n_est_pas_un_point_de_montage() {
+        let tmp = TempDir::new().unwrap();
+        fs::create_dir(tmp.path().join("d")).unwrap();
+        let parent = rustix::fs::open(
+            tmp.path(),
+            OFlags::RDONLY | OFlags::DIRECTORY,
+            Mode::empty(),
+        )
+        .unwrap();
+
+        // `None` admis : noyau d'avant 5.8.
+        assert_ne!(est_point_de_montage(&parent, OsStr::new("d")), Some(true));
     }
 
     #[test]

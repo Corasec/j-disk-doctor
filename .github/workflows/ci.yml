@@ -40,6 +40,14 @@ jobs:
         run: cargo clippy --all-targets --locked
       - name: Tests
         run: cargo test --locked
+      # Vrais montages (tests/vidage_montages.rs, marqués `#[ignore]`) : ils
+      # demandent root. La machine de la CI est jetable ; en local, passer
+      # par scripts/essai-root.sh (conteneur Docker).
+      - name: Essais en root (montages)
+        run: |
+          binaire=$(cargo test --locked --test vidage_montages --no-run --message-format=json \
+            | jq -r 'select(.profile.test == true and .target.name == "vidage_montages") | .executable')
+          sudo "$binaire" --ignored --test-threads=1
 
   version-minimale:
     # Cargo.toml promet `rust-version = "1.89"` : on vérifie que c'est vrai,
