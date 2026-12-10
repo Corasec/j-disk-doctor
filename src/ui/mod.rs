@@ -76,9 +76,24 @@ pub fn lancer() -> anyhow::Result<()> {
         verifier_terminal(
             std::io::stdout().is_terminal(),
             std::io::stdin().is_terminal() || std::fs::File::open("/dev/tty").is_ok(),
+            std::env::var("TERM").ok().as_deref(),
         )?;
     }
+    let variable = |nom| std::env::var(nom).ok();
+    let avertissement_langue =
+        langue_non_utf8(variable("LC_ALL"), variable("LC_CTYPE"), variable("LANG"));
+    if let Some(avertissement) = &avertissement_langue {
+        // Écrit avant le plein écran : on le retrouve en quittant.
+        eprintln!("jdd : {avertissement}");
+    }
     let mut app = App::nouvelle()?;
+    if let Some(avertissement) = avertissement_langue {
+        // Message de bienvenue éventuel gardé : les deux se lisent avec M.
+        app.message = Some(match app.message.take() {
+            Some(bienvenue) => format!("{avertissement} — {bienvenue}"),
+            None => avertissement,
+        });
+    }
 
     // `init` passe le terminal en plein écran et installe une protection qui
     // le remet en état si le programme plante.
@@ -122,7 +137,15 @@ fn verifier_pas_root(est_root: bool) -> anyhow::Result<()> {
 /// (`sortie_terminal` : la sortie standard en est un) et pour lire le
 /// clavier (`clavier` : l'entrée standard, ou à défaut `/dev/tty`). Sans
 /// cette vérification, `ratatui` plantait avec un message anglais.
-fn verifier_terminal(sortie_terminal: bool, clavier: bool) -> anyhow::Result<()> {
+///
+/// `TERM=dumb` (shell d'Emacs, sortie d'un éditeur…) : un terminal qui ne
+/// sait ni déplacer le curseur ni effacer l'écran ; l'interface y serait
+/// une bouillie de codes (AUDIT L4-5).
+fn verifier_terminal(
+    sortie_terminal: bool,
+    clavier: bool,
+    term: Option<&str>,
+) -> anyhow::Result<()> {
     let conseil = "l'interface de jdd a besoin d'un terminal ; sans interface : « jdd scan »";
     if !clavier {
         anyhow::bail!("aucun terminal (tâche planifiée, service ?) : {conseil}");
@@ -132,7 +155,42 @@ fn verifier_terminal(sortie_terminal: bool, clavier: bool) -> anyhow::Result<()>
             "la sortie n'est pas un terminal (redirigée vers un fichier ou un tube ?) : {conseil}"
         );
     }
+    if term == Some("dumb") {
+        anyhow::bail!(
+            "ce terminal ne sait pas dessiner (TERM=dumb : shell d'Emacs, fenêtre d'un \
+             éditeur ?) : lancez jdd dans un vrai terminal ; sans interface : « jdd scan »"
+        );
+    }
     Ok(())
+}
+
+/// La langue du système dit-elle un autre jeu de caractères que l'UTF-8 ?
+/// `jdd` dessine toujours en UTF-8 (cadres, barres, accents) : dans un
+/// terminal en latin-1, l'écran serait illisible (AUDIT L4-5). La variable
+/// qui compte est la première définie de `LC_ALL`, `LC_CTYPE`, `LANG`.
+/// `C` et `POSIX` ne disent rien du terminal, presque toujours en UTF-8 :
+/// pas d'avertissement. Un nom sans jeu de caractères (`fr_FR`) est en
+/// latin-1 avec glibc : averti.
+fn langue_non_utf8(
+    lc_all: Option<String>,
+    lc_ctype: Option<String>,
+    lang: Option<String>,
+) -> Option<String> {
+    let (nom, valeur) = [("LC_ALL", lc_all), ("LC_CTYPE", lc_ctype), ("LANG", lang)]
+        .into_iter()
+        // `find_map` : le premier couple dont la valeur existe et n'est pas vide.
+        .find_map(|(nom, v)| v.filter(|v| !v.is_empty()).map(|v| (nom, v)))?;
+    let minuscules = valeur.to_lowercase();
+    if matches!(valeur.as_str(), "C" | "POSIX")
+        || minuscules.contains("utf-8")
+        || minuscules.contains("utf8")
+    {
+        return None;
+    }
+    Some(format!(
+        "langue du système {nom}={valeur}, pas en UTF-8 : si les cadres ou les accents \
+         s'affichent mal, lancez « LC_ALL=C.UTF-8 jdd » ou passez le terminal en UTF-8"
+    ))
 }
 
 /// Boucle principale : dessiner, attendre un événement (ou un délai), mettre à jour.
@@ -338,8 +396,12 @@ mod tests {
 
     #[test]
     fn sans_terminal_l_interface_dit_quoi_faire() {
-        let sans_clavier = verifier_terminal(true, false).unwrap_err().to_string();
-        let sortie_redirigee = verifier_terminal(false, true).unwrap_err().to_string();
+        let sans_clavier = verifier_terminal(true, false, None)
+            .unwrap_err()
+            .to_string();
+        let sortie_redirigee = verifier_terminal(false, true, None)
+            .unwrap_err()
+            .to_string();
 
         assert!(sans_clavier.starts_with("aucun terminal"), "{sans_clavier}");
         assert!(
@@ -349,6 +411,57 @@ mod tests {
         for message in [sans_clavier, sortie_redirigee] {
             assert!(message.contains("jdd scan"), "{message}");
         }
-        assert!(verifier_terminal(true, true).is_ok());
+        assert!(verifier_terminal(true, true, None).is_ok());
+    }
+
+    #[test]
+    fn un_terminal_qui_ne_sait_pas_dessiner_est_refuse_avec_un_conseil() {
+        let message = verifier_terminal(true, true, Some("dumb"))
+            .unwrap_err()
+            .to_string();
+
+        assert!(message.contains("TERM=dumb"), "{message}");
+        assert!(message.contains("jdd scan"), "{message}");
+        for term in [
+            "xterm-256color",
+            "linux",
+            "vt100",
+            "screen",
+            "tmux-256color",
+        ] {
+            assert!(verifier_terminal(true, true, Some(term)).is_ok(), "{term}");
+        }
+    }
+
+    fn langue(lc_all: &str, lc_ctype: &str, lang: &str) -> Option<String> {
+        let v = |s: &str| (!s.is_empty()).then(|| s.to_string());
+        langue_non_utf8(v(lc_all), v(lc_ctype), v(lang))
+    }
+
+    #[test]
+    fn une_langue_en_utf8_ou_sans_jeu_de_caracteres_connu_n_avertit_pas() {
+        for lang in ["fr_FR.UTF-8", "en_US.utf8", "C.UTF-8", "C", "POSIX", ""] {
+            assert_eq!(langue("", "", lang), None, "{lang}");
+        }
+    }
+
+    #[test]
+    fn une_langue_en_latin1_avertit_en_nommant_la_variable() {
+        let message = langue("", "", "fr_FR.ISO-8859-1").expect("latin-1 averti");
+        assert!(message.contains("LANG=fr_FR.ISO-8859-1"), "{message}");
+        assert!(message.contains("LC_ALL=C.UTF-8 jdd"), "{message}");
+        // Sans jeu de caractères : latin-1 avec glibc.
+        assert!(langue("", "", "fr_FR").is_some());
+        assert!(
+            langue("", "fr_FR@euro", "fr_FR.UTF-8")
+                .unwrap()
+                .contains("LC_CTYPE=")
+        );
+    }
+
+    #[test]
+    fn lc_all_l_emporte_sur_les_autres() {
+        assert_eq!(langue("C.UTF-8", "", "fr_FR.ISO-8859-1"), None);
+        assert!(langue("de_DE.ISO-8859-15", "", "fr_FR.UTF-8").is_some());
     }
 }
