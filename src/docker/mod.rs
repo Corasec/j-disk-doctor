@@ -17,8 +17,8 @@
 use std::ffi::OsStr;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::process::Command;
+use std::time::Duration;
 
 use serde_json::Value;
 
@@ -364,78 +364,33 @@ pub fn analyser(json: &str) -> Result<Inventaire, String> {
 /// Interroge le moteur. Bloquant (jusqu'à [`DELAI`]) : à appeler hors de
 /// l'interface.
 pub fn lire(moteur: &Moteur) -> Result<Inventaire, String> {
-    // « Text file busy » (ETXTBSY) : le programme vient d'être écrit et un
-    // autre processus en garde un instant le descripteur (cas des tests, qui
-    // écrivent un faux moteur) ; quelques nouvelles tentatives suffisent.
-    const ETXTBSY: i32 = 26;
-    let mut essais = 0;
-    let mut enfant = loop {
-        match Command::new(&moteur.programme)
-            .args(["system", "df", "-v", "--format", "{{json .}}"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-        {
-            Ok(enfant) => break enfant,
-            Err(e) if e.raw_os_error() == Some(ETXTBSY) && essais < 10 => {
-                essais += 1;
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            Err(e) => {
-                return Err(format!(
-                    "« {} » n'a pas pu être lancé : {}",
-                    moteur.nom,
-                    crate::erreur::io(&e)
-                ));
-            }
+    use crate::externe::{Echec, interroger};
+    let mut commande = Command::new(&moteur.programme);
+    commande.args(["system", "df", "-v", "--format", "{{json .}}"]);
+    let s = match interroger(&mut commande, DELAI) {
+        Ok(s) => s,
+        Err(Echec::Lancement(e)) => {
+            return Err(format!(
+                "« {} » n'a pas pu être lancé : {}",
+                moteur.nom,
+                crate::erreur::io(&e)
+            ));
         }
-    };
-    // Les sorties sont lues dans des fils : un moteur bavard ne bloque pas
-    // en remplissant le tuyau pendant qu'on attend sa fin.
-    let lire_tout = |flux: Option<Box<dyn Read + Send>>| {
-        std::thread::spawn(move || {
-            let mut texte = String::new();
-            if let Some(mut f) = flux {
-                let _ = f.read_to_string(&mut texte);
-            }
-            texte
-        })
-    };
-    let sortie = lire_tout(
-        enfant
-            .stdout
-            .take()
-            .map(|f| Box::new(f) as Box<dyn Read + Send>),
-    );
-    let erreurs = lire_tout(
-        enfant
-            .stderr
-            .take()
-            .map(|f| Box::new(f) as Box<dyn Read + Send>),
-    );
-    let debut = Instant::now();
-    let statut = loop {
-        if let Some(statut) = enfant.try_wait().map_err(|e| e.to_string())? {
-            break statut;
-        }
-        if debut.elapsed() > DELAI {
-            let _ = enfant.kill();
-            let _ = enfant.wait();
+        Err(Echec::Delai) => {
             return Err(format!(
                 "« {} » ne répond pas (plus de {} s).",
                 moteur.nom,
                 DELAI.as_secs()
             ));
         }
-        std::thread::sleep(Duration::from_millis(50));
     };
-    let sortie = sortie.join().unwrap_or_default();
-    let erreurs = erreurs.join().unwrap_or_default();
-    if !statut.success() {
-        return Err(expliquer_echec(&moteur.nom, &erreurs));
+    if !s.statut.success() {
+        return Err(expliquer_echec(
+            &moteur.nom,
+            &String::from_utf8_lossy(&s.erreurs),
+        ));
     }
-    analyser(&sortie)
+    analyser(&String::from_utf8_lossy(&s.sortie))
 }
 
 /// Une erreur du moteur, dite simplement.

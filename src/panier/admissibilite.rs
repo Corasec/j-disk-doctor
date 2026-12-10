@@ -9,7 +9,7 @@
 //!   au moment de l'ajout seulement.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 use super::Identite;
 use crate::regles::{Correspondance, Methode, Regle, Regles};
@@ -408,24 +408,57 @@ pub(crate) fn git(depot: &Path, arguments: &[&str]) -> Result<String, Refus> {
 
 /// Lance git en lecture seule, sans juger son code de sortie (certaines
 /// commandes, comme `check-ignore`, répondent par lui).
+///
+/// Avec un délai ([`DELAI_GIT`], AUDIT L8-2) : un dépôt immense ou un disque
+/// réseau coupé ne fige plus l'interface, qui attend git pendant l'ajout au
+/// panier.
 fn lancer_git(depot: &Path, arguments: &[&str]) -> Result<std::process::Output, Refus> {
-    Command::new("git")
+    lancer_git_avec(Path::new("git"), DELAI_GIT, depot, arguments)
+}
+
+/// [`lancer_git`], avec le programme et le délai (pour les tests).
+fn lancer_git_avec(
+    programme: &Path,
+    delai: std::time::Duration,
+    depot: &Path,
+    arguments: &[&str],
+) -> Result<std::process::Output, Refus> {
+    use crate::externe::{Echec, interroger};
+    let mut commande = Command::new(programme);
+    commande
         .arg("-C")
         .arg(depot)
         .args(["-c", "core.fsmonitor=false", "--no-optional-locks"])
         .args(arguments)
         .env("GIT_TERMINAL_PROMPT", "0")
-        .env("LC_ALL", "C")
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|erreur| match erreur.kind() {
-            std::io::ErrorKind::NotFound => Refus::GitIntrouvable,
-            _ => Refus::DepotGit {
-                depot: depot.to_path_buf(),
-                raison: format!("git n'a pas pu être lancé ({})", crate::erreur::io(&erreur)),
-            },
-        })
+        .env("LC_ALL", "C");
+    match interroger(&mut commande, delai) {
+        Ok(s) => Ok(std::process::Output {
+            status: s.statut,
+            stdout: s.sortie,
+            stderr: s.erreurs,
+        }),
+        Err(Echec::Lancement(erreur)) if erreur.kind() == std::io::ErrorKind::NotFound => {
+            Err(Refus::GitIntrouvable)
+        }
+        Err(Echec::Lancement(erreur)) => Err(Refus::DepotGit {
+            depot: depot.to_path_buf(),
+            raison: format!("git n'a pas pu être lancé ({})", crate::erreur::io(&erreur)),
+        }),
+        Err(Echec::Delai) => Err(Refus::DepotGit {
+            depot: depot.to_path_buf(),
+            raison: format!(
+                "git ne répond pas après {} s (dépôt très gros, ou disque réseau lent ?) : \
+                 impossible à vérifier, laissé de côté",
+                delai.as_secs()
+            ),
+        }),
+    }
 }
+
+/// Le temps laissé à chaque commande git (D-L8 : 30 s ; un `git status`
+/// d'un très gros dépôt peut prendre une dizaine de secondes).
+const DELAI_GIT: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// Le refus quand git a répondu par une erreur : sa première ligne.
 fn echec_git(depot: &Path, sortie: &std::process::Output) -> Refus {
@@ -446,6 +479,33 @@ mod tests {
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
     use tempfile::TempDir;
+
+    #[test]
+    fn un_git_qui_ne_repond_pas_est_abandonne_avec_un_refus_clair() {
+        // Préparer : un faux git qui ne rend pas la main
+        let dossier = TempDir::new().unwrap();
+        let faux = dossier.path().join("git");
+        fs::write(&faux, "#!/bin/sh\nexec sleep 30\n").unwrap();
+        fs::set_permissions(&faux, fs::Permissions::from_mode(0o755)).unwrap();
+        let debut = std::time::Instant::now();
+
+        // Agir
+        let refus = lancer_git_avec(
+            &faux,
+            std::time::Duration::from_secs(1),
+            dossier.path(),
+            &["status", "--porcelain"],
+        )
+        .unwrap_err();
+
+        // Vérifier : abandonné au bout du délai, et le refus le dit
+        assert!(debut.elapsed() < std::time::Duration::from_secs(10));
+        let explication = refus.explication();
+        assert!(
+            explication.contains("git ne répond pas après 1 s"),
+            "{explication}"
+        );
+    }
 
     fn regles(texte: &str) -> Regles {
         let env = Environnement::depuis(Path::new("/home/ana"), |_| None);
@@ -618,8 +678,8 @@ commande = ["go", "clean", "-modcache"]
             ])
             .args(["-c", "init.defaultBranch=main"])
             .args(arguments)
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
             .status()
             .unwrap()
             .success();
