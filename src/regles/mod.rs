@@ -646,6 +646,39 @@ c_est_quoi = "x"
         }
     }
 
+    /// AUDIT L8-5 : `Regles::integrees` plante sur une règle invalide (voulu,
+    /// elles sont fixes) ; or leurs chemins dépendent de l'environnement. Aucun
+    /// environnement, même inhabituel, ne doit les rendre invalides.
+    #[test]
+    fn les_regles_integrees_restent_valides_dans_un_environnement_inhabituel() {
+        let cas: [(&str, &[(&str, &str)]); 5] = [
+            (
+                "/home/ana",
+                &[("XDG_CONFIG_HOME", "/cfg"), ("XDG_DATA_HOME", "/d")],
+            ),
+            (
+                "/home/ana",
+                &[("XDG_CONFIG_HOME", "/"), ("XDG_CACHE_HOME", "/")],
+            ),
+            ("/home/ana", &[("XDG_CONFIG_HOME", "cfg-relatif")]),
+            ("/ana", &[]),
+            ("/", &[]),
+        ];
+        for (home, variables) in cas {
+            let env = Environnement::depuis(Path::new(home), |nom| {
+                variables
+                    .iter()
+                    .find(|(k, _)| *k == nom)
+                    .map(|(_, v)| (*v).to_string())
+            });
+            for (nom, texte) in INTEGREES {
+                if let Err(e) = analyser(texte, nom, &env) {
+                    panic!("HOME={home} {variables:?} : {e}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn les_ids_des_regles_integrees_sont_uniques() {
         let mut ids: Vec<String> = Regles::integrees(&env())

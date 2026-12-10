@@ -60,7 +60,7 @@ Un chemin doit commencer par :
 
 `*` remplace n'importe quelle suite de caractères **dans un seul niveau** : `$XDG_CONFIG_HOME/*/Cache` couvre `~/.config/Slack/Cache`, mais pas `~/.config/a/b/Cache`. `..` est interdit.
 
-`**`, seul entre deux `/`, remplace **n'importe quel nombre de niveaux**, même aucun : `$XDG_CONFIG_HOME/**/GPUCache` couvre `~/.config/GPUCache`, `~/.config/appli-a/GPUCache` et `~/.config/appli-a/Partitions/compte-1/GPUCache`. Un seul `**` par chemin, jamais en dernier (`~/.config/**` est refusé), et au moins deux dossiers avant (`/**/Cache` désignerait tout le disque). À réserver aux noms sans ambiguïté : un `**/Cache` prendrait aussi le dossier « Cache » d'un projet.
+`**`, seul entre deux `/`, remplace **n'importe quel nombre de niveaux**, même aucun : `$XDG_CONFIG_HOME/**/GPUCache` couvre `~/.config/GPUCache`, `~/.config/appli-a/GPUCache` et `~/.config/appli-a/Partitions/compte-1/GPUCache`. Un seul `**` par chemin, jamais en dernier (`~/.config/**` est refusé), et au moins deux dossiers avant dans un chemin écrit en dur (`/**/Cache` désignerait tout le disque, `/home/**/Cache` les dossiers de tous les comptes) ; après `~` ou une variable XDG, le dossier désigné suffit, sauf s'il est la racine. À réserver aux noms sans ambiguïté : un `**/Cache` prendrait aussi le dossier « Cache » d'un projet.
 
 Pour qu'une règle marche sur toutes les distributions, penser aux autres places d'une même appli : en flatpak (`~/.var/app/<id>/config`, `…/cache`, `…/data`), en snap (`~/snap/<appli>/<révision>/.config`, `~/snap/<appli>/common`), et aux variables XDG, que certaines installations déplacent (écrire `$XDG_CONFIG_HOME` plutôt que `~/.config`).
 

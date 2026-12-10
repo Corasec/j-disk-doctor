@@ -33,9 +33,14 @@ impl Environnement {
     /// L'environnement à partir du dossier personnel et d'une fonction qui
     /// lit les variables (pour pouvoir tester sans le vrai environnement).
     pub fn depuis(home: &Path, variable: impl Fn(&str) -> Option<String>) -> Self {
-        // Une variable XDG relative ou vide est ignorée, comme le demande la spécification.
+        // Une variable XDG relative ou vide est ignorée, comme le demande la
+        // spécification ; la racine `/` aussi (AUDIT L8-5) : ce n'est pas un
+        // dossier de configuration, et `$XDG_CONFIG_HOME/**/…` y désignerait
+        // tout le disque.
         let xdg = |nom: &str, defaut: &str| match variable(nom) {
-            Some(v) if Path::new(&v).is_absolute() => PathBuf::from(v),
+            Some(v) if Path::new(&v).is_absolute() && Path::new(&v) != Path::new("/") => {
+                PathBuf::from(v)
+            }
             _ => home.join(defaut),
         };
         Self {
@@ -129,9 +134,16 @@ impl Motif {
                     "« {texte} » : « ** » ne peut pas terminer un chemin, il doit être suivi d'un nom"
                 ));
             }
-            if rang < 2 {
+            // Écrit en dur, `**` demande deux dossiers avant : `/home/**/Cache`
+            // couvrirait les dossiers de tous les comptes. Après `~` ou une
+            // variable XDG, le dossier choisi suffit, pourvu qu'il ne soit pas
+            // la racine : `XDG_CONFIG_HOME=/cfg` est permis (AUDIT L8-5 :
+            // c'était un plantage au lancement, les règles fournies l'utilisant).
+            let minimum = if debut.is_empty() { 2 } else { 1 };
+            if rang < minimum {
                 return Err(format!(
-                    "« {texte} » : « ** » trop près de la racine (au moins deux dossiers avant)"
+                    "« {texte} » : « ** » trop près de la racine (au moins deux dossiers avant, \
+                     ou un après ~ et $XDG_…)"
                 ));
             }
         }
@@ -437,6 +449,26 @@ mod tests {
             assert!(Motif::analyser(texte, &env).is_err(), "{texte} accepté");
         }
         assert!(Motif::analyser("~/**/node_modules", &env).is_ok());
+    }
+
+    #[test]
+    fn apres_une_variable_un_seul_dossier_suffit_avant_le_double_etoile() {
+        let env = env_test(&[("XDG_CONFIG_HOME", "/cfg")]);
+        let m = Motif::analyser("$XDG_CONFIG_HOME/**/GPUCache", &env).unwrap();
+        assert!(m.couvre(Path::new("/cfg/appli-a/GPUCache")).is_some());
+        assert!(m.couvre(Path::new("/autre/GPUCache")).is_none());
+
+        // Écrit en dur, toujours deux dossiers.
+        assert!(Motif::analyser("/cfg/**/GPUCache", &env).is_err());
+        // Un dossier personnel à la racine : `**` serait sous `/`, refusé.
+        let racine = Environnement::depuis(Path::new("/"), |_| None);
+        assert!(Motif::analyser("~/**/node_modules", &racine).is_err());
+    }
+
+    #[test]
+    fn une_variable_xdg_egale_a_la_racine_est_ignoree() {
+        let env = env_test(&[("XDG_CONFIG_HOME", "/")]);
+        assert_eq!(env.config, Path::new("/home/ana/.config"));
     }
 
     #[test]
