@@ -768,6 +768,14 @@ for taille in "80 24" "120 32" "200 50"; do
   touches Home; attendre "node_modules · 2,0 Mo"
   attendre "● régén."
   ecran "grands écrans 2. Treemap ${taille/ /×}"
+  # C-12 : à 200 colonnes, la barre de la plus grosse ligne de l'Explorateur
+  # s'étend dans la place libre au lieu de laisser un vide à droite.
+  touches 1; touches BSpace; touches BSpace; touches Home
+  if [ "$taille" = "200 50" ]; then
+    tmux capture-pane -p -t "$SESSION" | grep -qE "█{30}" \
+      || { echo "!!! ÉCHEC : barre de proportion pas élargie"; ecran "état"; exit 1; }
+  fi
+  ecran "grands écrans 3. Explorateur ${taille/ /×}"
   arreter_jdd
   echo "----- grands écrans ${taille/ /×} : OK"
 done
