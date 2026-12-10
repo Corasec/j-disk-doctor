@@ -150,6 +150,7 @@ l'autre. Rien n'est installé avec `sudo`.
 | Quoi | Téléchargé le | Pourquoi | À supprimer quand | Commande |
 |---|---|---|---|---|
 | Image Docker `ubuntu:24.04` (≈ 80 Mo) | 2026-12-10 | Essais en root (montages) : lot 1, `scripts/essai-root.sh` | Fin d'E11 (après le lot 4) ; à re-télécharger d'elle-même si le script resert | `docker rmi ubuntu:24.04` |
+| Dossier factice `scripts/dossier-factice.sh` (≈ 240 Mo) et `maison/` (HOME redirigé), dans le brouillon de session | 2026-12-10 | Tests exploratoires des lots 2 (et suivants) ; copies de travail jetables supprimées par les tests | Fin d'E11-2 (le brouillon disparaît aussi au redémarrage) | `chmod -R u+rwx <dossier> && rm -rf <dossier>` |
 | *Prévu, lot 4* : images `fedora`, `archlinux`, `opensuse/tumbleweed`, `alpine` (quelques centaines de Mo chacune) | — | Compiler et lancer `jdd` sur d'autres distributions | Fin du lot 4 | `docker rmi …` (et `docker builder prune` si des images ont été construites) |
 | *Prévu, lot 5* : arborescence factice de 1 à 2 millions de fichiers vides, dans le brouillon de session | — | Mesures de performance | Dans la même session, juste après les mesures | `rm -rf` du dossier |
 | *Prévu, lot 7* : `cargo-audit` (`cargo install cargo-audit`, dans `~/.cargo/bin`) et sa base RustSec (`~/.cargo/advisory-db`) | — | Failles connues des dépendances | Fin d'E11, sauf si on le garde pour la CI | `cargo uninstall cargo-audit && rm -rf ~/.cargo/advisory-db` |
@@ -186,3 +187,46 @@ lecture seule : « droits insuffisants », rien ne bouge.
 | L1-7 ✅ | faible | `deplacer` | Essai : un nom de plus de 245 octets ne peut pas aller à la corbeille (`nom.trashinfo` dépasse 255 octets). Message trompeur : « corbeille inutilisable : … File name too long » | Raccourcir le nom dans `files/` (le `.trashinfo` garde le chemin complet, la restauration rend le vrai nom) |
 | L1-8 ✅ | cosmétique | `restaurer` | Essai : un chemin d'origine avec `..` est refusé avec « un dossier du chemin d'origine est devenu un lien » | « chemin d'origine anormal » |
 | L1-9 | à vérifier | vfat, exFAT | Ces systèmes n'ont pas de vrais inodes : le numéro peut changer quand le noyau oublie le fichier. S-4 bloquerait alors (« relancez un scan ») sur une clé USB : sûr, mais gênant. Depuis L1-2, l'identité est aussi revérifiée juste après le renommage dans la corbeille : si un renommage change le numéro sur ces systèmes, l'élément serait remis en place à chaque fois | Essai au lot 4 (image disque vfat en conteneur) |
+
+### Lot 2 · Plantages
+
+**Méthode.** Relecture des accès par indice, des découpes de texte, des
+soustractions qui peuvent passer sous zéro, des divisions, des conversions
+`as` et des blocs `unsafe` ; puis deux tests exploratoires (non gardés) sur
+le dossier factice de `scripts/dossier-factice.sh`, compilés avec la
+vérification des débordements (un calcul faux y plante aussitôt) :
+
+- **toutes les tailles** : chaque onglet (Docker et Applis sur les faux
+  systèmes des tests), avant et après avoir descendu dans la liste, et dix
+  fenêtres (Répartition, Panier, Simulation, Confirmation, Réglages,
+  Corbeille, Aide, Évolution, petits fichiers…), dessinés à 22 largeurs
+  (1 à 700 colonnes) × 16 hauteurs (1 à 120 lignes) : environ 25 000 dessins ;
+- **au hasard** : 24 suites de 4 000 touches et clics au hasard (souris
+  comprise, tailles changeantes, panier exécuté pour de vrai dans une copie
+  jetable), `HOME` et dossiers XDG redirigés vers le brouillon, empreinte du
+  vrai dossier de `jdd` identique avant et après.
+
+**Ce qui tient.** Aucun `unwrap()` ni `expect()` hors tests. Les lignes
+des listes sont recalculées à chaque accès et lues avec `.get()` : leurs
+indices correspondent toujours aux données du moment, et les clics
+utilisent les zones du dernier dessin. Découpes de texte sur des positions
+données par `find`/`rfind` ou des longueurs vérifiées ; divisions entières
+gardées (total nul, largeur nulle) ; calculs de mise en page protégés
+(`saturating_sub`, `min`). Les décodeurs d'images sont isolés
+(`catch_unwind`). Gestionnaires de signaux (`unsafe`) : ne font rien, et
+l'ancien est remis. **Au hasard : 96 000 événements, aucun plantage.**
+**Toutes les tailles : un seul plantage (L2-2).**
+
+| N° | Gravité | Où | Constat | Piste |
+|---|---|---|---|---|
+| L2-1 | moyen | `ui/mod.rs`, crochet de plantage | Le crochet installé par `ratatui::init` remet le terminal en état **quel que soit le fil qui plante**. Si un fil d'arrière-plan plante (scan, doublons, Dev…), l'interface le signale bien (« s'est arrêté brutalement ») mais continue de dessiner sur un terminal rendu (écran normal, clavier non brut, souris coupée), et le message du plantage s'écrit par-dessus l'écran | Remettre le terminal seulement si le fil principal plante ; pour un autre fil, garder le message et l'afficher dans l'interface (« … s'est arrêté brutalement : …, signalez-le ») |
+| L2-2 | faible | `vue_panier.rs`, `centrer` | Essai : à 700 colonnes (grand écran, petite police), la largeur d'une fenêtre centrée (`largeur × pourcentage`, en `u16`) déborde : plantage en test ; en version optimisée, fenêtre de taille fausse | Calculer en `u32` |
+| L2-3 | faible | `corbeille/contenu.rs` (mesure), `corbeille/vidage.rs` | Essai : une arborescence de 30 000 niveaux dans la corbeille fait **déborder la pile** à l'ouverture de la vue Corbeille et au vidage : arrêt net, terminal non remis en état, et à chaque ouverture. 3 000 niveaux passent ; le scan et l'index s'arrêtent d'eux-mêmes à la longueur maximale d'un chemin. Cas pathologique | Parcours sans récursion (pile explicite) |
+| L2-4 | faible | Signaux | Rien ne rattrape SIGTERM (`kill`, fermeture de session) ni SIGHUP : `jdd` s'arrête en laissant le terminal en mode brut, sur l'écran secondaire | Rattraper SIGTERM, SIGHUP : drapeau relevé par la boucle, sortie normale |
+| L2-5 | cosmétique | Onglet Docker | Deux découpes de texte par octets sur des données de Docker (décalage horaire « +0100 », nom de volume anonyme) planteraient sur un caractère non ASCII ; Docker n'en produit pas | `is_ascii`, `chars().take(12)` |
+
+**À discuter (D-L2).** Les deux tests exploratoires, en plus léger, valent
+la peine d'être gardés dans la suite : un dossier factice construit dans le
+test (quelques Mo), toutes les tailles et quelques suites au hasard à
+graines fixes, en moins de 30 secondes. Ils attraperaient à l'avenir tout
+nouveau calcul de mise en page faux.
