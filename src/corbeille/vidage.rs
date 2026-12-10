@@ -14,7 +14,7 @@
 //!   peut encore garder les données.
 
 use std::ffi::{CString, OsStr};
-use std::os::fd::OwnedFd;
+use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 
 use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags, Stat, StatxAttributes, StatxFlags};
@@ -163,18 +163,54 @@ fn vider(dossier: &OwnedFd, peripherique: u64, bilan: &mut Bilan) -> Result<(), 
 /// Ouvre un sous-dossier pour le vider. Un dossier à nous en lecture seule
 /// (fréquent dans les caches : modules Go, paquets…) est d'abord rendu
 /// modifiable par nous seuls, sinon son contenu ne pourrait pas être supprimé.
+///
+/// Les droits sont changés **par le descripteur** du dossier ouvert, jamais
+/// par son nom : si l'entrée était remplacée par un lien entre-temps, on ne
+/// toucherait pas à la cible (AUDIT L1-4). L'identité ouverte doit être
+/// celle qu'on vient de lire.
 fn ouvrir_pour_vider(parent: &OwnedFd, nom: &OsStr, infos: &Stat) -> Result<OwnedFd, String> {
-    let moi = rustix::process::geteuid().as_raw();
-    if infos.st_uid == moi && infos.st_mode & 0o700 != 0o700 {
-        // `chmodat` suit les liens, mais on vient de voir (sans les suivre)
-        // que c'est un vrai dossier, et la corbeille n'est qu'à nous.
-        let mode = Mode::from_raw_mode((infos.st_mode & 0o7777) | 0o700);
-        rustix::fs::chmodat(parent, nom, mode, AtFlags::empty()).map_err(|e| erreur(nom, e))?;
+    let ouvrir = |drapeau: OFlags| {
+        rustix::fs::openat(
+            parent,
+            nom,
+            drapeau | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+    };
+    // Sans droit de lecture, `O_RDONLY` échoue ; `O_PATH` (« seulement pour
+    // s'y repérer ») ne demande aucun droit.
+    let (fd, lisible) = match ouvrir(OFlags::RDONLY) {
+        Ok(fd) => (fd, true),
+        Err(Errno::ACCESS) => (ouvrir(OFlags::PATH).map_err(|e| erreur(nom, e))?, false),
+        Err(e) => return Err(erreur(nom, e)),
+    };
+    let ouvert = rustix::fs::fstat(&fd).map_err(|e| erreur(nom, e))?;
+    if (ouvert.st_dev, ouvert.st_ino) != (infos.st_dev, infos.st_ino) {
+        return Err(format!(
+            "« {} » a changé pendant la suppression : arrêtée",
+            crate::format::nom_affichable(&nom.to_string_lossy())
+        ));
     }
-    rustix::fs::openat(
-        parent,
-        nom,
-        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+    let moi = rustix::process::geteuid().as_raw();
+    if ouvert.st_uid != moi || ouvert.st_mode & 0o700 == 0o700 {
+        return if lisible {
+            Ok(fd)
+        } else {
+            Err(erreur(nom, Errno::ACCESS))
+        };
+    }
+    let mode = Mode::from_raw_mode((ouvert.st_mode & 0o7777) | 0o700);
+    if lisible {
+        rustix::fs::fchmod(&fd, mode).map_err(|e| erreur(nom, e))?;
+        return Ok(fd);
+    }
+    // Un descripteur `O_PATH` ne permet pas `fchmod` : on passe par son
+    // lien dans `/proc/self/fd`, qui désigne exactement ce dossier ouvert.
+    let lien = format!("/proc/self/fd/{}", fd.as_raw_fd());
+    rustix::fs::chmod(lien.as_str(), mode).map_err(|e| erreur(nom, e))?;
+    rustix::fs::open(
+        lien.as_str(),
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
         Mode::empty(),
     )
     .map_err(|e| erreur(nom, e))
@@ -312,6 +348,48 @@ mod tests {
         supprimer(&corbeille, OsStr::new("mod"), None).unwrap();
 
         assert!(!tmp.path().join("Trash/files/mod").exists());
+    }
+
+    #[test]
+    fn un_dossier_sans_droit_de_lecture_est_quand_meme_vide() {
+        let tmp = TempDir::new().unwrap();
+        let corbeille = corbeille_avec(&tmp, "cache", |p| {
+            fs::create_dir_all(p.join("secret")).unwrap();
+            fs::write(p.join("secret/f"), "x").unwrap();
+            // Traversable et modifiable, mais pas lisible.
+            fs::set_permissions(p.join("secret"), fs::Permissions::from_mode(0o300)).unwrap();
+        });
+
+        supprimer(&corbeille, OsStr::new("cache"), None).unwrap();
+
+        assert!(!tmp.path().join("Trash/files/cache").exists());
+    }
+
+    #[test]
+    fn les_droits_ne_changent_que_sur_le_dossier_vu() {
+        // `nom` désigne maintenant un autre dossier que celui lu (`infos`) :
+        // rien n'est ouvert, aucun droit ne change.
+        let tmp = TempDir::new().unwrap();
+        fs::create_dir(tmp.path().join("lu")).unwrap();
+        fs::create_dir(tmp.path().join("autre")).unwrap();
+        fs::set_permissions(tmp.path().join("autre"), fs::Permissions::from_mode(0o500)).unwrap();
+        let parent = rustix::fs::open(
+            tmp.path(),
+            OFlags::RDONLY | OFlags::DIRECTORY,
+            Mode::empty(),
+        )
+        .unwrap();
+        let infos_lu = rustix::fs::statat(&parent, "lu", AtFlags::SYMLINK_NOFOLLOW).unwrap();
+
+        let resultat = ouvrir_pour_vider(&parent, OsStr::new("autre"), &infos_lu);
+
+        assert!(resultat.unwrap_err().contains("a changé"));
+        let mode = fs::metadata(tmp.path().join("autre"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o500);
+        fs::set_permissions(tmp.path().join("autre"), fs::Permissions::from_mode(0o700)).unwrap();
     }
 
     #[test]

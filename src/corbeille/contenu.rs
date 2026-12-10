@@ -40,6 +40,10 @@ pub struct EntreeCorbeille {
     /// Place occupée sur le disque.
     pub taille: u64,
     pub est_dossier: bool,
+    /// Disque et inode lus avec la liste : le vidage les exige, pour ne
+    /// jamais supprimer un autre élément arrivé depuis sous le même nom
+    /// (AUDIT L1-6).
+    pub identite: crate::panier::Identite,
 }
 
 /// Les corbeilles de l'utilisateur : la personnelle, puis celles des disques
@@ -95,6 +99,10 @@ pub fn lister(emplacements: &[Emplacement]) -> Vec<EntreeCorbeille> {
                 corbeille: emplacement.dossier.clone(),
                 taille: mesurer(&corbeille.fichiers, &nom, infos.st_dev),
                 est_dossier: FileType::from_raw_mode(infos.st_mode) == FileType::Directory,
+                identite: crate::panier::Identite {
+                    peripherique: infos.st_dev,
+                    inode: infos.st_ino,
+                },
                 nom,
                 origine,
                 date,
@@ -116,20 +124,15 @@ pub fn restaurer(entree: &EntreeCorbeille) -> Result<PathBuf, String> {
     let (Some(parent), Some(nom_origine)) = (origine.parent(), origine.file_name()) else {
         return Err("emplacement d'origine invalide".into());
     };
-    // Comme pour la mise à la corbeille : aucun lien dans le chemin.
-    match std::fs::canonicalize(parent) {
-        Ok(reel) if reel == parent => {}
-        Ok(_) => return Err("un dossier du chemin d'origine est devenu un lien".into()),
-        Err(_) => return Err("le dossier d'origine n'existe plus".into()),
-    }
+    // Comme pour la mise à la corbeille : aucun lien dans le chemin, ouvert
+    // dossier par dossier.
+    let fd_parent = super::ouvrir_sans_lien(parent).map_err(|e| match e {
+        Errno::NOENT => "le dossier d'origine n'existe plus".to_string(),
+        Errno::NOTDIR | Errno::LOOP => "un dossier du chemin d'origine est devenu un lien".into(),
+        e => format!("ouverture du dossier d'origine impossible : {e}"),
+    })?;
     let corbeille =
         emplacement::ouvrir_existante(&entree.corbeille, None).map_err(|e| format!("{e:#}"))?;
-    let fd_parent = rustix::fs::open(
-        parent,
-        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
-        Mode::empty(),
-    )
-    .map_err(|e| format!("ouverture du dossier d'origine impossible : {e}"))?;
 
     renommer(&corbeille.fichiers, &entree.nom, &fd_parent, nom_origine).map_err(|e| match e {
         Errno::EXIST | Errno::NOTEMPTY => "un élément porte déjà ce nom à l'origine".to_string(),

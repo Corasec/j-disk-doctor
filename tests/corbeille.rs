@@ -470,6 +470,31 @@ fn restaurer_n_ecrase_jamais_un_element_revenu_a_la_meme_place() {
 }
 
 #[test]
+fn vider_n_efface_jamais_un_autre_element_arrive_sous_le_meme_nom() {
+    // La vue Corbeille a lu `notes.txt` ; depuis, il a été restauré et un
+    // autre `notes.txt` a été mis à la corbeille. Supprimer ce qui a été lu
+    // ne doit pas effacer le nouveau.
+    let banc = Banc::nouveau();
+    ecrire(&banc.chemin("notes.txt"), "ancien");
+    corbeille::mettre(&element(&banc.chemin("notes.txt")), &banc.ctx).unwrap();
+    let lue = contenu::lister(&emplacements(&banc)).remove(0);
+    contenu::restaurer(&lue).unwrap();
+    fs::rename(banc.chemin("notes.txt"), banc.chemin("gardé.txt")).unwrap();
+    ecrire(&banc.chemin("notes.txt"), "nouveau");
+    corbeille::mettre(&element(&banc.chemin("notes.txt")), &banc.ctx).unwrap();
+    let corbeille_ouverte =
+        corbeille::emplacement::ouvrir_existante(&banc.ctx.personnelle, None).unwrap();
+
+    let resultat = corbeille::vidage::supprimer(&corbeille_ouverte, &lue.nom, Some(lue.identite));
+
+    assert!(resultat.is_err(), "{resultat:?}");
+    assert_eq!(
+        fs::read_to_string(banc.corbeille("files/notes.txt")).unwrap(),
+        "nouveau"
+    );
+}
+
+#[test]
 fn un_element_sans_trashinfo_est_liste_sans_origine_et_non_restaurable() {
     let banc = Banc::nouveau();
     ecrire(&banc.chemin("x"), "x");
