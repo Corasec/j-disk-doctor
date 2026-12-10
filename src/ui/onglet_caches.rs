@@ -45,7 +45,10 @@ impl OngletCaches {
             Err(erreur) => {
                 self.caches.clear();
                 self.donnees.clear();
-                self.erreur = Some(format!("Lecture de l'index impossible : {erreur:#}"));
+                self.erreur = Some(format!(
+                    "Lecture de l'index impossible : {}",
+                    crate::erreur::chaine(&erreur)
+                ));
             }
         }
         self.curseur.assurer_visible(self.caches.len());

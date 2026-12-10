@@ -13,6 +13,7 @@
 //!   noms (liens physiques) ne libère rien ; sur btrfs ou ZFS, un instantané
 //!   peut encore garder les données.
 
+use crate::erreur::EnFrancais;
 use std::ffi::{CString, OsStr};
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
@@ -62,8 +63,12 @@ pub fn supprimer(
     nom: &OsStr,
     identite: Option<Identite>,
 ) -> Result<Bilan, String> {
-    let montages = montages::lire()
-        .map_err(|e| format!("table des montages illisible, rien n'a été supprimé : {e}"))?;
+    let montages = montages::lire().map_err(|e| {
+        format!(
+            "table des montages illisible, rien n'a été supprimé : {}",
+            e.fr()
+        )
+    })?;
     supprimer_selon(corbeille, nom, identite, &montages)
 }
 
@@ -80,7 +85,7 @@ pub fn supprimer_selon(
     // refuse avant d'avoir rien supprimé. Le chemin de la corbeille est
     // rendu canonique, comme les points de la table (sans lien).
     let dossier = std::fs::canonicalize(&corbeille.dossier)
-        .map_err(|e| format!("corbeille introuvable : {e}"))?;
+        .map_err(|e| format!("corbeille introuvable : {}", e.fr()))?;
     let chemin = dossier.join("files").join(nom);
     if let Some(point) = super::verifications::montages_dedans(&chemin, montages).first() {
         return Err(format!(
@@ -91,7 +96,7 @@ pub fn supprimer_selon(
     let infos = match rustix::fs::statat(&corbeille.fichiers, nom, AtFlags::SYMLINK_NOFOLLOW) {
         Ok(infos) => infos,
         Err(Errno::NOENT) => return Err("il n'est plus dans la corbeille".into()),
-        Err(e) => return Err(format!("lecture impossible : {e}")),
+        Err(e) => return Err(format!("lecture impossible : {}", e.fr())),
     };
     if let Some(identite) = identite
         && (infos.st_dev, infos.st_ino) != (identite.peripherique, identite.inode)
@@ -109,7 +114,7 @@ pub fn supprimer_selon(
     nom_info.push(".trashinfo");
     match rustix::fs::unlinkat(&corbeille.infos, &nom_info, AtFlags::empty()) {
         Ok(()) | Err(Errno::NOENT) => Ok(bilan),
-        Err(e) => Err(format!("supprimé, mais pas son .trashinfo : {e}")),
+        Err(e) => Err(format!("supprimé, mais pas son .trashinfo : {}", e.fr())),
     }
 }
 
@@ -195,8 +200,8 @@ impl Niveau {
         }
         let fd = ouvrir_pour_vider(parent, nom, infos)?;
         let mut restants = Vec::new();
-        for entree in Dir::read_from(&fd).map_err(|e| format!("lecture impossible : {e}"))? {
-            let entree = entree.map_err(|e| format!("lecture impossible : {e}"))?;
+        for entree in Dir::read_from(&fd).map_err(|e| format!("lecture impossible : {}", e.fr()))? {
+            let entree = entree.map_err(|e| format!("lecture impossible : {}", e.fr()))?;
             let sous = entree.file_name();
             if sous != c"." && sous != c".." {
                 restants.push(sous.to_owned());
@@ -311,8 +316,9 @@ fn compter(infos: &Stat, bilan: &mut Bilan) {
 
 fn erreur(nom: &OsStr, e: Errno) -> String {
     format!(
-        "suppression de « {} » impossible : {e}",
-        crate::format::nom_affichable(&nom.to_string_lossy())
+        "suppression de « {} » impossible : {}",
+        crate::format::nom_affichable(&nom.to_string_lossy()),
+        crate::erreur::errno(e)
     )
 }
 

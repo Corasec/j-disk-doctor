@@ -60,7 +60,7 @@ pub fn executer(elements: &[Element], ctx: &Contexte, journal: &Journal) -> Comp
             },
         };
         if let Err(erreur) = journal.noter(&entree) {
-            compte_rendu.erreur_journal = Some(format!("{erreur:#}"));
+            compte_rendu.erreur_journal = Some(crate::erreur::chaine(&erreur));
         }
         compte_rendu.issues.push(Issue {
             element: element.clone(),
@@ -153,7 +153,7 @@ pub fn liberer(compte_rendu: &CompteRendu, journal: &Journal) -> Liberation {
             },
         };
         if let Err(erreur) = journal.noter(&entree) {
-            liberation.erreur_journal = Some(format!("{erreur:#}"));
+            liberation.erreur_journal = Some(crate::erreur::chaine(&erreur));
         }
         liberation.issues.push((issue.element.clone(), resultat));
     }
@@ -171,6 +171,7 @@ fn supprimer_de_la_corbeille(
     ) else {
         return Err("emplacement dans la corbeille inconnu".into());
     };
-    let corbeille = emplacement::ouvrir_existante(dossier, None).map_err(|e| format!("{e:#}"))?;
+    let corbeille =
+        emplacement::ouvrir_existante(dossier, None).map_err(|e| crate::erreur::chaine(&e))?;
     vidage::supprimer(&corbeille, nom, Some(issue.element.identite))
 }

@@ -422,7 +422,7 @@ fn lancer_git(depot: &Path, arguments: &[&str]) -> Result<std::process::Output, 
             std::io::ErrorKind::NotFound => Refus::GitIntrouvable,
             _ => Refus::DepotGit {
                 depot: depot.to_path_buf(),
-                raison: format!("git n'a pas pu être lancé ({erreur})"),
+                raison: format!("git n'a pas pu être lancé ({})", crate::erreur::io(&erreur)),
             },
         })
 }

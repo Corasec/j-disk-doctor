@@ -294,7 +294,10 @@ pub fn lancer(chemin: Option<PathBuf>, privilegie: bool) -> anyhow::Result<()> {
         // L'historique (E1-8) : root n'y écrit pas, l'interface notera ce
         // scan à sa prochaine ouverture.
         if !privilegie && let Err(erreur) = noter_historique(&destination) {
-            eprintln!("Historique non mis à jour : {erreur:#}");
+            eprintln!(
+                "Historique non mis à jour : {}",
+                crate::erreur::chaine(&erreur)
+            );
         }
     }
     Ok(())

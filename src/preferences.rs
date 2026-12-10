@@ -13,6 +13,7 @@
 //! - Écriture sûre : fichier provisoire puis renommage ; un fichier à moitié
 //!   écrit est impossible.
 
+use crate::erreur::EnFrancais;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::ops::RangeInclusive;
@@ -204,7 +205,10 @@ pub fn charger(chemin: &Path) -> Chargement {
         Err(e) => {
             return Chargement {
                 preferences: Preferences::default(),
-                fichier: fichier(Table::new(), Some(format!("lecture impossible : {e}"))),
+                fichier: fichier(
+                    Table::new(),
+                    Some(format!("lecture impossible : {}", e.fr())),
+                ),
                 avertissements: Vec::new(),
             };
         }
@@ -219,17 +223,9 @@ pub fn charger(chemin: &Path) -> Chargement {
             }
         }
         Err(e) => {
-            // `span` : la position de l'erreur dans le texte, en octets.
-            let ligne = e
-                .span()
-                .map(|s| texte[..s.start.min(texte.len())].lines().count().max(1));
-            // Le détail vient de la bibliothèque TOML, en anglais : on le
-            // garde entre guillemets, après une phrase en français.
-            let detail = e.message().trim().to_string();
-            let raison = match ligne {
-                Some(n) => format!("ligne {n} : syntaxe TOML incorrecte, « {detail} »"),
-                None => format!("syntaxe TOML incorrecte, « {detail} »"),
-            };
+            // « ligne N : … », en français (le détail d'une faute de
+            // syntaxe, en anglais, reste entre guillemets).
+            let raison = crate::erreur::toml(&e, &texte);
             Chargement {
                 preferences: Preferences::default(),
                 fichier: fichier(Table::new(), Some(raison)),
@@ -503,7 +499,7 @@ impl Fichier {
         }
         let corps = toml::to_string(&table).map_err(|e| e.to_string())?;
         ecrire_atomiquement(&self.chemin, &format!("{}\n{corps}", entete()))
-            .map_err(|e| format!("{} : {e}", self.chemin.display()))?;
+            .map_err(|e| format!("{} : {}", self.chemin.display(), crate::erreur::io(&e)))?;
         self.table = table;
         Ok(())
     }

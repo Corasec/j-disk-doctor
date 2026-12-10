@@ -382,7 +382,13 @@ pub fn lire(moteur: &Moteur) -> Result<Inventaire, String> {
                 essais += 1;
                 std::thread::sleep(Duration::from_millis(20));
             }
-            Err(e) => return Err(format!("« {} » n'a pas pu être lancé : {e}", moteur.nom)),
+            Err(e) => {
+                return Err(format!(
+                    "« {} » n'a pas pu être lancé : {}",
+                    moteur.nom,
+                    crate::erreur::io(&e)
+                ));
+            }
         }
     };
     // Les sorties sont lues dans des fils : un moteur bavard ne bloque pas

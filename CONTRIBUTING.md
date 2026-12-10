@@ -92,6 +92,7 @@ src/
 ├── lib.rs         déclare les modules (utilisables aussi par les tests de tests/)
 ├── cli.rs         ligne de commande (clap) : `jdd`, `jdd scan [--privileged]`
 ├── risque.rs      niveaux de risque (● régén., ▲ vérif., ■ protégé), sans dépendance à l'interface
+├── erreur.rs      erreurs du système, de SQLite et de TOML dites en français (AUDIT L3-2)
 ├── format.rs      tailles, nombres et durées à la française
 ├── ouvrir.rs      ouvrir un fichier ou montrer son dossier (xdg-open, gio, D-Bus FileManager1), S-16
 ├── preferences.rs préférences retenues d'une session à l'autre (preferences.toml, D-37), exclusions comprises
@@ -152,6 +153,8 @@ tests/             tests d'intégration
 Principe : l'**état** (`app.rs`) est séparé du **dessin** (`vue.rs`). Le comportement se teste sans terminal, et le dessin se teste dans un faux terminal (`ratatui::backend::TestBackend`).
 
 **Souris.** Ratatui dessine mais ne sait pas ce qui est cliquable. À chaque dessin, la vue enregistre le rectangle de chaque élément cliquable avec sa *cible* (`Zones`). Un clic en (colonne, ligne) est ensuite traduit en cible par `Zones::cible_en`. Pour rendre un nouvel élément cliquable : l'ajouter à `Cible`, l'enregistrer dans la vue (par exemple avec `ligne_cliquable`), puis gérer la cible dans `App::activer`.
+
+**Messages d'erreur.** Un message dit ce qui s'est passé et quoi faire. Une erreur du système ou d'une bibliothèque n'y est jamais collée telle quelle (`{e}`, `{erreur:#}`, `e.to_string()`, en anglais) : `erreur.fr()` (trait `crate::erreur::EnFrancais`) ou `crate::erreur::chaine(&erreur)` pour une erreur `anyhow`, `crate::erreur::toml` pour un fichier TOML mal écrit.
 
 ## Utilisation prévue
 

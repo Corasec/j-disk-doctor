@@ -5,6 +5,7 @@
 //! d'origine, date). Un élément sans description est listé quand même, sans
 //! origine connue : il peut être supprimé, pas restauré.
 
+use crate::erreur::EnFrancais;
 use std::ffi::{CString, OsStr, OsString};
 use std::io::Read;
 use std::os::fd::OwnedFd;
@@ -138,16 +139,16 @@ pub fn restaurer(entree: &EntreeCorbeille) -> Result<PathBuf, String> {
     let fd_parent = super::ouvrir_sans_lien(parent).map_err(|e| match e {
         Errno::NOENT => "le dossier d'origine n'existe plus".to_string(),
         Errno::NOTDIR | Errno::LOOP => "un dossier du chemin d'origine est devenu un lien".into(),
-        e => format!("ouverture du dossier d'origine impossible : {e}"),
+        e => format!("ouverture du dossier d'origine impossible : {}", e.fr()),
     })?;
-    let corbeille =
-        emplacement::ouvrir_existante(&entree.corbeille, None).map_err(|e| format!("{e:#}"))?;
+    let corbeille = emplacement::ouvrir_existante(&entree.corbeille, None)
+        .map_err(|e| crate::erreur::chaine(&e))?;
 
     renommer(&corbeille.fichiers, &entree.nom, &fd_parent, nom_origine).map_err(|e| match e {
         Errno::EXIST | Errno::NOTEMPTY => "un élément porte déjà ce nom à l'origine".to_string(),
         Errno::XDEV => "l'origine est sur un autre disque que la corbeille".to_string(),
         Errno::NOENT => "il n'est plus dans la corbeille".to_string(),
-        e => format!("restauration impossible : {e}"),
+        e => format!("restauration impossible : {}", e.fr()),
     })?;
     let mut nom_info = entree.nom.clone();
     nom_info.push(".trashinfo");

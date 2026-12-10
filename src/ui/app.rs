@@ -456,7 +456,10 @@ impl App {
                     crate::historique::Historique::ouvrir(&config.destination.dossier)
                         .and_then(|mut h| h.importer(&index))
                 {
-                    self.message = Some(format!("Historique non mis à jour : {erreur:#}"));
+                    self.message = Some(format!(
+                        "Historique non mis à jour : {}",
+                        self.decrire_base(&erreur, crate::historique::NOM_HISTORIQUE)
+                    ));
                 }
                 self.relire_evolution();
                 self.resume = index.resume().ok();
@@ -482,7 +485,10 @@ impl App {
                 self.resume = None;
                 self.explorateur = Explorateur::default();
                 self.repartitions = Default::default();
-                self.message = Some(format!("Index illisible : {erreur:#}"));
+                self.message = Some(format!(
+                    "Index illisible : {}",
+                    self.decrire_base(&erreur, crate::index::emplacement::NOM_INDEX)
+                ));
             }
         }
     }
@@ -740,7 +746,8 @@ impl App {
             }
             Err(erreur) => {
                 self.doublons.erreur = Some(format!(
-                    "Recherche des petits fichiers impossible : {erreur:#}"
+                    "Recherche des petits fichiers impossible : {}",
+                    crate::erreur::chaine(&erreur)
                 ))
             }
         }
@@ -793,7 +800,10 @@ impl App {
                 self.doublons.recevoir_images(resultats, interrompue);
             }
             Err(erreur) => {
-                self.doublons.erreur = Some(format!("Recherche d'images impossible : {erreur:#}"))
+                self.doublons.erreur = Some(format!(
+                    "Recherche d'images impossible : {}",
+                    crate::erreur::chaine(&erreur)
+                ))
             }
         }
     }
@@ -829,7 +839,10 @@ impl App {
                 self.doublons.recevoir(resultats, interrompue);
             }
             Err(erreur) => {
-                self.doublons.erreur = Some(format!("Recherche impossible : {erreur:#}"))
+                self.doublons.erreur = Some(format!(
+                    "Recherche impossible : {}",
+                    crate::erreur::chaine(&erreur)
+                ))
             }
         }
     }
@@ -1349,7 +1362,12 @@ impl App {
                     }
                 };
             }
-            Err(erreur) => self.message = Some(format!("Scan impossible : {erreur:#}")),
+            Err(erreur) => {
+                self.message = Some(format!(
+                    "Scan impossible : {}",
+                    crate::erreur::chaine(&erreur)
+                ))
+            }
         }
     }
 
@@ -1458,7 +1476,7 @@ impl App {
                 a_recharger = true;
                 message_rescan(bilan.greffe.as_ref(), bilan.duree)
             }
-            Err(erreur) => format!("Échec du rescan : {erreur:#}"),
+            Err(erreur) => format!("Échec du rescan : {}", crate::erreur::chaine(&erreur)),
         });
         if a_recharger {
             self.recharger_index();
@@ -1513,7 +1531,7 @@ impl App {
                     n => format!(" {n} dossiers exclus (Réglages)."),
                 }
             ),
-            Err(erreur) => format!("Échec du scan : {erreur:#}"),
+            Err(erreur) => format!("Échec du scan : {}", crate::erreur::chaine(&erreur)),
         });
         self.charger_index();
         // Les rescans demandés pendant le scan (après la corbeille, par
@@ -3041,12 +3059,12 @@ impl App {
             verif.depots = match (candidat.id_dossier, self.explorateur.index()) {
                 (Some(id), Some(index)) => index
                     .depots_git(id)
-                    .map_err(|erreur| Refus::Index(format!("{erreur:#}")))?,
+                    .map_err(|erreur| Refus::Index(crate::erreur::chaine(&erreur)))?,
                 // Un dossier sans identifiant d'index (dossier presque
                 // identique, E7-9) : les dépôts connus de l'index qui sont dedans.
                 (None, Some(index)) if candidat.est_dossier => index
                     .tous_les_depots_git()
-                    .map_err(|erreur| Refus::Index(format!("{erreur:#}")))?
+                    .map_err(|erreur| Refus::Index(crate::erreur::chaine(&erreur)))?
                     .into_iter()
                     .filter(|d| d.starts_with(&candidat.chemin))
                     .collect(),
@@ -3102,7 +3120,10 @@ impl App {
         let ctx = match self.contexte() {
             Ok(ctx) => ctx,
             Err(erreur) => {
-                self.message = Some(format!("Corbeille introuvable : {erreur:#}"));
+                self.message = Some(format!(
+                    "Corbeille introuvable : {}",
+                    crate::erreur::chaine(&erreur)
+                ));
                 return;
             }
         };
@@ -3134,7 +3155,8 @@ impl App {
             Err(erreur) => {
                 self.fenetre = Some(Fenetre::Panier);
                 self.message = Some(format!(
-                    "Journal inaccessible, rien n'a été fait : {erreur:#}"
+                    "Journal inaccessible, rien n'a été fait : {}",
+                    self.decrire_base(&erreur, crate::journal::NOM_JOURNAL)
                 ));
                 return;
             }
@@ -3144,7 +3166,8 @@ impl App {
             Err(erreur) => {
                 self.fenetre = Some(Fenetre::Panier);
                 self.message = Some(format!(
-                    "Corbeille introuvable, rien n'a été fait : {erreur:#}"
+                    "Corbeille introuvable, rien n'a été fait : {}",
+                    crate::erreur::chaine(&erreur)
                 ));
                 return;
             }
@@ -3225,7 +3248,8 @@ impl App {
             Err(erreur) => {
                 self.fenetre = Some(Fenetre::CompteRendu(compte_rendu));
                 self.message = Some(format!(
-                    "Journal inaccessible, rien n'a été fait : {erreur:#}"
+                    "Journal inaccessible, rien n'a été fait : {}",
+                    self.decrire_base(&erreur, crate::journal::NOM_JOURNAL)
                 ));
                 return;
             }
@@ -3270,7 +3294,10 @@ impl App {
         let ctx = match self.contexte() {
             Ok(ctx) => ctx,
             Err(erreur) => {
-                self.message = Some(format!("Corbeille introuvable : {erreur:#}"));
+                self.message = Some(format!(
+                    "Corbeille introuvable : {}",
+                    crate::erreur::chaine(&erreur)
+                ));
                 return;
             }
         };
@@ -3299,7 +3326,8 @@ impl App {
             Ok(journal) => journal,
             Err(erreur) => {
                 self.message = Some(format!(
-                    "Journal inaccessible, rien n'a été fait : {erreur:#}"
+                    "Journal inaccessible, rien n'a été fait : {}",
+                    self.decrire_base(&erreur, crate::journal::NOM_JOURNAL)
                 ));
                 return;
             }
@@ -3380,7 +3408,8 @@ impl App {
             Err(erreur) => {
                 self.fenetre = Some(Fenetre::Corbeille(vue));
                 self.message = Some(format!(
-                    "Journal inaccessible, rien n'a été fait : {erreur:#}"
+                    "Journal inaccessible, rien n'a été fait : {}",
+                    self.decrire_base(&erreur, crate::journal::NOM_JOURNAL)
                 ));
                 return;
             }
@@ -3398,7 +3427,7 @@ impl App {
         let mut echecs = 0;
         for entree in &choisies {
             let resultat = crate::corbeille::emplacement::ouvrir_existante(&entree.corbeille, None)
-                .map_err(|e| format!("{e:#}"))
+                .map_err(|e| crate::erreur::chaine(&e))
                 .and_then(|corbeille| {
                     vidage::supprimer(&corbeille, &entree.nom, Some(entree.identite))
                 });
@@ -3897,7 +3926,12 @@ impl App {
                 }
                 self.relire_journal();
             }
-            Err(erreur) => self.message = Some(format!("Journal inaccessible : {erreur:#}")),
+            Err(erreur) => {
+                self.message = Some(format!(
+                    "Journal inaccessible : {}",
+                    self.decrire_base(&erreur, crate::journal::NOM_JOURNAL)
+                ))
+            }
         }
         self.docker.choisis.clear();
         self.charger_docker();
@@ -3937,7 +3971,10 @@ impl App {
                 self.relire_journal();
             }
             Err(erreur) => {
-                self.message = Some(format!("Journal inaccessible : {erreur:#}"));
+                self.message = Some(format!(
+                    "Journal inaccessible : {}",
+                    self.decrire_base(&erreur, crate::journal::NOM_JOURNAL)
+                ));
             }
         }
         // Une version désinstallée par sa commande quitte l'onglet Dev.
@@ -3973,7 +4010,10 @@ impl App {
     /// Ajoute une ligne au journal ; une erreur d'écriture est signalée.
     fn noter(&mut self, journal: &Journal, entree: journal::Entree) {
         if let Err(erreur) = journal.noter(&entree) {
-            self.message = Some(format!("Écriture du journal impossible : {erreur:#}"));
+            self.message = Some(format!(
+                "Écriture du journal impossible : {}",
+                self.decrire_base(&erreur, crate::journal::NOM_JOURNAL)
+            ));
         }
     }
 
@@ -3981,7 +4021,12 @@ impl App {
     pub fn relire_journal(&mut self) {
         match self.ouvrir_journal().and_then(|j| j.dernieres(500)) {
             Ok(entrees) => self.journal = entrees,
-            Err(erreur) => self.message = Some(format!("Journal illisible : {erreur:#}")),
+            Err(erreur) => {
+                self.message = Some(format!(
+                    "Journal illisible : {}",
+                    self.decrire_base(&erreur, crate::journal::NOM_JOURNAL)
+                ))
+            }
         }
     }
 
@@ -3996,7 +4041,10 @@ impl App {
                 self.evolution.scans = scans;
                 self.evolution.erreur = None;
             }
-            Err(erreur) => self.evolution.erreur = Some(format!("{erreur:#}")),
+            Err(erreur) => {
+                let texte = self.decrire_base(&erreur, crate::historique::NOM_HISTORIQUE);
+                self.evolution.erreur = Some(texte);
+            }
         }
         let n = self.evolution.points().len();
         if self.evolution.partition >= n {
@@ -4085,6 +4133,31 @@ impl App {
         }
         self.comparer_scan_choisi();
         true
+    }
+
+    /// La cause d'un échec sur l'index, le journal ou l'historique, en
+    /// français ; si le fichier est abîmé, quoi faire et où il est
+    /// (AUDIT L3-4). `nom` : `index.sqlite`, `journal.sqlite`…
+    fn decrire_base(&self, erreur: &anyhow::Error, nom: &str) -> String {
+        let cause = crate::erreur::chaine(erreur);
+        if !crate::erreur::base_abimee(erreur) {
+            return cause;
+        }
+        let fichier = self.config.as_ref().map_or_else(
+            || nom.to_string(),
+            |c| {
+                let home = self.environnement.as_ref().map(|e| e.home.as_path());
+                format::abreger(&c.destination.dossier.join(nom), home)
+            },
+        );
+        let conseil = if nom == crate::index::emplacement::NOM_INDEX {
+            "un nouveau scan (r) le remplace".to_string()
+        } else {
+            "jdd n'y touche pas ; pour en commencer un nouveau, mettez-le de côté \
+             (renommez-le)"
+                .to_string()
+        };
+        format!("{cause} ; {conseil}. Fichier : {fichier}")
     }
 
     fn ouvrir_journal(&self) -> anyhow::Result<Journal> {

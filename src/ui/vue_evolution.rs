@@ -7,7 +7,7 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Style, Stylize};
 use ratatui::symbols::Marker;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Axis, Block, Chart, Dataset, GraphType, Padding, Paragraph};
+use ratatui::widgets::{Axis, Block, Chart, Dataset, GraphType, Padding, Paragraph, Wrap};
 
 use super::app::App;
 use super::vue_explorateur::ajuster;
@@ -27,7 +27,7 @@ const LARGEUR_SCAN: usize = 11;
 pub fn dessiner(frame: &mut Frame, corps: Rect, fiche: Rect, app: &mut App, zones: &mut Zones) {
     if let Some(erreur) = &app.evolution.erreur {
         frame.render_widget(
-            Paragraph::new(format!(" Historique illisible : {erreur}")),
+            Paragraph::new(format!(" Historique illisible : {erreur}")).wrap(Wrap { trim: false }),
             corps,
         );
         return;

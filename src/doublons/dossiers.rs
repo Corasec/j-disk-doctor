@@ -13,6 +13,7 @@
 //! Avant la corbeille, les deux arborescences sont recomparées **octet par
 //! octet** ([`verifier_avant_corbeille`], S-14).
 
+use crate::erreur::EnFrancais;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::io::{self, Read};
@@ -338,7 +339,7 @@ pub(super) fn verifier_avant_corbeille(
     if !meme_dossier(&garde.chemin, garde.identite) {
         return Err("l'exemplaire gardé n'existe plus ou a été remplacé".into());
     }
-    let illisible = |e: io::Error| format!("arborescence illisible ({e})");
+    let illisible = |e: io::Error| format!("arborescence illisible ({})", e.fr());
     let a = inventaire(copie).map_err(illisible)?;
     let b = inventaire(&garde.chemin).map_err(illisible)?;
     let meme_arborescence = a.len() == b.len()
@@ -351,8 +352,13 @@ pub(super) fn verifier_avant_corbeille(
     for (x, y) in a.iter().zip(&b) {
         if let Genre::Fichier { taille } = x.genre {
             let ouvrir = |racine: &Path, e: &Entree| {
-                ouvrir_verifie(&racine.join(&e.relatif), e.identite, taille)
-                    .map_err(|err| format!("« {} » illisible ({err})", e.relatif.display()))
+                ouvrir_verifie(&racine.join(&e.relatif), e.identite, taille).map_err(|err| {
+                    format!(
+                        "« {} » illisible ({})",
+                        e.relatif.display(),
+                        crate::erreur::io(&err)
+                    )
+                })
             };
             let mut fa = ouvrir(copie, x)?;
             let mut fb = ouvrir(&garde.chemin, y)?;

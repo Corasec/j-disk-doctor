@@ -20,6 +20,7 @@
 //!    petite ; une paire contenue dans une paire retenue n'est pas proposée
 //!    en plus.
 
+use crate::erreur::EnFrancais;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::io;
@@ -581,8 +582,8 @@ pub fn verifier_avant_corbeille(
         .iter()
         .map(|f| (f.relatif.as_path(), f))
         .collect();
-    let actuels =
-        dossiers::inventaire(dossier).map_err(|e| format!("arborescence illisible ({e})"))?;
+    let actuels = dossiers::inventaire(dossier)
+        .map_err(|e| format!("arborescence illisible ({})", e.fr()))?;
     for e in &actuels {
         if let Genre::Fichier { taille } = e.genre
             && annonces.get(e.relatif.as_path()).map(|f| f.taille) != Some(taille)
@@ -607,7 +608,13 @@ pub fn verifier_avant_corbeille(
             Ok(x) => x,
             // Disparu de ce dossier depuis : il n'y a plus rien à perdre.
             Err(_) if !dossier.join(&f.relatif).exists() => continue,
-            Err(e) => return Err(format!("« {} » illisible ({e})", f.relatif.display())),
+            Err(e) => {
+                return Err(format!(
+                    "« {} » illisible ({})",
+                    f.relatif.display(),
+                    crate::erreur::io(&e)
+                ));
+            }
         };
         let mut y =
             ouvrir_fichier(&autre.chemin.join(correspondant), f.taille).map_err(manquant)?;

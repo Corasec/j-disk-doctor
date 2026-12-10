@@ -11,6 +11,7 @@
 
 pub mod motif;
 
+use crate::erreur::EnFrancais;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
@@ -250,8 +251,8 @@ impl Regles {
 
 /// Lit et vérifie un fichier de règles. `source` sert aux messages d'erreur.
 pub fn analyser(texte: &str, source: &str, env: &Environnement) -> Result<Vec<Regle>, String> {
-    let fichier: FichierRegles =
-        toml::from_str(texte).map_err(|erreur| format!("{source} : {erreur}"))?;
+    let fichier: FichierRegles = toml::from_str(texte)
+        .map_err(|erreur| format!("{source} : {}", crate::erreur::toml(&erreur, texte)))?;
 
     let mut regles: Vec<Regle> = Vec::new();
     for ecrite in fichier.regle {
@@ -363,7 +364,7 @@ fn lire_dossier_utilisateur(dossier: &Path) -> Vec<(String, Result<String, Strin
         .map(|chemin| {
             let nom = chemin.display().to_string();
             let contenu = verifier_fiable(&chemin).and_then(|()| {
-                std::fs::read_to_string(&chemin).map_err(|e| format!("{nom} : {e}"))
+                std::fs::read_to_string(&chemin).map_err(|e| format!("{nom} : {}", e.fr()))
             });
             (nom, contenu)
         })
@@ -384,7 +385,8 @@ fn lire_dossier_utilisateur(dossier: &Path) -> Vec<(String, Result<String, Strin
 /// `stow`), mais c'est la cible qui est vérifiée.
 fn verifier_fiable(chemin: &Path) -> Result<(), String> {
     use std::os::unix::fs::MetadataExt;
-    let infos = std::fs::metadata(chemin).map_err(|e| format!("{} : {e}", chemin.display()))?;
+    let infos = std::fs::metadata(chemin)
+        .map_err(|e| format!("{} : {}", chemin.display(), crate::erreur::io(&e)))?;
     let moi = rustix::process::geteuid().as_raw();
     if infos.uid() != moi {
         return Err(format!(
@@ -460,7 +462,7 @@ c_est_quoi = "Bibliothèques téléchargées par Gradle."
     fn l_erreur_de_syntaxe_indique_le_fichier_et_la_ligne() {
         let message = erreur("[[regle]]\nid = ");
         assert!(message.starts_with("test.toml"), "{message}");
-        assert!(message.contains("line 2"), "{message}");
+        assert!(message.contains("ligne 2"), "{message}");
     }
 
     #[test]

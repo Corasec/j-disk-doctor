@@ -515,7 +515,10 @@ impl Explorateur {
             }
             Err(erreur) => {
                 self.lignes.clear();
-                self.erreur = Some(format!("Lecture de l'index impossible : {erreur:#}"));
+                self.erreur = Some(format!(
+                    "Lecture de l'index impossible : {}",
+                    crate::erreur::chaine(&erreur)
+                ));
             }
         }
         self.selection = self.selection.min(self.lignes.len().saturating_sub(1));

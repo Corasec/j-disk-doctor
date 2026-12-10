@@ -14,6 +14,7 @@ pub mod execution;
 pub mod verifications;
 pub mod vidage;
 
+use crate::erreur::EnFrancais;
 use std::ffi::{OsStr, OsString};
 use std::io::Write;
 use std::os::fd::OwnedFd;
@@ -121,7 +122,7 @@ impl Blocage {
 pub fn mettre(element: &Element, ctx: &Contexte) -> Result<PathBuf, Blocage> {
     let verifie = verifier(element, ctx)?;
     let corbeille = emplacement::pour(&element.chemin, verifie.peripherique, &ctx.personnelle)
-        .map_err(|e| Blocage::Corbeille(format!("{e:#}")))?;
+        .map_err(|e| Blocage::Corbeille(crate::erreur::chaine(&e)))?;
     hors_de_la_corbeille(&element.chemin, &corbeille.dossier)?;
     deplacer(
         &verifie.fd_parent,
@@ -138,7 +139,7 @@ pub fn mettre(element: &Element, ctx: &Contexte) -> Result<PathBuf, Blocage> {
 pub fn simuler(element: &Element, ctx: &Contexte) -> Result<emplacement::Prevue, Blocage> {
     let verifie = verifier(element, ctx)?;
     let prevue = emplacement::prevoir(&element.chemin, verifie.peripherique, &ctx.personnelle)
-        .map_err(|e| Blocage::Corbeille(format!("{e:#}")))?;
+        .map_err(|e| Blocage::Corbeille(crate::erreur::chaine(&e)))?;
     hors_de_la_corbeille(&element.chemin, &prevue.dossier)?;
     Ok(prevue)
 }
@@ -168,14 +169,14 @@ fn verifier(element: &Element, ctx: &Contexte) -> Result<Verifie, Blocage> {
         Errno::NOTDIR | Errno::LOOP => {
             Blocage::Change("un dossier du chemin est devenu un lien".into())
         }
-        e => Blocage::Erreur(format!("ouverture du dossier impossible : {e}")),
+        e => Blocage::Erreur(format!("ouverture du dossier impossible : {}", e.fr())),
     })?;
 
     // S-4, élément : même système de fichiers, même inode, même nature.
     let infos = match rustix::fs::statat(&fd_parent, nom, AtFlags::SYMLINK_NOFOLLOW) {
         Ok(infos) => infos,
         Err(Errno::NOENT) => return Err(Blocage::Disparu),
-        Err(e) => return Err(Blocage::Erreur(format!("lecture impossible : {e}"))),
+        Err(e) => return Err(Blocage::Erreur(format!("lecture impossible : {}", e.fr()))),
     };
     let est_dossier = FileType::from_raw_mode(infos.st_mode) == FileType::Directory;
     if (infos.st_dev, infos.st_ino) != (element.identite.peripherique, element.identite.inode) {
@@ -322,7 +323,8 @@ fn deplacer(
             Err(Errno::EXIST) => continue,
             Err(e) => {
                 return Err(Blocage::Corbeille(format!(
-                    "écriture de l'info impossible : {e}"
+                    "écriture de l'info impossible : {}",
+                    e.fr()
                 )));
             }
         };
@@ -336,7 +338,8 @@ fn deplacer(
         if let Err(e) = ecrit {
             annuler_info();
             return Err(Blocage::Corbeille(format!(
-                "écriture de l'info impossible : {e}"
+                "écriture de l'info impossible : {}",
+                e.fr()
             )));
         }
 
@@ -369,7 +372,7 @@ fn deplacer(
                         raison: "le système refuse de le déplacer".into(),
                     }),
                     Errno::BUSY => Blocage::Erreur("élément occupé (point de montage ?)".into()),
-                    e => Blocage::Erreur(format!("déplacement impossible : {e}")),
+                    e => Blocage::Erreur(format!("déplacement impossible : {}", e.fr())),
                 });
             }
         }
