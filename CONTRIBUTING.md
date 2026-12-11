@@ -199,6 +199,18 @@ Les tests travaillent dans des dossiers jetables (`tempfile`) et ne lisent rien 
 
 Une tâche de code n'est terminée qu'avec ses tests.
 
+### Quels tests, quand
+
+Trois niveaux, du plus rapide au plus complet :
+
+| Quand | Quoi |
+|---|---|
+| **Pendant le travail** | les tests du module touché (`cargo test <nom>`), `cargo clippy` |
+| **Avant chaque fusion** | `cargo fmt`, `cargo clippy`, `cargo test` complet ; dans `scripts/essai-terminal.sh`, les scénarios de la fonction touchée et de ses voisines (`--seul …`), à toutes les tailles ; la CI de la branche, verte |
+| **Aux jalons** (fin d'un lot, avant une publication) | le script d'essai complet, les essais en root (`scripts/essai-root.sh`) |
+
+En plus, la CI lance le script d'essai **complet** à chaque fusion dans `main` (tâche « Essai dans un vrai terminal ») : une régression d'interface ailleurs que dans la fonction touchée se voit aussitôt, et se corrige par une branche `fix/…`. Vérifier ce passage après chaque fusion (`gh run list --branch main`).
+
 ### Essai dans un vrai terminal
 
 Les tests d'interface dessinent l'écran en mémoire. Pour voir l'application telle qu'elle tourne vraiment (touches, rafraîchissement, messages), `scripts/essai-terminal.sh` la lance dans `tmux`, lui envoie des touches et vérifie l'écran à chaque étape :
@@ -264,7 +276,7 @@ Le but est une **traçabilité complète sur GitHub** : chaque branche et chaque
 3. Committer, puis **pousser la branche** : `git push -u origin <branche>`.
 4. Avant de merger, vérifier :
    - formatage, clippy et tests (§ Vérifications avant chaque commit) ;
-   - **systématiquement, quand c'est possible, la nouvelle fonction dans un vrai terminal** : ajouter son scénario à `scripts/essai-terminal.sh` et le lancer (§ Essai dans un vrai terminal) ;
+   - **systématiquement, quand c'est possible, la nouvelle fonction dans un vrai terminal** : ajouter son scénario à `scripts/essai-terminal.sh` et le lancer, avec ceux des fonctions voisines (§ Quels tests, quand ; § Essai dans un vrai terminal) ;
    - la CI de la branche, verte (`gh run list`, voir § Prérequis).
 5. Une fois le travail terminé et vérifié, merger dans `main` **avec un commit de merge**, puis pousser `main` :
    ```bash
@@ -272,6 +284,7 @@ Le but est une **traçabilité complète sur GitHub** : chaque branche et chaque
    git merge --no-ff <branche>
    git push origin main
    ```
+   puis vérifier le passage de la CI sur `main`, essai complet dans un vrai terminal compris.
 6. Passer à la tâche suivante seulement après ce merge.
 
 Messages de commit : en français, préfixés comme les branches (`feat:`, `fix:`, `docs:`, `chore:`), avec une première ligne courte qui dit ce qui change.

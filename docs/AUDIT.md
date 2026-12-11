@@ -505,8 +505,8 @@ la plupart joués aux trois tailles, suivis chacun de 0,6 s d'attente).
 | L6-2 ✅ | faible | `commande::executer`, `ouvrir` | Même exposition (`status()` sans réessai) ; `tests/commandes.rs` avait échoué ainsi une fois (2026-12-10) | Même correction |
 | L6-3 ✅ | moyen (méthode) | `scripts/essai-terminal.sh` | Script complet trop long pour chaque fusion ; pauses fixes de 0,6 s après chaque touche | Attendre que l'écran change (0,6 s au plus) au lieu d'une pause fixe |
 | L6-4 ✅ | moyen (méthode) | idem | Impossible de ne lancer que quelques scénarios ; tout s'enchaîne dans un seul serveur tmux | Scénarios en fonctions nommées, choisis par motif (`--seul …`), et lancés en parallèle (chacun son serveur tmux et son dossier jetable) |
-| L6-5 | moyen (méthode) | CI | Le script n'est lancé qu'à la main : une régression d'interface ailleurs passe inaperçue | Tâche de CI sur `main` (après chaque fusion) : tmux installé, binaire compilé, script complet |
-| L6-6 | faible | `CONTRIBUTING.md` | Les trois niveaux de tests (pendant le travail, avant la fusion, aux jalons) ne sont pas écrits | Section « Quels tests, quand » |
+| L6-5 ✅ | moyen (méthode) | CI | Le script n'est lancé qu'à la main : une régression d'interface ailleurs passe inaperçue | Tâche de CI sur `main` (après chaque fusion) : tmux installé, binaire compilé, script complet |
+| L6-6 ✅ | faible | `CONTRIBUTING.md` | Les trois niveaux de tests (pendant le travail, avant la fusion, aux jalons) ne sont pas écrits | Section « Quels tests, quand » |
 
 **Ordre de correction validé le 2026-12-11.** `fix/etxtbsy` (L6-1, L6-2) fait (D-85 ; 0 échec sur 30 passages) ;
 `test/essai-scenarios` (L6-4 : fonctions nommées, `--seul`, parallèle) fait
