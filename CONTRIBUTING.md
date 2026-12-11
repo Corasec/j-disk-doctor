@@ -23,6 +23,7 @@ Lire dans cet ordre :
 | `gh` (GitHub CLI) | Suivre la CI depuis le terminal (`gh run list`, `gh run view --log`) | paquets système |
 | `tmux` | Essayer l'interface dans un vrai terminal piloté par script (essais de bout en bout) | paquets système |
 | Un terminal moderne | Couleurs 24 bits et souris (clic, molette) | GNOME Terminal, Kitty, Alacritty, WezTerm… |
+| `git-filter-repo` *(facultatif)* | Réécrire l'historique git (retirer des données de tout l'historique, `docs/AUDIT.md` § Réécriture de l'historique) | paquets système (`apt`/`dnf`/`pacman`/`zypper`/`apk` `install git-filter-repo`) |
 | Docker ou Podman *(facultatif)* | Essayer l'onglet Docker ; lancer les essais en root dans un conteneur (`scripts/essai-root.sh`) | — |
 | `jq` *(facultatif)* | Trouver le binaire de test pour `scripts/essai-root.sh` | paquets système (`apt`/`dnf`/`pacman`/`zypper`/`apk` `install jq`) |
 
