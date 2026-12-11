@@ -548,7 +548,7 @@ n'a que le droit de lire le dépôt.
 | L7-6 | faible | `.github/workflows/ci.yml` | Actions désignées par une étiquette mobile (`@v4`, `@v2`, `@stable`) : leur auteur peut en changer le code sans que le dépôt change. Effet limité (droit de lecture seul) | Épingler chaque action à son commit (empreinte SHA, version en commentaire) |
 | L7-7 | pour E11-3 | `Cargo.toml`, dépôt | Le projet n'a pas encore de licence (ni champ `license`, ni fichier `LICENSE`) ; un binaire publié doit reprendre les mentions de licence de ses dépendances | Au moment de la publication : choisir la licence, générer la liste des mentions (outil type `cargo-about`) |
 
-**Ordre de correction proposé.** `fix/dependances` (L7-1, L7-3) ;
-`ci/audit` (L7-5, L7-6) ; L7-2 selon la décision (si `jiff` : branche
-à part, avec les tests de dates existants et un test du fuseau local).
+**Ordre de correction validé le 2026-12-11.** `fix/dependances` (L7-1, L7-3) ;
+`ci/audit` (L7-5, L7-6) ; L7-2 : **passage à `jiff` décidé**, branche
+à part, avec les tests de dates existants et un test du fuseau local.
 L7-7 rejoint E11-3.
