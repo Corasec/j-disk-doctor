@@ -24,7 +24,9 @@ Lire dans cet ordre :
 | `tmux` | Essayer l'interface dans un vrai terminal piloté par script (essais de bout en bout) | paquets système |
 | Un terminal moderne | Couleurs 24 bits et souris (clic, molette) | GNOME Terminal, Kitty, Alacritty, WezTerm… |
 | `git-filter-repo` *(facultatif)* | Réécrire l'historique git (retirer des données de tout l'historique, `docs/AUDIT.md` § Réécriture de l'historique) | paquets système (`apt`/`dnf`/`pacman`/`zypper`/`apk` `install git-filter-repo`) |
-| Docker ou Podman *(facultatif)* | Essayer l'onglet Docker ; lancer les essais en root dans un conteneur (`scripts/essai-root.sh`) | — |
+| Docker ou Podman *(facultatif)* | Essayer l'onglet Docker ; lancer les essais en root dans un conteneur (`scripts/essai-root.sh`) et les essais des binaires publiés (`scripts/essai-binaires.sh`) | — |
+| Zig et `cargo-zigbuild` *(facultatif)* | Compiler les binaires publiés (`scripts/compiler-binaires.sh`) | sans `sudo`, versions épinglées : voir [Binaires publiés](#binaires-publiés) |
+| `qemu-user-static` *(facultatif)* | Essayer en local les binaires aarch64 (émulation) | paquets système (`apt`/`dnf`/`zypper` `install qemu-user-static`, `pacman -S qemu-user-static qemu-user-static-binfmt`) |
 | `jq` *(facultatif)* | Trouver le binaire de test pour `scripts/essai-root.sh` | paquets système (`apt`/`dnf`/`pacman`/`zypper`/`apk` `install jq`) |
 | `cargo-about` *(facultatif)* | Produire les mentions des licences des dépendances (`LICENCES-TIERCES.md`) | `cargo install cargo-about --locked --features cli`, sans `sudo` |
 
@@ -85,6 +87,53 @@ cargo run                   # lance l'interface (binaire jdd)
 cargo build --release       # binaire optimisé : target/release/jdd
 cargo install --path .      # installe jdd dans ~/.cargo/bin
 ```
+
+### Binaires publiés
+
+Les binaires distribués (D-94) sont compilés avec `cargo-zigbuild`, Zig
+servant d'éditeur de liens et de compilateur C (SQLite intégré) :
+
+| Variante | Cibles | Tourne sur |
+|---|---|---|
+| `gnu` (principale) | `x86_64` et `aarch64`, liés contre **glibc 2.28** au plus | Debian 10, RHEL/Alma/Rocky 8, Ubuntu 18.10 et plus récents ; garde NSS (comptes LDAP/SSSD) |
+| `musl` | `x86_64` et `aarch64`, **statiques** | Partout, Alpine et conteneurs minimaux compris ; ne voit que les comptes de `/etc/passwd` |
+
+Un binaire compilé avec `cargo build --release` demande la glibc de la
+machine qui l'a compilé (AUDIT L4-3) : ce n'est pas lui qu'on publie.
+
+Outils, sans `sudo` (versions et empreintes dans `scripts/outils-binaires.txt`) :
+
+```bash
+python3 -m venv ~/.local/share/jdd-zig     # paquet python3-venv sur Debian/Ubuntu
+~/.local/share/jdd-zig/bin/pip install --require-hashes -r scripts/outils-binaires.txt
+rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-gnu aarch64-unknown-linux-musl
+cargo install cargo-about --locked --features cli
+```
+
+Compter environ 400 Mo pour Zig et 550 Mo pour les trois cibles Rust.
+
+```bash
+scripts/compiler-binaires.sh              # les 4 archives dans dist/ (≈ 2 min chacune)
+scripts/compiler-binaires.sh x86_64-musl  # une seule
+scripts/essai-binaires.sh                 # essai dans des conteneurs Docker
+```
+
+`compiler-binaires.sh` contrôle chaque binaire (architecture ; `gnu` :
+aucun symbole au-delà de `GLIBC_2.28` ; `musl` : aucune bibliothèque
+demandée) et le range dans `dist/jdd-<version>-<arch>-linux-<gnu|musl>.tar.gz`,
+avec les licences et `LICENCES-TIERCES.md`. `essai-binaires.sh` lance chacun,
+sous le compte `nobody`, dans `almalinux:8` (glibc 2.28, le plancher),
+`debian:12`, `almalinux:9`, `ubuntu:latest` (`gnu`), `alpine:latest` et
+`busybox:latest` (`musl`) : `--version`, `--help` et un scan complet d'un
+dossier factice, index SQLite compris. Il échoue aussi sur un avertissement
+« version `GLIBC_…` not found » : une glibc trop vieille pour un symbole
+faible laisse démarrer le binaire, mais il n'est pas sûr. Les binaires
+`aarch64` sont essayés en émulation : sans `qemu-user-static`, l'essai local
+les saute (la CI les essaie toujours).
+
+La CI fait les deux (tâches « Binaire … » et « Essai du binaire … ») sur
+`main`, les branches `ci/…` et les étiquettes de version, et garde les
+archives 30 jours comme artefacts du passage.
 
 ## Organisation du code
 

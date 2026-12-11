@@ -1,0 +1,15 @@
+# Outils de compilation des binaires publiés (D-94), versions épinglées avec
+# leurs empreintes (pip refuse tout autre fichier : `--require-hashes`).
+# Installation sans sudo, dans un environnement Python à part :
+#   python3 -m venv ~/.local/share/jdd-zig
+#   ~/.local/share/jdd-zig/bin/pip install --require-hashes -r scripts/outils-binaires.txt
+# Pour changer de version : lire ce qu'elle change, relever les empreintes
+# sur pypi.org (machines x86_64 et aarch64), recompiler et relancer
+# scripts/essai-binaires.sh. Une nouvelle version de Zig peut changer le
+# binaire produit.
+ziglang==0.15.2 \
+    --hash=sha256:806316453d1ede7174ed3fefb8e5348154629089c3bb5fe812dfd0e172fac130 \
+    --hash=sha256:edc0aa60ec964a4cf462d40f68d7de242ddf37fd9a80f2afaee6397059463230
+cargo-zigbuild==0.24.1 \
+    --hash=sha256:238a1ab54a95053a4eadc34775c81f795a8ad75f80bfed63f3f445f518102375 \
+    --hash=sha256:07c5e3dcddf208500462ec927c556bb306cca2b533b0abe29446bffb63767b85
