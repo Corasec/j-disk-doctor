@@ -69,6 +69,10 @@ options+=(
   "--remap-path-prefix=$HOME=/home/compilation"
   "--remap-path-prefix=$CARGO_HOME=/cargo"
   "--remap-path-prefix=$RACINE=/j-disk-doctor"
+  # Bibliothèque standard : le chemin que rustc écrit de lui-même quand le
+  # composant `rust-src` n'est pas installé (cas de la CI), pour que le
+  # binaire soit le même avec ou sans lui.
+  "--remap-path-prefix=$(rustc --print sysroot)/lib/rustlib/src/rust=/rustc/$(rustc -vV | sed -n 's/^commit-hash: //p')"
 )
 CARGO_ENCODED_RUSTFLAGS="$(IFS="$SEP"; echo "${options[*]}")"
 export CARGO_ENCODED_RUSTFLAGS
@@ -131,7 +135,8 @@ for cible in "${CIBLES[@]}"; do
   mkdir "dist/$nom"
   install -m 755 "$binaire" "dist/$nom/jdd"
   install -m 644 LICENSE-MIT LICENSE-APACHE README.md dist/LICENCES-TIERCES.md "dist/$nom/"
-  tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 --numeric-owner \
+  # Droits fixés aussi : l'umask de la machine ne compte plus.
+  tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 --numeric-owner --mode='u+rwX,go+rX,go-w' \
     -C dist -cf - "$nom" | gzip -n -9 > "dist/$nom.tar.gz"
   rm -rf "dist/$nom"
   echo "   dist/$nom.tar.gz ($(du -h "dist/$nom.tar.gz" | cut -f1))"
