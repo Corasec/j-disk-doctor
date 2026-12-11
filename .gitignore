@@ -13,3 +13,6 @@ data/
 .DS_Store
 .idea/
 .vscode/
+
+# Mentions des licences des dépendances, produites par cargo-about (D-93)
+/LICENCES-TIERCES.md

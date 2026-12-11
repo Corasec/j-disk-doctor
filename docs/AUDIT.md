@@ -546,7 +546,7 @@ n'a que le droit de lire le dépôt.
 | L7-4 | sans suite | `rusqlite` | 0.44 est sortie (0.43 utilisée) ; aucun avis | À la prochaine occasion, en vérifiant sa version minimale de Rust (1.89) |
 | L7-5 ✅ | moyen (méthode) | CI | Rien ne vérifie les avis automatiquement : un nouvel avis paraît sans que le code change | Étape `cargo audit` dans la CI à chaque push, et un passage programmé chaque semaine ; avis acceptés listés avec leur motif dans un fichier du dépôt |
 | L7-6 ✅ | faible | `.github/workflows/ci.yml` | Actions désignées par une étiquette mobile (`@v4`, `@v2`, `@stable`) : leur auteur peut en changer le code sans que le dépôt change. Effet limité (droit de lecture seul) | Épingler chaque action à son commit (empreinte SHA, version en commentaire) |
-| L7-7 | pour E11-3 | `Cargo.toml`, dépôt | Le projet n'a pas encore de licence (ni champ `license`, ni fichier `LICENSE`) ; un binaire publié doit reprendre les mentions de licence de ses dépendances | Au moment de la publication : choisir la licence, générer la liste des mentions (outil type `cargo-about`) |
+| L7-7 | ✅ fait (`docs/licence`, D-93) | `Cargo.toml`, dépôt | Le projet n'a pas encore de licence (ni champ `license`, ni fichier `LICENSE`) ; un binaire publié doit reprendre les mentions de licence de ses dépendances | Au moment de la publication : choisir la licence, générer la liste des mentions (outil type `cargo-about`) |
 
 **Ordre de correction validé le 2026-12-11.** `fix/dependances` (L7-1, L7-3) fait (148 paquets compilés au lieu de 156) ;
 `ci/audit` (L7-5, L7-6) fait (tâche « Audit des dépendances », `--deny warnings`, chaque push et chaque lundi ; avis acceptés dans `.cargo/audit.toml`) ; L7-2 : **passage à `jiff` décidé**, `fix/jiff` fait (D-91 : module

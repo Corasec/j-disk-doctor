@@ -121,3 +121,25 @@ jobs:
           tool: cargo-audit
       - name: Audit
         run: cargo audit --deny warnings
+
+  licences:
+    # Mentions des licences des dépendances (D-93), jointes aux binaires
+    # publiés. Échoue si une dépendance arrive avec une licence absente de
+    # `about.toml` : on la lit, on décide, puis on l'ajoute. Le fichier
+    # produit n'est pas versionné ; il est gardé comme artefact du passage.
+    name: Licences des dépendances
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: cargo-about
+      - name: Mentions des licences
+        run: cargo about generate --locked --fail about.hbs -o LICENCES-TIERCES.md
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: licences-tierces
+          path: LICENCES-TIERCES.md
+          retention-days: 30

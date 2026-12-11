@@ -1,0 +1,29 @@
+# Mentions des licences des dépendances (D-93), produites par cargo-about :
+#   cargo about generate --locked --fail about.hbs -o LICENCES-TIERCES.md
+# La CI les produit à chaque passage et échoue si une dépendance arrive avec
+# une licence absente de cette liste : on la lit, on décide, puis on l'ajoute
+# ici (et dans docs/AUDIT.md § Lot 7). Le fichier produit n'est pas versionné :
+# il est joint aux binaires publiés (D-94).
+
+# Ordre de préférence quand une dépendance laisse le choix (« MIT OR … »).
+accepted = [
+    "MIT",
+    "Apache-2.0",
+    "Zlib",         # foldhash
+    "BSL-1.0",      # xxhash-rust (Boost Software License)
+    "Unicode-3.0",  # unicode-ident (tables Unicode, en plus de MIT OU Apache)
+]
+
+# Seules les cibles publiées comptent (D-94) : les dépendances propres à
+# Windows ou macOS n'entrent pas dans le binaire.
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "x86_64-unknown-linux-musl",
+    "aarch64-unknown-linux-gnu",
+    "aarch64-unknown-linux-musl",
+]
+
+# Seules les dépendances compilées dans `jdd` : ni celles des tests ni les
+# outils de compilation (build-dependencies, macros comprises restent).
+ignore-dev-dependencies = true
+ignore-build-dependencies = true

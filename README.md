@@ -52,3 +52,9 @@ sudo apk add wl-clipboard xclip                # Alpine
 - [Périmètre et principes](docs/SCOPE.md)
 - [Backlog](docs/BACKLOG.md)
 - [Décisions](docs/DECISIONS.md)
+
+## Licence
+
+J Disk Doctor est publié sous **MIT OU Apache-2.0**, au choix de qui reprend le code : voir [LICENSE-MIT](LICENSE-MIT) et [LICENSE-APACHE](LICENSE-APACHE). Sauf mention contraire, toute contribution proposée pour être incluse au projet est acceptée sous ces deux licences, sans condition supplémentaire.
+
+Les licences des bibliothèques incluses dans `jdd` sont jointes aux binaires publiés (fichier `LICENCES-TIERCES.md`, produit par `cargo about`).

@@ -26,6 +26,7 @@ Lire dans cet ordre :
 | `git-filter-repo` *(facultatif)* | Réécrire l'historique git (retirer des données de tout l'historique, `docs/AUDIT.md` § Réécriture de l'historique) | paquets système (`apt`/`dnf`/`pacman`/`zypper`/`apk` `install git-filter-repo`) |
 | Docker ou Podman *(facultatif)* | Essayer l'onglet Docker ; lancer les essais en root dans un conteneur (`scripts/essai-root.sh`) | — |
 | `jq` *(facultatif)* | Trouver le binaire de test pour `scripts/essai-root.sh` | paquets système (`apt`/`dnf`/`pacman`/`zypper`/`apk` `install jq`) |
+| `cargo-about` *(facultatif)* | Produire les mentions des licences des dépendances (`LICENCES-TIERCES.md`) | `cargo install cargo-about --locked --features cli`, sans `sudo` |
 
 ### Installer les outils système (avec `sudo`)
 
@@ -198,6 +199,18 @@ lundi sur `main` : un nouvel avis paraît sans que le code change. Elle
 
 En local (facultatif, sans `sudo`) : `cargo install cargo-audit --locked`,
 puis `cargo audit`.
+
+La tâche « Licences des dépendances » produit, avec `cargo about`, les
+mentions des licences des bibliothèques incluses dans `jdd`
+(`LICENCES-TIERCES.md`, gardé comme artefact du passage et joint aux
+binaires publiés ; il n'est pas versionné). Elle échoue si une dépendance
+arrive avec une licence absente de la liste `accepted` d'`about.toml` : lire
+cette licence, décider si elle convient à un projet MIT OU Apache-2.0, puis
+l'ajouter à la liste avec la dépendance en commentaire. En local :
+
+```bash
+cargo about generate --locked --fail about.hbs -o LICENCES-TIERCES.md
+```
 
 Les actions GitHub sont épinglées à un commit, avec leur version en
 commentaire (`uses: actions/checkout@<empreinte> # v4.4.0`) : une étiquette
