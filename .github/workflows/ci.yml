@@ -61,3 +61,28 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Compilation
         run: cargo check --all-targets --locked
+
+  essai-terminal:
+    # Le script d'essai dans un vrai terminal (scripts/essai-terminal.sh,
+    # tmux, dossier factice) à chaque fusion dans `main` (AUDIT L6-5) : une
+    # régression d'interface ailleurs que dans la fonction touchée est vue
+    # aussitôt, et corrigée par une branche `fix/…`. Avant la fusion, on ne
+    # lance que les scénarios voisins (CONTRIBUTING.md § Quels tests, quand).
+    # Aussi lançable à la main (bouton « Run workflow »), et lancé sur les
+    # branches `ci/…`, pour essayer un changement de la CI avant la fusion.
+    name: Essai dans un vrai terminal
+    if: >-
+      github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/ci/')
+      || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: tmux
+        run: sudo apt-get update -q && sudo apt-get install -y -q tmux
+      - name: Compilation
+        run: cargo build --release --locked && cargo build --release --locked --example images_factices
+      - name: Essai dans un vrai terminal
+        run: scripts/essai-terminal.sh -j 4
