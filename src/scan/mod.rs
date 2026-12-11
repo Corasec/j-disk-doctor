@@ -258,7 +258,19 @@ pub fn lancer(chemin: Option<PathBuf>, privilegie: bool) -> anyhow::Result<()> {
     for refus in &refus {
         eprintln!("Préférences : {refus}");
     }
-    let plan = planifier(chemin.as_deref())?.avec_exclusions(exclusions);
+    // Pour les essais (CONTRIBUTING.md), comme l'interface : sans dossier
+    // demandé, `JDD_RACINE_SCAN` remplace le disque entier, et l'index est
+    // écrit comme pour un scan complet (AUDIT L5-1). Ne peut que réduire ce
+    // qui est lu.
+    let racine_essai = racine_d_essai(chemin.as_deref(), std::env::var_os("JDD_RACINE_SCAN"));
+    if let Some(racine) = &racine_essai {
+        println!(
+            "Scan limité à {} (JDD_RACINE_SCAN, essais)",
+            racine.display()
+        );
+    }
+    let plan =
+        planifier(chemin.as_deref().or(racine_essai.as_deref()))?.avec_exclusions(exclusions);
     for racine in &plan.racines_exclues {
         println!("Partition exclue (Réglages) : {}", racine.display());
     }
@@ -279,7 +291,7 @@ pub fn lancer(chemin: Option<PathBuf>, privilegie: bool) -> anyhow::Result<()> {
     let duree = debut.elapsed();
     resume::afficher(&rapports, plan.selection.as_ref(), duree, privilegie);
 
-    if !plan.est_complet() {
+    if !plan.est_complet() && racine_essai.is_none() {
         println!("\nScan d'un seul dossier : l'index du disque n'est pas modifié.");
     } else if rapports.iter().any(|r| r.interrompu) {
         println!("\nScan interrompu : l'index précédent est conservé.");
@@ -312,6 +324,15 @@ pub fn lancer(chemin: Option<PathBuf>, privilegie: bool) -> anyhow::Result<()> {
         }
     }
     Ok(())
+}
+
+/// Le dossier imposé par `JDD_RACINE_SCAN` (vide : ignorée), seulement si
+/// aucun dossier n'est demandé sur la ligne de commande.
+fn racine_d_essai(demande: Option<&Path>, variable: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    if demande.is_some() {
+        return None;
+    }
+    variable.filter(|v| !v.is_empty()).map(PathBuf::from)
 }
 
 /// Les exclusions des préférences de l'utilisateur, et ce qui en est
@@ -449,6 +470,19 @@ mod tests {
         .unwrap_err();
 
         assert!(format!("{erreur:#}").contains("n'est pas un dossier"));
+    }
+
+    #[test]
+    fn la_racine_d_essai_ne_sert_que_sans_dossier_demande() {
+        let variable = || Some(std::ffi::OsString::from("/tmp/essai"));
+
+        assert_eq!(
+            racine_d_essai(None, variable()),
+            Some(PathBuf::from("/tmp/essai"))
+        );
+        assert_eq!(racine_d_essai(Some(Path::new("/autre")), variable()), None);
+        assert_eq!(racine_d_essai(None, Some("".into())), None);
+        assert_eq!(racine_d_essai(None, None), None);
     }
 
     #[test]
