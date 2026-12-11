@@ -209,6 +209,18 @@ cargo build --release && scripts/essai-terminal.sh
 
 Il ne touche à rien de la machine : environnement vide (`env -i`), `HOME` et dossiers XDG dans un dossier jetable supprimé à la fin (même en cas d'échec), dossier personnel factice aux noms inventés, aucune exécution du panier. La variable **`JDD_RACINE_SCAN=<dossier>`**, prévue pour ces essais, fait scanner ce seul dossier au lieu du disque, à l'interface comme à `jdd scan` sans dossier (qui écrit alors l'index, comme l'interface) ; **`JDD_ESSAI_PLANTAGE=1`** fait planter exprès le fil du scan, pour vérifier que l'interface continue et que le terminal reste en bon état. Chaque fonction d'interface nouvelle y ajoute son scénario. Le script essaie aussi **plusieurs tailles de terminal** (80×24 pour un petit portable, 120×32, 200×50 pour un grand écran, D-39) : une fonction se juge à chacune.
 
+Chaque scénario est une fonction `scenario_<nom>`, précédée d'un commentaire `# --- Scénario : <titre>`. Il tourne dans son propre processus, avec son propre dossier jetable et son propre serveur `tmux` : plusieurs scénarios peuvent tourner en même temps sans se gêner. Options :
+
+```bash
+scripts/essai-terminal.sh --liste                 # les scénarios, avec leur titre
+scripts/essai-terminal.sh --seul theme            # ceux dont le nom contient « theme »
+scripts/essai-terminal.sh --seul molette,tailles  # plusieurs motifs
+scripts/essai-terminal.sh -j 8                    # 8 à la fois (4 par défaut ; -j 1 : l'un après l'autre)
+scripts/essai-terminal.sh --seul theme --ecrans   # montre aussi les écrans d'un scénario réussi
+```
+
+Une ligne `OK` ou `ÉCHEC` s'affiche dès qu'un scénario se termine ; les écrans capturés d'un scénario en échec sont toujours affichés en entier. Le script sort en erreur si un scénario échoue, ou si un `jdd` lancé par les essais leur survit.
+
 Pour essayer **à la main** sur des données réalistes (parcours utilisateur, `docs/AUDIT.md`), `scripts/dossier-factice.sh <dossier>` fabrique un dossier personnel factice d'environ 240 Mo : projets de développement avec dépôts git, caches, gros fichiers, doublons, images similaires, vieux fichiers, noms difficiles, liens, dossier illisible, corbeille non vide. Le lancer ensuite avec `env -i HOME=<dossier> JDD_RACINE_SCAN=<dossier> …` (commande complète en tête du script) ; pour le supprimer : `chmod -R u+rwx <dossier> && rm -rf <dossier>`.
 
 ### Essais en root (vrais montages)

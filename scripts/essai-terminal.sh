@@ -8,30 +8,56 @@
 # - JDD_RACINE_SCAN : l'interface ne scanne que le dossier factice.
 # - Aucune exécution du panier ni de commande (x) ; les onglets Docker et
 #   Applis sont seulement affichés (lecture des paquets du système).
-# - Le dossier d'essai et la session tmux sont supprimés quoi qu'il arrive.
+# - Chaque scénario tourne dans son propre processus, avec son propre dossier
+#   jetable et son propre serveur tmux : les scénarios peuvent tourner en
+#   même temps sans se gêner. Tout est supprimé quoi qu'il arrive.
 #
-# Usage : scripts/essai-terminal.sh [chemin/vers/jdd]
+# Usage : scripts/essai-terminal.sh [options] [chemin/vers/jdd]
 #         (par défaut target/release/jdd ; `cargo build --release` avant)
+#   --liste          affiche les scénarios et sort
+#   --seul MOTIF     ne lance que les scénarios dont le nom contient MOTIF
+#                    (option répétable, ou motifs séparés par des virgules)
+#   -j N             N scénarios en même temps (4 par défaut ; 1 : l'un après
+#                    l'autre)
+#   --ecrans         affiche aussi les écrans capturés des scénarios réussis
+#                    (ceux d'un scénario en échec sont toujours affichés)
 #
 # Chaque scénario capture l'écran à chaque étape et vérifie un texte attendu.
-# Ajouter les scénarios des nouvelles fonctions à la suite.
+# Ajouter les scénarios des nouvelles fonctions à la fin, chacun dans une
+# fonction `scenario_<nom>` précédée de « # --- Scénario : <titre> ».
 set -Eeuo pipefail
 # Une commande qui échoue arrête le script (set -e) : on dit laquelle, sinon
 # l'arrêt est muet. `-E` : le piège vaut aussi dans les fonctions.
 trap 'echo "!!! ÉCHEC : « $BASH_COMMAND » a échoué (ligne $LINENO)"' ERR
 
-J="$(realpath "${1:-target/release/jdd}")"
-command -v tmux >/dev/null || { echo "tmux est nécessaire (CONTRIBUTING.md § Prérequis)"; exit 1; }
-[ -x "$J" ] || { echo "binaire introuvable : $J (cargo build --release)"; exit 1; }
+SCRIPT="$(realpath "${BASH_SOURCE[0]}")"
+usage() { sed -n '15,24p' "$SCRIPT" | sed 's/^# \{0,1\}//'; }
+SEUL=(); PARALLELE=4; LISTE=0; ECRANS=0; INTERNE=""; BINAIRE=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --liste) LISTE=1 ;;
+    --seul) [ $# -ge 2 ] || { echo "--seul attend un motif"; exit 2; }
+            shift; IFS=, read -ra motifs <<< "$1"; SEUL+=("${motifs[@]}") ;;
+    -j) [ $# -ge 2 ] || { echo "-j attend un nombre"; exit 2; }
+        shift; PARALLELE="$1" ;;
+    -j[0-9]*) PARALLELE="${1#-j}" ;;
+    --ecrans) ECRANS=1 ;;
+    --scenario) shift; INTERNE="$1" ;;   # usage interne : un seul scénario
+    -h|--help) usage; exit 0 ;;
+    -*) echo "option inconnue : $1"; usage; exit 2 ;;
+    *) BINAIRE="$1" ;;
+  esac
+  shift
+done
+[[ "$PARALLELE" =~ ^[1-9][0-9]*$ ]] || { echo "-j attend un nombre (1 ou plus) : $PARALLELE"; exit 2; }
 
-T="$(mktemp -d)"
-SESSION="jdd-essai-$$"
-# Un serveur tmux à part, sa socket dans le dossier jetable (-S), sans la
-# configuration de l'utilisateur (-f /dev/null) : les réglages de l'essai
-# (set-clipboard) ne touchent pas à ses propres sessions tmux.
+J="$(realpath "${BINAIRE:-target/release/jdd}")"
+F="$(dirname "$J")/examples/images_factices"
+
+# Un serveur tmux à part, sa socket dans le dossier jetable du scénario (-S),
+# sans la configuration de l'utilisateur (-f /dev/null) : les réglages de
+# l'essai (set-clipboard) ne touchent pas à ses propres sessions tmux.
 tmux() { command tmux -S "$T/tmux.sock" -f /dev/null "$@"; }
-nettoyer() { tmux kill-server 2>/dev/null || true; rm -rf "$T"; }
-trap nettoyer EXIT
 
 ecran() { echo "----- $1"; tmux capture-pane -p -t "$SESSION"; }
 touches() { tmux send-keys -t "$SESSION" "$@"; sleep 0.6; }
@@ -65,311 +91,18 @@ lancer_jdd() { # [largeur hauteur], 120×30 par défaut
 
 arreter_jdd() { touches q; sleep 0.5; tmux kill-session -t "$SESSION" 2>/dev/null || true; }
 
-# --- Scénario : exclusions des scans (E1-9) ------------------------------------
-preparer
-lancer_jdd
-touches r;                  attendre "Scan terminé";          ecran "exclusions 1. premier scan"
-touches e;                  attendre "sera exclu";            ecran "exclusions 2. e sur archives"
-touches ,;                  attendre "Exclusions des scans";  ecran "exclusions 3. fenêtre Réglages"
-touches Escape
-touches r;                  attendre "Scan terminé";          ecran "exclusions 4. second scan"
-touches M;                  attendre "1 dossier exclu";       ecran "exclusions 4b. M : le message en entier"
-touches Escape
-touches End; touches Space; attendre "contenu est inconnu";   ecran "exclusions 5. Espace sur le dossier exclu"
-attendre "Taille inconnue"
-arreter_jdd
-grep -qF 'exclusions = ["~/archives"]' "$T/config/j-disk-doctor/preferences.toml" \
-  || { echo "!!! ÉCHEC : exclusion absente des préférences"; exit 1; }
-echo "----- exclusions : OK"
+# Les jdd lancés par les essais encore en vie sous le dossier $1 (repérés par
+# leur JDD_RACINE_SCAN) : un jdd orphelin tournerait en boucle sans terminal.
+# Les autres scénarios ont leurs propres jdd en même temps : `if`, et non
+# `grep && echo`, pour qu'un jdd d'un autre scénario ne compte pas comme un échec.
+jdd_restants() { local p; for p in $(pgrep -f -x "$J" || true); do
+  if tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | grep -q "^JDD_RACINE_SCAN=$1/"; then echo "$p"; fi
+done; }
 
-# --- Scénario : tailles d'écran (petit portable, écran moyen, grand écran) -------
-# Chaque taille : onglets et barre du bas lisibles, noms entiers dans les listes.
+# --- Aides propres à certains scénarios ---------------------------------------
 ligne_bas() { tmux capture-pane -p -t "$SESSION" | tail -1; }
-for taille in "80 24" "120 32" "200 50"; do
-  preparer
-  # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
-  lancer_jdd $taille
-  touches r;  attendre "Scan terminé"
-  attendre "9 Appli";                        # tous les onglets ont un nom
-  attendre "▸ archives "                     # nom entier dans l'Explorateur
-  ligne_bas | grep -qF "q quitter" || { echo "!!! ÉCHEC ($taille) : q quitter absent"; ecran "état"; exit 1; }
-  touches 3;  attendre "sauvegarde.tar "     # nom entier dans Gros fichiers
-  touches 8;  ligne_bas | grep -qF "? aide · q quitter" || { echo "!!! ÉCHEC ($taille) : barre du Journal"; ecran "état"; exit 1; }
-  # Docker et Applis : sans moteur Docker dans cet environnement vide ; les
-  # paquets du système sont lus (lecture seule), rien n'en est gardé.
-  touches 6;  attendre "Docker"
-  touches 9;  attendre "Paquets ("
-  touches ?;  attendre "Navigation"
-  ecran "tailles ${taille/ /×}"
-  arreter_jdd
-  echo "----- tailles ${taille/ /×} : OK"
-done
-
-# --- Scénario : molette dans le panier, défilement horizontal (E9-4) ------------
-# De vrais événements de souris (codes SGR, comme les envoie le terminal) :
-# 65 molette bas, 64 molette haut, 67 molette horizontale droite, 66 gauche.
 souris() { tmux send-keys -t "$SESSION" -l "$(printf '\e[<%s;40;12M' "$1")"; sleep 0.3; }
-for taille in "80 24" "120 32" "200 50"; do
-  preparer
-  mkdir -p "$H/lot"
-  # 25 fichiers de plus de 1 Mo, du plus gros (gros-25) au plus petit (gros-01),
-  # assez différents pour que leur ordre ne dépende pas des blocs du disque,
-  # et un nom très long, le plus gros de tous, coupé dans la colonne.
-  for i in $(seq -w 1 25); do head -c $((1100000 + 10#$i * 20000)) /dev/zero > "$H/lot/gros-$i.bin"; done
-  head -c 3000000 /dev/zero > "$H/lot/un-fichier-au-nom-vraiment-tres-long-pour-essayer-le-defilement.bin"
-  # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
-  lancer_jdd $taille
-  touches r;  attendre "Scan terminé"
-  touches 3;  attendre "gros-25"
-  if [ "$taille" = "80 24" ]; then
-    attendre "▸ noms coupés"
-    souris 67;  attendre "◂";                 ecran "molette 1. molette horizontale ${taille/ /×}"
-    souris 66;  souris 66
-    tmux capture-pane -p -t "$SESSION" | tail -1 | grep -qF "◂" \
-      && { echo "!!! ÉCHEC : le décalage n'est pas revenu au début"; ecran "état"; exit 1; }
-  fi
-  for _ in $(seq 1 27); do tmux send-keys -t "$SESSION" Space Down; sleep 0.05; done
-  touches p;  attendre "27 éléments"   # + la sauvegarde de « preparer »
-  if [ "$taille" = "80 24" ]; then
-    tmux capture-pane -p -t "$SESSION" | grep -qF "~/lot/gros-01.bin" \
-      && { echo "!!! ÉCHEC : le panier devrait dépasser l'écran"; ecran "état"; exit 1; }
-  fi
-  for _ in $(seq 1 9); do souris 65; done
-  attendre "~/lot/gros-01.bin";                     ecran "molette 2. panier en bas ${taille/ /×}"
-  for _ in $(seq 1 9); do souris 64; done
-  attendre "~/archives/2019/sauvegarde.tar"   # revenu en haut
-  touches Escape
-  arreter_jdd
-  echo "----- molette ${taille/ /×} : OK"
-done
-
-# --- Scénario : copier la commande (E3-10) --------------------------------------
-# Sans session graphique (environnement vide), la copie passe par OSC 52 :
-# tmux, avec set-clipboard on, range le texte reçu dans son tampon.
-for taille in "80 24" "120 32" "200 50"; do
-  preparer
-  mkdir -p "$H/go/pkg/mod/exemple.com/module-a"
-  head -c 1048576 /dev/zero > "$H/go/pkg/mod/exemple.com/module-a/archive.zip"
-  # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
-  lancer_jdd $taille
-  tmux set-option -s set-clipboard on
-  touches r;  attendre "Scan terminé"
-  touches 4;  attendre "Modules Go"
-  touches C;  attendre "Envoyée au terminal";              ecran "copier ${taille/ /×}"
-  copie="$(tmux show-buffer)"
-  [ "$copie" = "go clean -modcache" ] \
-    || { echo "!!! ÉCHEC : copié « $copie »"; exit 1; }
-  touches 8;  touches C; attendre "Rien à copier"
-  arreter_jdd
-  echo "----- copier ${taille/ /×} : OK"
-done
-
-# --- Scénario : commande de recréation (E5-12) ---------------------------------
-# Onglet Dev, un node_modules avec package-lock.json : la fiche montre
-# « ↻ npm ci », C copie « cd <projet> && npm ci » (OSC 52, tampon de tmux).
-for taille in "80 24" "120 32" "200 50"; do
-  preparer
-  mkdir -p "$H/projet-a/node_modules/paquet"
-  echo '{}' > "$H/projet-a/package.json"
-  echo '{}' > "$H/projet-a/package-lock.json"
-  head -c 200000 /dev/zero > "$H/projet-a/node_modules/paquet/index.js"
-  # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
-  lancer_jdd $taille
-  tmux set-option -s set-clipboard on
-  touches r;  attendre "Scan terminé"
-  touches 5;  attendre "projet-a"
-  touches Right; touches Down
-  attendre "node_modules"
-  attendre "npm ci";                          ecran "recréer 1. fiche ${taille/ /×}"
-  touches C;  attendre "Envoyée au terminal"
-  copie="$(tmux show-buffer)"
-  [ "$copie" = "cd $H/projet-a && npm ci" ] \
-    || { echo "!!! ÉCHEC : copié « $copie »"; exit 1; }
-  arreter_jdd
-  echo "----- recréer ${taille/ /×} : OK"
-done
-
-# --- Scénario : simulation du panier (E4-8) -------------------------------------
-# Espace sur la première ligne de l'Explorateur (archives, la plus grosse),
-# panier, s : la fenêtre de simulation ; rien n'a bougé, pas de corbeille.
-for taille in "80 24" "120 32" "200 50"; do
-  preparer
-  # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
-  lancer_jdd $taille
-  touches r;  attendre "Scan terminé"
-  touches Space; attendre "ajouté au panier"
-  touches p;  attendre "[Simuler]"
-  touches s;  attendre "rien n'a été touché"; ecran "simulation ${taille/ /×}"
-  attendre "1 partirait"
-  touches Escape; attendre "[Simuler]"
-  arreter_jdd
-  [ -f "$H/archives/2019/sauvegarde.tar" ] || { echo "!!! ÉCHEC : fichier déplacé"; exit 1; }
-  [ ! -e "$T/donnees/Trash" ] || { echo "!!! ÉCHEC : corbeille créée"; exit 1; }
-  echo "----- simulation ${taille/ /×} : OK"
-done
-
-# --- Scénario : images similaires (E7-5) ----------------------------------------
-# Images factices dessinées par `examples/images_factices.rs` (aucune image
-# réelle) : i dans l'onglet Doublons, le groupe, Espace, puis la simulation du
-# panier, qui redécode les deux images. Rien n'est déplacé.
-F="$(dirname "$J")/examples/images_factices"
-[ -x "$F" ] || cargo build -q --release --example images_factices
-for taille in "80 24" "120 32" "200 50"; do
-  preparer
-  "$F" "$H"
-  # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
-  lancer_jdd $taille
-  touches r;     attendre "Scan terminé"
-  touches 7;     attendre "Images similaires"
-  touches i;     attendre "Images similaires (1)"; ecran "images ${taille/ /×} 1. recherche faite"
-  touches Down;  touches Right; attendre "99 %"
-  touches Space; ecran "images ${taille/ /×} 2. au panier"
-  touches p;     attendre "plage-recue"
-  touches s;     attendre "1 partirait"; ecran "images ${taille/ /×} 3. simulation"
-  touches Escape; touches Escape
-  arreter_jdd
-  [ -f "$H/Téléchargements/plage-recue.jpg" ] || { echo "!!! ÉCHEC : image déplacée"; exit 1; }
-  [ ! -e "$T/donnees/Trash" ] || { echo "!!! ÉCHEC : corbeille créée"; exit 1; }
-  find "$T/donnees" -name empreintes.sqlite | grep -q . \
-    || { echo "!!! ÉCHEC : mémoire des empreintes absente"; exit 1; }
-  echo "----- images ${taille/ /×} : OK"
-done
-
-# --- Scénario : caches d'applis à toute profondeur, fiche détaillée (E3-6) -----
-# Une appli Electron inventée, installée en flatpak (~/.var/app) : ses caches,
-# dont un dans la partition d'un compte, apparaissent dans l'onglet Caches ;
-# la répartition de ~/.var (fiche, puis g) montre la part des caches et des
-# données d'applis.
-for taille in "80 24" "120 32" "200 50"; do
-  preparer
-  A="$H/.var/app/org.exemple.AppliA/config/appli-a"
-  mkdir -p "$A/GPUCache" "$A/Partitions/compte-1/Cache" "$A/IndexedDB"
-  head -c 1500000 /dev/zero > "$A/GPUCache/data_0"
-  head -c 1000000 /dev/zero > "$A/Partitions/compte-1/Cache/f_0001"
-  head -c 600000 /dev/zero > "$A/IndexedDB/base.log"
-  head -c 500000 /dev/zero > "$A/reglages.json"
-  # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
-  lancer_jdd $taille
-  touches r;  attendre "Scan terminé"
-  attendre ".var";                attendre "Répartition"
-  touches g;  attendre "Répartition de l'espace"
-  attendre "Caches";              attendre "Données d'applis"; ecran "config 1. répartition de .var ${taille/ /×}"
-  touches Escape
-  touches 4;  attendre "Electron"
-  attendre "2 dossiers";                                      ecran "config 2. onglet Caches ${taille/ /×}"
-  arreter_jdd
-  echo "----- config ${taille/ /×} : OK"
-done
-
-# --- Scénario : restes d'applis désinstallées (E3-6, partie C) ---------------
-# Un dossier de configuration et un de cache au nom d'une appli inventée,
-# que rien n'installe : sous-onglet Restes de l'onglet 9, fiche, Espace sur
-# un dossier ; rien ne part sans qu'on le coche, rien n'est déplacé.
-for taille in "80 24" "120 32" "200 50"; do
-  preparer
-  mkdir -p "$T/config/appli-inventee-z" "$T/cache/appli-inventee-z"
-  head -c 2000000 /dev/urandom > "$T/config/appli-inventee-z/base.db"
-  head -c 1200000 /dev/urandom > "$T/cache/appli-inventee-z/vignettes"
-  # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
-  lancer_jdd $taille
-  touches 9;  attendre "Paquets ("
-  touches Tab; touches Tab; touches Tab
-  attendre "Restes (";            attendre "appli-inventee-z"
-  attendre "Supposé";                                     ecran "restes 1. sous-onglet ${taille/ /×}"
-  touches Space   # sur le reste lui-même : rien ne part d'office
-  tmux capture-pane -p -t "$SESSION" | head -1 | grep -qF "Panier vide" \
-    || { echo "!!! ÉCHEC : Espace sur le reste a rempli le panier"; ecran "état"; exit 1; }
-  touches Right; touches Down; touches Space
-  touches p;  attendre "appli-inventee-z";                ecran "restes 2. panier ${taille/ /×}"
-  touches Escape
-  arreter_jdd
-  [ -f "$T/config/appli-inventee-z/base.db" ] || { echo "!!! ÉCHEC : dossier déplacé"; exit 1; }
-  echo "----- restes ${taille/ /×} : OK"
-done
-
-# --- Scénario : molette dans les listes Dev et la Treemap --------------------
-# La molette (code SGR 65, vers le bas) sur la liste déplace la sélection :
-# dans Dev, du plus gros projet au suivant ; dans la Treemap, du plus gros
-# bloc au suivant.
 molette_en() { tmux send-keys -t "$SESSION" -l "$(printf '\e[<65;%s;%sM' "$1" "$2")"; sleep 0.4; }
-for taille in "80 24" "120 32" "200 50"; do
-  preparer
-  for p in projet-a projet-b; do mkdir -p "$H/$p/node_modules/x"; echo '{}' > "$H/$p/package.json"; done
-  head -c 1200000 /dev/zero > "$H/projet-a/node_modules/x/a.js"
-  head -c 3200000 /dev/zero > "$H/projet-b/node_modules/x/b.js"
-  # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
-  lancer_jdd $taille
-  touches r;  attendre "Scan terminé"
-  touches 5;  attendre "projet-a"
-  molette_en 12 7                       # sur la case de la première ligne
-  if [ "$taille" != "80 24" ]; then attendre "~/projet-a"; fi
-  ecran "molette 1. Dev ${taille/ /×}"
-  touches 2;  attendre "projet-b · 3,1 Mo"
-  molette_en 20 6;  attendre "archives · 2,0 Mo"; ecran "molette 2. Treemap ${taille/ /×}"
-  arreter_jdd
-  echo "----- molette des listes ${taille/ /×} : OK"
-done
-
-# --- Scénario : rescan ciblé (E1-7) ------------------------------------------
-# Après le scan, un fichier de 3 Mo apparaît dans archives/2019 : R sur ce
-# dossier le relit seul ; on reste à la même place, la fiche le dit, le
-# dossier parent est à jour, et l'index est remplacé proprement (aucun
-# fichier temporaire laissé).
-for taille in "80 24" "120 32" "200 50"; do
-  preparer
-  # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
-  lancer_jdd $taille
-  touches r;     attendre "Scan terminé"
-  touches Enter; attendre "2019"                         # dans archives
-  head -c 3145728 /dev/zero > "$H/archives/2019/nouvelle.tar"
-  touches R;     attendre "rescanné";                    ecran "rescan 1. R sur 2019 ${taille/ /×}"
-  attendre "3,0 Mo de plus"
-  if [ "$taille" != "80 24" ]; then
-    attendre "↻ Rescanné"                                # la fiche (absente à 80 colonnes)
-    tmux capture-pane -p -t "$SESSION" | tail -1 | grep -qF "R rescanner" \
-      || { echo "!!! ÉCHEC ($taille) : R absent de la barre du bas"; ecran "état"; exit 1; }
-  fi
-  touches Left;  attendre "5,0 Mo";                      ecran "rescan 2. archives à jour ${taille/ /×}"
-  arreter_jdd
-  if ls "$T/donnees/j-disk-doctor/" | grep -q "tmp"; then
-    echo "!!! ÉCHEC : fichier temporaire laissé à côté de l'index"; exit 1
-  fi
-  echo "----- rescan ${taille/ /×} : OK"
-done
-
-# --- Scénario : historique des scans, sous-onglet Évolution (E1-8) ------------
-# Deux scans complets, 30 Mo de plus entre les deux dans archives/2019 :
-# Journal, Tab → Évolution (graphique, liste, fiche « A grossi ») ; ↓ choisit
-# le premier scan ; la molette revient au plus récent ; Maj+Tab → Actions.
-for taille in "80 24" "120 32" "200 50"; do
-  preparer
-  # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
-  lancer_jdd $taille
-  hauteur=${taille#* }
-  touches r;  attendre "Scan terminé"
-  head -c 31457280 /dev/zero > "$H/archives/2019/nouvelle-archive.tar"
-  sleep 1.1   # deux scans dans la même seconde auraient la même date
-  touches r;  attendre "Scan terminé"
-  touches 8;  attendre "Évolution (2 scans)"
-  touches Tab
-  attendre "[Évolution (2 scans)]";  attendre "Espace occupé"
-  attendre "A grossi";               attendre "archives/2019"
-  ecran "évolution 1. ${taille/ /×}"
-  touches Down; attendre "Premier scan noté"
-  tmux send-keys -t "$SESSION" -l "$(printf '\e[<64;5;%sM' $((hauteur - 3)))"; sleep 0.4
-  attendre "A grossi";               ecran "évolution 2. molette ${taille/ /×}"
-  touches BTab; attendre "[Actions"
-  arreter_jdd
-  [ -f "$T/donnees/j-disk-doctor/historique.sqlite" ] \
-    || { echo "!!! ÉCHEC : historique absent"; exit 1; }
-  echo "----- évolution ${taille/ /×} : OK"
-done
-
-# --- Scénario : date d'ouverture selon le montage (E1-10) -----------------------
-# La fiche Gros fichiers et celle de l'Explorateur (mode Détails) disent ce que
-# vaut la date d'ouverture sur la partition du dossier factice : « à un jour
-# près » (relatime, le plus courant) ou « inconnu » (noatime) ; jamais l'ancien
-# « peu fiable ». L'aide (?) l'explique en fin de page.
 ouvert_explique() { # $1 : nom de l'écran en cas d'échec
   # La fiche peut passer à la ligne entre la date et la précision.
   tmux capture-pane -p -t "$SESSION" | grep -qE "\(à un|Ouvert +inconnu|Ouvert inconnu" \
@@ -378,160 +111,7 @@ ouvert_explique() { # $1 : nom de l'écran en cas d'échec
     echo "!!! ÉCHEC : « peu fiable » affiché ($1)"; ecran "état"; exit 1
   fi
 }
-for taille in "80 24" "120 32" "200 50"; do
-  preparer
-  # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
-  lancer_jdd $taille
-  touches r;  attendre "Scan terminé"
-  touches 3;  attendre "sauvegarde.tar";  attendre "Ouvert"
-  ouvert_explique "Gros fichiers ${taille/ /×}"
-  ecran "atime 1. Gros fichiers ${taille/ /×}"
-  touches 1;  touches Enter;  attendre "2019";  touches Enter;  attendre "sauvegarde.tar"
-  touches d;  attendre "Ouvert"
-  ouvert_explique "Explorateur ${taille/ /×}"
-  ecran "atime 2. Explorateur ${taille/ /×}"
-  touches '?';  attendre "Aide"
-  touches End
-  attendre "Bon à savoir";  attendre "antivirus"
-  ecran "atime 3. aide ${taille/ /×}"
-  touches Escape
-  arreter_jdd
-  echo "----- atime ${taille/ /×} : OK"
-done
-
-# --- Scénario : répartition de l'espace par catégorie (E2-7) ------------------
-# La fiche du dossier personnel factice montre ses plus grosses parts ; g ouvre
-# la répartition complète (usages reconnus puis types de fichiers), qui défile
-# au clavier et à la molette ; Échap la ferme ; g marche aussi dans la Treemap.
-for taille in "80 24" "120 32" "200 50"; do
-  preparer
-  # Un cache reconnu par sa règle (~/.npm/_cacache), où que soit XDG_CACHE_HOME.
-  mkdir -p "$H/.npm/_cacache/content-v2"
-  head -c 1572864 /dev/zero > "$H/.npm/_cacache/content-v2/paquet.tgz"
-  # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
-  lancer_jdd $taille
-  hauteur=${taille#* }
-  touches r;  attendre "Scan terminé"
-  touches BSpace;  attendre "Répartition"
-  ecran "répartition 1. fiche ${taille/ /×}"
-  touches g;  attendre "Répartition de l'espace"
-  attendre "Archives";  attendre "Caches";  attendre "Images disque";  attendre "%"
-  ecran "répartition 2. fenêtre ${taille/ /×}"
-  touches End;  sleep 0.3
-  tmux send-keys -t "$SESSION" -l "$(printf '\e[<64;10;%sM' $((hauteur / 2)))"; sleep 0.4
-  attendre "Répartition de l'espace"
-  touches Escape
-  if tmux capture-pane -p -t "$SESSION" | grep -qF "Répartition de l'espace"; then
-    echo "!!! ÉCHEC : la fenêtre ne se ferme pas (${taille/ /×})"; ecran "état"; exit 1
-  fi
-  touches 2;  touches g;  attendre "Répartition de l'espace"
-  ecran "répartition 3. depuis la Treemap ${taille/ /×}"
-  touches Escape
-  arreter_jdd
-  echo "----- répartition ${taille/ /×} : OK"
-done
-
-# --- Scénario : commande officielle notée au journal (E3-11) -----------------
-# Un cache de modules Go factice et un faux « go » qui ne fait rien (dans le
-# dossier jetable, en tête du PATH de jdd) : x, confirmation, la commande
-# tourne dans le terminal, Entrée ramène à jdd ; le Journal montre la ligne
-# « $ go clean -modcache » sous l'action. Le cache n'est pas touché.
-for taille in "80 24" "120 32" "200 50"; do
-  preparer
-  mkdir -p "$H/go/pkg/mod/exemple.org/module@v1" "$T/bin"
-  head -c 1048576 /dev/zero > "$H/go/pkg/mod/exemple.org/module@v1/a.zip"
-  printf '#!/bin/sh\necho "faux go : $*"\nexit 0\n' > "$T/bin/go"; chmod +x "$T/bin/go"
-  # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
-  CHEMINS="$T/bin:/usr/bin:/bin" lancer_jdd $taille
-  touches r;  attendre "Scan terminé"
-  touches 4;  attendre "Go"
-  touches x;  attendre "go clean -modcache"
-  touches Tab;  touches Enter
-  attendre "Entrée pour revenir";  touches Enter
-  attendre "Commande terminée";    touches Enter
-  touches 8;  attendre "$ go clean -modcache"
-  ecran "journal-commande 1. Journal ${taille/ /×}"
-  arreter_jdd
-  [ -f "$H/go/pkg/mod/exemple.org/module@v1/a.zip" ] || { echo "!!! ÉCHEC : cache touché"; exit 1; }
-  echo "----- journal-commande ${taille/ /×} : OK"
-done
-
-# --- Scénario : thème (E9-1) ---------------------------------------------------
-# Au lancement, jdd demande au terminal (ici tmux) la couleur de son fond :
-# le lancement ne doit pas attendre, et rien de la réponse ne doit s'afficher.
-# Réglages : automatique → sombre → clair → sans couleur, gardé pour la
-# session suivante ; sans couleur, l'écran n'a plus aucune séquence de
-# couleur. Puis NO_COLOR=1 : sans couleur d'emblée, et les Réglages le disent.
 couleurs_a_l_ecran() { tmux capture-pane -p -e -t "$SESSION" | grep -cE $'\e\\[[0-9;]*(38|48);[25];' || true; }
-for taille in "80 24" "120 32" "200 50"; do
-  preparer
-  debut=$(date +%s%N)
-  # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
-  lancer_jdd $taille
-  echo "lancement en $(( ($(date +%s%N) - debut) / 1000000 )) ms"
-  if tmux capture-pane -p -t "$SESSION" | grep -qE 'rgb:|\[\?[0-9]+;'; then
-    echo "!!! ÉCHEC : la réponse du terminal s'affiche"; ecran "état"; exit 1
-  fi
-  [ "$(couleurs_a_l_ecran)" -gt 0 ] || { echo "!!! ÉCHEC : pas de couleur en automatique"; exit 1; }
-  touches ,;      attendre "automatique (";   ecran "theme 1. Réglages ${taille/ /×}"
-  touches Enter;  attendre "‹ sombre ›"
-  touches Enter;  attendre "‹ clair ›";        ecran "theme 2. clair ${taille/ /×}"
-  touches Enter;  attendre "‹ sans couleur ›"
-  [ "$(couleurs_a_l_ecran)" -eq 0 ] || { echo "!!! ÉCHEC : il reste des couleurs"; exit 1; }
-  arreter_jdd
-  grep -q 'theme = "sans_couleur"' "$T/config/j-disk-doctor/preferences.toml" \
-    || { echo "!!! ÉCHEC : thème non enregistré"; exit 1; }
-  # shellcheck disable=SC2086
-  lancer_jdd $taille
-  [ "$(couleurs_a_l_ecran)" -eq 0 ] || { echo "!!! ÉCHEC : couleurs à la session suivante"; exit 1; }
-  arreter_jdd
-  preparer
-  # shellcheck disable=SC2086
-  ENV_JDD="NO_COLOR=1" lancer_jdd $taille
-  [ "$(couleurs_a_l_ecran)" -eq 0 ] || { echo "!!! ÉCHEC : NO_COLOR ignorée"; exit 1; }
-  touches ,;      attendre "NO_COLOR";         ecran "theme 3. NO_COLOR ${taille/ /×}"
-  arreter_jdd
-  echo "----- theme ${taille/ /×} : OK"
-done
-
-# --- Scénario : risques reconnus par l'onglet Dev dans l'Explorateur (AUDIT A-2, A-3, A-4)
-# Un projet Node (dépôt git) en tête de liste : son node_modules est « ● régén. »,
-# son .git « ▲ vérif. », ce qui est dans .git n'a pas de case ; ~/.var sans
-# Firefox garde sa case.
-for taille in "80 24" "120 32" "200 50"; do
-  preparer
-  mkdir -p "$H/site/node_modules/lodash" "$H/.var/app/org.exemple.Lecteur/cache"
-  echo '{}' > "$H/site/package.json"
-  head -c 3145728 /dev/zero > "$H/site/node_modules/lodash/index.js"
-  git -C "$H/site" init -q && git -C "$H/site" add package.json \
-    && git -C "$H/site" -c user.name=ana -c user.email=ana@exemple.invalid \
-       -c commit.gpgsign=false commit -q -m premier
-  # shellcheck disable=SC2086
-  lancer_jdd $taille
-  touches r;     attendre "Scan terminé"
-  touches Home;  touches Enter;   attendre "▸ node_modules"
-  ligne_nm() { tmux capture-pane -p -t "$SESSION" | grep -F "▸ node_modules"; }
-  ligne_nm | grep -qF "● régén." || { echo "!!! ÉCHEC ($taille) : node_modules sans risque"; ecran "état"; exit 1; }
-  attendre "dépendances"
-  ecran "risques 1. node_modules ${taille/ /×}"
-  touches Down;  attendre "historique git"
-  tmux capture-pane -p -t "$SESSION" | grep -F "▸ .git" | grep -qF "▲ vérif." \
-    || { echo "!!! ÉCHEC ($taille) : .git sans « ▲ vérif. »"; ecran "état"; exit 1; }
-  ecran "risques 2. .git ${taille/ /×}"
-  touches Enter; attendre "▸ objects"
-  tmux capture-pane -p -t "$SESSION" | grep -F "▸ objects" | grep -qF "[ ]" \
-    && { echo "!!! ÉCHEC ($taille) : une partie de .git a une case"; ecran "état"; exit 1; }
-  touches BSpace; touches BSpace; attendre "▸ .var"
-  tmux capture-pane -p -t "$SESSION" | grep -F "▸ .var" | grep -qF "[ ]" \
-    || { echo "!!! ÉCHEC ($taille) : .var sans case (pas de Firefox)"; ecran "état"; exit 1; }
-  arreter_jdd
-  echo "----- risques ${taille/ /×} : OK"
-done
-
-# --- Scénario : premiers pas (AUDIT A-1, A-6) ----------------------------------------
-# Avant le scan, chaque onglet invite à scanner (plus de « à venir ») ; dans la
-# confirmation, le bouton choisi est en vidéo inverse (code 7), « Annuler »
-# d'abord, puis l'action après Tab.
 inverse_sur() { # le bouton $1 est-il en vidéo inverse ?
   # Les codes de style juste avant le texte (\e[…m) : l'un d'eux contient-il 7 ?
   local ligne avant
@@ -540,386 +120,8 @@ inverse_sur() { # le bouton $1 est-il en vidéo inverse ?
   avant="${ligne%%"$1"*}"
   grep -oE $'(\e\\[[0-9;]*m)+$' <<< "$avant" | grep -qE '[[;]7[;m]'
 }
-for taille in "80 24" "120 32" "200 50"; do
-  preparer
-  # shellcheck disable=SC2086
-  lancer_jdd $taille
-  for o in "2:La carte de l" "3:Les plus gros fichiers" "4:Les caches reconnus" "5:Les projets et outils" "7:La recherche de doublons"; do
-    touches "${o%%:*}"; attendre "${o#*:}"
-    tmux capture-pane -p -t "$SESSION" | grep -qF "à venir" \
-      && { echo "!!! ÉCHEC ($taille) : « à venir » dans l'onglet ${o%%:*}"; ecran "état"; exit 1; }
-  done
-  ecran "premiers pas 1. onglet Doublons sans scan ${taille/ /×}"
-  touches 1; touches r; attendre "Scan terminé"
-  touches Home; touches Space; touches p; attendre "Exécuter"
-  touches Enter; attendre "[Annuler]"
-  inverse_sur "[Annuler]" || { echo "!!! ÉCHEC ($taille) : « Annuler » choisi mais pas en inverse"; ecran "état"; exit 1; }
-  inverse_sur "[Mettre" && { echo "!!! ÉCHEC ($taille) : l'action en inverse sans être choisie"; ecran "état"; exit 1; }
-  ecran "premiers pas 2. confirmation ${taille/ /×}"
-  touches Tab
-  inverse_sur "[Mettre" || { echo "!!! ÉCHEC ($taille) : après Tab, l'action n'est pas en inverse"; ecran "état"; exit 1; }
-  touches Escape; touches Escape
-  arreter_jdd
-  echo "----- premiers pas ${taille/ /×} : OK"
-done
-
-# --- Scénario : après une restauration (AUDIT A-5), corbeille hors de Gros fichiers (A-11)
-# La corbeille personnelle est cette fois dans le dossier factice (XDG_DATA_HOME
-# dans HOME, comme par défaut) : elle est scannée, mais Gros fichiers n'en
-# montre rien ; ce qui est restauré réapparaît sans relancer jdd.
-for taille in "80 24" "120 32" "200 50"; do
-  preparer
-  mkdir -p "$H/.local/share/Trash/files" "$H/.local/share/Trash/info"
-  head -c 1572864 /dev/zero > "$H/.local/share/Trash/files/vieille-image.iso"
-  printf '[Trash Info]\nPath=%s\nDeletionDate=2026-11-02T10:15:00\n' "$H/vieille-image.iso" \
-    > "$H/.local/share/Trash/info/vieille-image.iso.trashinfo"
-  # shellcheck disable=SC2086
-  ENV_JDD="XDG_DATA_HOME=$H/.local/share" lancer_jdd $taille
-  touches r;  attendre "Scan terminé"
-  touches 3;  attendre "sauvegarde.tar"
-  tmux capture-pane -p -t "$SESSION" | grep -qF "vieille-image" \
-    && { echo "!!! ÉCHEC ($taille) : un fichier de la corbeille dans Gros fichiers"; ecran "état"; exit 1; }
-  ecran "restauration 1. Gros fichiers sans la corbeille ${taille/ /×}"
-  touches 1; touches Home; attendre "▸ archives"
-  touches Space; touches p; attendre "Exécuter"
-  touches Enter; attendre "[Annuler]"; touches Tab; touches Enter; attendre "Compte rendu"
-  touches Escape
-  touches 3
-  for _ in $(seq 1 50); do
-    tmux capture-pane -p -t "$SESSION" | grep -qF "sauvegarde.tar" || break; sleep 0.2
-  done
-  tmux capture-pane -p -t "$SESSION" | grep -qF "sauvegarde.tar" \
-    && { echo "!!! ÉCHEC ($taille) : sauvegarde.tar encore listé après la corbeille"; ecran "état"; exit 1; }
-  touches 8; touches c; attendre "~/archives"
-  # La corbeille est triée par date : l'élément du jour est en haut.
-  touches Home; touches r
-  # La confirmation s'écrit dans la fenêtre corbeille (AUDIT C-13)
-  attendre "restauré dans"
-  ecran "restauration 1b. confirmée dans la fenêtre ${taille/ /×}"
-  touches Escape
-  touches 3;  attendre "sauvegarde.tar"
-  ecran "restauration 2. de retour dans Gros fichiers ${taille/ /×}"
-  touches 1;  attendre "▸ archives"
-  arreter_jdd
-  echo "----- restauration ${taille/ /×} : OK"
-done
-
-# --- Scénario : sous-totaux des Caches (AUDIT A-7) ---------------------------------
-# ~/.cache contient le cache de pip, listé à part : la ligne de ~/.cache ne le
-# compte plus (« le reste ») et sa fiche le dit.
-for taille in "80 24" "120 32" "200 50"; do
-  preparer
-  mkdir -p "$H/.cache/pip/http" "$H/.cache/appli-a"
-  head -c 1572864 /dev/zero > "$H/.cache/pip/http/paquet.whl"
-  head -c 1048576 /dev/zero > "$H/.cache/appli-a/donnees"
-  # shellcheck disable=SC2086
-  ENV_JDD="XDG_CACHE_HOME=$H/.cache" lancer_jdd $taille
-  touches r;  attendre "Scan terminé"
-  touches 4;  attendre "Cache de pip"
-  touches Down; attendre "Sans les"
-  ecran "caches 1. le reste de ~/.cache ${taille/ /×}"
-  if [ "$taille" != "80 24" ]; then attendre "(le reste)"; fi
-  arreter_jdd
-  echo "----- caches ${taille/ /×} : OK"
-done
-
-# --- Scénario : Journal sur petit écran (AUDIT A-8) ----------------------------------
-# Deux node_modules de projets différents à la corbeille : dans le Journal, on
-# distingue les deux projets à chaque taille (coupe au milieu, colonne Élément
-# élargie, date courte à 80 colonnes).
-for taille in "80 24" "120 32" "200 50"; do
-  preparer
-  for p in site-vitrine vieux-prototype; do
-    mkdir -p "$H/Projets/$p/node_modules/lib"; echo '{}' > "$H/Projets/$p/package.json"
-  done
-  head -c 1258291 /dev/zero > "$H/Projets/site-vitrine/node_modules/lib/index.js"
-  head -c 1153433 /dev/zero > "$H/Projets/vieux-prototype/node_modules/lib/index.js"
-  # shellcheck disable=SC2086
-  lancer_jdd $taille
-  touches r;  attendre "Scan terminé"
-  touches Home; touches Enter; attendre "▸ site-vitrine"
-  touches Home; touches Enter; attendre "▸ node_modules"; touches Space
-  touches BSpace; attendre "▸ vieux-prototype"; touches Down; touches Enter
-  attendre "▸ node_modules"; touches Space
-  touches p; attendre "2 éléments"; touches Enter; attendre "[Annuler]"
-  touches Tab; touches Enter; attendre "Compte rendu"; touches Escape
-  touches 8;  attendre "~/Projets/site"
-  attendre "~/Projets/vieu"
-  if [ "$taille" = "80 24" ]; then
-    tmux capture-pane -p -t "$SESSION" | grep -qE "/20[0-9]{2} " \
-      && { echo "!!! ÉCHEC : date longue à 80 colonnes"; ecran "état"; exit 1; }
-  fi
-  ecran "journal ${taille/ /×}"
-  arreter_jdd
-  echo "----- journal ${taille/ /×} : OK"
-done
-
-# --- Scénario : colonnes à 80 (AUDIT A-9, A-10) ---------------------------------------
-# Un nom de projet long ne se colle pas à la colonne Git ; dans les Réglages,
-# le titre des exclusions passe à la ligne au lieu d'être coupé.
-for taille in "80 24" "120 32" "200 50"; do
-  preparer
-  P="$H/Projets/un-nom-de-projet-vraiment-tres-long-pour-la-colonne"
-  mkdir -p "$P/node_modules/lib"; echo '{}' > "$P/package.json"
-  head -c 1048576 /dev/zero > "$P/node_modules/lib/index.js"
-  # shellcheck disable=SC2086
-  lancer_jdd $taille
-  touches r;  attendre "Scan terminé"
-  touches 5;  attendre "▸ un-nom-de"
-  if tmux capture-pane -p -t "$SESSION" | grep -E "▸ un-nom-de" | grep -qE "[^ ]—"; then
-    echo "!!! ÉCHEC : nom collé à la colonne Git"; ecran "état"; exit 1
-  fi
-  ecran "colonnes 1. Dev ${taille/ /×}"
-  touches ,;  attendre "Exclusions des scans"
-  attendre "Explorateur)"
-  ecran "colonnes 2. Réglages ${taille/ /×}"
-  arreter_jdd
-  echo "----- colonnes ${taille/ /×} : OK"
-done
-
-# --- Scénario : textes (AUDIT C-9, D-3) ----------------------------------------------
-# L'accueil des Doublons annonce le seuil des dossiers, replié sans rien couper ;
-# le compteur de l'Aide commence à la ligne 1.
-for taille in "80 24" "120 32" "200 50"; do
-  preparer
-  # shellcheck disable=SC2086
-  lancer_jdd $taille
-  touches r;  attendre "Scan terminé"
-  touches 7;  attendre "10 Mo et plus"
-  attendre "[Images similaires]"
-  ecran "textes 1. Doublons ${taille/ /×}"
-  touches ?;  attendre "Navigation"
-  if [ "$taille" != "200 50" ]; then attendre " lignes 1–"; fi
-  ecran "textes 2. Aide ${taille/ /×}"
-  arreter_jdd
-  echo "----- textes ${taille/ /×} : OK"
-done
-
-# --- Scénario : marges des fenêtres (AUDIT C-5, C-6, C-7, C-11) -----------------------
-# L'avertissement du panier, replié, garde sa marge ; une colonne vide borde la
-# fenêtre ; l'aide ne touche pas le cadre.
-for taille in "80 24" "120 32" "200 50"; do
-  preparer
-  # shellcheck disable=SC2086
-  lancer_jdd $taille
-  touches r;  attendre "Scan terminé"
-  touches Home; touches Space; touches p; attendre "⚠ La corbeille"
-  ligne=$(tmux capture-pane -p -t "$SESSION" | grep -A1 "⚠ La corbeille" | tail -1)
-  case "$ligne" in
-    *"│ │ "[!\ ]*|*"│ "[!\ │]*) ;;
-    *) echo "!!! ÉCHEC : suite de l'avertissement sans marge : $ligne"; ecran "état"; exit 1 ;;
-  esac
-  tmux capture-pane -p -t "$SESSION" | grep "┌ Panier" | grep -qE "[^ ]┌ Panier" \
-    && { echo "!!! ÉCHEC : rien ne sépare la fenêtre de ce qui est dessous"; ecran "état"; exit 1; }
-  ecran "marges 1. panier ${taille/ /×}"
-  touches Escape; touches ?; attendre "│ Navigation"
-  ecran "marges 2. aide ${taille/ /×}"
-  arreter_jdd
-  echo "----- marges ${taille/ /×} : OK"
-done
-
-# --- Scénario : comptes (AUDIT C-4, C-8) ---------------------------------------------
-# Un dossier qui ne contient qu'un lien et un tube nommé : pas de « (2 petits
-# fichiers) ». Doublons puis images cherchés : le résumé dit encore
-# « récupérables » quand la place le permet.
-for taille in "80 24" "120 32" "200 50"; do
-  preparer
-  "$F" "$H"
-  mkdir -p "$H/speciaux"; ln -s ../photos "$H/speciaux/lien"; mkfifo "$H/speciaux/tube"
-  head -c 2097152 /dev/urandom > "$H/photos/copie-a.bin"; cp "$H/photos/copie-a.bin" "$H/archives/copie-b.bin"
-  # shellcheck disable=SC2086
-  lancer_jdd $taille
-  touches r;  attendre "Scan terminé"
-  touches 1; touches End
-  for _ in $(seq 1 30); do   # remonter jusqu'à « speciaux » (titre de la fiche)
-    tmux capture-pane -p -t "$SESSION" | grep -q "││ speciaux " && break; touches Up
-  done
-  attendre "Dossier de 0 fichier"
-  touches Enter; attendre "› speciaux"
-  tmux capture-pane -p -t "$SESSION" | grep -q "petits fichiers)" \
-    && { echo "!!! ÉCHEC : lien et tube comptés comme petits fichiers"; ecran "état"; exit 1; }
-  ecran "comptes 1. lien et tube ${taille/ /×}"
-  touches 7;  touches Enter; attendre "Relancer"
-  touches i;  attendre "Images similaires (1)"
-  if [ "$taille" != "80 24" ]; then attendre "récupérables"; fi
-  ecran "comptes 2. résumé des doublons ${taille/ /×}"
-  arreter_jdd
-  echo "----- comptes ${taille/ /×} : OK"
-done
-
-# --- Scénario : grands écrans (AUDIT C-10, couleurs de la Treemap) -------------------
-# Le panier vide reste une petite fenêtre ; dans la Treemap, le node_modules
-# d'un projet porte le symbole et le libellé de son risque.
-for taille in "80 24" "120 32" "200 50"; do
-  preparer
-  P="$H/Projets/site"; mkdir -p "$P/node_modules/lib" "$P/src"; echo '{}' > "$P/package.json"
-  head -c 2097152 /dev/zero > "$P/node_modules/lib/index.js"
-  head -c 1048576 /dev/zero > "$P/src/app.js"
-  # shellcheck disable=SC2086
-  lancer_jdd $taille
-  touches r;  attendre "Scan terminé"
-  touches p;  attendre "Dans chaque onglet"
-  hauteur=$(tmux capture-pane -p -t "$SESSION" | awk '/┌ Panier/{d=NR} d && /└─*┘/ && !f{f=NR} END{print f-d+1}')
-  [ "$hauteur" -le 12 ] || { echo "!!! ÉCHEC : panier vide de $hauteur lignes"; ecran "état"; exit 1; }
-  ecran "grands écrans 1. panier vide ${taille/ /×}"
-  touches Escape; touches 1; touches Home
-  for nom in Projets site; do
-    for _ in $(seq 1 30); do
-      tmux capture-pane -p -t "$SESSION" | grep -q "││ $nom " && break; touches Down
-    done
-    touches Enter
-  done
-  touches 2;  attendre "node_modules/"
-  touches Home; attendre "node_modules · 2,0 Mo"
-  attendre "● régén."
-  ecran "grands écrans 2. Treemap ${taille/ /×}"
-  # C-12 : à 200 colonnes, la barre de la plus grosse ligne de l'Explorateur
-  # s'étend dans la place libre au lieu de laisser un vide à droite.
-  touches 1; touches BSpace; touches BSpace; touches Home
-  if [ "$taille" = "200 50" ]; then
-    tmux capture-pane -p -t "$SESSION" | grep -qE "█{30}" \
-      || { echo "!!! ÉCHEC : barre de proportion pas élargie"; ecran "état"; exit 1; }
-  fi
-  ecran "grands écrans 3. Explorateur ${taille/ /×}"
-  arreter_jdd
-  echo "----- grands écrans ${taille/ /×} : OK"
-done
-
-# --- Scénario : la corbeille depuis tous les onglets (AUDIT D-4) ---------------------
-# c ouvre la corbeille dans chaque onglet ; dans la Treemap, m change la
-# couleur ; « c corbeille » est dans la barre du bas quand il y a la place.
-for taille in "80 24" "120 32" "200 50"; do
-  preparer
-  mkdir -p "$T/donnees/Trash/files" "$T/donnees/Trash/info"
-  echo "vieux" > "$T/donnees/Trash/files/vieille-note.txt"
-  printf '[Trash Info]\nPath=%s\nDeletionDate=2026-11-02T10:15:00\n' "$H/vieille-note.txt" \
-    > "$T/donnees/Trash/info/vieille-note.txt.trashinfo"
-  # shellcheck disable=SC2086
-  lancer_jdd $taille
-  touches r;  attendre "Scan terminé"
-  for onglet in 1 2 3 4 5 6 7 8 9; do
-    touches "$onglet"; touches c; attendre "~/vieille-note.txt"
-    touches Escape
-  done
-  ecran "corbeille 1. ouverte depuis l'onglet 9 puis fermée ${taille/ /×}"
-  touches 3; touches c; attendre "~/vieille-note.txt"
-  ecran "corbeille 2. depuis Gros fichiers ${taille/ /×}"
-  touches Escape
-  touches 2; touches m; attendre "par ancienneté"
-  ecran "corbeille 3. m dans la Treemap ${taille/ /×}"
-  # Peu de touches dans Caches : la corbeille y tient dès 120 colonnes
-  # (dans la Treemap, elle s'efface la première pour laisser la place).
-  touches 4; attendre "r scan"
-  if [ "$taille" != "80 24" ]; then
-    tmux capture-pane -p -t "$SESSION" | tail -1 | grep -qF "c corbeille" \
-      || { echo "!!! ÉCHEC : « c corbeille » absent de la barre du bas"; ecran "état"; exit 1; }
-  fi
-  ecran "corbeille 4. barre du bas de Caches ${taille/ /×}"
-  arreter_jdd
-  echo "----- corbeille partout ${taille/ /×} : OK"
-done
-
-# --- Scénario : dossiers ignorés par git dans un projet jamais poussé (AUDIT D-1) --
-# target/ (ignoré) part avec un avertissement ; src/ (le code) est refusé ; le
-# panier garde « ⚠ » sur la ligne ; la fiche Dev dit ce qui peut partir.
-for taille in "80 24" "120 32" "200 50"; do
-  preparer
-  mkdir -p "$H/appli/src" "$H/appli/target/debug"
-  printf '[package]\nname = "appli"\n' > "$H/appli/Cargo.toml"
-  printf 'target/\n' > "$H/appli/.gitignore"
-  head -c 1572864 /dev/zero > "$H/appli/src/donnees.bin"
-  head -c 3145728 /dev/zero > "$H/appli/target/debug/appli"
-  git -C "$H/appli" init -q -b main && git -C "$H/appli" add . \
-    && git -C "$H/appli" -c user.name=ana -c user.email=ana@exemple.invalid \
-       -c commit.gpgsign=false commit -q -m premier
-  # shellcheck disable=SC2086
-  lancer_jdd $taille
-  touches r;     attendre "Scan terminé"
-  touches Home;  touches Enter;   attendre "▸ target"
-  touches Home;  touches Space;   attendre "ajouté au panier"
-  touches M;     attendre "⚠ Ignoré par git"
-  ecran "git 1. target au panier ${taille/ /×}"
-  touches Escape
-  touches Down;  touches Space;   attendre "ne peut pas aller"
-  ecran "git 2. src refusé ${taille/ /×}"
-  touches p;     attendre "target : Ignoré par git"
-  tmux capture-pane -p -t "$SESSION" | grep -F "appli/target" | grep -qF "⚠" \
-    || { echo "!!! ÉCHEC ($taille) : ligne du panier sans ⚠"; ecran "état"; exit 1; }
-  ecran "git 3. panier ${taille/ /×}"
-  touches Escape
-  touches 5;     attendre "appli"
-  attendre "Espace : au panier,"
-  # Replié dans la fiche : à 80×24, la suite est sous le bord.
-  [ "$taille" = "80 24" ] || attendre "ignorés par git"
-  ecran "git 4. fiche Dev ${taille/ /×}"
-  arreter_jdd
-  echo "----- git panier ${taille/ /×} : OK"
-done
-
-# --- Scénario : petits fichiers en double (AUDIT D-2) ----------------------------
-# f prévient de la durée ([Lancer] choisi) ; la relecture trouve les trois
-# exemplaires d'une facture de 300 Ko (pas celui du dossier caché) ; la fiche
-# de la section dit ce qui n'a pas été relu ; Espace met les deux copies au
-# panier, l'exemplaire ★ reste.
-for taille in "80 24" "120 32" "200 50"; do
-  preparer
-  mkdir -p "$H/Documents" "$H/Téléchargements" "$H/Bureau" "$H/.cache/lecteur"
-  head -c 307200 /dev/urandom > "$H/Documents/facture-mars.pdf"
-  cp "$H/Documents/facture-mars.pdf" "$H/Téléchargements/facture-mars.pdf"
-  cp "$H/Documents/facture-mars.pdf" "$H/Bureau/facture-mars (copie).pdf"
-  cp "$H/Documents/facture-mars.pdf" "$H/.cache/lecteur/facture-mars.pdf"
-  # shellcheck disable=SC2086
-  lancer_jdd $taille
-  touches r;      attendre "Scan terminé"
-  touches 7;      attendre "Petits fichiers en double (f)"
-  touches f;      attendre "plusieurs minutes"
-  inverse_sur "[Lancer]" || { echo "!!! ÉCHEC ($taille) : [Lancer] n'est pas choisi"; ecran "état"; exit 1; }
-  inverse_sur "[Annuler]" && { echo "!!! ÉCHEC ($taille) : [Annuler] en inverse"; ecran "état"; exit 1; }
-  ecran "petits 1. fenêtre ${taille/ /×}"
-  touches Enter;  attendre "Petits fichiers en double (1)"
-  attendre "Dossiers non relus"
-  ecran "petits 2. section et fiche ${taille/ /×}"
-  touches Down;   touches Space;   attendre "Panier : 600,0 Ko (2)"
-  ecran "petits 3. copies au panier ${taille/ /×}"
-  touches Right;  attendre "★"
-  tmux capture-pane -p -t "$SESSION" | grep -F "★" | grep -qF "Documents/facture-mars.pdf" \
-    || { echo "!!! ÉCHEC ($taille) : l'exemplaire gardé n'est pas celui de Documents"; ecran "état"; exit 1; }
-  ecran "petits 4. groupe déplié ${taille/ /×}"
-  arreter_jdd
-  echo "----- petits fichiers ${taille/ /×} : OK"
-done
-
-# --- Scénario : fichiers abîmés, erreurs en français (AUDIT L3-2, L3-4, L3-5) ---
-# Chaque panne dit sa cause en français et quoi faire, sans texte anglais.
 pas_d_anglais() { ! tmux capture-pane -p -t "$SESSION" | grep -qE "Error code|os error|parse error|Permission denied" \
   || { echo "!!! ÉCHEC : texte d'erreur anglais à l'écran ($1)"; exit 1; }; }
-preparer
-D="$T/donnees/j-disk-doctor"; mkdir -p "$D"
-echo "pas une base" > "$D/index.sqlite"
-lancer_jdd 200 30
-attendre "un nouveau scan (r) le remplace";  ecran "abîmés 1. index abîmé";  pas_d_anglais "index"
-touches r;  attendre "Scan terminé"
-echo "pas une base" > "$D/journal.sqlite"
-touches 8;  attendre "jdd n'y touche pas";  ecran "abîmés 2. journal abîmé";  pas_d_anglais "journal"
-arreter_jdd
-preparer
-mkdir -p "$T/config/j-disk-doctor/regles"
-printf '[[regle]]\nid = "x"\n' > "$T/config/j-disk-doctor/regles/mes.toml"
-lancer_jdd 200 30
-attendre "ligne 1 : champ « nom » manquant";  ecran "abîmés 3. règle incomplète";  pas_d_anglais "règle"
-arreter_jdd
-preparer
-chmod 500 "$T/donnees"
-lancer_jdd 200 30
-touches r;  attendre "droits insuffisants";  ecran "abîmés 4. dossier de données non modifiable";  pas_d_anglais "droits"
-arreter_jdd
-chmod 700 "$T/donnees"
-echo "----- fichiers abîmés : OK"
-
-# --- Scénario : messages visibles et lisibles en entier (AUDIT L3-1, L3-3) ---
-# Un refus posé pendant que le panier est ouvert se voit dans la barre du
-# bas ; M l'ouvre en entier, Échap rend le panier ; un clic sur un message
-# coupé l'ouvre aussi.
 clic_texte() { # clic gauche au milieu de la première occurrence d'un texte
   local pos
   pos=$(tmux capture-pane -p -t "$SESSION" | python3 -c '
@@ -934,79 +136,8 @@ for y, l in enumerate(sys.stdin.read().split("\n")):
   set -- $pos
   tmux send-keys -t "$SESSION" -l "$(printf '\e[<0;%s;%sM\e[<0;%s;%sm' "$1" "$2" "$1" "$2")"; sleep 0.6
 }
-for taille in "80 24" "120 32" "200 50"; do
-  preparer
-  lancer_jdd $taille
-  touches r;  attendre "Scan terminé"
-  echo "pas une base" > "$T/donnees/j-disk-doctor/journal.sqlite"
-  touches 3;  touches Space;  touches p;  attendre "Exécuter…"
-  touches Enter;  touches Tab;  touches Enter;  sleep 0.5
-  bas=$(tmux capture-pane -p -t "$SESSION" | tail -1)
-  echo "$bas" | grep -qE "Journal inaccessible|M message| M" \
-    || { echo "!!! ÉCHEC : refus invisible sous le panier ($taille) : $bas"; exit 1; }
-  ecran "messages $taille 1. refus visible sous le panier"
-  touches M;  attendre "renommez-le";  ecran "messages $taille 2. M : le message en entier"
-  touches Escape;  attendre "Exécuter…"
-  touches Escape
-  if tmux capture-pane -p -t "$SESSION" | tail -1 | grep -q "lire en entier"; then
-    clic_texte "lire en entier";  attendre "renommez-le";  ecran "messages $taille 3. clic sur le message coupé"
-    touches Escape
-  fi
-  arreter_jdd
-  echo "----- messages $taille : OK"
-done
-
-# --- Scénario : compte rendu d'un échec (AUDIT L3-6) --------------------------
-# Le dossier devient non modifiable entre le panier et l'exécution : le
-# compte rendu nomme le dossier, sans proposer « libérer » ni de rescan.
-for taille in "80 24" "120 32" "200 50"; do
-  preparer
-  lancer_jdd $taille
-  touches r;  attendre "Scan terminé"
-  touches 3;  touches Space;  attendre "Panier :"
-  chmod 555 "$H/archives/2019"
-  touches p;  touches Enter;  touches Tab;  touches Enter
-  attendre "n'est pas modifiable";  ecran "compte rendu $taille"
-  ! tmux capture-pane -p -t "$SESSION" | grep -qE "ibérer|rescannés" \
-    || { echo "!!! ÉCHEC ($taille) : « libérer » ou rescan proposé alors que rien n'est parti"; exit 1; }
-  chmod 755 "$H/archives/2019"
-  arreter_jdd
-  echo "----- compte rendu $taille : OK"
-done
-
-# --- Scénario : sans terminal, ligne de commande en français (AUDIT L3-7, L3-8) --
-preparer
 env_jdd() { env -i HOME="$H" PATH=/usr/bin:/bin LANG=C.UTF-8 XDG_CONFIG_HOME="$T/config" \
   XDG_DATA_HOME="$T/donnees" XDG_CACHE_HOME="$T/cache" XDG_STATE_HOME="$T/etat" "$@"; }
-# `setsid` : jdd sans terminal du tout, comme une tâche planifiée.
-sortie=$(env_jdd setsid -w "$J" < /dev/null 2>&1) && code=0 || code=$?
-echo "----- sans terminal (code $code) : $sortie"
-[ "$code" = 1 ] && echo "$sortie" | grep -q "^Erreur : aucun terminal.*jdd scan" \
-  || { echo "!!! ÉCHEC : lancement sans terminal mal expliqué"; exit 1; }
-sortie=$(env_jdd "$J" scan --vite 2>&1) && code=0 || code=$?
-echo "----- option inconnue (code $code) : $sortie"
-[ "$code" = 2 ] && echo "$sortie" | grep -q "^Erreur : argument inconnu : --vite" \
-  || { echo "!!! ÉCHEC : option inconnue mal expliquée"; exit 1; }
-sortie=$(env_jdd "$J" scan "$T/absent" 2>&1) && code=0 || code=$?
-echo "----- dossier absent (code $code) : $sortie"
-[ "$code" = 1 ] && echo "$sortie" | grep -q "^Erreur : .*introuvable" && ! echo "$sortie" | grep -qE "Caused by|os error" \
-  || { echo "!!! ÉCHEC : dossier absent mal expliqué"; exit 1; }
-# Dans un vrai terminal, mais la sortie redirigée vers un fichier.
-tmux new-session -d -s "$SESSION" -x 100 -y 20 \
-  env -i HOME="$H" PATH=/usr/bin:/bin TERM=xterm-256color LANG=C.UTF-8 XDG_CONFIG_HOME="$T/config" \
-  XDG_DATA_HOME="$T/donnees" sh -c '"$0" > "$1"; echo "code=$?"; exec sleep 600' "$J" "$T/sortie.txt"
-attendre "code=1";  ecran "sortie redirigée"
-attendre "la sortie n'est pas un terminal"
-tmux kill-session -t "$SESSION"
-echo "----- sans terminal, ligne de commande : OK"
-
-# --- Scénario : terminal rendu en bon état (AUDIT L2-1, L2-4) -------------------
-# jdd tourne dans un petit shell qui, à sa sortie, note les réglages du
-# terminal (`stty`) ; tmux dit si l'écran secondaire et la souris sont encore
-# pris. Un fil d'arrière-plan qui plante (JDD_ESSAI_PLANTAGE) ne doit pas
-# rendre le terminal pendant que l'interface continue ; SIGTERM doit laisser
-# le terminal comme avant ; un terminal fermé doit arrêter jdd (sans quoi il
-# tournait en boucle, invisible, un cœur à 100 %).
 lancer_jdd_dans_un_shell() {
   tmux new-session -d -s "$SESSION" -x 120 -y 30 \
     env -i HOME="$H" PATH="/usr/bin:/bin" TERM=xterm-256color COLORTERM=truecolor LANG=C.UTF-8 \
@@ -1024,102 +155,9 @@ terminal_rendu() { # $1 : nom de l'étape
   grep -qE '(^| )icanon' "$T/stty.txt" && grep -qE '(^| )echo( |$)' "$T/stty.txt" \
     || { echo "!!! ÉCHEC ($1) : clavier encore en mode brut"; cat "$T/stty.txt"; exit 1; }
 }
-preparer
-ENV_JDD="JDD_ESSAI_PLANTAGE=1" lancer_jdd_dans_un_shell
-touches r;  attendre "arrêté brutalement";  ecran "plantage 1. le fil du scan plante"
-attendre "à signaler"
-[ "$(etat '#{alternate_on}')" = 1 ] || { echo "!!! ÉCHEC : terminal rendu alors que l'interface continue"; exit 1; }
-[ "$(etat '#{mouse_any_flag}')" = 1 ] || { echo "!!! ÉCHEC : souris rendue alors que l'interface continue"; exit 1; }
-touches ?;  attendre "Navigation";          ecran "plantage 2. l'interface répond encore"
-touches q;  terminal_rendu "q après le plantage"
-tmux kill-session -t "$SESSION"
-echo "----- plantage d'un fil : OK"
-preparer
-lancer_jdd_dans_un_shell
-touches r;  attendre "Scan terminé"
-kill -TERM "$(pgrep -P "$(etat '#{pane_pid}')")"
-terminal_rendu "SIGTERM"
-attendre "sortie=0";  ecran "signal SIGTERM"
-tmux kill-session -t "$SESSION"
-echo "----- SIGTERM : OK"
-# Terminal fermé (tmux ferme la session) : avec SIGHUP, et avec SIGHUP
-# ignoré (`trap '' HUP`, hérité par jdd) pour que seule l'attente du
-# clavier puisse voir la fermeture.
-jdd_de_l_essai() { { pgrep -f -x "$J" || true; } | while read -r p; do
-  tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | grep -qxF "JDD_RACINE_SCAN=$H" && echo "$p"; done; }
-for piege in "" "trap '' HUP;"; do
-  preparer
-  tmux new-session -d -s "$SESSION" -x 100 -y 30 \
-    env -i HOME="$H" PATH="/usr/bin:/bin" TERM=xterm-256color LANG=C.UTF-8 \
-    XDG_CONFIG_HOME="$T/config" XDG_DATA_HOME="$T/donnees" \
-    XDG_CACHE_HOME="$T/cache" XDG_STATE_HOME="$T/etat" JDD_RACINE_SCAN="$H" \
-    sh -c "$piege exec \"\$0\"" "$J"
-  attendre "aucun scan"
-  [ -n "$(jdd_de_l_essai)" ] || { echo "!!! ÉCHEC : jdd introuvable avant la fermeture"; exit 1; }
-  tmux kill-session -t "$SESSION"
-  for _ in $(seq 1 20); do [ -z "$(jdd_de_l_essai)" ] && break; sleep 0.2; done
-  [ -z "$(jdd_de_l_essai)" ] || { echo "!!! ÉCHEC : jdd encore en vie après la fermeture du terminal (${piege:-SIGHUP})"; exit 1; }
-  echo "----- terminal fermé ${piege:+(SIGHUP ignoré) }: OK"
-done
-
-# --- Scénario : git qui ne répond pas (AUDIT L8-2, L8-3) -----------------------
-# Un faux « git » qui ne rend jamais la main, en tête du PATH de jdd. Espace
-# sur un dossier d'un dépôt : l'interface rend la main au bout du délai
-# (30 s) avec un refus clair ; à la sortie, aucun git ne reste en vie (ni
-# celui du panier, ni celui de l'onglet Dev lancé après le scan). Une seule
-# taille, la plus étroite : 30 s d'attente par essai.
-preparer
-mkdir -p "$H/projet/.git" "$H/projet/build" "$T/bin"
-head -c 3145728 /dev/zero > "$H/projet/build/sortie.bin"
-printf '#!/bin/sh\nwhile :; do sleep 1; done\n' > "$T/bin/git"; chmod +x "$T/bin/git"
+jdd_de_l_essai() { jdd_restants "$T"; }
 git_restants() { pgrep -f "$T/bin/git" || true; }
-CHEMINS="$T/bin:/usr/bin:/bin" lancer_jdd 80 24
-touches r;      attendre "Scan terminé"
-touches Enter;  attendre "build"
-debut=$(date +%s)
-touches Space
-for _ in $(seq 1 45); do
-  tmux capture-pane -p -t "$SESSION" | grep -qF "ne peut pas aller au panier" && break; sleep 1
-done
-attendu=$(( $(date +%s) - debut ))
-tmux capture-pane -p -t "$SESSION" | grep -qF "ne peut pas aller au panier" \
-  || { echo "!!! ÉCHEC : pas de refus après 45 s"; ecran "état"; exit 1; }
-[ "$attendu" -ge 25 ] || { echo "!!! ÉCHEC : refus trop tôt ($attendu s), est-ce bien le délai ?"; exit 1; }
-echo "refus au bout de $attendu s"
-touches M;      attendre "après 30 s (dépôt très gros";  ecran "git muet 1. le refus en entier (80×24)"
-touches Escape
-grep -q 'Panier vide' <(tmux capture-pane -p -t "$SESSION") \
-  || { echo "!!! ÉCHEC : l'élément est entré au panier"; exit 1; }
-arreter_jdd
-# Sortie pendant que l'onglet Dev interroge git (lancé après le scan) : il
-# doit être arrêté avec jdd. jdd est lancé depuis un shell, comme chez
-# l'utilisateur : lancé directement par tmux, il serait le processus de
-# contrôle du terminal, et sa sortie enverrait SIGHUP à git, ce qui
-# cacherait le défaut. (Index retiré : le lancement attend « aucun scan ».)
-rm -rf "${T:?}/donnees/"*
-tmux new-session -d -s "$SESSION" -x 80 -y 24 \
-  env -i HOME="$H" PATH="$T/bin:/usr/bin:/bin" TERM=xterm-256color LANG=C.UTF-8 \
-  XDG_CONFIG_HOME="$T/config" XDG_DATA_HOME="$T/donnees" \
-  XDG_CACHE_HOME="$T/cache" XDG_STATE_HOME="$T/etat" JDD_RACINE_SCAN="$H" \
-  sh -c '"$0"; echo "jdd sorti"; sleep 600' "$J"
-attendre "aucun scan"
-touches r;  attendre "Scan terminé"
-for _ in $(seq 1 25); do [ -n "$(git_restants)" ] && break; sleep 0.2; done
-[ -n "$(git_restants)" ] || { echo "!!! ÉCHEC : aucun git lancé par l'onglet Dev"; exit 1; }
-touches q;  attendre "jdd sorti"
-sleep 0.5
-[ -z "$(git_restants)" ] || { echo "!!! ÉCHEC : git encore en vie après la sortie : $(git_restants)"; exit 1; }
-tmux kill-session -t "$SESSION" 2>/dev/null || true
-echo "----- git muet : OK"
-
-# --- Scénario : suspension et signaux venus de l'extérieur (AUDIT L8-1, L8-6) --
-# jdd lancé depuis un vrai bash interactif (contrôle des tâches) : Ctrl+Z,
-# SIGTSTP et SIGSTOP venus de l'extérieur suspendent l'outil (« Stopped ») ;
-# après `fg`, l'interface répond de nouveau au clavier. SIGINT venu de
-# l'extérieur : sortie propre, le shell revient sur l'écran normal. Lancé
-# par `sh -c` (sans contrôle des tâches), Ctrl+Z est refusé avec un message.
-pid_jdd_essai() { { pgrep -f -x "$J" || true; } | while read -r p; do
-  tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | grep -qxF "JDD_RACINE_SCAN=$H" && echo "$p"; done; }
+pid_jdd_essai() { jdd_restants "$T"; }
 lancer_dans_bash() { # largeur hauteur
   tmux new-session -d -s "$SESSION" -x "$1" -y "$2" \
     env -i HOME="$H" PATH="/usr/bin:/bin" TERM=xterm-256color LANG=C.UTF-8 PS1='$ ' \
@@ -1137,84 +175,6 @@ reprendre() { # après une suspension : fg, puis l'interface doit répondre
   tmux capture-pane -p -t "$SESSION" | grep -qF "Panier" \
     || { echo "!!! ÉCHEC : l'interface ne revient pas après fg ($1)"; ecran "état"; exit 1; }
 }
-for taille in "80 24" "120 32" "200 50"; do
-  preparer
-  # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
-  lancer_dans_bash $taille
-  touches C-z;  reprendre "Ctrl+Z ${taille/ /×}"
-  ecran "suspension 1. retour après Ctrl+Z puis fg ${taille/ /×}"
-  kill -TSTP "$(pid_jdd_essai)";  reprendre "SIGTSTP"
-  kill -STOP "$(pid_jdd_essai)";  reprendre "SIGSTOP"
-  # (« jdd sorti » s'affiche dès la première suspension : on suit le processus.)
-  touches q
-  for _ in $(seq 1 20); do [ -z "$(pid_jdd_essai)" ] && break; sleep 0.2; done
-  [ -z "$(pid_jdd_essai)" ] || { echo "!!! ÉCHEC : q sans effet après les reprises"; ecran "état"; exit 1; }
-  tmux kill-session -t "$SESSION"
-  echo "----- suspension ${taille/ /×} : OK"
-done
-preparer
-lancer_dans_bash 100 30
-kill -INT "$(pid_jdd_essai)"
-attendre "jdd sorti : 0"
-if tmux capture-pane -p -t "$SESSION" | grep -qF "Explorer"; then
-  echo "!!! ÉCHEC : après SIGINT, l'écran de l'interface est resté"; ecran "état"; exit 1
-fi
-ecran "suspension 2. après SIGINT venu de l'extérieur"
-tmux kill-session -t "$SESSION"
-echo "----- SIGINT : OK"
-# Sans contrôle des tâches : refusé, l'interface continue.
-preparer
-tmux new-session -d -s "$SESSION" -x 80 -y 24 \
-  env -i HOME="$H" PATH="/usr/bin:/bin" TERM=xterm-256color LANG=C.UTF-8 \
-  XDG_CONFIG_HOME="$T/config" XDG_DATA_HOME="$T/donnees" \
-  XDG_CACHE_HOME="$T/cache" XDG_STATE_HOME="$T/etat" JDD_RACINE_SCAN="$H" \
-  sh -c '"$0"; echo "jdd sorti"; sleep 600' "$J"
-attendre "aucun scan"
-touches C-z;  touches M;  attendre "Ctrl+Z sans effet"
-ecran "suspension 3. Ctrl+Z refusé sans contrôle des tâches (80×24)"
-touches Escape;  touches q;  attendre "jdd sorti"
-tmux kill-session -t "$SESSION"
-echo "----- Ctrl+Z sans contrôle des tâches : OK"
-
-# --- Scénario : restes d'une écriture interrompue, dossier en cause nommé -----
-# (AUDIT L8-4, L8-8) Les restes d'un `kill -9` pendant l'écriture de l'index
-# (fichier temporaire à côté de l'index, brouillon dans TMPDIR), d'un
-# processus disparu et vieux de deux heures, sont retirés par le scan
-# suivant ; un reste récent est laissé. Puis un TMPDIR inutilisable : le
-# message nomme le dossier temporaire (pas le disque de l'utilisateur).
-for taille in "80 24" "120 32" "200 50"; do
-  preparer
-  mort=$(sh -c 'echo $$')   # un numéro de processus fini
-  mkdir -p "$T/donnees/j-disk-doctor" "$T/tmp/jdd-$mort-Ab9x" "$T/tmp-ro"
-  echo x > "$T/donnees/j-disk-doctor/index.sqlite.tmp-$mort"
-  echo x > "$T/donnees/j-disk-doctor/index.sqlite.tmp-$((mort + 1))"
-  echo x > "$T/tmp/jdd-$mort-Ab9x/index.sqlite"
-  touch -d "2 hours ago" "$T/donnees/j-disk-doctor/index.sqlite.tmp-$mort" \
-    "$T/tmp/jdd-$mort-Ab9x/index.sqlite" "$T/tmp/jdd-$mort-Ab9x"
-  # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
-  ENV_JDD="TMPDIR=$T/tmp" lancer_jdd $taille
-  touches r;  attendre "Scan terminé"
-  arreter_jdd
-  [ ! -e "$T/donnees/j-disk-doctor/index.sqlite.tmp-$mort" ] \
-    || { echo "!!! ÉCHEC : fichier temporaire abandonné non retiré"; exit 1; }
-  [ ! -e "$T/tmp/jdd-$mort-Ab9x" ] || { echo "!!! ÉCHEC : brouillon abandonné non retiré"; exit 1; }
-  [ -e "$T/donnees/j-disk-doctor/index.sqlite.tmp-$((mort + 1))" ] \
-    || { echo "!!! ÉCHEC : un reste récent a été retiré"; exit 1; }
-  # TMPDIR sans droit d'écriture.
-  chmod 500 "$T/tmp-ro"
-  rm -f "$T/donnees/j-disk-doctor/index.sqlite"
-  # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
-  ENV_JDD="TMPDIR=$T/tmp-ro" lancer_jdd $taille
-  touches r;  attendre "Échec du scan"
-  touches M;  attendre "dossier temporaire"
-  ecran "restes 1. TMPDIR inutilisable, dossier nommé ${taille/ /×}"
-  touches Escape
-  arreter_jdd
-  chmod 700 "$T/tmp-ro"
-  echo "----- restes et dossier nommé ${taille/ /×} : OK"
-done
-
-# --- Scénario : terminaux qui ne savent pas dessiner, langue non UTF-8 (AUDIT L4-5)
 shell_seul() { # largeur hauteur : un bash interactif, sans jdd
   tmux new-session -d -s "$SESSION" -x "$1" -y "$2" \
     env -i HOME="$H" PATH="/usr/bin:/bin" TERM=xterm-256color LANG=C.UTF-8 PS1='$ ' \
@@ -1223,38 +183,1291 @@ shell_seul() { # largeur hauteur : un bash interactif, sans jdd
     bash --norc --noprofile -i
   sleep 0.3
 }
-for taille in "80 24" "120 32" "200 50"; do
+
+# --- Scénario : exclusions des scans (E1-9)
+scenario_exclusions() {
   preparer
-  shell_seul $taille
-  # TERM=dumb : refus avant de dessiner, retour au shell avec un conseil.
-  tmux send-keys -t "$SESSION" "clear; TERM=dumb '$J'; echo \"jdd sorti : \$?\"" Enter
-  attendre "jdd sorti : 1"
-  attendre "TERM=dumb"
-  ecran "terminaux 1. TERM=dumb refusé ${taille/ /×}"
-  # Langue en latin-1 : l'interface s'ouvre, avertit, et l'avertissement
-  # reste dans le shell en quittant.
-  tmux send-keys -t "$SESSION" "clear; LANG=fr_FR.ISO-8859-1 '$J'; echo \"jdd sorti : \$?\"" Enter
+  lancer_jdd
+  touches r;                  attendre "Scan terminé";          ecran "exclusions 1. premier scan"
+  touches e;                  attendre "sera exclu";            ecran "exclusions 2. e sur archives"
+  touches ,;                  attendre "Exclusions des scans";  ecran "exclusions 3. fenêtre Réglages"
+  touches Escape
+  touches r;                  attendre "Scan terminé";          ecran "exclusions 4. second scan"
+  touches M;                  attendre "1 dossier exclu";       ecran "exclusions 4b. M : le message en entier"
+  touches Escape
+  touches End; touches Space; attendre "contenu est inconnu";   ecran "exclusions 5. Espace sur le dossier exclu"
+  attendre "Taille inconnue"
+  arreter_jdd
+  grep -qF 'exclusions = ["~/archives"]' "$T/config/j-disk-doctor/preferences.toml" \
+    || { echo "!!! ÉCHEC : exclusion absente des préférences"; exit 1; }
+  echo "----- exclusions : OK"
+}
+
+# --- Scénario : tailles d'écran (petit portable, écran moyen, grand écran)
+# Chaque taille : onglets et barre du bas lisibles, noms entiers dans les listes.
+scenario_tailles() {
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
+    lancer_jdd $taille
+    touches r;  attendre "Scan terminé"
+    attendre "9 Appli";                        # tous les onglets ont un nom
+    attendre "▸ archives "                     # nom entier dans l'Explorateur
+    ligne_bas | grep -qF "q quitter" || { echo "!!! ÉCHEC ($taille) : q quitter absent"; ecran "état"; exit 1; }
+    touches 3;  attendre "sauvegarde.tar "     # nom entier dans Gros fichiers
+    touches 8;  ligne_bas | grep -qF "? aide · q quitter" || { echo "!!! ÉCHEC ($taille) : barre du Journal"; ecran "état"; exit 1; }
+    # Docker et Applis : sans moteur Docker dans cet environnement vide ; les
+    # paquets du système sont lus (lecture seule), rien n'en est gardé.
+    touches 6;  attendre "Docker"
+    touches 9;  attendre "Paquets ("
+    touches ?;  attendre "Navigation"
+    ecran "tailles ${taille/ /×}"
+    arreter_jdd
+    echo "----- tailles ${taille/ /×} : OK"
+  done
+}
+
+# --- Scénario : molette dans le panier, défilement horizontal (E9-4)
+# De vrais événements de souris (codes SGR, comme les envoie le terminal) :
+# 65 molette bas, 64 molette haut, 67 molette horizontale droite, 66 gauche.
+scenario_molette_panier() {
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    mkdir -p "$H/lot"
+    # 25 fichiers de plus de 1 Mo, du plus gros (gros-25) au plus petit (gros-01),
+    # assez différents pour que leur ordre ne dépende pas des blocs du disque,
+    # et un nom très long, le plus gros de tous, coupé dans la colonne.
+    for i in $(seq -w 1 25); do head -c $((1100000 + 10#$i * 20000)) /dev/zero > "$H/lot/gros-$i.bin"; done
+    head -c 3000000 /dev/zero > "$H/lot/un-fichier-au-nom-vraiment-tres-long-pour-essayer-le-defilement.bin"
+    # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
+    lancer_jdd $taille
+    touches r;  attendre "Scan terminé"
+    touches 3;  attendre "gros-25"
+    if [ "$taille" = "80 24" ]; then
+      attendre "▸ noms coupés"
+      souris 67;  attendre "◂";                 ecran "molette 1. molette horizontale ${taille/ /×}"
+      souris 66;  souris 66
+      tmux capture-pane -p -t "$SESSION" | tail -1 | grep -qF "◂" \
+        && { echo "!!! ÉCHEC : le décalage n'est pas revenu au début"; ecran "état"; exit 1; }
+    fi
+    for _ in $(seq 1 27); do tmux send-keys -t "$SESSION" Space Down; sleep 0.05; done
+    touches p;  attendre "27 éléments"   # + la sauvegarde de « preparer »
+    if [ "$taille" = "80 24" ]; then
+      tmux capture-pane -p -t "$SESSION" | grep -qF "~/lot/gros-01.bin" \
+        && { echo "!!! ÉCHEC : le panier devrait dépasser l'écran"; ecran "état"; exit 1; }
+    fi
+    for _ in $(seq 1 9); do souris 65; done
+    attendre "~/lot/gros-01.bin";                     ecran "molette 2. panier en bas ${taille/ /×}"
+    for _ in $(seq 1 9); do souris 64; done
+    attendre "~/archives/2019/sauvegarde.tar"   # revenu en haut
+    touches Escape
+    arreter_jdd
+    echo "----- molette ${taille/ /×} : OK"
+  done
+}
+
+# --- Scénario : copier la commande (E3-10)
+# Sans session graphique (environnement vide), la copie passe par OSC 52 :
+# tmux, avec set-clipboard on, range le texte reçu dans son tampon.
+scenario_copier_commande() {
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    mkdir -p "$H/go/pkg/mod/exemple.com/module-a"
+    head -c 1048576 /dev/zero > "$H/go/pkg/mod/exemple.com/module-a/archive.zip"
+    # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
+    lancer_jdd $taille
+    tmux set-option -s set-clipboard on
+    touches r;  attendre "Scan terminé"
+    touches 4;  attendre "Modules Go"
+    touches C;  attendre "Envoyée au terminal";              ecran "copier ${taille/ /×}"
+    copie="$(tmux show-buffer)"
+    [ "$copie" = "go clean -modcache" ] \
+      || { echo "!!! ÉCHEC : copié « $copie »"; exit 1; }
+    touches 8;  touches C; attendre "Rien à copier"
+    arreter_jdd
+    echo "----- copier ${taille/ /×} : OK"
+  done
+}
+
+# --- Scénario : commande de recréation (E5-12)
+# Onglet Dev, un node_modules avec package-lock.json : la fiche montre
+# « ↻ npm ci », C copie « cd <projet> && npm ci » (OSC 52, tampon de tmux).
+scenario_recreation() {
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    mkdir -p "$H/projet-a/node_modules/paquet"
+    echo '{}' > "$H/projet-a/package.json"
+    echo '{}' > "$H/projet-a/package-lock.json"
+    head -c 200000 /dev/zero > "$H/projet-a/node_modules/paquet/index.js"
+    # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
+    lancer_jdd $taille
+    tmux set-option -s set-clipboard on
+    touches r;  attendre "Scan terminé"
+    touches 5;  attendre "projet-a"
+    touches Right; touches Down
+    attendre "node_modules"
+    attendre "npm ci";                          ecran "recréer 1. fiche ${taille/ /×}"
+    touches C;  attendre "Envoyée au terminal"
+    copie="$(tmux show-buffer)"
+    [ "$copie" = "cd $H/projet-a && npm ci" ] \
+      || { echo "!!! ÉCHEC : copié « $copie »"; exit 1; }
+    arreter_jdd
+    echo "----- recréer ${taille/ /×} : OK"
+  done
+}
+
+# --- Scénario : simulation du panier (E4-8)
+# Espace sur la première ligne de l'Explorateur (archives, la plus grosse),
+# panier, s : la fenêtre de simulation ; rien n'a bougé, pas de corbeille.
+scenario_simulation() {
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
+    lancer_jdd $taille
+    touches r;  attendre "Scan terminé"
+    touches Space; attendre "ajouté au panier"
+    touches p;  attendre "[Simuler]"
+    touches s;  attendre "rien n'a été touché"; ecran "simulation ${taille/ /×}"
+    attendre "1 partirait"
+    touches Escape; attendre "[Simuler]"
+    arreter_jdd
+    [ -f "$H/archives/2019/sauvegarde.tar" ] || { echo "!!! ÉCHEC : fichier déplacé"; exit 1; }
+    [ ! -e "$T/donnees/Trash" ] || { echo "!!! ÉCHEC : corbeille créée"; exit 1; }
+    echo "----- simulation ${taille/ /×} : OK"
+  done
+}
+
+# --- Scénario : images similaires (E7-5)
+# Images factices dessinées par `examples/images_factices.rs` (aucune image
+# réelle) : i dans l'onglet Doublons, le groupe, Espace, puis la simulation du
+# panier, qui redécode les deux images. Rien n'est déplacé.
+scenario_images() {
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    "$F" "$H"
+    # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
+    lancer_jdd $taille
+    touches r;     attendre "Scan terminé"
+    touches 7;     attendre "Images similaires"
+    touches i;     attendre "Images similaires (1)"; ecran "images ${taille/ /×} 1. recherche faite"
+    touches Down;  touches Right; attendre "99 %"
+    touches Space; ecran "images ${taille/ /×} 2. au panier"
+    touches p;     attendre "plage-recue"
+    touches s;     attendre "1 partirait"; ecran "images ${taille/ /×} 3. simulation"
+    touches Escape; touches Escape
+    arreter_jdd
+    [ -f "$H/Téléchargements/plage-recue.jpg" ] || { echo "!!! ÉCHEC : image déplacée"; exit 1; }
+    [ ! -e "$T/donnees/Trash" ] || { echo "!!! ÉCHEC : corbeille créée"; exit 1; }
+    find "$T/donnees" -name empreintes.sqlite | grep -q . \
+      || { echo "!!! ÉCHEC : mémoire des empreintes absente"; exit 1; }
+    echo "----- images ${taille/ /×} : OK"
+  done
+}
+
+# --- Scénario : caches d'applis à toute profondeur, fiche détaillée (E3-6)
+# Une appli Electron inventée, installée en flatpak (~/.var/app) : ses caches,
+# dont un dans la partition d'un compte, apparaissent dans l'onglet Caches ;
+# la répartition de ~/.var (fiche, puis g) montre la part des caches et des
+# données d'applis.
+scenario_caches_applis() {
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    A="$H/.var/app/org.exemple.AppliA/config/appli-a"
+    mkdir -p "$A/GPUCache" "$A/Partitions/compte-1/Cache" "$A/IndexedDB"
+    head -c 1500000 /dev/zero > "$A/GPUCache/data_0"
+    head -c 1000000 /dev/zero > "$A/Partitions/compte-1/Cache/f_0001"
+    head -c 600000 /dev/zero > "$A/IndexedDB/base.log"
+    head -c 500000 /dev/zero > "$A/reglages.json"
+    # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
+    lancer_jdd $taille
+    touches r;  attendre "Scan terminé"
+    attendre ".var";                attendre "Répartition"
+    touches g;  attendre "Répartition de l'espace"
+    attendre "Caches";              attendre "Données d'applis"; ecran "config 1. répartition de .var ${taille/ /×}"
+    touches Escape
+    touches 4;  attendre "Electron"
+    attendre "2 dossiers";                                      ecran "config 2. onglet Caches ${taille/ /×}"
+    arreter_jdd
+    echo "----- config ${taille/ /×} : OK"
+  done
+}
+
+# --- Scénario : restes d'applis désinstallées (E3-6, partie C)
+# Un dossier de configuration et un de cache au nom d'une appli inventée,
+# que rien n'installe : sous-onglet Restes de l'onglet 9, fiche, Espace sur
+# un dossier ; rien ne part sans qu'on le coche, rien n'est déplacé.
+scenario_restes_applis() {
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    mkdir -p "$T/config/appli-inventee-z" "$T/cache/appli-inventee-z"
+    head -c 2000000 /dev/urandom > "$T/config/appli-inventee-z/base.db"
+    head -c 1200000 /dev/urandom > "$T/cache/appli-inventee-z/vignettes"
+    # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
+    lancer_jdd $taille
+    touches 9;  attendre "Paquets ("
+    touches Tab; touches Tab; touches Tab
+    attendre "Restes (";            attendre "appli-inventee-z"
+    attendre "Supposé";                                     ecran "restes 1. sous-onglet ${taille/ /×}"
+    touches Space   # sur le reste lui-même : rien ne part d'office
+    tmux capture-pane -p -t "$SESSION" | head -1 | grep -qF "Panier vide" \
+      || { echo "!!! ÉCHEC : Espace sur le reste a rempli le panier"; ecran "état"; exit 1; }
+    touches Right; touches Down; touches Space
+    touches p;  attendre "appli-inventee-z";                ecran "restes 2. panier ${taille/ /×}"
+    touches Escape
+    arreter_jdd
+    [ -f "$T/config/appli-inventee-z/base.db" ] || { echo "!!! ÉCHEC : dossier déplacé"; exit 1; }
+    echo "----- restes ${taille/ /×} : OK"
+  done
+}
+
+# --- Scénario : molette dans les listes Dev et la Treemap
+# La molette (code SGR 65, vers le bas) sur la liste déplace la sélection :
+# dans Dev, du plus gros projet au suivant ; dans la Treemap, du plus gros
+# bloc au suivant.
+scenario_molette_listes() {
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    for p in projet-a projet-b; do mkdir -p "$H/$p/node_modules/x"; echo '{}' > "$H/$p/package.json"; done
+    head -c 1200000 /dev/zero > "$H/projet-a/node_modules/x/a.js"
+    head -c 3200000 /dev/zero > "$H/projet-b/node_modules/x/b.js"
+    # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
+    lancer_jdd $taille
+    touches r;  attendre "Scan terminé"
+    touches 5;  attendre "projet-a"
+    molette_en 12 7                       # sur la case de la première ligne
+    if [ "$taille" != "80 24" ]; then attendre "~/projet-a"; fi
+    ecran "molette 1. Dev ${taille/ /×}"
+    touches 2;  attendre "projet-b · 3,1 Mo"
+    molette_en 20 6;  attendre "archives · 2,0 Mo"; ecran "molette 2. Treemap ${taille/ /×}"
+    arreter_jdd
+    echo "----- molette des listes ${taille/ /×} : OK"
+  done
+}
+
+# --- Scénario : rescan ciblé (E1-7)
+# Après le scan, un fichier de 3 Mo apparaît dans archives/2019 : R sur ce
+# dossier le relit seul ; on reste à la même place, la fiche le dit, le
+# dossier parent est à jour, et l'index est remplacé proprement (aucun
+# fichier temporaire laissé).
+scenario_rescan() {
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
+    lancer_jdd $taille
+    touches r;     attendre "Scan terminé"
+    touches Enter; attendre "2019"                         # dans archives
+    head -c 3145728 /dev/zero > "$H/archives/2019/nouvelle.tar"
+    touches R;     attendre "rescanné";                    ecran "rescan 1. R sur 2019 ${taille/ /×}"
+    attendre "3,0 Mo de plus"
+    if [ "$taille" != "80 24" ]; then
+      attendre "↻ Rescanné"                                # la fiche (absente à 80 colonnes)
+      tmux capture-pane -p -t "$SESSION" | tail -1 | grep -qF "R rescanner" \
+        || { echo "!!! ÉCHEC ($taille) : R absent de la barre du bas"; ecran "état"; exit 1; }
+    fi
+    touches Left;  attendre "5,0 Mo";                      ecran "rescan 2. archives à jour ${taille/ /×}"
+    arreter_jdd
+    if ls "$T/donnees/j-disk-doctor/" | grep -q "tmp"; then
+      echo "!!! ÉCHEC : fichier temporaire laissé à côté de l'index"; exit 1
+    fi
+    echo "----- rescan ${taille/ /×} : OK"
+  done
+}
+
+# --- Scénario : historique des scans, sous-onglet Évolution (E1-8)
+# Deux scans complets, 30 Mo de plus entre les deux dans archives/2019 :
+# Journal, Tab → Évolution (graphique, liste, fiche « A grossi ») ; ↓ choisit
+# le premier scan ; la molette revient au plus récent ; Maj+Tab → Actions.
+scenario_evolution() {
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
+    lancer_jdd $taille
+    hauteur=${taille#* }
+    touches r;  attendre "Scan terminé"
+    head -c 31457280 /dev/zero > "$H/archives/2019/nouvelle-archive.tar"
+    sleep 1.1   # deux scans dans la même seconde auraient la même date
+    touches r;  attendre "Scan terminé"
+    touches 8;  attendre "Évolution (2 scans)"
+    touches Tab
+    attendre "[Évolution (2 scans)]";  attendre "Espace occupé"
+    attendre "A grossi";               attendre "archives/2019"
+    ecran "évolution 1. ${taille/ /×}"
+    touches Down; attendre "Premier scan noté"
+    tmux send-keys -t "$SESSION" -l "$(printf '\e[<64;5;%sM' $((hauteur - 3)))"; sleep 0.4
+    attendre "A grossi";               ecran "évolution 2. molette ${taille/ /×}"
+    touches BTab; attendre "[Actions"
+    arreter_jdd
+    [ -f "$T/donnees/j-disk-doctor/historique.sqlite" ] \
+      || { echo "!!! ÉCHEC : historique absent"; exit 1; }
+    echo "----- évolution ${taille/ /×} : OK"
+  done
+}
+
+# --- Scénario : date d'ouverture selon le montage (E1-10)
+# La fiche Gros fichiers et celle de l'Explorateur (mode Détails) disent ce que
+# vaut la date d'ouverture sur la partition du dossier factice : « à un jour
+# près » (relatime, le plus courant) ou « inconnu » (noatime) ; jamais l'ancien
+# « peu fiable ». L'aide (?) l'explique en fin de page.
+scenario_atime() {
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
+    lancer_jdd $taille
+    touches r;  attendre "Scan terminé"
+    touches 3;  attendre "sauvegarde.tar";  attendre "Ouvert"
+    ouvert_explique "Gros fichiers ${taille/ /×}"
+    ecran "atime 1. Gros fichiers ${taille/ /×}"
+    touches 1;  touches Enter;  attendre "2019";  touches Enter;  attendre "sauvegarde.tar"
+    touches d;  attendre "Ouvert"
+    ouvert_explique "Explorateur ${taille/ /×}"
+    ecran "atime 2. Explorateur ${taille/ /×}"
+    touches '?';  attendre "Aide"
+    touches End
+    attendre "Bon à savoir";  attendre "antivirus"
+    ecran "atime 3. aide ${taille/ /×}"
+    touches Escape
+    arreter_jdd
+    echo "----- atime ${taille/ /×} : OK"
+  done
+}
+
+# --- Scénario : répartition de l'espace par catégorie (E2-7)
+# La fiche du dossier personnel factice montre ses plus grosses parts ; g ouvre
+# la répartition complète (usages reconnus puis types de fichiers), qui défile
+# au clavier et à la molette ; Échap la ferme ; g marche aussi dans la Treemap.
+scenario_repartition() {
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    # Un cache reconnu par sa règle (~/.npm/_cacache), où que soit XDG_CACHE_HOME.
+    mkdir -p "$H/.npm/_cacache/content-v2"
+    head -c 1572864 /dev/zero > "$H/.npm/_cacache/content-v2/paquet.tgz"
+    # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
+    lancer_jdd $taille
+    hauteur=${taille#* }
+    touches r;  attendre "Scan terminé"
+    touches BSpace;  attendre "Répartition"
+    ecran "répartition 1. fiche ${taille/ /×}"
+    touches g;  attendre "Répartition de l'espace"
+    attendre "Archives";  attendre "Caches";  attendre "Images disque";  attendre "%"
+    ecran "répartition 2. fenêtre ${taille/ /×}"
+    touches End;  sleep 0.3
+    tmux send-keys -t "$SESSION" -l "$(printf '\e[<64;10;%sM' $((hauteur / 2)))"; sleep 0.4
+    attendre "Répartition de l'espace"
+    touches Escape
+    if tmux capture-pane -p -t "$SESSION" | grep -qF "Répartition de l'espace"; then
+      echo "!!! ÉCHEC : la fenêtre ne se ferme pas (${taille/ /×})"; ecran "état"; exit 1
+    fi
+    touches 2;  touches g;  attendre "Répartition de l'espace"
+    ecran "répartition 3. depuis la Treemap ${taille/ /×}"
+    touches Escape
+    arreter_jdd
+    echo "----- répartition ${taille/ /×} : OK"
+  done
+}
+
+# --- Scénario : commande officielle notée au journal (E3-11)
+# Un cache de modules Go factice et un faux « go » qui ne fait rien (dans le
+# dossier jetable, en tête du PATH de jdd) : x, confirmation, la commande
+# tourne dans le terminal, Entrée ramène à jdd ; le Journal montre la ligne
+# « $ go clean -modcache » sous l'action. Le cache n'est pas touché.
+scenario_journal_commandes() {
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    mkdir -p "$H/go/pkg/mod/exemple.org/module@v1" "$T/bin"
+    head -c 1048576 /dev/zero > "$H/go/pkg/mod/exemple.org/module@v1/a.zip"
+    printf '#!/bin/sh\necho "faux go : $*"\nexit 0\n' > "$T/bin/go"; chmod +x "$T/bin/go"
+    # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
+    CHEMINS="$T/bin:/usr/bin:/bin" lancer_jdd $taille
+    touches r;  attendre "Scan terminé"
+    touches 4;  attendre "Go"
+    touches x;  attendre "go clean -modcache"
+    touches Tab;  touches Enter
+    attendre "Entrée pour revenir";  touches Enter
+    attendre "Commande terminée";    touches Enter
+    touches 8;  attendre "$ go clean -modcache"
+    ecran "journal-commande 1. Journal ${taille/ /×}"
+    arreter_jdd
+    [ -f "$H/go/pkg/mod/exemple.org/module@v1/a.zip" ] || { echo "!!! ÉCHEC : cache touché"; exit 1; }
+    echo "----- journal-commande ${taille/ /×} : OK"
+  done
+}
+
+# --- Scénario : thème (E9-1)
+# Au lancement, jdd demande au terminal (ici tmux) la couleur de son fond :
+# le lancement ne doit pas attendre, et rien de la réponse ne doit s'afficher.
+# Réglages : automatique → sombre → clair → sans couleur, gardé pour la
+# session suivante ; sans couleur, l'écran n'a plus aucune séquence de
+# couleur. Puis NO_COLOR=1 : sans couleur d'emblée, et les Réglages le disent.
+scenario_theme() {
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    debut=$(date +%s%N)
+    # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
+    lancer_jdd $taille
+    echo "lancement en $(( ($(date +%s%N) - debut) / 1000000 )) ms"
+    if tmux capture-pane -p -t "$SESSION" | grep -qE 'rgb:|\[\?[0-9]+;'; then
+      echo "!!! ÉCHEC : la réponse du terminal s'affiche"; ecran "état"; exit 1
+    fi
+    [ "$(couleurs_a_l_ecran)" -gt 0 ] || { echo "!!! ÉCHEC : pas de couleur en automatique"; exit 1; }
+    touches ,;      attendre "automatique (";   ecran "theme 1. Réglages ${taille/ /×}"
+    touches Enter;  attendre "‹ sombre ›"
+    touches Enter;  attendre "‹ clair ›";        ecran "theme 2. clair ${taille/ /×}"
+    touches Enter;  attendre "‹ sans couleur ›"
+    [ "$(couleurs_a_l_ecran)" -eq 0 ] || { echo "!!! ÉCHEC : il reste des couleurs"; exit 1; }
+    arreter_jdd
+    grep -q 'theme = "sans_couleur"' "$T/config/j-disk-doctor/preferences.toml" \
+      || { echo "!!! ÉCHEC : thème non enregistré"; exit 1; }
+    # shellcheck disable=SC2086
+    lancer_jdd $taille
+    [ "$(couleurs_a_l_ecran)" -eq 0 ] || { echo "!!! ÉCHEC : couleurs à la session suivante"; exit 1; }
+    arreter_jdd
+    preparer
+    # shellcheck disable=SC2086
+    ENV_JDD="NO_COLOR=1" lancer_jdd $taille
+    [ "$(couleurs_a_l_ecran)" -eq 0 ] || { echo "!!! ÉCHEC : NO_COLOR ignorée"; exit 1; }
+    touches ,;      attendre "NO_COLOR";         ecran "theme 3. NO_COLOR ${taille/ /×}"
+    arreter_jdd
+    echo "----- theme ${taille/ /×} : OK"
+  done
+}
+
+# --- Scénario : risques reconnus par l'onglet Dev dans l'Explorateur (AUDIT A-2, A-3, A-4)
+# Un projet Node (dépôt git) en tête de liste : son node_modules est « ● régén. »,
+# son .git « ▲ vérif. », ce qui est dans .git n'a pas de case ; ~/.var sans
+# Firefox garde sa case.
+scenario_risques_dev() {
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    mkdir -p "$H/site/node_modules/lodash" "$H/.var/app/org.exemple.Lecteur/cache"
+    echo '{}' > "$H/site/package.json"
+    head -c 3145728 /dev/zero > "$H/site/node_modules/lodash/index.js"
+    git -C "$H/site" init -q && git -C "$H/site" add package.json \
+      && git -C "$H/site" -c user.name=ana -c user.email=ana@exemple.invalid \
+         -c commit.gpgsign=false commit -q -m premier
+    # shellcheck disable=SC2086
+    lancer_jdd $taille
+    touches r;     attendre "Scan terminé"
+    touches Home;  touches Enter;   attendre "▸ node_modules"
+    ligne_nm() { tmux capture-pane -p -t "$SESSION" | grep -F "▸ node_modules"; }
+    ligne_nm | grep -qF "● régén." || { echo "!!! ÉCHEC ($taille) : node_modules sans risque"; ecran "état"; exit 1; }
+    attendre "dépendances"
+    ecran "risques 1. node_modules ${taille/ /×}"
+    touches Down;  attendre "historique git"
+    tmux capture-pane -p -t "$SESSION" | grep -F "▸ .git" | grep -qF "▲ vérif." \
+      || { echo "!!! ÉCHEC ($taille) : .git sans « ▲ vérif. »"; ecran "état"; exit 1; }
+    ecran "risques 2. .git ${taille/ /×}"
+    touches Enter; attendre "▸ objects"
+    tmux capture-pane -p -t "$SESSION" | grep -F "▸ objects" | grep -qF "[ ]" \
+      && { echo "!!! ÉCHEC ($taille) : une partie de .git a une case"; ecran "état"; exit 1; }
+    touches BSpace; touches BSpace; attendre "▸ .var"
+    tmux capture-pane -p -t "$SESSION" | grep -F "▸ .var" | grep -qF "[ ]" \
+      || { echo "!!! ÉCHEC ($taille) : .var sans case (pas de Firefox)"; ecran "état"; exit 1; }
+    arreter_jdd
+    echo "----- risques ${taille/ /×} : OK"
+  done
+}
+
+# --- Scénario : premiers pas (AUDIT A-1, A-6)
+# Avant le scan, chaque onglet invite à scanner (plus de « à venir ») ; dans la
+# confirmation, le bouton choisi est en vidéo inverse (code 7), « Annuler »
+# d'abord, puis l'action après Tab.
+scenario_premiers_pas() {
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    # shellcheck disable=SC2086
+    lancer_jdd $taille
+    for o in "2:La carte de l" "3:Les plus gros fichiers" "4:Les caches reconnus" "5:Les projets et outils" "7:La recherche de doublons"; do
+      touches "${o%%:*}"; attendre "${o#*:}"
+      tmux capture-pane -p -t "$SESSION" | grep -qF "à venir" \
+        && { echo "!!! ÉCHEC ($taille) : « à venir » dans l'onglet ${o%%:*}"; ecran "état"; exit 1; }
+    done
+    ecran "premiers pas 1. onglet Doublons sans scan ${taille/ /×}"
+    touches 1; touches r; attendre "Scan terminé"
+    touches Home; touches Space; touches p; attendre "Exécuter"
+    touches Enter; attendre "[Annuler]"
+    inverse_sur "[Annuler]" || { echo "!!! ÉCHEC ($taille) : « Annuler » choisi mais pas en inverse"; ecran "état"; exit 1; }
+    inverse_sur "[Mettre" && { echo "!!! ÉCHEC ($taille) : l'action en inverse sans être choisie"; ecran "état"; exit 1; }
+    ecran "premiers pas 2. confirmation ${taille/ /×}"
+    touches Tab
+    inverse_sur "[Mettre" || { echo "!!! ÉCHEC ($taille) : après Tab, l'action n'est pas en inverse"; ecran "état"; exit 1; }
+    touches Escape; touches Escape
+    arreter_jdd
+    echo "----- premiers pas ${taille/ /×} : OK"
+  done
+}
+
+# --- Scénario : après une restauration (AUDIT A-5), corbeille hors de Gros fichiers (A-11)
+# La corbeille personnelle est cette fois dans le dossier factice (XDG_DATA_HOME
+# dans HOME, comme par défaut) : elle est scannée, mais Gros fichiers n'en
+# montre rien ; ce qui est restauré réapparaît sans relancer jdd.
+scenario_restauration() {
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    mkdir -p "$H/.local/share/Trash/files" "$H/.local/share/Trash/info"
+    head -c 1572864 /dev/zero > "$H/.local/share/Trash/files/vieille-image.iso"
+    printf '[Trash Info]\nPath=%s\nDeletionDate=2026-11-02T10:15:00\n' "$H/vieille-image.iso" \
+      > "$H/.local/share/Trash/info/vieille-image.iso.trashinfo"
+    # shellcheck disable=SC2086
+    ENV_JDD="XDG_DATA_HOME=$H/.local/share" lancer_jdd $taille
+    touches r;  attendre "Scan terminé"
+    touches 3;  attendre "sauvegarde.tar"
+    tmux capture-pane -p -t "$SESSION" | grep -qF "vieille-image" \
+      && { echo "!!! ÉCHEC ($taille) : un fichier de la corbeille dans Gros fichiers"; ecran "état"; exit 1; }
+    ecran "restauration 1. Gros fichiers sans la corbeille ${taille/ /×}"
+    touches 1; touches Home; attendre "▸ archives"
+    touches Space; touches p; attendre "Exécuter"
+    touches Enter; attendre "[Annuler]"; touches Tab; touches Enter; attendre "Compte rendu"
+    touches Escape
+    touches 3
+    for _ in $(seq 1 50); do
+      tmux capture-pane -p -t "$SESSION" | grep -qF "sauvegarde.tar" || break; sleep 0.2
+    done
+    tmux capture-pane -p -t "$SESSION" | grep -qF "sauvegarde.tar" \
+      && { echo "!!! ÉCHEC ($taille) : sauvegarde.tar encore listé après la corbeille"; ecran "état"; exit 1; }
+    touches 8; touches c; attendre "~/archives"
+    # La corbeille est triée par date : l'élément du jour est en haut.
+    touches Home; touches r
+    # La confirmation s'écrit dans la fenêtre corbeille (AUDIT C-13)
+    attendre "restauré dans"
+    ecran "restauration 1b. confirmée dans la fenêtre ${taille/ /×}"
+    touches Escape
+    touches 3;  attendre "sauvegarde.tar"
+    ecran "restauration 2. de retour dans Gros fichiers ${taille/ /×}"
+    touches 1;  attendre "▸ archives"
+    arreter_jdd
+    echo "----- restauration ${taille/ /×} : OK"
+  done
+}
+
+# --- Scénario : sous-totaux des Caches (AUDIT A-7)
+# ~/.cache contient le cache de pip, listé à part : la ligne de ~/.cache ne le
+# compte plus (« le reste ») et sa fiche le dit.
+scenario_sous_totaux() {
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    mkdir -p "$H/.cache/pip/http" "$H/.cache/appli-a"
+    head -c 1572864 /dev/zero > "$H/.cache/pip/http/paquet.whl"
+    head -c 1048576 /dev/zero > "$H/.cache/appli-a/donnees"
+    # shellcheck disable=SC2086
+    ENV_JDD="XDG_CACHE_HOME=$H/.cache" lancer_jdd $taille
+    touches r;  attendre "Scan terminé"
+    touches 4;  attendre "Cache de pip"
+    touches Down; attendre "Sans les"
+    ecran "caches 1. le reste de ~/.cache ${taille/ /×}"
+    if [ "$taille" != "80 24" ]; then attendre "(le reste)"; fi
+    arreter_jdd
+    echo "----- caches ${taille/ /×} : OK"
+  done
+}
+
+# --- Scénario : Journal sur petit écran (AUDIT A-8)
+# Deux node_modules de projets différents à la corbeille : dans le Journal, on
+# distingue les deux projets à chaque taille (coupe au milieu, colonne Élément
+# élargie, date courte à 80 colonnes).
+scenario_journal_80() {
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    for p in site-vitrine vieux-prototype; do
+      mkdir -p "$H/Projets/$p/node_modules/lib"; echo '{}' > "$H/Projets/$p/package.json"
+    done
+    head -c 1258291 /dev/zero > "$H/Projets/site-vitrine/node_modules/lib/index.js"
+    head -c 1153433 /dev/zero > "$H/Projets/vieux-prototype/node_modules/lib/index.js"
+    # shellcheck disable=SC2086
+    lancer_jdd $taille
+    touches r;  attendre "Scan terminé"
+    touches Home; touches Enter; attendre "▸ site-vitrine"
+    touches Home; touches Enter; attendre "▸ node_modules"; touches Space
+    touches BSpace; attendre "▸ vieux-prototype"; touches Down; touches Enter
+    attendre "▸ node_modules"; touches Space
+    touches p; attendre "2 éléments"; touches Enter; attendre "[Annuler]"
+    touches Tab; touches Enter; attendre "Compte rendu"; touches Escape
+    touches 8;  attendre "~/Projets/site"
+    attendre "~/Projets/vieu"
+    if [ "$taille" = "80 24" ]; then
+      tmux capture-pane -p -t "$SESSION" | grep -qE "/20[0-9]{2} " \
+        && { echo "!!! ÉCHEC : date longue à 80 colonnes"; ecran "état"; exit 1; }
+    fi
+    ecran "journal ${taille/ /×}"
+    arreter_jdd
+    echo "----- journal ${taille/ /×} : OK"
+  done
+}
+
+# --- Scénario : colonnes à 80 (AUDIT A-9, A-10)
+# Un nom de projet long ne se colle pas à la colonne Git ; dans les Réglages,
+# le titre des exclusions passe à la ligne au lieu d'être coupé.
+scenario_colonnes_80() {
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    P="$H/Projets/un-nom-de-projet-vraiment-tres-long-pour-la-colonne"
+    mkdir -p "$P/node_modules/lib"; echo '{}' > "$P/package.json"
+    head -c 1048576 /dev/zero > "$P/node_modules/lib/index.js"
+    # shellcheck disable=SC2086
+    lancer_jdd $taille
+    touches r;  attendre "Scan terminé"
+    touches 5;  attendre "▸ un-nom-de"
+    if tmux capture-pane -p -t "$SESSION" | grep -E "▸ un-nom-de" | grep -qE "[^ ]—"; then
+      echo "!!! ÉCHEC : nom collé à la colonne Git"; ecran "état"; exit 1
+    fi
+    ecran "colonnes 1. Dev ${taille/ /×}"
+    touches ,;  attendre "Exclusions des scans"
+    attendre "Explorateur)"
+    ecran "colonnes 2. Réglages ${taille/ /×}"
+    arreter_jdd
+    echo "----- colonnes ${taille/ /×} : OK"
+  done
+}
+
+# --- Scénario : textes (AUDIT C-9, D-3)
+# L'accueil des Doublons annonce le seuil des dossiers, replié sans rien couper ;
+# le compteur de l'Aide commence à la ligne 1.
+scenario_textes() {
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    # shellcheck disable=SC2086
+    lancer_jdd $taille
+    touches r;  attendre "Scan terminé"
+    touches 7;  attendre "10 Mo et plus"
+    attendre "[Images similaires]"
+    ecran "textes 1. Doublons ${taille/ /×}"
+    touches ?;  attendre "Navigation"
+    if [ "$taille" != "200 50" ]; then attendre " lignes 1–"; fi
+    ecran "textes 2. Aide ${taille/ /×}"
+    arreter_jdd
+    echo "----- textes ${taille/ /×} : OK"
+  done
+}
+
+# --- Scénario : marges des fenêtres (AUDIT C-5, C-6, C-7, C-11)
+# L'avertissement du panier, replié, garde sa marge ; une colonne vide borde la
+# fenêtre ; l'aide ne touche pas le cadre.
+scenario_marges() {
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    # shellcheck disable=SC2086
+    lancer_jdd $taille
+    touches r;  attendre "Scan terminé"
+    touches Home; touches Space; touches p; attendre "⚠ La corbeille"
+    ligne=$(tmux capture-pane -p -t "$SESSION" | grep -A1 "⚠ La corbeille" | tail -1)
+    case "$ligne" in
+      *"│ │ "[!\ ]*|*"│ "[!\ │]*) ;;
+      *) echo "!!! ÉCHEC : suite de l'avertissement sans marge : $ligne"; ecran "état"; exit 1 ;;
+    esac
+    tmux capture-pane -p -t "$SESSION" | grep "┌ Panier" | grep -qE "[^ ]┌ Panier" \
+      && { echo "!!! ÉCHEC : rien ne sépare la fenêtre de ce qui est dessous"; ecran "état"; exit 1; }
+    ecran "marges 1. panier ${taille/ /×}"
+    touches Escape; touches ?; attendre "│ Navigation"
+    ecran "marges 2. aide ${taille/ /×}"
+    arreter_jdd
+    echo "----- marges ${taille/ /×} : OK"
+  done
+}
+
+# --- Scénario : comptes (AUDIT C-4, C-8)
+# Un dossier qui ne contient qu'un lien et un tube nommé : pas de « (2 petits
+# fichiers) ». Doublons puis images cherchés : le résumé dit encore
+# « récupérables » quand la place le permet.
+scenario_comptes() {
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    "$F" "$H"
+    mkdir -p "$H/speciaux"; ln -s ../photos "$H/speciaux/lien"; mkfifo "$H/speciaux/tube"
+    head -c 2097152 /dev/urandom > "$H/photos/copie-a.bin"; cp "$H/photos/copie-a.bin" "$H/archives/copie-b.bin"
+    # shellcheck disable=SC2086
+    lancer_jdd $taille
+    touches r;  attendre "Scan terminé"
+    touches 1; touches End
+    for _ in $(seq 1 30); do   # remonter jusqu'à « speciaux » (titre de la fiche)
+      tmux capture-pane -p -t "$SESSION" | grep -q "││ speciaux " && break; touches Up
+    done
+    attendre "Dossier de 0 fichier"
+    touches Enter; attendre "› speciaux"
+    tmux capture-pane -p -t "$SESSION" | grep -q "petits fichiers)" \
+      && { echo "!!! ÉCHEC : lien et tube comptés comme petits fichiers"; ecran "état"; exit 1; }
+    ecran "comptes 1. lien et tube ${taille/ /×}"
+    touches 7;  touches Enter; attendre "Relancer"
+    touches i;  attendre "Images similaires (1)"
+    if [ "$taille" != "80 24" ]; then attendre "récupérables"; fi
+    ecran "comptes 2. résumé des doublons ${taille/ /×}"
+    arreter_jdd
+    echo "----- comptes ${taille/ /×} : OK"
+  done
+}
+
+# --- Scénario : grands écrans (AUDIT C-10, couleurs de la Treemap)
+# Le panier vide reste une petite fenêtre ; dans la Treemap, le node_modules
+# d'un projet porte le symbole et le libellé de son risque.
+scenario_grands_ecrans() {
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    P="$H/Projets/site"; mkdir -p "$P/node_modules/lib" "$P/src"; echo '{}' > "$P/package.json"
+    head -c 2097152 /dev/zero > "$P/node_modules/lib/index.js"
+    head -c 1048576 /dev/zero > "$P/src/app.js"
+    # shellcheck disable=SC2086
+    lancer_jdd $taille
+    touches r;  attendre "Scan terminé"
+    touches p;  attendre "Dans chaque onglet"
+    hauteur=$(tmux capture-pane -p -t "$SESSION" | awk '/┌ Panier/{d=NR} d && /└─*┘/ && !f{f=NR} END{print f-d+1}')
+    [ "$hauteur" -le 12 ] || { echo "!!! ÉCHEC : panier vide de $hauteur lignes"; ecran "état"; exit 1; }
+    ecran "grands écrans 1. panier vide ${taille/ /×}"
+    touches Escape; touches 1; touches Home
+    for nom in Projets site; do
+      for _ in $(seq 1 30); do
+        tmux capture-pane -p -t "$SESSION" | grep -q "││ $nom " && break; touches Down
+      done
+      touches Enter
+    done
+    touches 2;  attendre "node_modules/"
+    touches Home; attendre "node_modules · 2,0 Mo"
+    attendre "● régén."
+    ecran "grands écrans 2. Treemap ${taille/ /×}"
+    # C-12 : à 200 colonnes, la barre de la plus grosse ligne de l'Explorateur
+    # s'étend dans la place libre au lieu de laisser un vide à droite.
+    touches 1; touches BSpace; touches BSpace; touches Home
+    if [ "$taille" = "200 50" ]; then
+      tmux capture-pane -p -t "$SESSION" | grep -qE "█{30}" \
+        || { echo "!!! ÉCHEC : barre de proportion pas élargie"; ecran "état"; exit 1; }
+    fi
+    ecran "grands écrans 3. Explorateur ${taille/ /×}"
+    arreter_jdd
+    echo "----- grands écrans ${taille/ /×} : OK"
+  done
+}
+
+# --- Scénario : la corbeille depuis tous les onglets (AUDIT D-4)
+# c ouvre la corbeille dans chaque onglet ; dans la Treemap, m change la
+# couleur ; « c corbeille » est dans la barre du bas quand il y a la place.
+scenario_corbeille_partout() {
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    mkdir -p "$T/donnees/Trash/files" "$T/donnees/Trash/info"
+    echo "vieux" > "$T/donnees/Trash/files/vieille-note.txt"
+    printf '[Trash Info]\nPath=%s\nDeletionDate=2026-11-02T10:15:00\n' "$H/vieille-note.txt" \
+      > "$T/donnees/Trash/info/vieille-note.txt.trashinfo"
+    # shellcheck disable=SC2086
+    lancer_jdd $taille
+    touches r;  attendre "Scan terminé"
+    for onglet in 1 2 3 4 5 6 7 8 9; do
+      touches "$onglet"; touches c; attendre "~/vieille-note.txt"
+      touches Escape
+    done
+    ecran "corbeille 1. ouverte depuis l'onglet 9 puis fermée ${taille/ /×}"
+    touches 3; touches c; attendre "~/vieille-note.txt"
+    ecran "corbeille 2. depuis Gros fichiers ${taille/ /×}"
+    touches Escape
+    touches 2; touches m; attendre "par ancienneté"
+    ecran "corbeille 3. m dans la Treemap ${taille/ /×}"
+    # Peu de touches dans Caches : la corbeille y tient dès 120 colonnes
+    # (dans la Treemap, elle s'efface la première pour laisser la place).
+    touches 4; attendre "r scan"
+    if [ "$taille" != "80 24" ]; then
+      tmux capture-pane -p -t "$SESSION" | tail -1 | grep -qF "c corbeille" \
+        || { echo "!!! ÉCHEC : « c corbeille » absent de la barre du bas"; ecran "état"; exit 1; }
+    fi
+    ecran "corbeille 4. barre du bas de Caches ${taille/ /×}"
+    arreter_jdd
+    echo "----- corbeille partout ${taille/ /×} : OK"
+  done
+}
+
+# --- Scénario : dossiers ignorés par git dans un projet jamais poussé (AUDIT D-1)
+# target/ (ignoré) part avec un avertissement ; src/ (le code) est refusé ; le
+# panier garde « ⚠ » sur la ligne ; la fiche Dev dit ce qui peut partir.
+scenario_git_ignores() {
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    mkdir -p "$H/appli/src" "$H/appli/target/debug"
+    printf '[package]\nname = "appli"\n' > "$H/appli/Cargo.toml"
+    printf 'target/\n' > "$H/appli/.gitignore"
+    head -c 1572864 /dev/zero > "$H/appli/src/donnees.bin"
+    head -c 3145728 /dev/zero > "$H/appli/target/debug/appli"
+    git -C "$H/appli" init -q -b main && git -C "$H/appli" add . \
+      && git -C "$H/appli" -c user.name=ana -c user.email=ana@exemple.invalid \
+         -c commit.gpgsign=false commit -q -m premier
+    # shellcheck disable=SC2086
+    lancer_jdd $taille
+    touches r;     attendre "Scan terminé"
+    touches Home;  touches Enter;   attendre "▸ target"
+    touches Home;  touches Space;   attendre "ajouté au panier"
+    touches M;     attendre "⚠ Ignoré par git"
+    ecran "git 1. target au panier ${taille/ /×}"
+    touches Escape
+    touches Down;  touches Space;   attendre "ne peut pas aller"
+    ecran "git 2. src refusé ${taille/ /×}"
+    touches p;     attendre "target : Ignoré par git"
+    tmux capture-pane -p -t "$SESSION" | grep -F "appli/target" | grep -qF "⚠" \
+      || { echo "!!! ÉCHEC ($taille) : ligne du panier sans ⚠"; ecran "état"; exit 1; }
+    ecran "git 3. panier ${taille/ /×}"
+    touches Escape
+    touches 5;     attendre "appli"
+    attendre "Espace : au panier,"
+    # Replié dans la fiche : à 80×24, la suite est sous le bord.
+    [ "$taille" = "80 24" ] || attendre "ignorés par git"
+    ecran "git 4. fiche Dev ${taille/ /×}"
+    arreter_jdd
+    echo "----- git panier ${taille/ /×} : OK"
+  done
+}
+
+# --- Scénario : petits fichiers en double (AUDIT D-2)
+# f prévient de la durée ([Lancer] choisi) ; la relecture trouve les trois
+# exemplaires d'une facture de 300 Ko (pas celui du dossier caché) ; la fiche
+# de la section dit ce qui n'a pas été relu ; Espace met les deux copies au
+# panier, l'exemplaire ★ reste.
+scenario_petits_doublons() {
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    mkdir -p "$H/Documents" "$H/Téléchargements" "$H/Bureau" "$H/.cache/lecteur"
+    head -c 307200 /dev/urandom > "$H/Documents/facture-mars.pdf"
+    cp "$H/Documents/facture-mars.pdf" "$H/Téléchargements/facture-mars.pdf"
+    cp "$H/Documents/facture-mars.pdf" "$H/Bureau/facture-mars (copie).pdf"
+    cp "$H/Documents/facture-mars.pdf" "$H/.cache/lecteur/facture-mars.pdf"
+    # shellcheck disable=SC2086
+    lancer_jdd $taille
+    touches r;      attendre "Scan terminé"
+    touches 7;      attendre "Petits fichiers en double (f)"
+    touches f;      attendre "plusieurs minutes"
+    inverse_sur "[Lancer]" || { echo "!!! ÉCHEC ($taille) : [Lancer] n'est pas choisi"; ecran "état"; exit 1; }
+    inverse_sur "[Annuler]" && { echo "!!! ÉCHEC ($taille) : [Annuler] en inverse"; ecran "état"; exit 1; }
+    ecran "petits 1. fenêtre ${taille/ /×}"
+    touches Enter;  attendre "Petits fichiers en double (1)"
+    attendre "Dossiers non relus"
+    ecran "petits 2. section et fiche ${taille/ /×}"
+    touches Down;   touches Space;   attendre "Panier : 600,0 Ko (2)"
+    ecran "petits 3. copies au panier ${taille/ /×}"
+    touches Right;  attendre "★"
+    tmux capture-pane -p -t "$SESSION" | grep -F "★" | grep -qF "Documents/facture-mars.pdf" \
+      || { echo "!!! ÉCHEC ($taille) : l'exemplaire gardé n'est pas celui de Documents"; ecran "état"; exit 1; }
+    ecran "petits 4. groupe déplié ${taille/ /×}"
+    arreter_jdd
+    echo "----- petits fichiers ${taille/ /×} : OK"
+  done
+}
+
+# --- Scénario : fichiers abîmés, erreurs en français (AUDIT L3-2, L3-4, L3-5)
+# Chaque panne dit sa cause en français et quoi faire, sans texte anglais.
+scenario_fichiers_abimes() {
+  preparer
+  D="$T/donnees/j-disk-doctor"; mkdir -p "$D"
+  echo "pas une base" > "$D/index.sqlite"
+  lancer_jdd 200 30
+  attendre "un nouveau scan (r) le remplace";  ecran "abîmés 1. index abîmé";  pas_d_anglais "index"
+  touches r;  attendre "Scan terminé"
+  echo "pas une base" > "$D/journal.sqlite"
+  touches 8;  attendre "jdd n'y touche pas";  ecran "abîmés 2. journal abîmé";  pas_d_anglais "journal"
+  arreter_jdd
+  preparer
+  mkdir -p "$T/config/j-disk-doctor/regles"
+  printf '[[regle]]\nid = "x"\n' > "$T/config/j-disk-doctor/regles/mes.toml"
+  lancer_jdd 200 30
+  attendre "ligne 1 : champ « nom » manquant";  ecran "abîmés 3. règle incomplète";  pas_d_anglais "règle"
+  arreter_jdd
+  preparer
+  chmod 500 "$T/donnees"
+  lancer_jdd 200 30
+  touches r;  attendre "droits insuffisants";  ecran "abîmés 4. dossier de données non modifiable";  pas_d_anglais "droits"
+  arreter_jdd
+  chmod 700 "$T/donnees"
+  echo "----- fichiers abîmés : OK"
+}
+
+# --- Scénario : messages visibles et lisibles en entier (AUDIT L3-1, L3-3)
+# Un refus posé pendant que le panier est ouvert se voit dans la barre du
+# bas ; M l'ouvre en entier, Échap rend le panier ; un clic sur un message
+# coupé l'ouvre aussi.
+scenario_messages() {
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    lancer_jdd $taille
+    touches r;  attendre "Scan terminé"
+    echo "pas une base" > "$T/donnees/j-disk-doctor/journal.sqlite"
+    touches 3;  touches Space;  touches p;  attendre "Exécuter…"
+    touches Enter;  touches Tab;  touches Enter;  sleep 0.5
+    bas=$(tmux capture-pane -p -t "$SESSION" | tail -1)
+    echo "$bas" | grep -qE "Journal inaccessible|M message| M" \
+      || { echo "!!! ÉCHEC : refus invisible sous le panier ($taille) : $bas"; exit 1; }
+    ecran "messages $taille 1. refus visible sous le panier"
+    touches M;  attendre "renommez-le";  ecran "messages $taille 2. M : le message en entier"
+    touches Escape;  attendre "Exécuter…"
+    touches Escape
+    if tmux capture-pane -p -t "$SESSION" | tail -1 | grep -q "lire en entier"; then
+      clic_texte "lire en entier";  attendre "renommez-le";  ecran "messages $taille 3. clic sur le message coupé"
+      touches Escape
+    fi
+    arreter_jdd
+    echo "----- messages $taille : OK"
+  done
+}
+
+# --- Scénario : compte rendu d'un échec (AUDIT L3-6)
+# Le dossier devient non modifiable entre le panier et l'exécution : le
+# compte rendu nomme le dossier, sans proposer « libérer » ni de rescan.
+scenario_compte_rendu() {
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    lancer_jdd $taille
+    touches r;  attendre "Scan terminé"
+    touches 3;  touches Space;  attendre "Panier :"
+    chmod 555 "$H/archives/2019"
+    touches p;  touches Enter;  touches Tab;  touches Enter
+    attendre "n'est pas modifiable";  ecran "compte rendu $taille"
+    ! tmux capture-pane -p -t "$SESSION" | grep -qE "ibérer|rescannés" \
+      || { echo "!!! ÉCHEC ($taille) : « libérer » ou rescan proposé alors que rien n'est parti"; exit 1; }
+    chmod 755 "$H/archives/2019"
+    arreter_jdd
+    echo "----- compte rendu $taille : OK"
+  done
+}
+
+# --- Scénario : sans terminal, ligne de commande en français (AUDIT L3-7, L3-8)
+scenario_ligne_de_commande() {
+  preparer
+  # `setsid` : jdd sans terminal du tout, comme une tâche planifiée.
+  sortie=$(env_jdd setsid -w "$J" < /dev/null 2>&1) && code=0 || code=$?
+  echo "----- sans terminal (code $code) : $sortie"
+  [ "$code" = 1 ] && echo "$sortie" | grep -q "^Erreur : aucun terminal.*jdd scan" \
+    || { echo "!!! ÉCHEC : lancement sans terminal mal expliqué"; exit 1; }
+  sortie=$(env_jdd "$J" scan --vite 2>&1) && code=0 || code=$?
+  echo "----- option inconnue (code $code) : $sortie"
+  [ "$code" = 2 ] && echo "$sortie" | grep -q "^Erreur : argument inconnu : --vite" \
+    || { echo "!!! ÉCHEC : option inconnue mal expliquée"; exit 1; }
+  sortie=$(env_jdd "$J" scan "$T/absent" 2>&1) && code=0 || code=$?
+  echo "----- dossier absent (code $code) : $sortie"
+  [ "$code" = 1 ] && echo "$sortie" | grep -q "^Erreur : .*introuvable" && ! echo "$sortie" | grep -qE "Caused by|os error" \
+    || { echo "!!! ÉCHEC : dossier absent mal expliqué"; exit 1; }
+  # Dans un vrai terminal, mais la sortie redirigée vers un fichier.
+  tmux new-session -d -s "$SESSION" -x 100 -y 20 \
+    env -i HOME="$H" PATH=/usr/bin:/bin TERM=xterm-256color LANG=C.UTF-8 XDG_CONFIG_HOME="$T/config" \
+    XDG_DATA_HOME="$T/donnees" sh -c '"$0" > "$1"; echo "code=$?"; exec sleep 600' "$J" "$T/sortie.txt"
+  attendre "code=1";  ecran "sortie redirigée"
+  attendre "la sortie n'est pas un terminal"
+  tmux kill-session -t "$SESSION"
+  echo "----- sans terminal, ligne de commande : OK"
+}
+
+# --- Scénario : terminal rendu en bon état (AUDIT L2-1, L2-4)
+# jdd tourne dans un petit shell qui, à sa sortie, note les réglages du
+# terminal (`stty`) ; tmux dit si l'écran secondaire et la souris sont encore
+# pris. Un fil d'arrière-plan qui plante (JDD_ESSAI_PLANTAGE) ne doit pas
+# rendre le terminal pendant que l'interface continue ; SIGTERM doit laisser
+# le terminal comme avant ; un terminal fermé doit arrêter jdd (sans quoi il
+# tournait en boucle, invisible, un cœur à 100 %).
+scenario_terminal_rendu() {
+  preparer
+  ENV_JDD="JDD_ESSAI_PLANTAGE=1" lancer_jdd_dans_un_shell
+  touches r;  attendre "arrêté brutalement";  ecran "plantage 1. le fil du scan plante"
+  attendre "à signaler"
+  [ "$(etat '#{alternate_on}')" = 1 ] || { echo "!!! ÉCHEC : terminal rendu alors que l'interface continue"; exit 1; }
+  [ "$(etat '#{mouse_any_flag}')" = 1 ] || { echo "!!! ÉCHEC : souris rendue alors que l'interface continue"; exit 1; }
+  touches ?;  attendre "Navigation";          ecran "plantage 2. l'interface répond encore"
+  touches q;  terminal_rendu "q après le plantage"
+  tmux kill-session -t "$SESSION"
+  echo "----- plantage d'un fil : OK"
+  preparer
+  lancer_jdd_dans_un_shell
+  touches r;  attendre "Scan terminé"
+  kill -TERM "$(pgrep -P "$(etat '#{pane_pid}')")"
+  terminal_rendu "SIGTERM"
+  attendre "sortie=0";  ecran "signal SIGTERM"
+  tmux kill-session -t "$SESSION"
+  echo "----- SIGTERM : OK"
+  # Terminal fermé (tmux ferme la session) : avec SIGHUP, et avec SIGHUP
+  # ignoré (`trap '' HUP`, hérité par jdd) pour que seule l'attente du
+  # clavier puisse voir la fermeture.
+  for piege in "" "trap '' HUP;"; do
+    preparer
+    tmux new-session -d -s "$SESSION" -x 100 -y 30 \
+      env -i HOME="$H" PATH="/usr/bin:/bin" TERM=xterm-256color LANG=C.UTF-8 \
+      XDG_CONFIG_HOME="$T/config" XDG_DATA_HOME="$T/donnees" \
+      XDG_CACHE_HOME="$T/cache" XDG_STATE_HOME="$T/etat" JDD_RACINE_SCAN="$H" \
+      sh -c "$piege exec \"\$0\"" "$J"
+    attendre "aucun scan"
+    [ -n "$(jdd_de_l_essai)" ] || { echo "!!! ÉCHEC : jdd introuvable avant la fermeture"; exit 1; }
+    tmux kill-session -t "$SESSION"
+    for _ in $(seq 1 20); do [ -z "$(jdd_de_l_essai)" ] && break; sleep 0.2; done
+    [ -z "$(jdd_de_l_essai)" ] || { echo "!!! ÉCHEC : jdd encore en vie après la fermeture du terminal (${piege:-SIGHUP})"; exit 1; }
+    echo "----- terminal fermé ${piege:+(SIGHUP ignoré) }: OK"
+  done
+}
+
+# --- Scénario : git qui ne répond pas (AUDIT L8-2, L8-3)
+# Un faux « git » qui ne rend jamais la main, en tête du PATH de jdd. Espace
+# sur un dossier d'un dépôt : l'interface rend la main au bout du délai
+# (30 s) avec un refus clair ; à la sortie, aucun git ne reste en vie (ni
+# celui du panier, ni celui de l'onglet Dev lancé après le scan). Une seule
+# taille, la plus étroite : 30 s d'attente par essai.
+scenario_git_muet() {
+  preparer
+  mkdir -p "$H/projet/.git" "$H/projet/build" "$T/bin"
+  head -c 3145728 /dev/zero > "$H/projet/build/sortie.bin"
+  printf '#!/bin/sh\nwhile :; do sleep 1; done\n' > "$T/bin/git"; chmod +x "$T/bin/git"
+  CHEMINS="$T/bin:/usr/bin:/bin" lancer_jdd 80 24
+  touches r;      attendre "Scan terminé"
+  touches Enter;  attendre "build"
+  debut=$(date +%s)
+  touches Space
+  for _ in $(seq 1 45); do
+    tmux capture-pane -p -t "$SESSION" | grep -qF "ne peut pas aller au panier" && break; sleep 1
+  done
+  attendu=$(( $(date +%s) - debut ))
+  tmux capture-pane -p -t "$SESSION" | grep -qF "ne peut pas aller au panier" \
+    || { echo "!!! ÉCHEC : pas de refus après 45 s"; ecran "état"; exit 1; }
+  [ "$attendu" -ge 25 ] || { echo "!!! ÉCHEC : refus trop tôt ($attendu s), est-ce bien le délai ?"; exit 1; }
+  echo "refus au bout de $attendu s"
+  touches M;      attendre "après 30 s (dépôt très gros";  ecran "git muet 1. le refus en entier (80×24)"
+  touches Escape
+  grep -q 'Panier vide' <(tmux capture-pane -p -t "$SESSION") \
+    || { echo "!!! ÉCHEC : l'élément est entré au panier"; exit 1; }
+  arreter_jdd
+  # Sortie pendant que l'onglet Dev interroge git (lancé après le scan) : il
+  # doit être arrêté avec jdd. jdd est lancé depuis un shell, comme chez
+  # l'utilisateur : lancé directement par tmux, il serait le processus de
+  # contrôle du terminal, et sa sortie enverrait SIGHUP à git, ce qui
+  # cacherait le défaut. (Index retiré : le lancement attend « aucun scan ».)
+  rm -rf "${T:?}/donnees/"*
+  tmux new-session -d -s "$SESSION" -x 80 -y 24 \
+    env -i HOME="$H" PATH="$T/bin:/usr/bin:/bin" TERM=xterm-256color LANG=C.UTF-8 \
+    XDG_CONFIG_HOME="$T/config" XDG_DATA_HOME="$T/donnees" \
+    XDG_CACHE_HOME="$T/cache" XDG_STATE_HOME="$T/etat" JDD_RACINE_SCAN="$H" \
+    sh -c '"$0"; echo "jdd sorti"; sleep 600' "$J"
   attendre "aucun scan"
-  attendre "pas en UTF-8"
-  touches M; attendre "LC_ALL=C.UTF-8 jdd"
-  ecran "terminaux 2. langue latin-1 avertie ${taille/ /×}"
-  touches Escape; touches q
-  attendre "jdd sorti : 0"
-  attendre "jdd : langue du système LANG=fr_FR.ISO-8859-1"
-  # Locale C : rien à dire.
-  tmux send-keys -t "$SESSION" "clear; LANG=C '$J'; echo \"jdd sorti : \$?\"" Enter
-  attendre "aucun scan"
-  if tmux capture-pane -p -t "$SESSION" | grep -qF "UTF-8"; then
-    echo "!!! ÉCHEC : avertissement de langue sous LANG=C"; ecran "état"; exit 1
-  fi
-  touches q; attendre "jdd sorti : 0"
+  touches r;  attendre "Scan terminé"
+  for _ in $(seq 1 25); do [ -n "$(git_restants)" ] && break; sleep 0.2; done
+  [ -n "$(git_restants)" ] || { echo "!!! ÉCHEC : aucun git lancé par l'onglet Dev"; exit 1; }
+  touches q;  attendre "jdd sorti"
+  sleep 0.5
+  [ -z "$(git_restants)" ] || { echo "!!! ÉCHEC : git encore en vie après la sortie : $(git_restants)"; exit 1; }
   tmux kill-session -t "$SESSION" 2>/dev/null || true
-  echo "----- terminaux ${taille/ /×} : OK"
+  echo "----- git muet : OK"
+}
+
+# --- Scénario : suspension et signaux venus de l'extérieur (AUDIT L8-1, L8-6)
+# jdd lancé depuis un vrai bash interactif (contrôle des tâches) : Ctrl+Z,
+# SIGTSTP et SIGSTOP venus de l'extérieur suspendent l'outil (« Stopped ») ;
+# après `fg`, l'interface répond de nouveau au clavier. SIGINT venu de
+# l'extérieur : sortie propre, le shell revient sur l'écran normal. Lancé
+# par `sh -c` (sans contrôle des tâches), Ctrl+Z est refusé avec un message.
+scenario_suspension() {
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
+    lancer_dans_bash $taille
+    touches C-z;  reprendre "Ctrl+Z ${taille/ /×}"
+    ecran "suspension 1. retour après Ctrl+Z puis fg ${taille/ /×}"
+    kill -TSTP "$(pid_jdd_essai)";  reprendre "SIGTSTP"
+    kill -STOP "$(pid_jdd_essai)";  reprendre "SIGSTOP"
+    # (« jdd sorti » s'affiche dès la première suspension : on suit le processus.)
+    touches q
+    for _ in $(seq 1 20); do [ -z "$(pid_jdd_essai)" ] && break; sleep 0.2; done
+    [ -z "$(pid_jdd_essai)" ] || { echo "!!! ÉCHEC : q sans effet après les reprises"; ecran "état"; exit 1; }
+    tmux kill-session -t "$SESSION"
+    echo "----- suspension ${taille/ /×} : OK"
+  done
+  preparer
+  lancer_dans_bash 100 30
+  kill -INT "$(pid_jdd_essai)"
+  attendre "jdd sorti : 0"
+  if tmux capture-pane -p -t "$SESSION" | grep -qF "Explorer"; then
+    echo "!!! ÉCHEC : après SIGINT, l'écran de l'interface est resté"; ecran "état"; exit 1
+  fi
+  ecran "suspension 2. après SIGINT venu de l'extérieur"
+  tmux kill-session -t "$SESSION"
+  echo "----- SIGINT : OK"
+  # Sans contrôle des tâches : refusé, l'interface continue.
+  preparer
+  tmux new-session -d -s "$SESSION" -x 80 -y 24 \
+    env -i HOME="$H" PATH="/usr/bin:/bin" TERM=xterm-256color LANG=C.UTF-8 \
+    XDG_CONFIG_HOME="$T/config" XDG_DATA_HOME="$T/donnees" \
+    XDG_CACHE_HOME="$T/cache" XDG_STATE_HOME="$T/etat" JDD_RACINE_SCAN="$H" \
+    sh -c '"$0"; echo "jdd sorti"; sleep 600' "$J"
+  attendre "aucun scan"
+  touches C-z;  touches M;  attendre "Ctrl+Z sans effet"
+  ecran "suspension 3. Ctrl+Z refusé sans contrôle des tâches (80×24)"
+  touches Escape;  touches q;  attendre "jdd sorti"
+  tmux kill-session -t "$SESSION"
+  echo "----- Ctrl+Z sans contrôle des tâches : OK"
+}
+
+# --- Scénario : restes d'une écriture interrompue, dossier en cause nommé
+# (AUDIT L8-4, L8-8) Les restes d'un `kill -9` pendant l'écriture de l'index
+# (fichier temporaire à côté de l'index, brouillon dans TMPDIR), d'un
+# processus disparu et vieux de deux heures, sont retirés par le scan
+# suivant ; un reste récent est laissé. Puis un TMPDIR inutilisable : le
+# message nomme le dossier temporaire (pas le disque de l'utilisateur).
+scenario_restes_ecriture() {
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    mort=$(sh -c 'echo $$')   # un numéro de processus fini
+    mkdir -p "$T/donnees/j-disk-doctor" "$T/tmp/jdd-$mort-Ab9x" "$T/tmp-ro"
+    echo x > "$T/donnees/j-disk-doctor/index.sqlite.tmp-$mort"
+    echo x > "$T/donnees/j-disk-doctor/index.sqlite.tmp-$((mort + 1))"
+    echo x > "$T/tmp/jdd-$mort-Ab9x/index.sqlite"
+    touch -d "2 hours ago" "$T/donnees/j-disk-doctor/index.sqlite.tmp-$mort" \
+      "$T/tmp/jdd-$mort-Ab9x/index.sqlite" "$T/tmp/jdd-$mort-Ab9x"
+    # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
+    ENV_JDD="TMPDIR=$T/tmp" lancer_jdd $taille
+    touches r;  attendre "Scan terminé"
+    arreter_jdd
+    [ ! -e "$T/donnees/j-disk-doctor/index.sqlite.tmp-$mort" ] \
+      || { echo "!!! ÉCHEC : fichier temporaire abandonné non retiré"; exit 1; }
+    [ ! -e "$T/tmp/jdd-$mort-Ab9x" ] || { echo "!!! ÉCHEC : brouillon abandonné non retiré"; exit 1; }
+    [ -e "$T/donnees/j-disk-doctor/index.sqlite.tmp-$((mort + 1))" ] \
+      || { echo "!!! ÉCHEC : un reste récent a été retiré"; exit 1; }
+    # TMPDIR sans droit d'écriture.
+    chmod 500 "$T/tmp-ro"
+    rm -f "$T/donnees/j-disk-doctor/index.sqlite"
+    # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
+    ENV_JDD="TMPDIR=$T/tmp-ro" lancer_jdd $taille
+    touches r;  attendre "Échec du scan"
+    touches M;  attendre "dossier temporaire"
+    ecran "restes 1. TMPDIR inutilisable, dossier nommé ${taille/ /×}"
+    touches Escape
+    arreter_jdd
+    chmod 700 "$T/tmp-ro"
+    echo "----- restes et dossier nommé ${taille/ /×} : OK"
+  done
+}
+
+# --- Scénario : terminaux qui ne savent pas dessiner, langue non UTF-8 (AUDIT L4-5)
+scenario_terminaux() {
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    shell_seul $taille
+    # TERM=dumb : refus avant de dessiner, retour au shell avec un conseil.
+    tmux send-keys -t "$SESSION" "clear; TERM=dumb '$J'; echo \"jdd sorti : \$?\"" Enter
+    attendre "jdd sorti : 1"
+    attendre "TERM=dumb"
+    ecran "terminaux 1. TERM=dumb refusé ${taille/ /×}"
+    # Langue en latin-1 : l'interface s'ouvre, avertit, et l'avertissement
+    # reste dans le shell en quittant.
+    tmux send-keys -t "$SESSION" "clear; LANG=fr_FR.ISO-8859-1 '$J'; echo \"jdd sorti : \$?\"" Enter
+    attendre "aucun scan"
+    attendre "pas en UTF-8"
+    touches M; attendre "LC_ALL=C.UTF-8 jdd"
+    ecran "terminaux 2. langue latin-1 avertie ${taille/ /×}"
+    touches Escape; touches q
+    attendre "jdd sorti : 0"
+    attendre "jdd : langue du système LANG=fr_FR.ISO-8859-1"
+    # Locale C : rien à dire.
+    tmux send-keys -t "$SESSION" "clear; LANG=C '$J'; echo \"jdd sorti : \$?\"" Enter
+    attendre "aucun scan"
+    if tmux capture-pane -p -t "$SESSION" | grep -qF "UTF-8"; then
+      echo "!!! ÉCHEC : avertissement de langue sous LANG=C"; ecran "état"; exit 1
+    fi
+    touches q; attendre "jdd sorti : 0"
+    tmux kill-session -t "$SESSION" 2>/dev/null || true
+    echo "----- terminaux ${taille/ /×} : OK"
+  done
+}
+
+# --- Lancement -------------------------------------------------------------------
+
+# Les scénarios, dans l'ordre du fichier, avec leur titre.
+scenarios_et_titres() {
+  awk '/^# --- Scénario : / { t = $0; sub(/^# --- Scénario : /, "", t) }
+       /^scenario_[a-z0-9_]+\(\) \{/ { n = $0; sub(/^scenario_/, "", n); sub(/\(\).*/, "", n); print n "\t" t }' "$SCRIPT"
+}
+
+if [ -n "$INTERNE" ]; then
+  # Un seul scénario, dans ce processus : son dossier jetable (sous celui du
+  # lancement s'il y en a un), son serveur tmux, sa session.
+  declare -F "scenario_$INTERNE" >/dev/null || { echo "scénario inconnu : $INTERNE"; exit 2; }
+  # Chemin aussi long qu'un `mktemp -d` seul (/tmp/jddXXXX/XXXXXX contre
+  # /tmp/tmp.XXXXXXXXXX) : certains messages le citent, et leur passage à la
+  # ligne, vérifié par les scénarios, en dépend.
+  if [ -n "${JDD_ESSAI_DOSSIER:-}" ]; then T="$(mktemp -d -p "$JDD_ESSAI_DOSSIER" XXXXXX)"; else T="$(mktemp -d)"; fi
+  SESSION="jdd-essai-$$"
+  # chmod : certains scénarios retirent des droits ; un échec au milieu ne
+  # doit pas empêcher le ménage.
+  nettoyer() { tmux kill-server 2>/dev/null || true; chmod -R u+rwx "$T" 2>/dev/null || true; rm -rf "$T"; }
+  trap nettoyer EXIT
+  # Arrêté par le lancement (Ctrl+C) : sortir, donc faire le ménage.
+  trap 'exit 143' TERM; trap 'exit 129' HUP; trap 'exit 130' INT
+  "scenario_$INTERNE"
+  # Aucun jdd de ce scénario ne doit lui survivre.
+  for _ in $(seq 1 10); do [ -z "$(jdd_restants "$T")" ] && break; sleep 0.2; done
+  restants=$(jdd_restants "$T")
+  [ -z "$restants" ] || { echo "!!! ÉCHEC : jdd encore en vie après le scénario : $restants"; exit 1; }
+  exit 0
+fi
+
+mapfile -t TOUS < <(scenarios_et_titres)
+if [ "$LISTE" = 1 ]; then
+  for ligne in "${TOUS[@]}"; do printf '%-20s %s\n' "${ligne%%$'\t'*}" "${ligne#*$'\t'}"; done
+  exit 0
+fi
+CHOISIS=()
+for ligne in "${TOUS[@]}"; do
+  nom="${ligne%%$'\t'*}"
+  if [ ${#SEUL[@]} -eq 0 ]; then CHOISIS+=("$nom"); continue; fi
+  for m in "${SEUL[@]}"; do [[ "$nom" == *"$m"* ]] && { CHOISIS+=("$nom"); break; }; done
+done
+[ ${#CHOISIS[@]} -gt 0 ] || { echo "aucun scénario ne correspond à : ${SEUL[*]} (voir --liste)"; exit 2; }
+
+command -v tmux >/dev/null || { echo "tmux est nécessaire (CONTRIBUTING.md § Prérequis)"; exit 1; }
+[ -x "$J" ] || { echo "binaire introuvable : $J (cargo build --release)"; exit 1; }
+# Préparation commune, une seule fois (et non dans chaque scénario en même temps).
+if [[ " ${CHOISIS[*]} " == *" images "* ]] && [ ! -x "$F" ]; then
+  cargo build -q --release --example images_factices
+fi
+
+R="$(mktemp -d "${TMPDIR:-/tmp}/jddXXXX")"
+export JDD_ESSAI_DOSSIER="$R"
+# Ctrl+C ou arrêt : les scénarios en cours sont arrêtés (chacun fait son
+# propre ménage), puis le dossier commun est supprimé.
+fin_du_lancement() {
+  local p; p=$(jobs -pr)
+  [ -z "$p" ] || { kill -TERM $p 2>/dev/null || true; wait 2>/dev/null || true; }
+  rm -rf "$R"
+}
+trap fin_du_lancement EXIT
+trap 'exit 130' INT TERM
+
+echo "----- ${#CHOISIS[@]} scénario(s), $PARALLELE à la fois"
+debut_tout=$SECONDS
+# Une enveloppe par scénario note son code et sa durée. Arrêtée, elle
+# transmet l'arrêt au scénario et attend qu'il ait fait son ménage (un
+# processus lancé en arrière-plan par un script ignore Ctrl+C : c'est le
+# lancement qui reçoit SIGINT, et qui arrête les enveloppes par SIGTERM).
+lancer_un() {
+  ( debut=$SECONDS; code=0; enfant=""
+    trap '[ -z "$enfant" ] || kill -TERM "$enfant" 2>/dev/null; wait; exit 143' TERM
+    bash "$SCRIPT" --scenario "$1" "$J" > "$R/$1.log" 2>&1 < /dev/null &
+    enfant=$!
+    wait "$enfant" || code=$?
+    echo "$code $((SECONDS - debut))" > "$R/$1.fin" ) &
+}
+ECHECS=(); FAITS=0; suivant=0; en_cours=0
+rendre_compte() { # les scénarios finis depuis le dernier passage
+  local nom code duree
+  for nom in "${CHOISIS[@]}"; do
+    [ -f "$R/$nom.fin" ] && [ ! -f "$R/$nom.vu" ] || continue
+    touch "$R/$nom.vu"; read -r code duree < "$R/$nom.fin"
+    FAITS=$((FAITS + 1)); en_cours=$((en_cours - 1))
+    if [ "$code" = 0 ]; then
+      echo "OK     $nom ($duree s)  [$FAITS/${#CHOISIS[@]}]"
+      [ "$ECRANS" = 0 ] || sed 's/^/  │ /' "$R/$nom.log"
+    else
+      echo "ÉCHEC  $nom ($duree s, code $code)  [$FAITS/${#CHOISIS[@]}]"
+      sed 's/^/  │ /' "$R/$nom.log"
+      ECHECS+=("$nom")
+    fi
+  done
+}
+while [ "$suivant" -lt ${#CHOISIS[@]} ] || [ "$en_cours" -gt 0 ]; do
+  while [ "$suivant" -lt ${#CHOISIS[@]} ] && [ "$en_cours" -lt "$PARALLELE" ]; do
+    lancer_un "${CHOISIS[$suivant]}"; suivant=$((suivant + 1)); en_cours=$((en_cours + 1))
+  done
+  wait -n 2>/dev/null || true
+  rendre_compte
 done
 
-# Garde finale : aucun jdd des essais ne doit survivre (un jdd orphelin
-# tournerait en boucle sans terminal).
-restants=$({ pgrep -f -x "$J" || true; } | while read -r p; do
-  tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | grep -q "^JDD_RACINE_SCAN=$T/" && echo "$p"; done)
+# Garde finale : aucun jdd des essais ne doit survivre.
+restants=$(jdd_restants "$R")
 [ -z "$restants" ] || { echo "!!! ÉCHEC : jdd encore en vie après les essais : $restants"; exit 1; }
-echo "----- tous les scénarios sont passés"
+duree=$((SECONDS - debut_tout))
+if [ ${#ECHECS[@]} -gt 0 ]; then
+  echo "!!! ${#ECHECS[@]} scénario(s) en échec sur ${#CHOISIS[@]} ($duree s) : ${ECHECS[*]}"
+  exit 1
+fi
+echo "----- tous les scénarios sont passés (${#CHOISIS[@]}, $duree s)"
