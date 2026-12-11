@@ -51,6 +51,30 @@ CIBLES=("$@")
 SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}"
 export SOURCE_DATE_EPOCH
 
+# Chemins de la machine qui compile remplacés par des noms neutres. Sans
+# cela, le binaire garde le chemin des sources de chaque dépendance (pour
+# les messages d'erreur internes), donc le nom du compte :
+# /home/<compte>/.cargo/registry/… devient /cargo/registry/…. Le binaire
+# ne dépend plus de qui le compile ni d'où (contrôle plus bas).
+# - Rust : `--remap-path-prefix` ; le dernier qui s'applique l'emporte,
+#   d'où le dossier personnel (cas général) en premier.
+# - C (SQLite intégré, compilé par zig cc) : `-ffile-prefix-map`.
+# CARGO_ENCODED_RUSTFLAGS (options séparées par \x1f) supporte les chemins
+# à espaces ; il remplace RUSTFLAGS, repris ici (la CI y met -D warnings).
+CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
+SEP=$'\x1f'
+options=()
+read -r -a options <<<"${RUSTFLAGS:-}"
+options+=(
+  "--remap-path-prefix=$HOME=/home/compilation"
+  "--remap-path-prefix=$CARGO_HOME=/cargo"
+  "--remap-path-prefix=$RACINE=/j-disk-doctor"
+)
+CARGO_ENCODED_RUSTFLAGS="$(IFS="$SEP"; echo "${options[*]}")"
+export CARGO_ENCODED_RUSTFLAGS
+unset RUSTFLAGS
+export CFLAGS="${CFLAGS:-} -ffile-prefix-map=$CARGO_HOME=/cargo -ffile-prefix-map=$RACINE=/j-disk-doctor"
+
 mkdir -p dist
 echo "Mentions des licences des dépendances (cargo about)…"
 cargo about generate --locked --fail about.hbs -o dist/LICENCES-TIERCES.md
@@ -76,6 +100,15 @@ for cible in "${CIBLES[@]}"; do
   echo "== $cible : contrôles"
   readelf -h "$binaire" | grep -q "Machine:.*$machine" \
     || { echo "$binaire : architecture attendue $machine" >&2; exit 1; }
+  # Aucun chemin de la machine qui compile (dossier personnel, dossier du
+  # dépôt) ne doit rester dans le binaire.
+  for chemin in "$HOME" "$RACINE"; do
+    if LC_ALL=C grep -aqF "$chemin" "$binaire"; then
+      echo "$binaire contient encore un chemin de cette machine ($(LC_ALL=C grep -acF "$chemin" "$binaire") lignes)" >&2
+      exit 1
+    fi
+  done
+  echo "   aucun chemin de la machine qui compile"
   if [ "$libc" = gnu ]; then
     # Plus haute version de glibc demandée par un symbole importé.
     demandee="$(readelf -W --version-info "$binaire" | grep -o 'GLIBC_[0-9.]*' \

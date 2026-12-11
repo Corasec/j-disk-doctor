@@ -118,9 +118,12 @@ scripts/compiler-binaires.sh x86_64-musl  # une seule
 scripts/essai-binaires.sh                 # essai dans des conteneurs Docker
 ```
 
-`compiler-binaires.sh` contrôle chaque binaire (architecture ; `gnu` :
-aucun symbole au-delà de `GLIBC_2.28` ; `musl` : aucune bibliothèque
-demandée) et le range dans `dist/jdd-<version>-<arch>-linux-<gnu|musl>.tar.gz`,
+`compiler-binaires.sh` remplace les chemins de la machine qui compile
+(dossier personnel, `~/.cargo`, dossier du dépôt) par des noms neutres
+(`--remap-path-prefix`, `-ffile-prefix-map`) : sans cela, le binaire garde le
+chemin des sources de chaque dépendance, donc le nom du compte. Il contrôle
+chaque binaire (architecture ; aucun chemin de la machine ; `gnu` : aucun
+symbole au-delà de `GLIBC_2.28` ; `musl` : aucune bibliothèque demandée) et le range dans `dist/jdd-<version>-<arch>-linux-<gnu|musl>.tar.gz`,
 avec les licences et `LICENCES-TIERCES.md`. `essai-binaires.sh` lance chacun,
 sous le compte `nobody`, dans `almalinux:8` (glibc 2.28, le plancher),
 `debian:12`, `almalinux:9`, `ubuntu:latest` (`gnu`), `alpine:latest` et
