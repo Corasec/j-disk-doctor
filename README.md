@@ -49,6 +49,7 @@ sudo apk add wl-clipboard xclip                # Alpine
 ## Documentation
 
 - [Contribuer : installation, développement, workflow](CONTRIBUTING.md)
+- [Journal des versions](CHANGELOG.md)
 - [Périmètre et principes](docs/SCOPE.md)
 - [Backlog](docs/BACKLOG.md)
 - [Décisions](docs/DECISIONS.md)

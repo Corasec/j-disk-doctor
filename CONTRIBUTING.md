@@ -135,6 +135,55 @@ La CI fait les deux (tâches « Binaire … » et « Essai du binaire … ») su
 `main`, les branches `ci/…` et les étiquettes de version, et garde les
 archives 30 jours comme artefacts du passage.
 
+### Publier une version
+
+Une version se publie en posant une étiquette `v<version>` sur un commit de
+`main` ; la CI fait le reste et laisse une **Release en brouillon**, que
+l'on relit avant de la publier. Les versions `0.x` sont marquées
+« pré-version ».
+
+1. Branche `docs/version-<version>` : monter `version` dans `Cargo.toml`
+   (puis `cargo build` pour mettre `Cargo.lock` à jour), et dans
+   `CHANGELOG.md` remplacer `non publiée` par la date du jour
+   (`## [0.1.0] - 2027-01-15`). Fusionner dans `main` une fois la CI verte.
+2. Étiquette sur ce commit de `main` :
+
+   ```bash
+   git switch main && git pull
+   git tag -a v0.1.0 -m "J Disk Doctor 0.1.0"
+   git push origin v0.1.0
+   ```
+
+3. La CI repasse tout (tests, binaires, essais dans les conteneurs), puis :
+   - « Préparation de la publication » (`scripts/preparer-publication.sh`)
+     vérifie que l'étiquette vaut la version de `Cargo.toml`, que le commit
+     est sur `main`, que la section du CHANGELOG est datée et non vide, que
+     les quatre archives sont là ; écrit `SHA256SUMS` et le texte de la
+     Release (la section du CHANGELOG, plus la façon d'installer et de
+     vérifier) ;
+   - « Publication (brouillon) » fait les attestations de provenance (dépôt
+     public seulement) et crée la Release en brouillon avec les quatre
+     archives et `SHA256SUMS`.
+4. Sur GitHub, onglet *Releases* : relire le brouillon, puis *Publish*.
+5. Vérifier depuis une autre machine ou un dossier vide :
+
+   ```bash
+   gh release download v0.1.0 --repo Corasec/j-disk-doctor
+   sha256sum -c SHA256SUMS
+   gh attestation verify jdd-0.1.0-x86_64-linux-gnu.tar.gz --repo Corasec/j-disk-doctor
+   ```
+
+En cas d'erreur avant la publication du brouillon : supprimer le brouillon
+et l'étiquette (`git push --delete origin v0.1.0 && git tag -d v0.1.0`),
+corriger par une branche, recommencer. Une version publiée ne se republie
+pas : on passe à la suivante.
+
+Sans étiquette (sur `main`, les branches `ci/…` ou à la main), la
+préparation tourne **à blanc** (`--a-blanc`) : mêmes vérifications, date
+« non publiée » acceptée, rien n'est publié ; `SHA256SUMS` et le texte sont
+gardés comme artefact « publication ». En local, après
+`scripts/compiler-binaires.sh` : `scripts/preparer-publication.sh --a-blanc`.
+
 ## Organisation du code
 
 ```
