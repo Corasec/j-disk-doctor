@@ -85,8 +85,8 @@ reagir() {
 touches() { local avant; avant=$(ecran_brut); tmux send-keys -t "$SESSION" "$@"; reagir "$avant" 600; }
 # Une séquence envoyée telle quelle (souris), puis la réaction ($2 ms au plus).
 envoyer() { local avant; avant=$(ecran_brut); tmux send-keys -t "$SESSION" -l "$1"; reagir "$avant" "$2"; }
-attendre() { # un texte doit apparaître à l'écran (10 s au plus)
-  for _ in $(seq 1 50); do
+attendre() { # un texte doit apparaître à l'écran ($2 s au plus, 10 par défaut)
+  for _ in $(seq 1 $(( ${2:-10} * 5 ))); do
     tmux capture-pane -p -t "$SESSION" | grep -qF "$1" && return 0
     sleep 0.2
   done
@@ -122,6 +122,15 @@ arreter_jdd() { touches q; sleep 0.5; tmux kill-session -t "$SESSION" 2>/dev/nul
 jdd_restants() { local p; for p in $(pgrep -f -x "$J" || true); do
   if tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | grep -q "^JDD_RACINE_SCAN=$1/"; then echo "$p"; fi
 done; }
+
+# L'onglet Applis lit les paquets du système et mesure les installations
+# manuelles (/opt…) : plusieurs dizaines de secondes sur une machine très
+# remplie (celle de la CI). La durée est notée pour la suivre.
+attendre_applis() {
+  local debut=$SECONDS
+  attendre "Paquets (" 120
+  echo "----- Applis lues en $((SECONDS - debut)) s"
+}
 
 # --- Aides propres à certains scénarios ---------------------------------------
 ligne_bas() { tmux capture-pane -p -t "$SESSION" | tail -1; }
@@ -243,7 +252,7 @@ scenario_tailles() {
     # Docker et Applis : sans moteur Docker dans cet environnement vide ; les
     # paquets du système sont lus (lecture seule), rien n'en est gardé.
     touches 6;  attendre "Docker"
-    touches 9;  attendre "Paquets ("
+    touches 9;  attendre_applis
     touches ?;  attendre "Navigation"
     ecran "tailles ${taille/ /×}"
     arreter_jdd
@@ -428,7 +437,7 @@ scenario_restes_applis() {
     head -c 1200000 /dev/urandom > "$T/cache/appli-inventee-z/vignettes"
     # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
     lancer_jdd $taille
-    touches 9;  attendre "Paquets ("
+    touches 9;  attendre_applis
     touches Tab; touches Tab; touches Tab
     attendre "Restes (";            attendre "appli-inventee-z"
     attendre "Supposé";                                     ecran "restes 1. sous-onglet ${taille/ /×}"
