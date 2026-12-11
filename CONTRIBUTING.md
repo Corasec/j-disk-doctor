@@ -110,6 +110,13 @@ rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-gnu aarch64-un
 cargo install cargo-about --locked --features cli
 ```
 
+Les binaires se compilent avec une **version de Rust épinglée**
+(`scripts/rust-binaires.txt`), pas avec Rust stable du jour : c'est ce qui
+permet de recompiler une ancienne version à l'identique. Si le Rust actif
+n'est pas cette version, `compiler-binaires.sh` s'arrête et donne la
+commande pour l'installer à côté, sans changer le Rust par défaut
+(`rustup toolchain install <version> --profile minimal --target …`).
+
 Compter environ 400 Mo pour Zig et 550 Mo pour les trois cibles Rust.
 
 ```bash
@@ -123,8 +130,8 @@ scripts/essai-binaires.sh                 # essai dans des conteneurs Docker
 (`--remap-path-prefix`, `-ffile-prefix-map`) : sans cela, le binaire garde le
 chemin des sources de chaque dépendance, donc le nom du compte. Avec les
 dates et les droits fixés dans l'archive, la compilation est
-**reproductible** : à commit, version de Rust (`rustc --version`, visible
-dans le journal de la tâche « Binaire … ») et version de Zig égaux,
+**reproductible** : à commit égal (donc mêmes versions de Rust et de Zig,
+épinglées dans `scripts/rust-binaires.txt` et `scripts/outils-binaires.txt`),
 l'archive produite chez soi est identique, octet pour octet, à celle de la
 CI ; chacun peut ainsi vérifier qu'une Release vient bien de ses sources
 (vérifié le 2026-12-11 sur `x86_64-musl`). Il contrôle

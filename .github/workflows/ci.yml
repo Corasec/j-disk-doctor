@@ -170,9 +170,14 @@ jobs:
           - { cible: aarch64-musl, triplet: aarch64-unknown-linux-musl }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      # Rust épinglé pour les binaires (scripts/rust-binaires.txt) :
+      # compilation reproductible, pas Rust stable du jour.
+      - name: Version de Rust des binaires
+        id: rust
+        run: echo "version=$(grep -v '^#' scripts/rust-binaires.txt | tr -d '[:space:]')" >> "$GITHUB_OUTPUT"
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
-          toolchain: stable
+          toolchain: ${{ steps.rust.outputs.version }}
           targets: ${{ matrix.triplet }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
