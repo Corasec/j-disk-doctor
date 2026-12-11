@@ -32,6 +32,10 @@ pub enum Cible {
     Case(usize),
     /// Un bloc de la treemap : la ligne de l'Explorateur qu'il représente.
     Bloc(usize),
+    /// Un sous-bloc de la treemap détaillée (E2-2) : le rang du bloc dans les
+    /// lignes de l'Explorateur, puis celui de l'élément dans son contenu
+    /// (du plus gros au plus petit, `Explorateur::avec_contenu`).
+    SousBloc(usize, usize),
     /// Une ligne de la fenêtre du panier.
     LignePanier(usize),
     /// Une ligne de la vue corbeille.

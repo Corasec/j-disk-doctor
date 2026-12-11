@@ -240,7 +240,31 @@ Dans la fiche d'un dossier (ou d'une partition), avant l'état du panier : ses p
 ```
 
 - La surface de chaque bloc est proportionnelle à la taille. Cliquer un bloc entre dans le dossier.
-- Le menu **Couleur** colore les blocs par risque, par type de contenu (vidéos, archives, caches…) ou par ancienneté.
+- Le menu **Couleur** (`m`) colore les blocs par risque, par contenu ou par ancienneté.
+
+**Mode détaillé et couleur par contenu** (E2-2, D-92, validé le 2026-12-11) :
+
+```
+┌ Treemap ─────────────────────────────────────────────────────────────────────────────────────────┐
+│ / › home › ana                                                                       [Détails]   │
+│ ┌ Vidéos/  30,1 Go · 34 % ────┐┌ Téléchargements/  26,4 Go · 30 % ┐┌ Android/ ▲ 21,0 Go · 24 % ┐ │
+│ │ 2024/        │ 2023/         ││ iso/         │ photos/  │ setup/││ Sdk/            │ avd/    │ │
+│ │ 14,2 Go      │ 9,8 Go        ││ 12,0 Go      │ 6,1 Go   │ 4,0 Go││ 15,0 Go         │ 5,2 Go  │ │
+│ │              │               ││              │          │       ││                 │         │ │
+│ │              │ 2022/  6,1 Go ││              │ 3 autres │       ││                 │ 2 aut.  │ │
+│ └──────────────────────────────┘└─────────────────────────────────┘└───────────────────────────┘ │
+│ ┌ .cache/ ●  6,2 Go · 7 % ─────┐┌ Documents/  3,1 Go · 3 % ───────┐┌ 4 autres  1,9 Go · 2 % ───┐ │
+│ │ pip/  2,9 Go │ npm/  1,8 Go  ││ projet-a/ 1,6 Go │ factures/    ││                           │ │
+│ └──────────────────────────────┘└─────────────────────────────────┘└───────────────────────────┘ │
+│ Vidéos/ · 30,1 Go · 34 % · surtout des vidéos (96 %)                  Couleur : [par contenu]    │
+├──────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ Couleur par contenu : ■ Vidéos, audio, images  ■ Archives, ISO, paquets  ■ Documents  ■ Bases    │
+│                       ■ Caches et dev régénérable  ■ Outils et applis  ■ Corbeille  ■ Mélangé    │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+- En mode détaillé (`d`), un bloc d'au moins 12 colonnes sur 4 lignes montre son titre (nom, taille, %) puis son propre contenu en petits blocs, les plus petits regroupés en « N autres ». Un clic sur un sous-bloc entre dans le dossier, où il est déjà choisi ; le survol le décrit dans la ligne du bas (`Videos/2024 · 3,0 Mo · 60 %`, part comptée sur son dossier). Le clavier choisit toujours parmi les grands blocs.
+- **Couleur par contenu** : les 14 catégories de la répartition (`g`) en 8 couleurs (légende). Un bloc prend la couleur de sa catégorie principale si elle fait **au moins 50 %** de sa taille, sinon « Mélangé » ; un fichier, celle de son type ; un dossier dans une zone reconnue (cache, `node_modules`…), celle de son usage ; un dossier de moins de 1 Mo (pas de totaux par type dans l'index) est « Mélangé ». La légende n'apparaît que dans ce mode (une ligne, ou deux, ou en libellés courts sur petit écran) ; sans couleur, la catégorie s'écrit dans le bloc (« Médias 96 % ») et la légende disparaît. La bande de l'Explorateur suit la même couleur.
 - Le survol affiche la fiche courte sur une ligne. La fiche complète s'ouvre avec `Entrée`.
 
 ---

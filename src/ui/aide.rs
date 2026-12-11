@@ -94,7 +94,7 @@ const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
                 "←→↑↓",
                 "bloc suivant ou précédent, du plus gros au plus petit",
             ),
-            ("m", "couleur : par risque ou par ancienneté"),
+            ("m", "couleur : par risque, par contenu ou par ancienneté"),
             ("t", "Explorateur : afficher ou masquer la bande de treemap"),
         ],
     ),
