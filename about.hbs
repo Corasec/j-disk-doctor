@@ -1,0 +1,27 @@
+# Licences des composants tiers
+
+`jdd` (J Disk Doctor) est publié sous licence MIT OU Apache-2.0, au choix.
+Il contient les bibliothèques Rust ci-dessous, chacune sous sa propre
+licence, dont le texte suit. Fichier produit par `cargo about` à partir de
+`Cargo.lock` : ne pas le modifier à la main.
+
+## Résumé
+
+{{#each overview}}
+- {{name}} : {{count}} {{#if (eq count 1)}}composant{{else}}composants{{/if}}
+{{/each}}
+
+{{#each licenses}}
+## {{name}}
+
+Utilisée par :
+
+{{#each used_by}}
+- [{{crate.name}} {{crate.version}}]({{#if crate.repository}}{{crate.repository}}{{else}}https://crates.io/crates/{{crate.name}}{{/if}})
+{{/each}}
+
+```text
+{{{text}}}
+```
+
+{{/each}}

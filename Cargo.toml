@@ -5,6 +5,7 @@ edition = "2024"
 rust-version = "1.89"
 description = "Comprendre, nettoyer et sauvegarder intelligemment une machine Linux de développeur"
 repository = "https://github.com/Corasec/j-disk-doctor"
+license = "MIT OR Apache-2.0"   # au choix de qui reprend le code (D-93)
 
 # Le binaire s'appelle `jdd` (plus court à taper que le nom du paquet).
 [[bin]]
