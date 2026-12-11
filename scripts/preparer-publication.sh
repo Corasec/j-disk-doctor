@@ -80,16 +80,27 @@ presentes="$(cd "$DIST" && find . -maxdepth 1 -name '*.tar.gz' | wc -l)"
 [ "$presentes" -eq ${#attendues[@]} ] \
   || { echo "$DIST contient $presentes archives, ${#attendues[@]} attendues" >&2; exit 1; }
 
-(cd "$DIST" && sha256sum "${attendues[@]}" > SHA256SUMS)
+# Le script d'installation (D-95) accompagne chaque version, compté dans
+# les sommes : `…/releases/latest/download/install.sh` donne toujours le
+# plus récent.
+sh -n install.sh || { echo "install.sh : erreur de syntaxe" >&2; exit 1; }
+cp install.sh "$DIST/install.sh"
+(cd "$DIST" && sha256sum "${attendues[@]}" install.sh > SHA256SUMS)
 
 {
   printf '%s\n\n' "$notes"
   cat <<EOF
-### Installer et vérifier
+### Installer
 
-Choisir l'archive de sa machine : \`x86_64\` ou \`aarch64\` (\`uname -m\`),
-\`gnu\` (glibc 2.28 ou plus récente : la plupart des distributions) ou
-\`musl\` (statique : Alpine, conteneurs, très vieilles distributions).
+\`\`\`bash
+curl -fsSLO https://github.com/Corasec/j-disk-doctor/releases/latest/download/install.sh
+less install.sh              # lire ce qu'on lance
+sh install.sh                # mise à jour : sh install.sh --mise-a-jour
+\`\`\`
+
+Le script choisit l'archive de la machine (\`x86_64\` ou \`aarch64\` ;
+\`gnu\` pour glibc 2.28 ou plus récente, \`musl\` statique sinon), vérifie
+sa somme SHA-256 et l'installe dans \`~/.local/bin\`. À la main :
 
 \`\`\`bash
 sha256sum -c --ignore-missing SHA256SUMS

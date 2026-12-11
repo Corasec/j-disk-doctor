@@ -42,3 +42,7 @@ Première version publiée.
 - Binaires pour Linux `x86_64` et `aarch64`, en deux variantes : `gnu`
   (glibc 2.28 ou plus récente) et `musl` (statique). `aarch64` n'est encore
   essayé qu'en émulation.
+- Script `install.sh` : installation sans `sudo` dans `~/.local/bin` (ou
+  `--systeme`), choix de la variante, somme SHA-256 vérifiée, mise à jour
+  (`--mise-a-jour`) et désinstallation (`--desinstaller`) qui garde l'index
+  et les préférences sauf demande.

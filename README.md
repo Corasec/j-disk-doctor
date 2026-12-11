@@ -23,11 +23,32 @@ Application terminal (Rust + Ratatui, pilotable à la souris) pour **comprendre,
 
 🟡 **Jalon M1 en cours.** `jdd` ouvre l'interface (onglets, souris, aide) et lance le scan avec `r` ; `jdd scan` fait de même en ligne de commande. L'Explorateur parcourt le résultat dossier par dossier et indique le risque de chaque dossier connu (caches, données, éléments protégés), d'après des règles que vous pouvez compléter ([docs/REGLES.md](docs/REGLES.md)). Stack : **Rust + Ratatui**.
 
-## Installation rapide
+## Installation
+
+Binaires pour Linux `x86_64` et `aarch64`, toutes distributions (glibc 2.28 ou plus récente, ou variante statique musl), installés sans `sudo` dans `~/.local/bin` :
+
+```bash
+curl -fsSLO https://github.com/Corasec/j-disk-doctor/releases/latest/download/install.sh
+less install.sh              # facultatif mais conseillé : lire ce qu'on lance
+sh install.sh
+```
+
+Ou en une ligne, sans relire le script : `curl -fsSL https://github.com/Corasec/j-disk-doctor/releases/latest/download/install.sh | sh`
+
+| Pour | Commande |
+|---|---|
+| Mettre à jour | reprendre le dernier `install.sh` (première ligne ci-dessus), puis `sh install.sh --mise-a-jour` |
+| Désinstaller | `sh install.sh --desinstaller` (l'index et les préférences sont gardés, sauf si vous répondez « o ») |
+| Installer pour tous les comptes | `sh install.sh --systeme` (dans `/usr/local/bin`, `sudo` pour la copie seulement) |
+| Une version précise, ou forcer la variante | `sh install.sh --version 0.1.0`, `--musl`, `--gnu` ; toutes les options : `sh install.sh --aide` |
+
+Le script vérifie la somme SHA-256 de ce qu'il télécharge (et l'attestation de provenance si [`gh`](https://cli.github.com/) est installé et connecté). `jdd` lui-même ne se connecte jamais au réseau : pas de mise à jour automatique, c'est vous qui lancez `--mise-a-jour`.
+
+### Depuis les sources
 
 ```bash
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y   # Rust
-git clone git@github.com:Corasec/j-disk-doctor.git && cd j-disk-doctor
+git clone https://github.com/Corasec/j-disk-doctor.git && cd j-disk-doctor
 cargo install --path .
 jdd
 ```
