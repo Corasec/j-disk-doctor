@@ -219,7 +219,7 @@ scripts/essai-terminal.sh -j 8                    # 8 à la fois (4 par défaut 
 scripts/essai-terminal.sh --seul theme --ecrans   # montre aussi les écrans d'un scénario réussi
 ```
 
-Une ligne `OK` ou `ÉCHEC` s'affiche dès qu'un scénario se termine ; les écrans capturés d'un scénario en échec sont toujours affichés en entier. Le script sort en erreur si un scénario échoue, ou si un `jdd` lancé par les essais leur survit.
+Après chaque touche ou clic, le script attend que l'écran change (0,6 s au plus) plutôt qu'une pause fixe ; pour un texte qui doit finir par apparaître (fin d'un scan…), utiliser `attendre`. Une ligne `OK` ou `ÉCHEC` s'affiche dès qu'un scénario se termine ; les écrans capturés d'un scénario en échec sont toujours affichés en entier. Le script sort en erreur si un scénario échoue, ou si un `jdd` lancé par les essais leur survit.
 
 Pour essayer **à la main** sur des données réalistes (parcours utilisateur, `docs/AUDIT.md`), `scripts/dossier-factice.sh <dossier>` fabrique un dossier personnel factice d'environ 240 Mo : projets de développement avec dépôts git, caches, gros fichiers, doublons, images similaires, vieux fichiers, noms difficiles, liens, dossier illisible, corbeille non vide. Le lancer ensuite avec `env -i HOME=<dossier> JDD_RACINE_SCAN=<dossier> …` (commande complète en tête du script) ; pour le supprimer : `chmod -R u+rwx <dossier> && rm -rf <dossier>`.
 

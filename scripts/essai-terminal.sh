@@ -60,7 +60,31 @@ F="$(dirname "$J")/examples/images_factices"
 tmux() { command tmux -S "$T/tmux.sock" -f /dev/null "$@"; }
 
 ecran() { echo "----- $1"; tmux capture-pane -p -t "$SESSION"; }
-touches() { tmux send-keys -t "$SESSION" "$@"; sleep 0.6; }
+# L'écran avec ses couleurs et attributs : déplacer la sélection ne change
+# souvent que la vidéo inverse. (Vide si la session est déjà fermée.)
+ecran_brut() { tmux capture-pane -e -p -t "$SESSION" 2>/dev/null || true; }
+maintenant_ms() { local t="${EPOCHREALTIME/[.,]/}"; echo $((t / 1000)); }
+# Après un envoi : attendre que l'écran change, $2 ms au plus (la pause fixe
+# d'autrefois : une touche sans effet visible attend toujours autant), puis
+# qu'il reste stable 100 ms (une réaction peut se dessiner en deux fois).
+# $1 : l'écran d'avant l'envoi.
+reagir() {
+  local fin=$(( $(maintenant_ms) + $2 )) ecran_lu precedent
+  while :; do
+    sleep 0.02
+    ecran_lu=$(ecran_brut)
+    [ "$ecran_lu" = "$1" ] || break
+    [ "$(maintenant_ms)" -lt "$fin" ] || return 0
+  done
+  fin=$(( $(maintenant_ms) + 1000 ))
+  while [ "$(maintenant_ms)" -lt "$fin" ]; do
+    precedent=$ecran_lu; sleep 0.1; ecran_lu=$(ecran_brut)
+    [ "$ecran_lu" != "$precedent" ] || return 0
+  done
+}
+touches() { local avant; avant=$(ecran_brut); tmux send-keys -t "$SESSION" "$@"; reagir "$avant" 600; }
+# Une séquence envoyée telle quelle (souris), puis la réaction ($2 ms au plus).
+envoyer() { local avant; avant=$(ecran_brut); tmux send-keys -t "$SESSION" -l "$1"; reagir "$avant" "$2"; }
 attendre() { # un texte doit apparaître à l'écran (10 s au plus)
   for _ in $(seq 1 50); do
     tmux capture-pane -p -t "$SESSION" | grep -qF "$1" && return 0
@@ -101,8 +125,8 @@ done; }
 
 # --- Aides propres à certains scénarios ---------------------------------------
 ligne_bas() { tmux capture-pane -p -t "$SESSION" | tail -1; }
-souris() { tmux send-keys -t "$SESSION" -l "$(printf '\e[<%s;40;12M' "$1")"; sleep 0.3; }
-molette_en() { tmux send-keys -t "$SESSION" -l "$(printf '\e[<65;%s;%sM' "$1" "$2")"; sleep 0.4; }
+souris() { envoyer "$(printf '\e[<%s;40;12M' "$1")" 300; }
+molette_en() { envoyer "$(printf '\e[<65;%s;%sM' "$1" "$2")" 400; }
 ouvert_explique() { # $1 : nom de l'écran en cas d'échec
   # La fiche peut passer à la ligne entre la date et la précision.
   tmux capture-pane -p -t "$SESSION" | grep -qE "\(à un|Ouvert +inconnu|Ouvert inconnu" \
@@ -134,7 +158,7 @@ for y, l in enumerate(sys.stdin.read().split("\n")):
         break' "$1")
   [ -n "$pos" ] || { echo "!!! ÉCHEC : « $1 » introuvable pour le clic"; exit 1; }
   set -- $pos
-  tmux send-keys -t "$SESSION" -l "$(printf '\e[<0;%s;%sM\e[<0;%s;%sm' "$1" "$2" "$1" "$2")"; sleep 0.6
+  envoyer "$(printf '\e[<0;%s;%sM\e[<0;%s;%sm' "$1" "$2" "$1" "$2")" 600
 }
 env_jdd() { env -i HOME="$H" PATH=/usr/bin:/bin LANG=C.UTF-8 XDG_CONFIG_HOME="$T/config" \
   XDG_DATA_HOME="$T/donnees" XDG_CACHE_HOME="$T/cache" XDG_STATE_HOME="$T/etat" "$@"; }
@@ -493,7 +517,7 @@ scenario_evolution() {
     attendre "A grossi";               attendre "archives/2019"
     ecran "évolution 1. ${taille/ /×}"
     touches Down; attendre "Premier scan noté"
-    tmux send-keys -t "$SESSION" -l "$(printf '\e[<64;5;%sM' $((hauteur - 3)))"; sleep 0.4
+    envoyer "$(printf '\e[<64;5;%sM' $((hauteur - 3)))" 400
     attendre "A grossi";               ecran "évolution 2. molette ${taille/ /×}"
     touches BTab; attendre "[Actions"
     arreter_jdd
@@ -551,7 +575,7 @@ scenario_repartition() {
     attendre "Archives";  attendre "Caches";  attendre "Images disque";  attendre "%"
     ecran "répartition 2. fenêtre ${taille/ /×}"
     touches End;  sleep 0.3
-    tmux send-keys -t "$SESSION" -l "$(printf '\e[<64;10;%sM' $((hauteur / 2)))"; sleep 0.4
+    envoyer "$(printf '\e[<64;10;%sM' $((hauteur / 2)))" 400
     attendre "Répartition de l'espace"
     touches Escape
     if tmux capture-pane -p -t "$SESSION" | grep -qF "Répartition de l'espace"; then
