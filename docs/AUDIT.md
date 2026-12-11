@@ -540,15 +540,15 @@ n'a que le droit de lire le dépôt.
 
 | N° | Gravité | Où | Constat | Piste |
 |---|---|---|---|---|
-| L7-1 | faible | `Cargo.lock` | `serde`, `serde_core` et `serde_derive` 1.0.229 ont été **retirés** (*yanked*) par leur auteur ; 1.0.230 est compatible. Six autres mises à jour compatibles (dont `chrono` 0.4.46) | `cargo update`, puis suite complète et essai |
+| L7-1 ✅ | faible | `Cargo.lock` | `serde`, `serde_core` et `serde_derive` 1.0.229 ont été **retirés** (*yanked*) par leur auteur ; 1.0.230 est compatible. Six autres mises à jour compatibles (dont `chrono` 0.4.46) | `cargo update`, puis suite complète et essai |
 | L7-2 | à discuter | `chrono` (5 fichiers, 11 appels ; 2 fichiers de tests) | Avis RUSTSEC-2026-0543 : **`chrono` n'est plus maintenu**, aucune version corrigée (pas une faille). Sert aux dates de la corbeille (`.trashinfo`, heure locale), du Journal, de l'Évolution et de Docker | (a) garder et accepter l'avis, motif écrit ; (b) passer à `jiff` (conseillé par l'avis ; fuseau local lu dans `/etc/localtime` et la base tz du système) ; (c) `time`, déjà compilé pour le calendrier de ratatui, mais son heure locale échoue dans un programme à plusieurs fils |
-| L7-3 | faible | `Cargo.toml`, `ratatui` | Les fonctions par défaut de ratatui compilent des éléments inutilisés (calendrier, qui tire `time` ; macros) : 8 paquets de plus. Binaire inchangé (7,9 Mo, LTO) | `default-features = false` et la liste de ce qui sert (`crossterm`, `layout-cache`, `underline-color`, `unstable-rendered-line-info`) : essayé, compile |
+| L7-3 ✅ | faible | `Cargo.toml`, `ratatui` | Les fonctions par défaut de ratatui compilent des éléments inutilisés (calendrier, qui tire `time` ; macros) : 8 paquets de plus. Binaire inchangé (7,9 Mo, LTO) | `default-features = false` et la liste de ce qui sert (`crossterm`, `layout-cache`, `underline-color`, `unstable-rendered-line-info`) : essayé, compile |
 | L7-4 | sans suite | `rusqlite` | 0.44 est sortie (0.43 utilisée) ; aucun avis | À la prochaine occasion, en vérifiant sa version minimale de Rust (1.89) |
 | L7-5 | moyen (méthode) | CI | Rien ne vérifie les avis automatiquement : un nouvel avis paraît sans que le code change | Étape `cargo audit` dans la CI à chaque push, et un passage programmé chaque semaine ; avis acceptés listés avec leur motif dans un fichier du dépôt |
 | L7-6 | faible | `.github/workflows/ci.yml` | Actions désignées par une étiquette mobile (`@v4`, `@v2`, `@stable`) : leur auteur peut en changer le code sans que le dépôt change. Effet limité (droit de lecture seul) | Épingler chaque action à son commit (empreinte SHA, version en commentaire) |
 | L7-7 | pour E11-3 | `Cargo.toml`, dépôt | Le projet n'a pas encore de licence (ni champ `license`, ni fichier `LICENSE`) ; un binaire publié doit reprendre les mentions de licence de ses dépendances | Au moment de la publication : choisir la licence, générer la liste des mentions (outil type `cargo-about`) |
 
-**Ordre de correction validé le 2026-12-11.** `fix/dependances` (L7-1, L7-3) ;
+**Ordre de correction validé le 2026-12-11.** `fix/dependances` (L7-1, L7-3) fait (148 paquets compilés au lieu de 156) ;
 `ci/audit` (L7-5, L7-6) ; L7-2 : **passage à `jiff` décidé**, branche
 à part, avec les tests de dates existants et un test du fuseau local.
 L7-7 rejoint E11-3.
