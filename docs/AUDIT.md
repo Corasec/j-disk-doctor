@@ -486,3 +486,29 @@ machine de développement : mesures de temps et appels système (`strace -c`).
 **Conclusion.** Rien de lent ni de gourmand aux tailles d'un poste de
 travail, ni dans le pire cas des doublons. **Validé le 2026-12-11** : une seule
 branche, `fix/racine-scan-cli` (L5-1), puis le lot 6.
+
+### Lot 6 · Tests instables et stratégie des tests
+
+**Méthode (2026-12-11).** Suite complète (`cargo test --no-fail-fast`)
+lancée 20 fois de suite sur la machine de développement ; script d'essai
+complet chronométré ; relecture des lancements de programmes dans le code
+(les tests écrivent de faux programmes puis les lancent).
+
+**Mesures.** Suite complète : 45 à 50 s (59 s la première fois). Un seul
+test instable sur 1 010 : **4 échecs sur 20**. Script d'essai complet :
+713 s (près de 12 minutes, tous les scénarios passés), dont environ 6 minutes de pauses fixes (205 appuis de touche,
+la plupart joués aux trois tailles, suivis chacun de 0,6 s d'attente).
+
+| N° | Gravité | Où | Constat | Piste |
+|---|---|---|---|---|
+| L6-1 | moyen | `presse_papiers::par_programme` | `le_programme_recoit_le_texte_par_son_entree` échoue 4 fois sur 20 : le faux `wl-copy`, tout juste écrit, ne se lance pas (« Text file busy », ETXTBSY : un autre test, en parallèle, a créé un processus pendant que le fichier était encore ouvert en écriture) et le texte part au terminal | Lancer par le même chemin que `externe` (réessai sur ETXTBSY), rendu public |
+| L6-2 | faible | `commande::executer`, `ouvrir` | Même exposition (`status()` sans réessai) ; `tests/commandes.rs` avait échoué ainsi une fois (2026-12-10) | Même correction |
+| L6-3 | moyen (méthode) | `scripts/essai-terminal.sh` | Script complet trop long pour chaque fusion ; pauses fixes de 0,6 s après chaque touche | Attendre que l'écran change (0,6 s au plus) au lieu d'une pause fixe |
+| L6-4 | moyen (méthode) | idem | Impossible de ne lancer que quelques scénarios ; tout s'enchaîne dans un seul serveur tmux | Scénarios en fonctions nommées, choisis par motif (`--seul …`), et lancés en parallèle (chacun son serveur tmux et son dossier jetable) |
+| L6-5 | moyen (méthode) | CI | Le script n'est lancé qu'à la main : une régression d'interface ailleurs passe inaperçue | Tâche de CI sur `main` (après chaque fusion) : tmux installé, binaire compilé, script complet |
+| L6-6 | faible | `CONTRIBUTING.md` | Les trois niveaux de tests (pendant le travail, avant la fusion, aux jalons) ne sont pas écrits | Section « Quels tests, quand » |
+
+**Ordre de correction proposé.** `fix/etxtbsy` (L6-1, L6-2) ;
+`test/essai-scenarios` (L6-4 : fonctions nommées, `--seul`, parallèle) ;
+`test/essai-rapide` (L6-3) ; `ci/essai-terminal` (L6-5) ; L6-6 avec la
+dernière branche.
