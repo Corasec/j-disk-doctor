@@ -51,6 +51,34 @@ CIBLES=("$@")
 SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}"
 export SOURCE_DATE_EPOCH
 
+# Chemins de la machine qui compile remplacés par des noms neutres. Sans
+# cela, le binaire garde le chemin des sources de chaque dépendance (pour
+# les messages d'erreur internes), donc le nom du compte :
+# /home/<compte>/.cargo/registry/… devient /cargo/registry/…. Le binaire
+# ne dépend plus de qui le compile ni d'où (contrôle plus bas).
+# - Rust : `--remap-path-prefix` ; le dernier qui s'applique l'emporte,
+#   d'où le dossier personnel (cas général) en premier.
+# - C (SQLite intégré, compilé par zig cc) : `-ffile-prefix-map`.
+# CARGO_ENCODED_RUSTFLAGS (options séparées par \x1f) supporte les chemins
+# à espaces ; il remplace RUSTFLAGS, repris ici (la CI y met -D warnings).
+CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
+SEP=$'\x1f'
+options=()
+read -r -a options <<<"${RUSTFLAGS:-}"
+options+=(
+  "--remap-path-prefix=$HOME=/home/compilation"
+  "--remap-path-prefix=$CARGO_HOME=/cargo"
+  "--remap-path-prefix=$RACINE=/j-disk-doctor"
+  # Bibliothèque standard : le chemin que rustc écrit de lui-même quand le
+  # composant `rust-src` n'est pas installé (cas de la CI), pour que le
+  # binaire soit le même avec ou sans lui.
+  "--remap-path-prefix=$(rustc --print sysroot)/lib/rustlib/src/rust=/rustc/$(rustc -vV | sed -n 's/^commit-hash: //p')"
+)
+CARGO_ENCODED_RUSTFLAGS="$(IFS="$SEP"; echo "${options[*]}")"
+export CARGO_ENCODED_RUSTFLAGS
+unset RUSTFLAGS
+export CFLAGS="${CFLAGS:-} -ffile-prefix-map=$CARGO_HOME=/cargo -ffile-prefix-map=$RACINE=/j-disk-doctor"
+
 mkdir -p dist
 echo "Mentions des licences des dépendances (cargo about)…"
 cargo about generate --locked --fail about.hbs -o dist/LICENCES-TIERCES.md
@@ -76,6 +104,15 @@ for cible in "${CIBLES[@]}"; do
   echo "== $cible : contrôles"
   readelf -h "$binaire" | grep -q "Machine:.*$machine" \
     || { echo "$binaire : architecture attendue $machine" >&2; exit 1; }
+  # Aucun chemin de la machine qui compile (dossier personnel, dossier du
+  # dépôt) ne doit rester dans le binaire.
+  for chemin in "$HOME" "$RACINE"; do
+    if LC_ALL=C grep -aqF "$chemin" "$binaire"; then
+      echo "$binaire contient encore un chemin de cette machine ($(LC_ALL=C grep -acF "$chemin" "$binaire") lignes)" >&2
+      exit 1
+    fi
+  done
+  echo "   aucun chemin de la machine qui compile"
   if [ "$libc" = gnu ]; then
     # Plus haute version de glibc demandée par un symbole importé.
     demandee="$(readelf -W --version-info "$binaire" | grep -o 'GLIBC_[0-9.]*' \
@@ -98,7 +135,8 @@ for cible in "${CIBLES[@]}"; do
   mkdir "dist/$nom"
   install -m 755 "$binaire" "dist/$nom/jdd"
   install -m 644 LICENSE-MIT LICENSE-APACHE README.md dist/LICENCES-TIERCES.md "dist/$nom/"
-  tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 --numeric-owner \
+  # Droits fixés aussi : l'umask de la machine ne compte plus.
+  tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 --numeric-owner --mode='u+rwX,go+rX,go-w' \
     -C dist -cf - "$nom" | gzip -n -9 > "dist/$nom.tar.gz"
   rm -rf "dist/$nom"
   echo "   dist/$nom.tar.gz ($(du -h "dist/$nom.tar.gz" | cut -f1))"
