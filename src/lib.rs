@@ -12,6 +12,7 @@ pub mod caches;
 pub mod cli;
 pub mod commande;
 pub mod corbeille;
+pub mod date;
 pub mod dev;
 pub mod docker;
 pub mod doublons;

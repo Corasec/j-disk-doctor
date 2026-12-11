@@ -229,8 +229,7 @@ pub fn date(texte: &str) -> Option<i64> {
     let heure = heure.split('.').next()?;
     let mut h = heure.split(':').map(|n| n.parse::<u32>().ok());
     let (hh, mm, ss) = (h.next()??, h.next()??, h.next()??);
-    let naive =
-        chrono::NaiveDate::from_ymd_opt(i32::try_from(a).ok()?, m, d)?.and_hms_opt(hh, mm, ss)?;
+    let utc = crate::date::secondes_utc(i64::from(a), m, d, hh, mm, ss)?;
     let signe = match decalage.chars().next()? {
         '+' => 1,
         '-' => -1,
@@ -244,7 +243,7 @@ pub fn date(texte: &str) -> Option<i64> {
     }
     let heures: i64 = chiffres[..2].parse().ok()?;
     let minutes: i64 = chiffres[2..].parse().ok()?;
-    Some(naive.and_utc().timestamp() - signe * (heures * 3600 + minutes * 60))
+    Some(utc - signe * (heures * 3600 + minutes * 60))
 }
 
 /// Un champ texte d'un objet JSON (`Size`, ou `size` chez Podman).

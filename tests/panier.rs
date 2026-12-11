@@ -749,7 +749,7 @@ fn l_onglet_journal_liste_les_actions() {
     // L'action et l'élément sont séparés, même pour le mot le plus long.
     assert!(!texte.contains("corbeille~"), "{texte}");
     // La date complète, comme dans la vue corbeille.
-    let annee = chrono::Local::now().format("/%Y ").to_string();
+    let annee = jiff::ZonedDateTime::now().strftime("/%Y ").to_string();
     assert!(texte.contains(&annee), "{texte}");
 }
 
@@ -775,8 +775,8 @@ fn a_80_colonnes_le_journal_montre_la_date_courte_et_l_element_entier() {
         })
         .collect();
 
-    let courte = chrono::Local::now().format("%d/%m ").to_string();
-    let annee = chrono::Local::now().format("/%Y ").to_string();
+    let courte = jiff::ZonedDateTime::now().strftime("%d/%m ").to_string();
+    let annee = jiff::ZonedDateTime::now().strftime("/%Y ").to_string();
     let ligne = texte
         .lines()
         .find(|l| l.contains("Videos"))

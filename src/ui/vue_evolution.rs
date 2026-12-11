@@ -13,9 +13,9 @@ use super::app::App;
 use super::vue_explorateur::ajuster;
 use super::vue_panier::abreger;
 use super::zones::{Cible, Zones};
-use crate::format;
 use crate::historique::{Ecart, ScanPasse};
 use crate::regles::Environnement;
+use crate::{date, format};
 
 const LARGEUR_DATE: usize = 16;
 const LARGEUR_TAILLE: usize = 10;
@@ -120,15 +120,7 @@ fn dessiner_graphique(frame: &mut Frame, zone: Rect, app: &App) {
     } else {
         "%d/%m/%y"
     };
-    let date = |secondes: f64| {
-        chrono::DateTime::from_timestamp(secondes as i64, 0)
-            .map(|d| {
-                d.with_timezone(&chrono::Local)
-                    .format(format_axe)
-                    .to_string()
-            })
-            .unwrap_or_default()
-    };
+    let date = |secondes: f64| date::ecrire(secondes as i64, format_axe);
     let accent = app.palette.accent();
     let chart = Chart::new(vec![
         Dataset::default()
@@ -390,23 +382,11 @@ fn signe(ecart: i128) -> String {
 }
 
 fn date_heure(secondes: i64) -> String {
-    chrono::DateTime::from_timestamp(secondes, 0)
-        .map(|d| {
-            d.with_timezone(&chrono::Local)
-                .format(format::FORMAT_DATE_HEURE)
-                .to_string()
-        })
-        .unwrap_or_default()
+    date::ecrire(secondes, format::FORMAT_DATE_HEURE)
 }
 
 fn date_courte(secondes: i64) -> String {
-    chrono::DateTime::from_timestamp(secondes, 0)
-        .map(|d| {
-            d.with_timezone(&chrono::Local)
-                .format("%d/%m/%Y")
-                .to_string()
-        })
-        .unwrap_or_default()
+    date::ecrire(secondes, "%d/%m/%Y")
 }
 
 #[cfg(test)]

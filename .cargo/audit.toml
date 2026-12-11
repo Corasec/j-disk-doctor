@@ -1,8 +1,5 @@
 # Avis RustSec acceptés par `cargo audit` (CI, tâche « Audit des
-# dépendances »), chacun avec son motif. Voir docs/AUDIT.md § Lot 7.
+# dépendances »), chacun avec son motif. Voir docs/AUDIT.md § Lot 7 et
+# CONTRIBUTING.md § Dépendances et actions de la CI.
 [advisories]
-ignore = [
-    # chrono n'est plus maintenu (pas une faille) : remplacé par jiff
-    # (AUDIT L7-2), sur la branche qui suit ; retirer alors cette ligne.
-    "RUSTSEC-2026-0543",
-]
+ignore = []

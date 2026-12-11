@@ -92,6 +92,7 @@ src/
 ├── lib.rs         déclare les modules (utilisables aussi par les tests de tests/)
 ├── cli.rs         ligne de commande (clap) : `jdd`, `jdd scan [--privileged]`
 ├── risque.rs      niveaux de risque (● régén., ▲ vérif., ■ protégé), sans dépendance à l'interface
+├── date.rs        dates à l'heure locale (`jiff`) : Journal, Évolution, corbeille, Docker
 ├── erreur.rs      erreurs du système, de SQLite et de TOML dites en français (AUDIT L3-2)
 ├── format.rs      tailles, nombres et durées à la française
 ├── ouvrir.rs      ouvrir un fichier ou montrer son dossier (xdg-open, gio, D-Bus FileManager1), S-16
