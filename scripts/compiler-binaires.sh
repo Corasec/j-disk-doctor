@@ -39,6 +39,25 @@ command -v cargo-zigbuild >/dev/null || { echo "cargo-zigbuild est nécessaire (
 command -v cargo-about >/dev/null || { echo "cargo-about est nécessaire (CONTRIBUTING.md § Prérequis)" >&2; exit 1; }
 command -v readelf >/dev/null || { echo "readelf (binutils) est nécessaire" >&2; exit 1; }
 
+# Version de Rust épinglée pour les binaires (scripts/rust-binaires.txt) :
+# la toolchain de ce nom si rustup l'a, sinon le Rust actif s'il est de la
+# même version ; refus sinon (le binaire ne serait plus reproductible).
+RUST_BINAIRES="$(grep -v '^#' scripts/rust-binaires.txt | tr -d '[:space:]')"
+[ -n "$RUST_BINAIRES" ] || { echo "scripts/rust-binaires.txt : version de Rust absente" >&2; exit 1; }
+if command -v rustup >/dev/null && rustup toolchain list | grep -q "^$RUST_BINAIRES-"; then
+  CARGO=(cargo "+$RUST_BINAIRES")
+  RUSTC=(rustc "+$RUST_BINAIRES")
+elif rustc --version | grep -q "^rustc $RUST_BINAIRES "; then
+  CARGO=(cargo)
+  RUSTC=(rustc)
+else
+  echo "Les binaires se compilent avec Rust $RUST_BINAIRES (scripts/rust-binaires.txt) ; ici : $(rustc --version)." >&2
+  echo "Pour l'installer à côté, sans toucher au Rust par défaut :" >&2
+  echo "  rustup toolchain install $RUST_BINAIRES --profile minimal --target x86_64-unknown-linux-musl,aarch64-unknown-linux-gnu,aarch64-unknown-linux-musl" >&2
+  exit 1
+fi
+echo "Rust : $("${RUSTC[@]}" --version)"
+
 VERSION="$(cargo metadata --no-deps --format-version 1 --locked \
   | sed -n 's/.*"name":"j-disk-doctor","version":"\([^"]*\)".*/\1/p')"
 [ -n "$VERSION" ] || { echo "version introuvable dans Cargo.toml" >&2; exit 1; }
@@ -72,7 +91,7 @@ options+=(
   # Bibliothèque standard : le chemin que rustc écrit de lui-même quand le
   # composant `rust-src` n'est pas installé (cas de la CI), pour que le
   # binaire soit le même avec ou sans lui.
-  "--remap-path-prefix=$(rustc --print sysroot)/lib/rustlib/src/rust=/rustc/$(rustc -vV | sed -n 's/^commit-hash: //p')"
+  "--remap-path-prefix=$("${RUSTC[@]}" --print sysroot)/lib/rustlib/src/rust=/rustc/$("${RUSTC[@]}" -vV | sed -n 's/^commit-hash: //p')"
 )
 CARGO_ENCODED_RUSTFLAGS="$(IFS="$SEP"; echo "${options[*]}")"
 export CARGO_ENCODED_RUSTFLAGS
@@ -98,7 +117,7 @@ for cible in "${CIBLES[@]}"; do
   esac
 
   echo "== $cible : compilation ($zigcible)"
-  cargo zigbuild --release --locked --target "$zigcible"
+  "${CARGO[@]}" zigbuild --release --locked --target "$zigcible"
   binaire="target/$triplet/release/jdd"
 
   echo "== $cible : contrôles"
