@@ -252,7 +252,9 @@ pub fn executer(demande: &Demande) -> Bilan {
         },
         Some((_nom, arguments)) => {
             let _garde = IgnorerInterruptions::installer();
-            match Command::new(&demande.programme).args(arguments).status() {
+            let statut = crate::externe::demarrer(Command::new(&demande.programme).args(arguments))
+                .and_then(|mut enfant| enfant.wait());
+            match statut {
                 Ok(statut) if statut.success() => Issue::Reussie,
                 Ok(statut) => Issue::Echouee {
                     code: statut.code(),

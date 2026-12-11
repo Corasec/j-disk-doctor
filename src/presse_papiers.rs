@@ -163,13 +163,14 @@ pub fn copier(
 /// rende la main (`wl-copy`, `xclip`, `xsel` laissent un processus en
 /// arrière-plan garder le texte, et rendent la main aussitôt).
 fn par_programme(chemin: &PathBuf, arguments: &[&str], texte: &str) -> Result<(), String> {
-    let mut enfant = Command::new(chemin)
-        .args(arguments)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| format!("lancement impossible ({})", e.fr()))?;
+    let mut enfant = crate::externe::demarrer(
+        Command::new(chemin)
+            .args(arguments)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null()),
+    )
+    .map_err(|e| format!("lancement impossible ({})", e.fr()))?;
     // `take` : on prend l'entrée de l'enfant pour la fermer après écriture
     // (fermée, elle lui dit que le texte est fini).
     if let Some(mut entree) = enfant.stdin.take() {

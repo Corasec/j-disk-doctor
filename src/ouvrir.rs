@@ -201,15 +201,17 @@ pub fn lancer(ouverture: Ouverture) {
     std::thread::spawn(move || {
         let mut suivante = Some(ouverture);
         while let Some(o) = suivante.take() {
-            let reussi = Command::new(&o.programme)
+            let mut commande = Command::new(&o.programme);
+            commande
                 .args(&o.arguments)
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 // Son propre groupe de processus : il n'écrit pas dans
                 // l'interface et un Ctrl+C dans le terminal ne le tue pas.
-                .process_group(0)
-                .status()
+                .process_group(0);
+            let reussi = crate::externe::demarrer(&mut commande)
+                .and_then(|mut enfant| enfant.wait())
                 .is_ok_and(|s| s.success());
             if !reussi {
                 suivante = o.secours.map(|s| *s);
