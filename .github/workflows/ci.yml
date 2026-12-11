@@ -8,6 +8,11 @@ on:
   pull_request:
   # Bouton « Run workflow » dans l'onglet Actions.
   workflow_dispatch:
+  # Chaque lundi, sur `main` : seulement l'audit des dépendances (AUDIT
+  # L7-5), car un nouvel avis de sécurité paraît sans que le code change.
+  # GitHub suspend ce passage programmé après 60 jours sans activité du dépôt.
+  schedule:
+    - cron: "17 6 * * 1"
 
 # Un nouveau push sur la même branche annule le passage en cours, devenu inutile.
 concurrency:
@@ -17,6 +22,11 @@ concurrency:
 permissions:
   contents: read
 
+# Actions épinglées à un commit (AUDIT L7-6) : une étiquette comme `v4`
+# peut être déplacée par l'auteur de l'action, une empreinte non. La version
+# est en commentaire ; pour la mettre à jour, voir CONTRIBUTING.md
+# § Dépendances et actions de la CI.
+
 env:
   CARGO_TERM_COLOR: always
   # Les avertissements du compilateur comptent comme des erreurs.
@@ -25,15 +35,17 @@ env:
 jobs:
   verifications:
     name: Formatage, clippy et tests
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
+          toolchain: stable
           components: rustfmt, clippy
       # Garde les dépendances compilées d'un passage à l'autre.
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Formatage
         run: cargo fmt --all --check
       - name: Clippy
@@ -53,12 +65,15 @@ jobs:
     # Cargo.toml promet `rust-version = "1.89"` : on vérifie que c'est vrai,
     # pour ceux qui compilent avec le Rust de leur distribution (D-23).
     name: Compile avec Rust 1.89
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.89
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: "1.89"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Compilation
         run: cargo check --all-targets --locked
 
@@ -72,17 +87,37 @@ jobs:
     # branches `ci/…`, pour essayer un changement de la CI avant la fusion.
     name: Essai dans un vrai terminal
     if: >-
-      github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/ci/')
-      || github.event_name == 'workflow_dispatch'
+      github.event_name != 'schedule' && (github.ref == 'refs/heads/main'
+      || startsWith(github.ref, 'refs/heads/ci/') || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: tmux
         run: sudo apt-get update -q && sudo apt-get install -y -q tmux
       - name: Compilation
         run: cargo build --release --locked && cargo build --release --locked --example images_factices
       - name: Essai dans un vrai terminal
         run: scripts/essai-terminal.sh -j 4
+
+  audit:
+    # Failles connues et paquets retirés ou abandonnés parmi les dépendances
+    # (`Cargo.lock`, base RustSec ; AUDIT L7-5). À chaque push et chaque
+    # lundi. Tout avertissement fait échouer (`--deny warnings`) ; un avis
+    # accepté s'écrit, avec son motif, dans `.cargo/audit.toml`.
+    name: Audit des dépendances
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      # cargo-audit déjà compilé (somme de contrôle vérifiée par l'action),
+      # plutôt que 3 minutes de compilation à chaque passage.
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: cargo-audit
+      - name: Audit
+        run: cargo audit --deny warnings

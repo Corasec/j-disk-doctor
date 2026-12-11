@@ -181,6 +181,36 @@ la version minimale de Rust annoncée dans `Cargo.toml` (`rust-version`). Le
 résultat est dans l'onglet *Actions* du dépôt et sur le badge du README ; une
 branche n'est fusionnée dans `main` que si son passage est vert.
 
+### Dépendances et actions de la CI
+
+La tâche « Audit des dépendances » lance `cargo audit --deny warnings` sur
+`Cargo.lock` (base RustSec des avis de sécurité) à chaque push, et chaque
+lundi sur `main` : un nouvel avis paraît sans que le code change. Elle
+échoue sur une faille connue, mais aussi sur un paquet retiré par son auteur
+(*yanked*) ou déclaré abandonné. Que faire :
+
+- faille ou paquet retiré : `cargo update -p <paquet>` (ou une version plus
+  récente dans `Cargo.toml`), puis la suite complète ;
+- pas de correction possible, ou avis sans danger pour `jdd` : l'ajouter à
+  `.cargo/audit.toml`, **avec son motif**, et le noter dans `docs/AUDIT.md`.
+
+En local (facultatif, sans `sudo`) : `cargo install cargo-audit --locked`,
+puis `cargo audit`.
+
+Les actions GitHub sont épinglées à un commit, avec leur version en
+commentaire (`uses: actions/checkout@<empreinte> # v4.4.0`) : une étiquette
+peut être déplacée par l'auteur de l'action, une empreinte non. Pour passer
+à une version plus récente, lire ce qu'elle change, puis relever son
+empreinte et l'écrire à la place de l'ancienne, version en commentaire
+comprise :
+
+```bash
+git ls-remote https://github.com/actions/checkout 'refs/tags/v4*'
+```
+
+Pour `dtolnay/rust-toolchain`, on épingle la branche `master` et la version
+de Rust se choisit par `toolchain:`.
+
 ## Tests
 
 Les tests doivent être **clairs** : on doit comprendre ce qui est vérifié rien qu'en lisant leur nom.
