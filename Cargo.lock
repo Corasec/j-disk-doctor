@@ -789,6 +789,29 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
+name = "j-disk-doctor"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "image",
+ "jiff",
+ "nix 0.32.0",
+ "ratatui",
+ "rayon",
+ "rusqlite",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml",
+ "unicode-width",
+ "xxhash-rust",
+ "zune-core",
+ "zune-jpeg",
+]
+
+[[package]]
 name = "jiff"
 version = "1.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -849,29 +872,6 @@ dependencies = [
  "cfg-if",
  "futures-util",
  "wasm-bindgen",
-]
-
-[[package]]
-name = "j-disk-doctor"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "clap",
- "image",
- "jiff",
- "nix 0.32.0",
- "ratatui",
- "rayon",
- "rusqlite",
- "rustix",
- "serde",
- "serde_json",
- "tempfile",
- "toml",
- "unicode-width",
- "xxhash-rust",
- "zune-core",
- "zune-jpeg",
 ]
 
 [[package]]

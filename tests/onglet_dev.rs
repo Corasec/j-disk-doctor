@@ -548,10 +548,7 @@ fn un_dossier_regenerable_supprime_garde_la_commande_qui_le_recree() {
     };
     let attendu = format!(
         "cd {} && npm ci",
-        j_disk_doctor::commande::texte_shell(&[banc
-            .chemin("site")
-            .to_string_lossy()
-            .into_owned()])
+        j_disk_doctor::commande::texte_shell(&[banc.chemin("site").to_string_lossy().into_owned()])
     );
     choisir(&mut banc, "site");
     touche(&mut banc.app, KeyCode::Right);
