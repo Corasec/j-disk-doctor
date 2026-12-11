@@ -601,8 +601,12 @@ des dossiers et fichiers du dossier personnel (sans rien en noter).
   l'utilisateur crée le nouveau dépôt (ou donne un jeton pour lui).
 - Outil : `git-filter-repo` (`sudo apt install git-filter-repo`, à noter
   dans `CONTRIBUTING.md` § Prérequis).
-- À trancher par l'utilisateur : garder l'adresse e-mail actuelle des
-  commits ou passer à l'adresse anonyme GitHub (`--mailmap`) ; garder ou
-  non, dans la version actuelle, la taille du disque des maquettes et le
-  profil « cible » de `docs/SCOPE.md`.
+- **Tranché le 2026-12-11** : méthode **A** ; adresse anonyme GitHub dans
+  tout l'historique (`--mailmap`) et pour les commits suivants (`git config
+  user.email`, propre au dépôt) ; dans la version actuelle, profil « Cible »
+  de `docs/SCOPE.md` généralisé et taille du disque des maquettes remplacée
+  par des chiffres inventés (`docs/exemples-inventes`). Nouveau dépôt
+  `j-disk-doctor` (privé jusqu'à la publication) ; son commit « Initial
+  commit » (licence seule) est remplacé par l'historique réécrit, par un
+  unique push forcé.
 
