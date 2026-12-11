@@ -181,7 +181,7 @@ l'autre. Rien n'est installé avec `sudo`.
 | Images Docker `fedora:latest`, `archlinux:latest`, `opensuse/tumbleweed`, `alpine:latest` (quelques centaines de Mo chacune) et conteneurs `l4-*` (outils de compilation installés dedans) | 2026-12-10 | Lot 4 : compiler, tester et lancer `jdd` sur d'autres distributions | Fin du lot 4 : **supprimé le 2026-12-10** | `docker rm -f l4-fedora l4-arch l4-suse l4-alpine && docker rmi fedora:latest archlinux:latest opensuse/tumbleweed alpine:latest` |
 | Dépendances Rust copiées (`cargo vendor`, 323 Mo) et archive des sources, dans le brouillon de session | 2026-12-10 | Lot 4 : compiler dans les conteneurs sans retélécharger | Fin du lot 4 : **supprimé le 2026-12-10** | `rm -rf` du dossier `l4` du brouillon |
 | Arborescence factice de 2,4 millions de fichiers et 470 000 dossiers, et son image ext4 de 5 Go (lot 5), dans le brouillon de session | 2026-12-11 | Mesures de performance | Juste après les mesures : **supprimé le 2026-12-11** | — |
-| *Prévu, lot 7* : `cargo-audit` (`cargo install cargo-audit`, dans `~/.cargo/bin`) et sa base RustSec (`~/.cargo/advisory-db`) | — | Failles connues des dépendances | Fin d'E11, sauf si on le garde pour la CI | `cargo uninstall cargo-audit && rm -rf ~/.cargo/advisory-db` |
+| `cargo-audit` 0.23 (`cargo install cargo-audit --locked`, 24 Mo dans `~/.cargo/bin`) et sa base RustSec (64 Mo, `~/.cargo/advisory-db`) | 2026-12-11 | Failles connues des dépendances | Fin d'E11, sauf si on le garde pour la CI | `cargo uninstall cargo-audit && rm -rf ~/.cargo/advisory-db` |
 
 ### Lot 1 · Sécurité des suppressions
 
@@ -517,3 +517,38 @@ tous verts) ;
 sur la CI). **Lot 6 terminé.** L6-7 : mesure faite sur la CI (installations
 manuelles 14,0 s sur 14,4 s à froid ; paquets 0,4 s), lecture en deux temps
 validée le 2026-12-11, `fix/applis-deux-temps` fait (D-89).
+
+### Lot 7 · Dépendances
+
+**Méthode (2026-12-11).** `cargo audit` (base RustSec du jour, 1 641
+avis) sur `Cargo.lock` ; mises à jour disponibles (`cargo update --dry-run
+--verbose`) ; doublons de versions (`cargo tree -d`) ; licences des paquets
+compilés pour Linux (`cargo tree -f "{l}"`) ; fonctions de ratatui
+compilées sans servir (essai sans ses fonctions par défaut, annulé
+ensuite) ; provenance des paquets ; actions de la CI.
+
+**Ce qui tient.** **Aucune faille connue.** `Cargo.lock` est versionné et
+toute la CI compile avec `--locked` ; les 264 paquets viennent de crates.io,
+chacun avec sa somme de contrôle. 18 dépendances directes, 156 paquets
+compilés sous Linux (265 dans `Cargo.lock`, toutes plateformes comprises).
+Deux doublons seulement : `miniz_oxide` 0.8 et 0.9 (à l'intérieur
+d'`image`), `syn` 2 et 3 (à la compilation seulement). Licences toutes
+permissives (MIT, Apache-2.0, BSL-1.0, Zlib, Unicode-3.0, BSD en option,
+SQLite intégré dans le domaine public). `nix` et `rustix` se recoupent un
+peu (`nix` : signaux et comptes ; `rustix` : fichiers) : sans suite. La CI
+n'a que le droit de lire le dépôt.
+
+| N° | Gravité | Où | Constat | Piste |
+|---|---|---|---|---|
+| L7-1 | faible | `Cargo.lock` | `serde`, `serde_core` et `serde_derive` 1.0.229 ont été **retirés** (*yanked*) par leur auteur ; 1.0.230 est compatible. Six autres mises à jour compatibles (dont `chrono` 0.4.46) | `cargo update`, puis suite complète et essai |
+| L7-2 | à discuter | `chrono` (5 fichiers, 11 appels ; 2 fichiers de tests) | Avis RUSTSEC-2026-0543 : **`chrono` n'est plus maintenu**, aucune version corrigée (pas une faille). Sert aux dates de la corbeille (`.trashinfo`, heure locale), du Journal, de l'Évolution et de Docker | (a) garder et accepter l'avis, motif écrit ; (b) passer à `jiff` (conseillé par l'avis ; fuseau local lu dans `/etc/localtime` et la base tz du système) ; (c) `time`, déjà compilé pour le calendrier de ratatui, mais son heure locale échoue dans un programme à plusieurs fils |
+| L7-3 | faible | `Cargo.toml`, `ratatui` | Les fonctions par défaut de ratatui compilent des éléments inutilisés (calendrier, qui tire `time` ; macros) : 8 paquets de plus. Binaire inchangé (7,9 Mo, LTO) | `default-features = false` et la liste de ce qui sert (`crossterm`, `layout-cache`, `underline-color`, `unstable-rendered-line-info`) : essayé, compile |
+| L7-4 | sans suite | `rusqlite` | 0.44 est sortie (0.43 utilisée) ; aucun avis | À la prochaine occasion, en vérifiant sa version minimale de Rust (1.89) |
+| L7-5 | moyen (méthode) | CI | Rien ne vérifie les avis automatiquement : un nouvel avis paraît sans que le code change | Étape `cargo audit` dans la CI à chaque push, et un passage programmé chaque semaine ; avis acceptés listés avec leur motif dans un fichier du dépôt |
+| L7-6 | faible | `.github/workflows/ci.yml` | Actions désignées par une étiquette mobile (`@v4`, `@v2`, `@stable`) : leur auteur peut en changer le code sans que le dépôt change. Effet limité (droit de lecture seul) | Épingler chaque action à son commit (empreinte SHA, version en commentaire) |
+| L7-7 | pour E11-3 | `Cargo.toml`, dépôt | Le projet n'a pas encore de licence (ni champ `license`, ni fichier `LICENSE`) ; un binaire publié doit reprendre les mentions de licence de ses dépendances | Au moment de la publication : choisir la licence, générer la liste des mentions (outil type `cargo-about`) |
+
+**Ordre de correction proposé.** `fix/dependances` (L7-1, L7-3) ;
+`ci/audit` (L7-5, L7-6) ; L7-2 selon la décision (si `jiff` : branche
+à part, avec les tests de dates existants et un test du fuseau local).
+L7-7 rejoint E11-3.
