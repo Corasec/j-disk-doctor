@@ -507,10 +507,11 @@ la plupart joués aux trois tailles, suivis chacun de 0,6 s d'attente).
 | L6-4 ✅ | moyen (méthode) | idem | Impossible de ne lancer que quelques scénarios ; tout s'enchaîne dans un seul serveur tmux | Scénarios en fonctions nommées, choisis par motif (`--seul …`), et lancés en parallèle (chacun son serveur tmux et son dossier jetable) |
 | L6-5 ✅ | moyen (méthode) | CI | Le script n'est lancé qu'à la main : une régression d'interface ailleurs passe inaperçue | Tâche de CI sur `main` (après chaque fusion) : tmux installé, binaire compilé, script complet |
 | L6-6 ✅ | faible | `CONTRIBUTING.md` | Les trois niveaux de tests (pendant le travail, avant la fusion, aux jalons) ne sont pas écrits | Section « Quels tests, quand » |
+| L6-7 (à discuter) | faible | onglet Applis (`applis::inventorier`) | Vu par le premier passage de l'essai sur la CI (machine très remplie : des dizaines de Go d'outils dans `/opt` et `/usr/local`) : la première lecture de l'onglet prend **11 s** (cache disque froid), les suivantes 0 à 1 s ; pendant ce temps, seulement « Lecture des paquets… », sans progression. La mesure des installations manuelles (parcours complet de chaque dossier) en est la cause probable | Afficher la liste avant les tailles des installations manuelles, ou dire ce qui est lu ; l'essai attend 120 s et note la durée (ligne « >>> Applis lues en … ») |
 
 **Ordre de correction validé le 2026-12-11.** `fix/etxtbsy` (L6-1, L6-2) fait (D-85 ; 0 échec sur 30 passages) ;
 `test/essai-scenarios` (L6-4 : fonctions nommées, `--seul`, parallèle) fait
 (D-86 ; 38 scénarios, `-j 4` : 187 s deux fois, `-j 8` : 111 s, contre 713 s ;
 tous verts) ;
-`test/essai-rapide` (L6-3) fait (D-87 ; `-j 4` : 98 à 99 s sur quatre passages, `-j 8` : 64 s, `-j 1` : 342 s contre 713 s ; `-j 12` pendant `cargo test` : 60 s ; tous verts) ; `ci/essai-terminal` (L6-5) ; L6-6 avec la
-dernière branche.
+`test/essai-rapide` (L6-3) fait (D-87 ; `-j 4` : 98 à 99 s sur quatre passages, `-j 8` : 64 s, `-j 1` : 342 s contre 713 s ; `-j 12` pendant `cargo test` : 60 s ; tous verts) ; `ci/essai-terminal` (L6-5, L6-6) fait (D-88 ; 103 à 111 s
+sur la CI). **Lot 6 terminé** (L6-7 à discuter).
