@@ -1056,10 +1056,7 @@ mod tests {
     fn l_ecran_affiche_le_nom_de_l_application() {
         let texte = rendu_texte(&mut App::default(), 100, 20);
 
-        assert!(
-            texte.contains("J Disk Doctor"),
-            "écran obtenu :\n{texte}"
-        );
+        assert!(texte.contains("J Disk Doctor"), "écran obtenu :\n{texte}");
     }
 
     #[test]
