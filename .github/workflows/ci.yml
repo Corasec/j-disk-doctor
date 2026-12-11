@@ -85,11 +85,13 @@ jobs:
     # aussitôt, et corrigée par une branche `fix/…`. Avant la fusion, on ne
     # lance que les scénarios voisins (CONTRIBUTING.md § Quels tests, quand).
     # Aussi lançable à la main (bouton « Run workflow »), et lancé sur les
-    # branches `ci/…`, pour essayer un changement de la CI avant la fusion.
+    # branches `ci/…`, pour essayer un changement de la CI avant la fusion,
+    # et sur les étiquettes de version (la publication l'attend).
     name: Essai dans un vrai terminal
     if: >-
       github.event_name != 'schedule' && (github.ref == 'refs/heads/main'
-      || startsWith(github.ref, 'refs/heads/ci/') || github.event_name == 'workflow_dispatch')
+      || startsWith(github.ref, 'refs/heads/ci/') || startsWith(github.ref, 'refs/tags/v')
+      || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -219,3 +221,81 @@ jobs:
         env:
           ESSAI_ARM: obligatoire
         run: scripts/essai-binaires.sh dist/*.tar.gz
+
+  preparation-publication:
+    # Prépare la Release (D-95) une fois tout vert : étiquette = version de
+    # Cargo.toml, commit sur `main`, section de CHANGELOG.md datée, les
+    # quatre archives essayées ; écrit SHA256SUMS et le texte de la Release
+    # (scripts/preparer-publication.sh). Sans étiquette (main, `ci/…`, à la
+    # main) : essai à blanc, rien n'est publié. Lecture seule.
+    name: Préparation de la publication
+    needs: [verifications, version-minimale, essai-terminal, audit, licences, essai-binaires]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # Tout l'historique : vérifier que le commit étiqueté est sur main.
+          fetch-depth: 0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: binaire-*
+          merge-multiple: true
+          path: dist
+      - name: Vérifications, sommes et texte de la Release
+        env:
+          ETIQUETTE: ${{ github.ref_name }}
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            scripts/preparer-publication.sh "$ETIQUETTE"
+          else
+            scripts/preparer-publication.sh --a-blanc
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: publication
+          path: |
+            dist/*.tar.gz
+            dist/SHA256SUMS
+            dist/NOTES.md
+          if-no-files-found: error
+          retention-days: 30
+
+  publication:
+    # Seulement sur une étiquette `v*` : attestations de provenance (si le
+    # dépôt est public : sur un dépôt privé, elles demandent GitHub
+    # Enterprise), puis Release **en brouillon**, à relire et publier à la
+    # main. Seule tâche avec le droit d'écrire (`contents: write`).
+    name: Publication (brouillon)
+    needs: preparation-publication
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: publication
+          path: dist
+      - if: github.event.repository.visibility == 'public'
+        uses: actions/attest-build-provenance@96278af6caaf10aea03fd8d33a09a777ca52d62f # v3.2.0
+        with:
+          subject-path: dist/*.tar.gz
+      - if: github.event.repository.visibility != 'public'
+        name: Pas d'attestation (dépôt privé)
+        run: |
+          echo "::warning::Dépôt privé : pas d'attestation de provenance pour cette version"
+      - name: Release en brouillon
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ETIQUETTE: ${{ github.ref_name }}
+        run: |
+          # Version 0.x : marquée « pré-version » (outil jeune).
+          pre=()
+          [[ "$ETIQUETTE" == v0.* ]] && pre=(--prerelease)
+          gh release create "$ETIQUETTE" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+            "${pre[@]}" --title "J Disk Doctor $ETIQUETTE" --notes-file dist/NOTES.md \
+            dist/*.tar.gz dist/SHA256SUMS
