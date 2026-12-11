@@ -552,3 +552,47 @@ n'a que le droit de lire le dépôt.
 `ci/audit` (L7-5, L7-6) fait (tâche « Audit des dépendances », `--deny warnings`, chaque push et chaque lundi ; avis acceptés dans `.cargo/audit.toml`) ; L7-2 : **passage à `jiff` décidé**, `fix/jiff` fait (D-91 : module
 `src/date.rs`, test du fuseau local ; `cargo audit --deny warnings` sans
 aucun avis accepté). **Lot 7 terminé**, jalon vérifié le 2026-12-11 : suite complète (1 020 tests), essai complet sur la CI (38 scénarios, 101 s), essais en root (`scripts/essai-root.sh`, 3 sur 3). L7-7 rejoint E11-3.
+
+## Réécriture de l'historique git (pour la toute fin)
+
+**Décidé le 2026-12-11 par l'utilisateur** : la réécriture se fait **à la toute
+fin**, juste avant de rendre le code public ; l'historique corrigé est
+**poussé sur un nouveau dépôt** (l'actuel reste privé, en archive). Le dépôt
+reste privé d'ici là. Restent à trancher à ce moment-là : la méthode, l'adresse
+des commits, deux éléments de la version actuelle (voir plus bas).
+
+**Analyse du 2026-12-11** (faite sans rien modifier ; refaire les mesures au
+moment de la réécriture, l'historique aura grandi). 298 commits, tous sur
+`main`, dont 79 avant le 2026-12-08 ; 136 branches, toutes fusionnées.
+Données de la machine de développement trouvées : six (chemin du dossier
+personnel, noms de deux dossiers, un script personnel, un vrai chemin de
+fichier dans un test, la photographie du disque et du profil), uniquement
+dans d'anciennes versions de `docs/MAQUETTES.md`, `docs/SCOPE.md`,
+`docs/DECISIONS.md`, `src/ui/vue_doublons.rs` et `src/doublons/`. Aucune
+dans les messages de commit ni dans la version actuelle. La liste exacte se
+retrouve dans les lignes retirées par le commit « docs: exemples inventés à
+la place des données de la machine » (2026-12-08) ; elle ne s'écrit jamais
+dans le dépôt. Avant de réécrire, comparer aussi tout l'historique aux noms
+des dossiers et fichiers du dossier personnel (sans rien en noter).
+
+| Méthode | Garde | Contre |
+|---|---|---|
+| **A** (recommandée) : remplacer ces passages dans tout l'historique (`git filter-repo --replace-text`) par des exemples inventés | Les commits, dates, messages et fusions | Dépend d'une liste complète : rescanner tout l'historique après coup |
+| **B** : repartir d'un seul commit | La version actuelle | Tout l'historique public perdu ; aucun risque d'oubli |
+| **C** : fondre les commits d'avant le 2026-12-08 en un seul | L'historique depuis le 2026-12-08 | Les 4 premiers jours en un commit |
+
+- **Nouveau dépôt plutôt que `push --force`** : GitHub garde les anciens
+  commits accessibles par leur empreinte après un `push --force` (seul son
+  support peut les effacer).
+- Ne pousser que `main` (les messages « Merge branch '…' » gardent la trace
+  des branches). Toutes les empreintes changent ; les D-xx et L-xx restent.
+- Réécriture sur une copie neuve ; le dossier de travail n'est rebranché
+  qu'après validation. Le jeton `gh` ne vaut que pour le dépôt actuel :
+  l'utilisateur crée le nouveau dépôt (ou donne un jeton pour lui).
+- Outil : `git-filter-repo` (`sudo apt install git-filter-repo`, à noter
+  dans `CONTRIBUTING.md` § Prérequis).
+- À trancher par l'utilisateur : garder l'adresse e-mail actuelle des
+  commits ou passer à l'adresse anonyme GitHub (`--mailmap`) ; garder ou
+  non, dans la version actuelle, la taille du disque des maquettes et le
+  profil « cible » de `docs/SCOPE.md`.
+
