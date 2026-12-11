@@ -2,12 +2,13 @@
 
 use std::time::Duration;
 
+/// Date et heure dans les listes (Journal, Corbeille) : `08/12/2026 22:00`
+/// (voir `crate::date`).
+pub const FORMAT_DATE_HEURE: &str = "%d/%m/%Y %H:%M";
+
 /// Une taille lisible : `512 o`, `4,0 Ko`, `1,5 Go`…
 ///
 /// Les unités sont binaires (1 Ko = 1 024 octets), comme `du -h` et `df -h`.
-/// Date et heure dans les listes (Journal, Corbeille) : `08/12/2026 22:00`.
-pub const FORMAT_DATE_HEURE: &str = "%d/%m/%Y %H:%M";
-
 pub fn taille(octets: u64) -> String {
     const UNITES: [&str; 6] = ["o", "Ko", "Mo", "Go", "To", "Po"];
 

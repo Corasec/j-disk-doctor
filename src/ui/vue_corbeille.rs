@@ -12,9 +12,9 @@ use super::vue::ligne_cliquable;
 use super::vue_explorateur::ajuster;
 use super::vue_panier::{abreger, bouton};
 use super::zones::{Action, Cible, Zones};
-use crate::format;
 use crate::regles::Environnement;
 use crate::risque::Risque;
+use crate::{date, format};
 
 const LARGEUR_DATE: usize = 16;
 const LARGEUR_TAILLE: usize = 10;
@@ -108,9 +108,8 @@ pub fn dessiner(
                 .map(|d| {
                     // Date ISO des .trashinfo (`2026-12-08T22:00:00`), écrite
                     // comme dans le Journal ; telle quelle si elle est inattendue.
-                    chrono::NaiveDateTime::parse_from_str(d, "%Y-%m-%dT%H:%M:%S")
-                        .map(|t| t.format(format::FORMAT_DATE_HEURE).to_string())
-                        .unwrap_or_else(|_| d.chars().take(LARGEUR_DATE).collect())
+                    date::trashinfo(d, format::FORMAT_DATE_HEURE)
+                        .unwrap_or_else(|| d.chars().take(LARGEUR_DATE).collect())
                 })
                 .unwrap_or_default();
             let style = if i == vue.selection {

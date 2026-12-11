@@ -343,7 +343,11 @@ fn deplacer(
     corbeille: &Corbeille,
 ) -> Result<PathBuf, Blocage> {
     let remplace = || Blocage::Change("il a été remplacé pendant les vérifications".into());
-    let info = contenu_trashinfo(chemin, corbeille.racine.as_deref(), &date_locale());
+    let info = contenu_trashinfo(
+        chemin,
+        corbeille.racine.as_deref(),
+        &crate::date::maintenant_trashinfo(),
+    );
     for n in 1..10_000 {
         let candidat = nom_candidat(nom, n);
         let mut nom_info = candidat.clone();
@@ -514,10 +518,6 @@ fn contenu_trashinfo(chemin: &Path, racine: Option<&Path>, date: &str) -> String
         "[Trash Info]\nPath={}\nDeletionDate={date}\n",
         encoder(chemin.as_os_str().as_bytes())
     )
-}
-
-fn date_locale() -> String {
-    chrono::Local::now().format("%Y-%m-%dT%H:%M:%S").to_string()
 }
 
 /// Encode les octets d'un chemin « à la manière d'une URL » : lettres,

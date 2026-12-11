@@ -96,10 +96,10 @@ fn banc(scans: usize) -> Banc {
 
 /// La date et l'heure telles qu'affichées (heure locale de la machine).
 fn affichee(secondes: i64) -> String {
-    chrono::DateTime::from_timestamp(secondes, 0)
+    jiff::Timestamp::from_second(secondes)
         .unwrap()
-        .with_timezone(&chrono::Local)
-        .format("%d/%m/%Y %H:%M")
+        .to_zoned_datetime(jiff::tz::TimeZone::system())
+        .strftime("%d/%m/%Y %H:%M")
         .to_string()
 }
 

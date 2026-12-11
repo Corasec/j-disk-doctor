@@ -13,9 +13,9 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow = "1.0.105"                                    # erreurs avec contexte lisible
-chrono = { version = "0.4.45", default-features = false, features = ["clock"] } # date locale des fichiers .trashinfo (corbeille freedesktop)
 clap = { version = "4.6.10", features = ["derive"] }  # ligne de commande
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp", "gif", "tiff", "bmp"] } # images similaires (E7-5) : décodeurs en Rust pur
+jiff = "1.1.1"                                        # dates à l'heure locale (Journal, Évolution, corbeille, Docker) ; remplace chrono, plus maintenu (AUDIT L7-2)
 nix = { version = "0.32.0", default-features = false, features = ["user", "signal"] } # comptes utilisateurs (dossier personnel après sudo), signaux (Ctrl+C pendant une commande)
 # Interface terminal. Seulement ce qui sert (AUDIT L7-3) : sans les fonctions
 # par défaut, ni calendrier ni macros. `crossterm` : dialogue avec le

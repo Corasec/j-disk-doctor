@@ -13,10 +13,10 @@ use super::vue::ligne_cliquable;
 use super::vue_explorateur::{ajuster, largeur_fiche};
 use super::vue_panier::{abreger, bouton};
 use super::zones::{Action, Cible, Zones};
-use crate::format;
 use crate::journal::{Entree, Resultat};
 use crate::regles::Environnement;
 use crate::risque::Risque;
+use crate::{date, format};
 
 const LARGEUR_DATE: usize = 16;
 /// La date courte d'un écran étroit : `09/12 22:29`, ou `09/12/25`.
@@ -68,17 +68,14 @@ impl Colonnes {
 /// La date d'une entrée, à l'heure locale. Écran étroit : sans l'année pour
 /// l'année en cours (`09/12 22:29`), sans l'heure avant (`09/12/25`).
 fn date_affichee(date: i64, etroit: bool, maintenant: i64) -> String {
-    use chrono::Datelike;
-    let local =
-        |t: i64| chrono::DateTime::from_timestamp(t, 0).map(|d| d.with_timezone(&chrono::Local));
-    let Some(d) = local(date) else {
+    let Some(d) = date::locale(date) else {
         return String::new();
     };
     if !etroit {
-        return d.format(format::FORMAT_DATE_HEURE).to_string();
+        return d.strftime(format::FORMAT_DATE_HEURE).to_string();
     }
-    let meme_annee = local(maintenant).is_some_and(|m| m.year() == d.year());
-    d.format(if meme_annee {
+    let meme_annee = date::annee(maintenant) == Some(d.year());
+    d.strftime(if meme_annee {
         "%d/%m %H:%M"
     } else {
         "%d/%m/%y"
