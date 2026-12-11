@@ -553,7 +553,13 @@ n'a que le droit de lire le dépôt.
 `src/date.rs`, test du fuseau local ; `cargo audit --deny warnings` sans
 aucun avis accepté). **Lot 7 terminé**, jalon vérifié le 2026-12-11 : suite complète (1 020 tests), essai complet sur la CI (38 scénarios, 101 s), essais en root (`scripts/essai-root.sh`, 3 sur 3). L7-7 rejoint E11-3.
 
-## Réécriture de l'historique git (pour la toute fin)
+## Réécriture de l'historique git (avancée avant l'installation)
+
+**Mis à jour le 2026-12-11** : à la demande de l'utilisateur, la réécriture
+passe **avant** la mise en œuvre de la publication et de l'installation
+(D-93 à D-95) : les Releases et le script d'installation seront faits
+directement sur le nouveau dépôt.
+
 
 **Décidé le 2026-12-11 par l'utilisateur** : la réécriture se fait **à la toute
 fin**, juste avant de rendre le code public ; l'historique corrigé est
