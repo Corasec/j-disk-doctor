@@ -260,6 +260,7 @@ fn boucle(terminal: &mut DefaultTerminal, app: &mut App) -> anyhow::Result<()> {
             || app.dev.analyse_en_cours()
             || app.docker.en_cours()
             || app.applis.en_cours()
+            || app.applis.mesure_en_cours().is_some()
         {
             Duration::from_millis(100)
         } else {

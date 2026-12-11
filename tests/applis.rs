@@ -538,3 +538,35 @@ fn le_plus_gros_reste_vient_en_premier() {
 
     assert_eq!(inv.restes[0].id, "Appli-Z");
 }
+
+#[test]
+fn sans_mesure_les_installations_a_la_main_attendent_leur_taille_puis_la_mesure_la_donne() {
+    // Préparer : Android Studio pèse au moins ses 100 Ko ajoutés.
+    let systeme = construire();
+    ecrire(
+        &systeme.racine().join("opt/android-studio/lib/gros.jar"),
+        &vec![1u8; 100 * 1024],
+    );
+    let sources = systeme.sources();
+    let regles = j_disk_doctor::regles::Regles::integrees(&sources.env);
+
+    // Agir
+    let rapide = applis::inventorier_sans_mesure(&sources, &regles);
+    let studio = trouver(&rapide.manuelles, "android-studio");
+    let mesure = applis::mesurer_manuelle(studio);
+    let complet = applis::inventorier_avec(&sources, &regles);
+
+    // Vérifier : les mêmes applis, toutes à mesurer ; la mesure donne la
+    // taille de l'inventaire complet, où rien n'attend plus.
+    assert_eq!(ids(&rapide.manuelles), ids(&complet.manuelles));
+    assert!(
+        rapide
+            .manuelles
+            .iter()
+            .all(|a| a.taille_a_venir && a.taille == 0)
+    );
+    assert!(complet.manuelles.iter().all(|a| !a.taille_a_venir));
+    assert!(mesure >= 100 * 1024, "{mesure}");
+    assert_eq!(trouver(&complet.manuelles, "android-studio").taille, mesure);
+    assert_eq!(ids(&rapide.paquets), ids(&complet.paquets));
+}

@@ -35,7 +35,12 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
         Constraint::Length(largeur_fiche(zone.width)),
     ])
     .areas(zone);
-    let cadre = Block::bordered().title(" Applications ");
+    // Les installations manuelles se mesurent après la lecture (L6-7).
+    let titre = match app.applis.mesure_en_cours() {
+        Some((faites, total)) => format!(" Applications · mesure : {faites} sur {total} "),
+        None => " Applications ".to_string(),
+    };
+    let cadre = Block::bordered().title(titre);
     let interieur = cadre.inner(liste);
     frame.render_widget(cadre, liste);
     let [titres, entete, corps] = Layout::vertical([
@@ -144,7 +149,14 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
                     ),
                     Span::raw("  "),
                     Span::styled(ajuster(a.origine.nom(), origine), Style::new().dim()),
-                    Span::raw(format!("{:>LARGEUR_TAILLE$}", format::taille(a.taille))),
+                    if a.taille_a_venir {
+                        Span::styled(
+                            format!("{:>LARGEUR_TAILLE$}", "mesure…"),
+                            Style::new().dim(),
+                        )
+                    } else {
+                        Span::raw(format!("{:>LARGEUR_TAILLE$}", format::taille(a.taille)))
+                    },
                     Span::raw(" ".repeat(espace_derniere)),
                     Span::styled(ajuster(&derniere_valeur, derniere), Style::new().dim()),
                 ])
@@ -434,7 +446,11 @@ fn fiche(app: &App, appli: &Appli) -> Vec<Line<'static>> {
     let maintenant = format::maintenant();
     let mut entete = vec![appli.origine.nom().to_string()];
     entete.extend(appli.version.clone());
-    entete.push(format::taille(appli.taille));
+    entete.push(if appli.taille_a_venir {
+        "taille en cours de mesure".to_string()
+    } else {
+        format::taille(appli.taille)
+    });
     let mut lignes = vec![
         Line::from(Span::styled(appli.nom.clone(), Style::new().bold())),
         Line::from(entete.join(" · ")),

@@ -138,7 +138,9 @@ fn programme_reel(sources: &Sources, lanceur: &Lanceur) -> Option<PathBuf> {
     reel.is_file().then_some(reel)
 }
 
-pub fn lire(sources: &Sources, lanceurs: &[Lanceur], bases: &Bases) -> Vec<Appli> {
+/// Les installations manuelles, sans mesurer leur dossier
+/// (`taille_a_venir`, voir [`super::mesurer_manuelle`]).
+pub fn lire_sans_mesure(sources: &Sources, lanceurs: &[Lanceur], bases: &Bases) -> Vec<Appli> {
     let mut candidats: Vec<Candidat> = Vec::new();
     let mut ajouter = |chemin: PathBuf, raison: String, lanceur: Option<(String, PathBuf)>| {
         if let Some(c) = candidats.iter_mut().find(|c| c.chemin == chemin) {
@@ -254,7 +256,7 @@ pub fn lire(sources: &Sources, lanceurs: &[Lanceur], bases: &Bases) -> Vec<Appli
                 raisons.join(" ; "),
             );
             appli.lanceur = lanceur;
-            appli.taille = taille(&c.chemin);
+            appli.taille_a_venir = true;
             if est_appimage(&c.chemin) {
                 appli.note = Some("AppImage : un seul fichier, rien d'installé ailleurs".into());
             }

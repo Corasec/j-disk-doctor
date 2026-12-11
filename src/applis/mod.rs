@@ -113,6 +113,10 @@ pub struct Appli {
     pub version: Option<String>,
     /// Place occupée (déclarée par le gestionnaire, ou mesurée).
     pub taille: u64,
+    /// Installation manuelle dont la taille n'est pas encore mesurée
+    /// (`taille` vaut alors 0) : la mesure parcourt tout le dossier, et
+    /// prend plusieurs secondes à froid pour un gros `/opt` (AUDIT L6-7).
+    pub taille_a_venir: bool,
     /// Le dossier (ou fichier) installé, s'il est connu.
     pub chemin: Option<PathBuf>,
     /// Le nom du lanceur du menu, s'il y en a un.
@@ -140,6 +144,7 @@ impl Appli {
             origine,
             version: None,
             taille: 0,
+            taille_a_venir: false,
             chemin: None,
             lanceur: None,
             demande: true,
@@ -204,6 +209,20 @@ pub fn inventorier(sources: &Sources) -> Inventaire {
 /// Comme [`inventorier`], avec les règles chargées (celles de
 /// l'utilisateur comprises) pour écarter des restes ce qu'elles expliquent.
 pub fn inventorier_avec(sources: &Sources, regles: &crate::regles::Regles) -> Inventaire {
+    let mut inventaire = inventorier_sans_mesure(sources, regles);
+    for appli in &mut inventaire.manuelles {
+        appli.taille = mesurer_manuelle(appli);
+        appli.taille_a_venir = false;
+    }
+    trier(&mut inventaire.manuelles);
+    inventaire
+}
+
+/// Comme [`inventorier_avec`], sans mesurer les installations manuelles
+/// (`taille_a_venir`) : tout le reste est prêt en une fraction de seconde,
+/// leur mesure peut durer (AUDIT L6-7). Les mesurer ensuite une à une avec
+/// [`mesurer_manuelle`], puis les [`trier`].
+pub fn inventorier_sans_mesure(sources: &Sources, regles: &crate::regles::Regles) -> Inventaire {
     let lanceurs = lanceurs::tous(sources);
     let mut inventaire = Inventaire::default();
     let mut installes = restes::Installes::default();
@@ -221,7 +240,7 @@ pub fn inventorier_avec(sources: &Sources, regles: &crate::regles::Regles) -> In
     }
     installes.ajouter_path(&sources.path);
     inventaire.jeux = jeux::lire(sources, &mut inventaire.avertissements);
-    inventaire.manuelles = manuelles::lire(sources, &lanceurs, &bases);
+    inventaire.manuelles = manuelles::lire_sans_mesure(sources, &lanceurs, &bases);
     let repertoire = Repertoire::lire(&sources.env);
     for appli in inventaire
         .paquets
@@ -248,9 +267,20 @@ pub fn inventorier_avec(sources: &Sources, regles: &crate::regles::Regles) -> In
         &mut inventaire.jeux,
         &mut inventaire.manuelles,
     ] {
-        liste.sort_by(|a, b| b.taille.cmp(&a.taille).then(a.nom.cmp(&b.nom)));
+        trier(liste);
     }
     inventaire
+}
+
+/// Trie une liste d'applis : la plus lourde d'abord, puis par nom.
+pub fn trier(liste: &mut [Appli]) {
+    liste.sort_by(|a, b| b.taille.cmp(&a.taille).then(a.nom.cmp(&b.nom)));
+}
+
+/// La taille d'une installation manuelle : tout son dossier (ou son
+/// fichier), parcouru. Lent à froid pour un gros dossier.
+pub fn mesurer_manuelle(appli: &Appli) -> u64 {
+    appli.chemin.as_deref().map_or(0, taille)
 }
 
 /// Comment enlever une appli (E10-5).
