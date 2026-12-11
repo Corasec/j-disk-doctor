@@ -6,14 +6,17 @@
 
 mod commun;
 
+use std::sync::mpsc::{Sender, channel};
 use std::time::{Duration, Instant};
 
 use commun::systeme_factice::{Systeme, construire, ecrire, executable};
+use j_disk_doctor::applis;
 use j_disk_doctor::commande;
 use j_disk_doctor::corbeille::Contexte;
 use j_disk_doctor::index::emplacement::Destination;
+use j_disk_doctor::regles::Regles;
 use j_disk_doctor::risque::Risque;
-use j_disk_doctor::ui::onglet_applis::{LigneApplis, SousOngletApplis};
+use j_disk_doctor::ui::onglet_applis::{LigneApplis, MessageApplis, SousOngletApplis};
 use j_disk_doctor::ui::{App, Config, Fenetre, Onglet, dessiner};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
@@ -50,6 +53,30 @@ fn banc() -> (App, Systeme) {
 fn banc_avec(completer: impl FnOnce(&Systeme)) -> (App, Systeme) {
     let systeme = construire();
     completer(&systeme);
+    let mut app = app_sur(&systeme);
+    touche(&mut app, KeyCode::Char('9'));
+    let debut = Instant::now();
+    while app.applis.en_cours() {
+        assert!(
+            debut.elapsed() < Duration::from_secs(20),
+            "lecture trop lente"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+        app.applis.relever();
+    }
+    while app.applis.mesure_en_cours().is_some() {
+        assert!(
+            debut.elapsed() < Duration::from_secs(20),
+            "mesure trop lente"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+        app.applis.relever();
+    }
+    (app, systeme)
+}
+
+/// L'application sur le faux système, avant toute lecture des applis.
+fn app_sur(systeme: &Systeme) -> App {
     let sources = systeme.sources();
     // Journal et corbeille dans le faux système, jamais ceux de l'utilisateur.
     let donnees = systeme.racine().join("donnees-jdd");
@@ -69,17 +96,7 @@ fn banc_avec(completer: impl FnOnce(&Systeme)) -> (App, Systeme) {
     app.environnement = Some(sources.env.clone());
     app.racine_systeme = sources.racine.clone();
     app.chemins_programmes = Some(sources.path.clone());
-    touche(&mut app, KeyCode::Char('9'));
-    let debut = Instant::now();
-    while app.applis.en_cours() {
-        assert!(
-            debut.elapsed() < Duration::from_secs(20),
-            "lecture trop lente"
-        );
-        std::thread::sleep(Duration::from_millis(5));
-        app.applis.relever();
-    }
-    (app, systeme)
+    app
 }
 
 #[test]
@@ -582,4 +599,160 @@ fn un_message_de_liste_vide_coupe_garde_sa_marge_sur_chaque_ligne() {
             "marge doublée : « {ligne} »\n{ecran}"
         );
     }
+}
+
+// --- Lecture en deux temps (AUDIT L6-7) -------------------------------------
+// Le test tient le canal : il envoie l'inventaire sans mesure, puis les
+// tailles quand il veut, comme le ferait un gros /opt lent à mesurer.
+
+/// L'onglet ouvert, l'inventaire reçu sans la taille des installations à la
+/// main ; trois applis à la main : Android Studio, editeur-b et l'AppImage
+/// « outil » du faux système. Le canal reste au test pour envoyer les
+/// tailles.
+fn banc_en_deux_temps() -> (App, Systeme, Sender<MessageApplis>) {
+    let systeme = construire();
+    executable(
+        &systeme.racine().join("opt/editeur-b/bin/editeur-b"),
+        "#!/bin/sh\n",
+    );
+    let mut app = app_sur(&systeme);
+    touche(&mut app, KeyCode::Char('9'));
+    // Le canal du test remplace celui de la vraie lecture, qui s'arrête.
+    let (envoi, reception) = channel();
+    app.applis.recevoir(reception);
+    let sources = systeme.sources();
+    let inventaire = applis::inventorier_sans_mesure(&sources, &Regles::integrees(&sources.env));
+    envoi.send(MessageApplis::Inventaire(inventaire)).unwrap();
+    app.applis.relever();
+    app.applis.sous_onglet = SousOngletApplis::Manuelles;
+    (app, systeme, envoi)
+}
+
+/// Le rang de l'appli `nom` dans la liste « À la main ».
+fn rang_manuelle(app: &App, nom: &str) -> usize {
+    app.applis
+        .liste(SousOngletApplis::Manuelles)
+        .iter()
+        .position(|a| a.nom == nom)
+        .unwrap_or_else(|| panic!("{nom} absent"))
+}
+
+#[test]
+fn l_inventaire_s_affiche_avant_la_mesure_des_installations_a_la_main() {
+    // Préparer et agir : l'inventaire seul, aucune taille envoyée.
+    let (mut app, _s, _envoi) = banc_en_deux_temps();
+    let texte = rendu(&mut app);
+    let petit = rendu_de_taille(&mut app, 80, 24);
+    app.applis.sous_onglet = SousOngletApplis::Paquets;
+    let paquets = rendu(&mut app);
+
+    // Vérifier : les applis à la main sont là, leur taille annoncée à venir ;
+    // les paquets sont déjà utilisables.
+    assert_eq!(app.applis.mesure_en_cours(), Some((0, 3)));
+    assert!(texte.contains("Applications · mesure : 0 sur 3"), "{texte}");
+    assert!(texte.contains("Android Studio"), "{texte}");
+    assert!(texte.contains("mesure…"), "{texte}");
+    // Dans la fiche (la ligne peut se couper avant « mesure »).
+    assert!(texte.contains("à la main · taille en cours de"), "{texte}");
+    assert!(paquets.contains("GIMP"), "{paquets}");
+    // Petit écran : l'avancement et « mesure… » restent lisibles.
+    assert!(petit.contains("mesure : 0 sur 3"), "{petit}");
+    assert!(petit.contains("mesure…"), "{petit}");
+}
+
+#[test]
+fn espace_et_x_sur_une_appli_a_la_main_pas_encore_mesuree_sont_refuses() {
+    // Préparer
+    let (mut app, s, _envoi) = banc_en_deux_temps();
+    choisir(&mut app, "Android Studio");
+
+    // Agir : Espace et x sur l'appli, puis Espace sur sa première trace.
+    touche(&mut app, KeyCode::Char(' '));
+    let refus_espace = app.message.clone().unwrap();
+    let panier_apres_espace = app.panier.len();
+    touche(&mut app, KeyCode::Char('x'));
+    let refus_x = app.message.clone().unwrap();
+    touche(&mut app, KeyCode::Right);
+    touche(&mut app, KeyCode::Down);
+    touche(&mut app, KeyCode::Char(' '));
+
+    // Vérifier : rien au panier pour l'appli, pas de fenêtre ; la trace,
+    // elle, se coche déjà.
+    assert_eq!(panier_apres_espace, 0, "{refus_espace}");
+    assert!(
+        refus_espace.contains("taille en cours de mesure (0 sur 3)"),
+        "{refus_espace}"
+    );
+    assert!(refus_x.contains("taille en cours de mesure"), "{refus_x}");
+    assert!(app.fenetre.is_none(), "x n'ouvre rien");
+    let panier = panier(&app, &s);
+    assert_eq!(panier.len(), 1, "{panier:?}");
+    assert!(!panier[0].starts_with("opt/"), "{panier:?}");
+}
+
+#[test]
+fn a_la_fin_de_la_mesure_la_liste_est_triee_et_la_selection_suit_son_appli() {
+    // Préparer : Android Studio choisi et déplié, devant editeur-b (même
+    // taille inconnue, tri par nom).
+    let (mut app, _s, envoi) = banc_en_deux_temps();
+    choisir(&mut app, "Android Studio");
+    touche(&mut app, KeyCode::Right);
+    let android = rang_manuelle(&app, "Android Studio");
+    let editeur = rang_manuelle(&app, "editeur-b");
+    assert!(android < editeur, "avant la mesure : par nom");
+
+    // Agir : editeur-b mesure 5 Go, outil 4 Ko, Android Studio 1 Mo ; une
+    // taille, puis les autres.
+    let outil = rang_manuelle(&app, "outil");
+    envoi
+        .send(MessageApplis::Taille(editeur, 5_000_000_000))
+        .unwrap();
+    app.applis.relever();
+    let en_cours = (
+        app.applis.mesure_en_cours(),
+        rang_manuelle(&app, "editeur-b"),
+    );
+    envoi.send(MessageApplis::Taille(outil, 4096)).unwrap();
+    envoi
+        .send(MessageApplis::Taille(android, 1_000_000))
+        .unwrap();
+    app.applis.relever();
+    let texte = rendu(&mut app);
+
+    // Vérifier : pas de tri pendant la mesure ; à la fin, le plus gros
+    // d'abord, et Android Studio toujours choisi et déplié.
+    assert_eq!(
+        en_cours,
+        (Some((1, 3)), editeur),
+        "liste stable pendant la mesure"
+    );
+    assert_eq!(app.applis.mesure_en_cours(), None);
+    assert_eq!(rang_manuelle(&app, "editeur-b"), 0);
+    assert_eq!(rang_manuelle(&app, "Android Studio"), 1);
+    assert_eq!(app.applis.selection().unwrap().nom, "Android Studio");
+    assert!(
+        app.applis.deplies[SousOngletApplis::Manuelles.rang()].contains(&1),
+        "Android Studio reste déplié"
+    );
+    assert!(!texte.contains("mesure…"), "{texte}");
+    assert!(!texte.contains("Applications · mesure"), "{texte}");
+}
+
+#[test]
+fn une_mesure_interrompue_est_annoncee_et_l_appli_reste_hors_du_panier() {
+    // Préparer
+    let (mut app, _s, envoi) = banc_en_deux_temps();
+    choisir(&mut app, "Android Studio");
+
+    // Agir : le fil s'arrête sans avoir rien mesuré.
+    drop(envoi);
+    app.applis.relever();
+    touche(&mut app, KeyCode::Char(' '));
+
+    // Vérifier
+    let message = app.message.clone().unwrap();
+    assert_eq!(app.applis.mesure_en_cours(), None);
+    assert_eq!(app.panier.len(), 0, "{message}");
+    assert!(message.contains("mesure interrompue"), "{message}");
+    assert!(message.contains("a : relire"), "{message}");
 }

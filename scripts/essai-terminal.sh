@@ -124,12 +124,12 @@ jdd_restants() { local p; for p in $(pgrep -f -x "$J" || true); do
   if tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | grep -q "^JDD_RACINE_SCAN=$1/"; then echo "$p"; fi
 done; }
 
-# L'onglet Applis lit les paquets du système et mesure les installations
-# manuelles (/opt…) : plusieurs dizaines de secondes sur une machine très
-# remplie (celle de la CI). La durée est notée pour la suivre.
+# L'onglet Applis s'affiche avant d'avoir mesuré les installations manuelles
+# (/opt…), qui demandaient 14 s à froid sur la machine très remplie de la CI
+# (AUDIT L6-7) : 10 s au plus, la durée notée pour la suivre.
 attendre_applis() {
   local debut=$SECONDS
-  attendre "Paquets (" 120
+  attendre "Paquets ("
   echo ">>> Applis lues en $((SECONDS - debut)) s"
 }
 

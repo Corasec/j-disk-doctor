@@ -3,6 +3,10 @@
 //! sous-onglets : Paquets, Jeux, À la main, Restes (d'applis désinstallées). Une appli se déplie (→) sur
 //! ses traces, chacune avec sa case du panier. Un paquet désinstallé par
 //! sa commande reste affiché, déplié, pour proposer ses traces.
+//!
+//! Lecture en deux temps (AUDIT L6-7) : l'inventaire arrive d'abord, sans
+//! la taille des installations manuelles ; elles sont mesurées ensuite, une
+//! à une, par le même fil, et la liste « À la main » est triée à la fin.
 
 use std::collections::HashSet;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
@@ -45,8 +49,24 @@ impl SousOngletApplis {
 pub enum LectureApplis {
     #[default]
     AFaire,
-    EnCours(Receiver<Inventaire>),
+    EnCours(Receiver<MessageApplis>),
     Prete(Inventaire),
+}
+
+/// Ce que le fil de lecture envoie : l'inventaire, puis la taille de
+/// chaque installation manuelle (son rang dans la liste reçue).
+#[derive(Debug)]
+pub enum MessageApplis {
+    Inventaire(Inventaire),
+    Taille(usize, u64),
+}
+
+/// La mesure des installations manuelles, après l'arrivée de l'inventaire.
+#[derive(Debug)]
+pub struct MesureManuelles {
+    reception: Receiver<MessageApplis>,
+    pub faites: usize,
+    pub total: usize,
 }
 
 #[derive(Debug, Default)]
@@ -62,38 +82,157 @@ pub struct OngletApplis {
     /// Les paquets désinstallés par leur commande pendant la session (rang
     /// dans la liste des paquets) : ils restent pour leurs traces.
     pub desinstalles: HashSet<usize>,
+    /// La mesure des installations manuelles, tant qu'elle n'est pas finie.
+    pub mesure: Option<MesureManuelles>,
 }
 
 impl OngletApplis {
-    /// Lance la lecture de l'inventaire en arrière-plan.
+    /// Lance la lecture de l'inventaire en arrière-plan : l'inventaire,
+    /// puis la taille de chaque installation manuelle. Une nouvelle lecture
+    /// (`a`) abandonne la précédente : son fil s'arrête au premier envoi
+    /// refusé.
     pub fn charger(&mut self, sources: Sources, regles: crate::regles::Regles) {
         let (envoi, reception) = channel();
         std::thread::spawn(move || {
-            let _ = envoi.send(applis::inventorier_avec(&sources, &regles));
+            let inventaire = applis::inventorier_sans_mesure(&sources, &regles);
+            let a_mesurer: Vec<Appli> = inventaire.manuelles.clone();
+            if envoi.send(MessageApplis::Inventaire(inventaire)).is_err() {
+                return;
+            }
+            for (rang, appli) in a_mesurer.iter().enumerate() {
+                let taille = applis::mesurer_manuelle(appli);
+                if envoi.send(MessageApplis::Taille(rang, taille)).is_err() {
+                    return;
+                }
+            }
         });
-        self.lecture = LectureApplis::EnCours(reception);
+        self.recevoir(reception);
     }
 
-    /// Relève l'inventaire s'il est prêt.
+    /// Attend l'inventaire, puis les tailles, de ce canal (le fil de
+    /// [`Self::charger`], ou un test qui envoie lui-même).
+    pub fn recevoir(&mut self, reception: Receiver<MessageApplis>) {
+        self.lecture = LectureApplis::EnCours(reception);
+        self.mesure = None;
+    }
+
+    /// Relève l'inventaire s'il est prêt, puis les tailles mesurées depuis
+    /// le dernier passage.
     pub fn relever(&mut self) {
-        let LectureApplis::EnCours(reception) = &self.lecture else {
+        if let LectureApplis::EnCours(reception) = &self.lecture {
+            match reception.try_recv() {
+                Ok(MessageApplis::Inventaire(inventaire)) => {
+                    let total = inventaire
+                        .manuelles
+                        .iter()
+                        .filter(|a| a.taille_a_venir)
+                        .count();
+                    let LectureApplis::EnCours(reception) =
+                        std::mem::replace(&mut self.lecture, LectureApplis::Prete(inventaire))
+                    else {
+                        unreachable!("lecture en cours vérifiée juste avant")
+                    };
+                    self.mesure = (total > 0).then_some(MesureManuelles {
+                        reception,
+                        faites: 0,
+                        total,
+                    });
+                }
+                // Une taille avant l'inventaire : impossible, le fil envoie
+                // l'inventaire d'abord.
+                Ok(MessageApplis::Taille(..)) | Err(TryRecvError::Empty) => return,
+                Err(TryRecvError::Disconnected) => {
+                    self.lecture = LectureApplis::Prete(Inventaire {
+                        avertissements: vec!["La lecture des applications s'est arrêtée.".into()],
+                        ..Inventaire::default()
+                    });
+                }
+            }
+            self.curseurs = Default::default();
+            self.deplies = Default::default();
+            self.desinstalles.clear();
+        }
+        self.relever_tailles();
+    }
+
+    /// Les tailles arrivées ; à la dernière (ou si le fil s'arrête), la
+    /// liste « À la main » est triée, la sélection et les applis dépliées
+    /// suivent leur appli.
+    fn relever_tailles(&mut self) {
+        let Some(mesure) = &mut self.mesure else {
             return;
         };
-        self.lecture = match reception.try_recv() {
-            Ok(inventaire) => LectureApplis::Prete(inventaire),
-            Err(TryRecvError::Empty) => return,
-            Err(TryRecvError::Disconnected) => LectureApplis::Prete(Inventaire {
-                avertissements: vec!["La lecture des applications s'est arrêtée.".into()],
-                ..Inventaire::default()
-            }),
+        let LectureApplis::Prete(inventaire) = &mut self.lecture else {
+            return;
         };
-        self.curseurs = Default::default();
-        self.deplies = Default::default();
-        self.desinstalles.clear();
+        let mut fini = false;
+        loop {
+            match mesure.reception.try_recv() {
+                Ok(MessageApplis::Taille(rang, taille)) => {
+                    if let Some(appli) = inventaire.manuelles.get_mut(rang) {
+                        appli.taille = taille;
+                        appli.taille_a_venir = false;
+                    }
+                    mesure.faites += 1;
+                }
+                Ok(MessageApplis::Inventaire(_)) => {}
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    fini = true;
+                    break;
+                }
+            }
+        }
+        if fini || mesure.faites >= mesure.total {
+            self.mesure = None;
+            self.trier_manuelles();
+        }
+    }
+
+    /// Trie « À la main » par taille ; la ligne choisie et les applis
+    /// dépliées restent sur les mêmes applis.
+    fn trier_manuelles(&mut self) {
+        let r = SousOngletApplis::Manuelles.rang();
+        let choisie = self.curseurs[r].selection;
+        let lignes_avant = self.lignes(SousOngletApplis::Manuelles);
+        let LectureApplis::Prete(inventaire) = &mut self.lecture else {
+            return;
+        };
+        // Le rang de départ de chaque appli suit le tri.
+        let mut ordre: Vec<(usize, Appli)> = std::mem::take(&mut inventaire.manuelles)
+            .into_iter()
+            .enumerate()
+            .collect();
+        ordre.sort_by(|(_, a), (_, b)| b.taille.cmp(&a.taille).then(a.nom.cmp(&b.nom)));
+        let nouveau_rang = |ancien: usize| ordre.iter().position(|(i, _)| *i == ancien);
+        let deplies: HashSet<usize> = self.deplies[r]
+            .iter()
+            .filter_map(|&i| nouveau_rang(i))
+            .collect();
+        let ligne = lignes_avant.get(choisie).map(|l| match *l {
+            LigneApplis::Appli(i) => LigneApplis::Appli(nouveau_rang(i).unwrap_or(i)),
+            LigneApplis::Trace(i, t) => LigneApplis::Trace(nouveau_rang(i).unwrap_or(i), t),
+        });
+        inventaire.manuelles = ordre.into_iter().map(|(_, a)| a).collect();
+        self.deplies[r] = deplies;
+        if let Some(ligne) = ligne
+            && let Some(position) = self
+                .lignes(SousOngletApplis::Manuelles)
+                .iter()
+                .position(|l| *l == ligne)
+        {
+            self.curseurs[r].selection = position;
+        }
     }
 
     pub fn en_cours(&self) -> bool {
         matches!(self.lecture, LectureApplis::EnCours(_))
+    }
+
+    /// La mesure des installations manuelles : (faites, total), tant
+    /// qu'elle dure.
+    pub fn mesure_en_cours(&self) -> Option<(usize, usize)> {
+        self.mesure.as_ref().map(|m| (m.faites, m.total))
     }
 
     pub fn inventaire(&self) -> Option<&Inventaire> {

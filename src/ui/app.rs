@@ -1885,6 +1885,10 @@ impl App {
             }
             LigneApplis::Appli(i) => i,
         };
+        if appli.taille_a_venir {
+            self.message = Some(self.taille_a_venir(&nom));
+            return;
+        }
         let pieces = crate::applis::d_office(&appli);
         if pieces.is_empty() {
             self.message = Some(if appli.origine == crate::applis::Origine::Reste {
@@ -1964,6 +1968,21 @@ impl App {
         self.message = Some(texte);
     }
 
+    /// Le refus d'Espace et de `x` sur une installation manuelle pas encore
+    /// mesurée (AUDIT L6-7) : le panier et le compte rendu ont besoin de sa
+    /// taille.
+    fn taille_a_venir(&self, nom: &str) -> String {
+        match self.applis.mesure_en_cours() {
+            Some((faites, total)) => format!(
+                "« {nom} » : taille en cours de mesure ({faites} sur {total}), \
+                 à mettre au panier une fois mesurée. Ses traces se cochent déjà (→, puis Espace)."
+            ),
+            None => format!(
+                "« {nom} » : taille inconnue, mesure interrompue. a : relire les applications."
+            ),
+        }
+    }
+
     /// `x` dans l'onglet Applications (D-35) : la commande officielle
     /// (confirmée, puis lancée dans le terminal), la page de
     /// désinstallation de Steam, ou ce qu'il faut faire.
@@ -1974,6 +1993,10 @@ impl App {
             return;
         };
         let nom = format::nom_affichable(&appli.nom);
+        if appli.taille_a_venir {
+            self.message = Some(self.taille_a_venir(&nom));
+            return;
+        }
         if self.applis.desinstalle(self.applis.sous_onglet, rang) {
             self.message = Some(format!(
                 "« {nom} » est déjà désinstallé : ses traces se cochent une à une (Espace)."
