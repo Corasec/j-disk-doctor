@@ -180,7 +180,7 @@ l'autre. Rien n'est installé avec `sudo`.
 | Dossier factice `scripts/dossier-factice.sh` (≈ 240 Mo) et `maison/` (HOME redirigé), dans le brouillon de session | 2026-12-10 | Tests exploratoires des lots 2 (et suivants) ; copies de travail jetables supprimées par les tests | Fin d'E11-2 (le brouillon disparaît aussi au redémarrage) | `chmod -R u+rwx <dossier> && rm -rf <dossier>` |
 | Images Docker `fedora:latest`, `archlinux:latest`, `opensuse/tumbleweed`, `alpine:latest` (quelques centaines de Mo chacune) et conteneurs `l4-*` (outils de compilation installés dedans) | 2026-12-10 | Lot 4 : compiler, tester et lancer `jdd` sur d'autres distributions | Fin du lot 4 : **supprimé le 2026-12-10** | `docker rm -f l4-fedora l4-arch l4-suse l4-alpine && docker rmi fedora:latest archlinux:latest opensuse/tumbleweed alpine:latest` |
 | Dépendances Rust copiées (`cargo vendor`, 323 Mo) et archive des sources, dans le brouillon de session | 2026-12-10 | Lot 4 : compiler dans les conteneurs sans retélécharger | Fin du lot 4 : **supprimé le 2026-12-10** | `rm -rf` du dossier `l4` du brouillon |
-| *Prévu, lot 5* : arborescence factice de 1 à 2 millions de fichiers vides, dans le brouillon de session | — | Mesures de performance | Dans la même session, juste après les mesures | `rm -rf` du dossier |
+| Arborescence factice de 2,4 millions de fichiers et 470 000 dossiers, et son image ext4 de 5 Go (lot 5), dans le brouillon de session | 2026-12-11 | Mesures de performance | Juste après les mesures : **supprimé le 2026-12-11** | — |
 | *Prévu, lot 7* : `cargo-audit` (`cargo install cargo-audit`, dans `~/.cargo/bin`) et sa base RustSec (`~/.cargo/advisory-db`) | — | Failles connues des dépendances | Fin d'E11, sauf si on le garde pour la CI | `cargo uninstall cargo-audit && rm -rf ~/.cargo/advisory-db` |
 
 ### Lot 1 · Sécurité des suppressions
@@ -429,3 +429,60 @@ rescan d'un dossier (`R`) prend une seconde.
 **Ordre de correction.** `fix/montages-fichiers` (L4-1) fait (D-81) ;
 `fix/cle-usb` (L4-2 selon D-L4) fait (D-82 : le rescan seul ne suffit pas, le panier garde l'identité de l'ajout ; le message dit de retirer, rescanner, remettre) ; `fix/terminaux` (L4-5) fait (D-83) ; `fix/marge-applis`
 (L4-4) fait (même défaut corrigé dans les messages d'erreur de Dev et d'Évolution). **Lot 4 terminé.** L4-3 en E11-3 ; L4-6 vérifié par l'utilisateur (2026-12-11).
+
+
+### Lot 5 · Performance
+
+**Méthode (2026-12-11).** Arborescence factice générée dans le brouillon
+(noms inventés) : 200 projets (`node_modules`, `target`), des caches
+reconnus (yarn, pip, npm), 300 photos de 2 Mo dont 100 en double, un
+dossier plat de 100 000 fichiers, une branche de 300 niveaux, des
+documents ; mesurée à 1, puis 2 millions de fichiers, puis avec 400 000
+dossiers de plus (« monorepo » très ramifié), et enfin avec 400 fichiers de
+4 Mo identiques sauf au dernier octet et 30 000 fichiers de 20 Ko de même
+taille (pire cas des doublons). Interface dans tmux (`JDD_RACINE_SCAN`,
+données de jdd dans le brouillon). Cache froid : image ext4 de
+l'arborescence (`mkfs.ext4 -d`, sans root) montée dans un conteneur jetable,
+démontée entre deux essais. `perf` n'est pas permis aux utilisateurs sur la
+machine de développement : mesures de temps et appels système (`strace -c`).
+
+**Mesures (cache chaud, sauf mention).**
+
+| Arborescence | Scan | Index | Mémoire de l'interface |
+|---|---|---|---|
+| 1 M fichiers, 50 000 dossiers | 0,16 s ; écriture de l'index 0,27 s | 2,9 Mo | 33 Mo |
+| 2 M fichiers, 70 000 dossiers | 0,31 s | 4,1 Mo | 50 Mo |
+| 2,4 M fichiers, 470 000 dossiers | 0,7 s ; **10 à 12 s à froid** | 26 Mo | 73 Mo |
+
+- Onglets (Treemap, Gros fichiers, Caches, Dev, Explorateur, répartition
+  `g`) : affichés en 5 à 15 ms à toutes ces tailles. Applis : 0,25 à 0,4 s
+  (lecture des bases de paquets, une fois).
+- Rescan ciblé (`R`) d'un dossier de 1,5 million de fichiers : 0,2 à 0,3 s.
+- Doublons : 0,8 s pour 400 fichiers de 4 Mo de même taille lus en entier
+  (1,6 Go, en cache) ; petits doublons : 4,9 s pour 30 000 fichiers de
+  20 Ko ; mémoire maximale 80 Mo.
+- Pendant un scan à froid de 10 s : changement d'onglet et annulation
+  (Échap) immédiats ; sortie propre.
+- Le parcours seul (`jdd scan <dossier>`, sans index) garde l'arbre en
+  mémoire : 120 à 160 Mo pour 400 000 à 470 000 dossiers, soit environ
+  400 octets par dossier.
+- Nombre de fils à froid (`RAYON_NUM_THREADS`) : 4, 12 (défaut, un par
+  cœur), 32, 64 : 9,5 s, 9,2 s, 8,7 s, 8,7 s ; gain faible, sous réserve
+  (un périphérique loop sérialise les lectures).
+- Machine de l'utilisateur, une fois (scan complet pendant l'essai L4-6) :
+  environ 1,9 million de fichiers en 17,6 s.
+- Incident de méthode : `jdd scan` en ligne de commande ignore
+  `JDD_RACINE_SCAN` ; trois mesures ont ainsi parcouru tout le vrai disque
+  (lecture seule, données de jdd redirigées dans le brouillon) ; l'index et
+  les traces produits ont été supprimés aussitôt, les vrais dossiers de jdd
+  sont inchangés (voir L5-1).
+
+| N° | Gravité | Où | Constat | Piste |
+|---|---|---|---|---|
+| L5-1 | moyen (essais) | `main.rs`, `scan::planifier` | `JDD_RACINE_SCAN` n'est lue que par l'interface : `jdd scan` sous cette variable parcourt tout le disque. Piège pour les essais et les scripts (il vient de servir) | `jdd scan` sans dossier la respecte aussi, comme l'interface (variable réservée aux essais) ; test qui le vérifie |
+| L5-2 | à surveiller | Mémoire du scan | Environ 400 octets par dossier pendant le scan (arbre complet en mémoire avant l'écriture de l'index) : 5 millions de dossiers (serveur, NAS) demanderaient environ 2 Go | Rien pour l'instant ; à reprendre si un utilisateur le signale (écriture de l'index au fil du parcours) |
+| L5-3 | sans suite | Fils de lecture | Plus de fils que de cœurs ne gagne presque rien à froid | Garder le défaut |
+
+**Conclusion.** Rien de lent ni de gourmand aux tailles d'un poste de
+travail, ni dans le pire cas des doublons. **Proposition** : une seule
+branche, `fix/racine-scan-cli` (L5-1), puis le lot 6.
