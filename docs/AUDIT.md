@@ -484,5 +484,5 @@ machine de développement : mesures de temps et appels système (`strace -c`).
 | L5-3 | sans suite | Fils de lecture | Plus de fils que de cœurs ne gagne presque rien à froid | Garder le défaut |
 
 **Conclusion.** Rien de lent ni de gourmand aux tailles d'un poste de
-travail, ni dans le pire cas des doublons. **Proposition** : une seule
+travail, ni dans le pire cas des doublons. **Validé le 2026-12-11** : une seule
 branche, `fix/racine-scan-cli` (L5-1), puis le lot 6.
