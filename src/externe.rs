@@ -127,20 +127,26 @@ impl Registre {
     }
 }
 
+fn lancer(commande: &mut Command) -> Result<Child, Echec> {
+    demarrer(commande).map_err(Echec::Lancement)
+}
+
 /// `spawn`, en réessayant sur « Text file busy » (ETXTBSY) : un programme
 /// tout juste écrit, dont un autre processus garde un instant le descripteur
-/// (cas des tests, qui écrivent de faux programmes).
-fn lancer(commande: &mut Command) -> Result<Child, Echec> {
+/// ouvert en écriture. Cas des tests, qui écrivent de faux programmes
+/// pendant que d'autres tests, en parallèle, créent des processus (qui
+/// héritent un instant de ce descripteur) ; cas aussi d'un programme en
+/// cours de mise à jour. À utiliser pour tout lancement (AUDIT L6-1, L6-2).
+pub fn demarrer(commande: &mut Command) -> std::io::Result<Child> {
     const ETXTBSY: i32 = 26;
     let mut essais = 0;
     loop {
         match commande.spawn() {
-            Ok(enfant) => return Ok(enfant),
             Err(e) if e.raw_os_error() == Some(ETXTBSY) && essais < 10 => {
                 essais += 1;
                 std::thread::sleep(Duration::from_millis(20));
             }
-            Err(e) => return Err(Echec::Lancement(e)),
+            resultat => return resultat,
         }
     }
 }
