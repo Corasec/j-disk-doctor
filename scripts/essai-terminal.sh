@@ -20,7 +20,8 @@
 #   -j N             N scénarios en même temps (4 par défaut ; 1 : l'un après
 #                    l'autre)
 #   --ecrans         affiche aussi les écrans capturés des scénarios réussis
-#                    (ceux d'un scénario en échec sont toujours affichés)
+#                    (ceux d'un scénario en échec sont toujours affichés ;
+#                    une ligne « >>> … » d'un scénario l'est toujours aussi)
 #
 # Chaque scénario capture l'écran à chaque étape et vérifie un texte attendu.
 # Ajouter les scénarios des nouvelles fonctions à la fin, chacun dans une
@@ -31,7 +32,7 @@ set -Eeuo pipefail
 trap 'echo "!!! ÉCHEC : « $BASH_COMMAND » a échoué (ligne $LINENO)"' ERR
 
 SCRIPT="$(realpath "${BASH_SOURCE[0]}")"
-usage() { sed -n '15,24p' "$SCRIPT" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '15,25p' "$SCRIPT" | sed 's/^# \{0,1\}//'; }
 SEUL=(); PARALLELE=4; LISTE=0; ECRANS=0; INTERNE=""; BINAIRE=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -129,7 +130,7 @@ done; }
 attendre_applis() {
   local debut=$SECONDS
   attendre "Paquets (" 120
-  echo "----- Applis lues en $((SECONDS - debut)) s"
+  echo ">>> Applis lues en $((SECONDS - debut)) s"
 }
 
 # --- Aides propres à certains scénarios ---------------------------------------
@@ -1479,7 +1480,8 @@ rendre_compte() { # les scénarios finis depuis le dernier passage
     FAITS=$((FAITS + 1)); en_cours=$((en_cours - 1))
     if [ "$code" = 0 ]; then
       echo "OK     $nom ($duree s)  [$FAITS/${#CHOISIS[@]}]"
-      [ "$ECRANS" = 0 ] || sed 's/^/  │ /' "$R/$nom.log"
+      if [ "$ECRANS" = 1 ]; then sed 's/^/  │ /' "$R/$nom.log"
+      else grep '^>>> ' "$R/$nom.log" | sed 's/^/  │ /' || true; fi
     else
       echo "ÉCHEC  $nom ($duree s, code $code)  [$FAITS/${#CHOISIS[@]}]"
       sed 's/^/  │ /' "$R/$nom.log"
