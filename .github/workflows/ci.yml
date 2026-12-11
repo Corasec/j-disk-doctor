@@ -147,6 +147,22 @@ jobs:
           path: LICENCES-TIERCES.md
           retention-days: 30
 
+  essai-install:
+    # install.sh (D-95) dans des conteneurs de plusieurs distributions,
+    # contre une Release factice (scripts/essai-install.sh) : installation,
+    # mise à jour, somme abîmée refusée, désinstallation. Rapide (pas de
+    # compilation) : à chaque push.
+    name: Essai d'install.sh
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Syntaxe POSIX (dash)
+        run: dash -n install.sh
+      - name: Essai dans les conteneurs
+        run: scripts/essai-install.sh
+
   binaires:
     # Binaires publiés (D-94) : glibc 2.28 et musl statique, pour x86_64 et
     # aarch64, compilés avec cargo-zigbuild (scripts/compiler-binaires.sh,
@@ -234,7 +250,7 @@ jobs:
     # (scripts/preparer-publication.sh). Sans étiquette (main, `ci/…`, à la
     # main) : essai à blanc, rien n'est publié. Lecture seule.
     name: Préparation de la publication
-    needs: [verifications, version-minimale, essai-terminal, audit, licences, essai-binaires]
+    needs: [verifications, version-minimale, essai-terminal, audit, licences, essai-binaires, essai-install]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -261,6 +277,7 @@ jobs:
           name: publication
           path: |
             dist/*.tar.gz
+            dist/install.sh
             dist/SHA256SUMS
             dist/NOTES.md
           if-no-files-found: error
@@ -288,7 +305,9 @@ jobs:
       - if: github.event.repository.visibility == 'public'
         uses: actions/attest-build-provenance@96278af6caaf10aea03fd8d33a09a777ca52d62f # v3.2.0
         with:
-          subject-path: dist/*.tar.gz
+          subject-path: |
+            dist/*.tar.gz
+            dist/install.sh
       - if: github.event.repository.visibility != 'public'
         name: Pas d'attestation (dépôt privé)
         run: |
@@ -298,9 +317,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ETIQUETTE: ${{ github.ref_name }}
         run: |
-          # Version 0.x : marquée « pré-version » (outil jeune).
-          pre=()
-          [[ "$ETIQUETTE" == v0.* ]] && pre=(--prerelease)
+          # Pas de « pré-version », même en 0.x : GitHub ne compte jamais une
+          # pré-version comme « latest », et install.sh passe par
+          # …/releases/latest/download/ (D-95).
           gh release create "$ETIQUETTE" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
-            "${pre[@]}" --title "J Disk Doctor $ETIQUETTE" --notes-file dist/NOTES.md \
-            dist/*.tar.gz dist/SHA256SUMS
+            --title "J Disk Doctor $ETIQUETTE" --notes-file dist/NOTES.md \
+            dist/*.tar.gz dist/install.sh dist/SHA256SUMS

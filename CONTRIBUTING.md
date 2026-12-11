@@ -155,8 +155,9 @@ archives 30 jours comme artefacts du passage.
 
 Une version se publie en posant une étiquette `v<version>` sur un commit de
 `main` ; la CI fait le reste et laisse une **Release en brouillon**, que
-l'on relit avant de la publier. Les versions `0.x` sont marquées
-« pré-version ».
+l'on relit avant de la publier. Pas de « pré-version », même en `0.x` :
+GitHub ne compte jamais une pré-version comme la dernière (*latest*), et
+`install.sh` passe par `…/releases/latest/download/`.
 
 1. Branche `docs/version-<version>` : monter `version` dans `Cargo.toml`
    (puis `cargo build` pour mettre `Cargo.lock` à jour), et dans
@@ -174,12 +175,12 @@ l'on relit avant de la publier. Les versions `0.x` sont marquées
    - « Préparation de la publication » (`scripts/preparer-publication.sh`)
      vérifie que l'étiquette vaut la version de `Cargo.toml`, que le commit
      est sur `main`, que la section du CHANGELOG est datée et non vide, que
-     les quatre archives sont là ; écrit `SHA256SUMS` et le texte de la
+     les quatre archives sont là ; joint `install.sh` ; écrit `SHA256SUMS` et le texte de la
      Release (la section du CHANGELOG, plus la façon d'installer et de
      vérifier) ;
    - « Publication (brouillon) » fait les attestations de provenance (dépôt
      public seulement) et crée la Release en brouillon avec les quatre
-     archives et `SHA256SUMS`.
+     archives, `install.sh` et `SHA256SUMS`.
 4. Sur GitHub, onglet *Releases* : relire le brouillon, puis *Publish*.
 5. Vérifier depuis une autre machine ou un dossier vide :
 
@@ -393,6 +394,19 @@ scripts/essai-terminal.sh --seul theme --ecrans   # montre aussi les écrans d'u
 Après chaque touche ou clic, le script attend que l'écran change (0,6 s au plus) plutôt qu'une pause fixe ; pour un texte qui doit finir par apparaître (fin d'un scan…), utiliser `attendre`. Une ligne `OK` ou `ÉCHEC` s'affiche dès qu'un scénario se termine ; les écrans capturés d'un scénario en échec sont toujours affichés en entier. Le script sort en erreur si un scénario échoue, ou si un `jdd` lancé par les essais leur survit.
 
 Pour essayer **à la main** sur des données réalistes (parcours utilisateur, `docs/AUDIT.md`), `scripts/dossier-factice.sh <dossier>` fabrique un dossier personnel factice d'environ 240 Mo : projets de développement avec dépôts git, caches, gros fichiers, doublons, images similaires, vieux fichiers, noms difficiles, liens, dossier illisible, corbeille non vide. Le lancer ensuite avec `env -i HOME=<dossier> JDD_RACINE_SCAN=<dossier> …` (commande complète en tête du script) ; pour le supprimer : `chmod -R u+rwx <dossier> && rm -rf <dossier>`.
+
+### Essai d'`install.sh`
+
+`scripts/essai-install.sh` essaie le script d'installation (D-95) dans des
+conteneurs Docker (debian:12, almalinux:8, ubuntu, alpine, busybox), sous
+`nobody` puis en root, contre une Release factice locale (`JDD_SOURCE`,
+faux `jdd`) : installation, variante détectée, « déjà à jour », mise à
+jour, somme abîmée refusée sans rien changer, architecture inconnue
+refusée (`JDD_ARCH`), glibc trop vieille → musl (`JDD_GLIBC`), `PATH`
+signalé, désinstallation qui garde puis efface les données, `--systeme`.
+Quelques secondes ; la CI le lance à chaque push (« Essai d'install.sh »).
+`install.sh` est écrit en `sh` POSIX (pas de bash) : il doit tourner sous
+`dash` et l'`ash` de busybox.
 
 ### Essais en root (vrais montages)
 
