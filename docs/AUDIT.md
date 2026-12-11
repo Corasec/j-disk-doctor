@@ -508,7 +508,7 @@ la plupart joués aux trois tailles, suivis chacun de 0,6 s d'attente).
 | L6-5 | moyen (méthode) | CI | Le script n'est lancé qu'à la main : une régression d'interface ailleurs passe inaperçue | Tâche de CI sur `main` (après chaque fusion) : tmux installé, binaire compilé, script complet |
 | L6-6 | faible | `CONTRIBUTING.md` | Les trois niveaux de tests (pendant le travail, avant la fusion, aux jalons) ne sont pas écrits | Section « Quels tests, quand » |
 
-**Ordre de correction proposé.** `fix/etxtbsy` (L6-1, L6-2) ;
+**Ordre de correction validé le 2026-12-11.** `fix/etxtbsy` (L6-1, L6-2) ;
 `test/essai-scenarios` (L6-4 : fonctions nommées, `--seul`, parallèle) ;
 `test/essai-rapide` (L6-3) ; `ci/essai-terminal` (L6-5) ; L6-6 avec la
 dernière branche.
