@@ -479,7 +479,7 @@ machine de développement : mesures de temps et appels système (`strace -c`).
 
 | N° | Gravité | Où | Constat | Piste |
 |---|---|---|---|---|
-| L5-1 | moyen (essais) | `main.rs`, `scan::planifier` | `JDD_RACINE_SCAN` n'est lue que par l'interface : `jdd scan` sous cette variable parcourt tout le disque. Piège pour les essais et les scripts (il vient de servir) | `jdd scan` sans dossier la respecte aussi, comme l'interface (variable réservée aux essais) ; test qui le vérifie |
+| L5-1 ✅ (D-84) | moyen (essais) | `main.rs`, `scan::planifier` | `JDD_RACINE_SCAN` n'est lue que par l'interface : `jdd scan` sous cette variable parcourt tout le disque. Piège pour les essais et les scripts (il vient de servir) | `jdd scan` sans dossier la respecte aussi, comme l'interface (variable réservée aux essais) ; test qui le vérifie |
 | L5-2 | à surveiller | Mémoire du scan | Environ 400 octets par dossier pendant le scan (arbre complet en mémoire avant l'écriture de l'index) : 5 millions de dossiers (serveur, NAS) demanderaient environ 2 Go | Rien pour l'instant ; à reprendre si un utilisateur le signale (écriture de l'index au fil du parcours) |
 | L5-3 | sans suite | Fils de lecture | Plus de fils que de cœurs ne gagne presque rien à froid | Garder le défaut |
 

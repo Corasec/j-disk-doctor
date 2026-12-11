@@ -422,3 +422,49 @@ fn jdd_scan_applique_les_exclusions_des_preferences() {
     );
     assert!(texte.contains("archives"), "{texte}");
 }
+
+#[test]
+fn jdd_scan_sans_dossier_respecte_jdd_racine_scan_et_ecrit_l_index() {
+    // Préparer : le dossier personnel factice, et 3 fichiers de plus (AUDIT L5-1 :
+    // sans cela, `jdd scan` parcourait tout le disque).
+    let bac = bac();
+    let home = bac.home.path();
+    fs::create_dir_all(home.join("photos")).unwrap();
+    for nom in ["photos/plage.jpg", "photos/montagne.jpg", "notes.txt"] {
+        fs::write(home.join(nom), b"x").unwrap();
+    }
+
+    // Agir
+    let sortie = Command::new(env!("CARGO_BIN_EXE_jdd"))
+        .arg("scan")
+        .env("HOME", home)
+        .env("XDG_CONFIG_HOME", bac.config.path())
+        .env("XDG_DATA_HOME", bac.donnees.path())
+        .env_remove("XDG_CACHE_HOME")
+        .env_remove("XDG_STATE_HOME")
+        .env("JDD_RACINE_SCAN", home)
+        .output()
+        .unwrap();
+
+    // Vérifier : seul le dossier factice est lu, et l'index est écrit.
+    assert!(sortie.status.success(), "{sortie:?}");
+    let texte = String::from_utf8_lossy(&sortie.stdout);
+    assert!(texte.contains("(JDD_RACINE_SCAN, essais)"), "{texte}");
+    fn compter(dossier: &Path) -> usize {
+        fs::read_dir(dossier)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .map(|p| if p.is_dir() { compter(&p) } else { 1 })
+            .sum()
+    }
+    let attendu = format!("Total : {} fichiers", compter(home));
+    let total = texte.lines().find(|l| l.starts_with("Total")).unwrap();
+    assert!(total.starts_with(&attendu), "{total} ; attendu : {attendu}");
+    assert!(texte.contains("Index enregistré"), "{texte}");
+    assert!(
+        bac.donnees
+            .path()
+            .join("j-disk-doctor/index.sqlite")
+            .exists()
+    );
+}
