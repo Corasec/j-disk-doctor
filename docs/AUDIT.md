@@ -569,7 +569,11 @@ personnel, noms de deux dossiers, un script personnel, un vrai chemin de
 fichier dans un test, la photographie du disque et du profil), uniquement
 dans d'anciennes versions de `docs/MAQUETTES.md`, `docs/SCOPE.md`,
 `docs/DECISIONS.md`, `src/ui/vue_doublons.rs` et `src/doublons/`. Aucune
-dans les messages de commit ni dans la version actuelle. La liste exacte se
+dans les messages de commit. Dans la version actuelle, le nom du compte
+restait sous une autre forme (fil d'Ariane `/ › home › <compte>` de trois
+maquettes, un commentaire, un chemin de clé USB dans un test) : corrigé le
+2026-12-11 (`fix/nom-de-compte`) ; chercher donc aussi le **nom du compte
+seul** dans tout l'historique, pas seulement le chemin `/home/<compte>`. La liste exacte se
 retrouve dans les lignes retirées par le commit « docs: exemples inventés à
 la place des données de la machine » (2026-12-08) ; elle ne s'écrit jamais
 dans le dépôt. Avant de réécrire, comparer aussi tout l'historique aux noms

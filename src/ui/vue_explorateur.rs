@@ -659,7 +659,7 @@ fn cellules(
     spans
 }
 
-/// Le fil d'Ariane (`Partitions › / › home › anna`) et le bouton du mode.
+/// Le fil d'Ariane (`Partitions › / › home › ana`) et le bouton du mode.
 pub(super) fn dessiner_fil(
     frame: &mut Frame,
     zone: Rect,
