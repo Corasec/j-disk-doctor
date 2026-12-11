@@ -7,7 +7,9 @@
 //! Le premier niveau liste les partitions scannées. S'il n'y en a qu'une, on
 //! l'ouvre directement.
 
+use std::cell::RefCell;
 use std::cmp::Reverse;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use crate::index::Index;
@@ -193,6 +195,15 @@ pub struct Explorateur {
     pub erreur: Option<String>,
     /// Éléments mis à la corbeille depuis le scan : on ne les montre plus.
     masques: Vec<PathBuf>,
+    /// Le contenu des dossiers du niveau courant déjà lus, par identifiant
+    /// dans l'index, du plus gros au plus petit : la Treemap détaillée en
+    /// montre un niveau de plus (E2-2) et se redessine souvent.
+    ///
+    /// `RefCell` : de la « mutabilité intérieure ». Le dessin n'a qu'un
+    /// accès en lecture (`&self`) à l'Explorateur, mais doit pouvoir remplir
+    /// ce cache ; `RefCell` vérifie à l'exécution, et non à la compilation,
+    /// qu'on n'emprunte jamais le contenu en écriture pendant qu'il est lu.
+    contenus: RefCell<HashMap<i64, Vec<Ligne>>>,
 }
 
 // `Index` contient une connexion SQLite qui ne sait pas s'afficher en
@@ -266,6 +277,46 @@ impl Explorateur {
             Ligne::Dossier(d) => Some(self.pile.last()?.chemin.join(&d.nom)),
             Ligne::Fichier(f) => Some(self.pile.last()?.chemin.join(&f.nom)),
             Ligne::PetitsFichiers(_) => self.pile.last().map(|n| n.chemin.clone()),
+        }
+    }
+
+    /// Le contenu du dossier d'une ligne du niveau courant (partition ou
+    /// dossier), du plus gros au plus petit, passé à `f`. Lu dans l'index
+    /// la première fois, puis gardé jusqu'au prochain changement de niveau.
+    /// `None` pour un fichier, ou si l'index ne se lit pas.
+    ///
+    /// Une fonction plutôt qu'une liste renvoyée : le contenu reste dans le
+    /// cache, sans copie, le temps que `f` s'en serve.
+    pub fn avec_contenu<R>(&self, ligne: &Ligne, f: impl FnOnce(&[Ligne]) -> R) -> Option<R> {
+        let dossier = match ligne {
+            Ligne::Partition { dossier, .. } | Ligne::Dossier(dossier) => dossier,
+            _ => return None,
+        };
+        if !self.contenus.borrow().contains_key(&dossier.id) {
+            let chemin = self.chemin_de(ligne)?;
+            let mut lignes = lire_dossier(self.index.as_ref()?, dossier).ok()?;
+            lignes.retain(|l| {
+                chemin_enfant(&chemin, l)
+                    .is_none_or(|c| !self.masques.iter().any(|m| c.starts_with(m)))
+            });
+            trier(&mut lignes, Tri::Taille);
+            self.contenus.borrow_mut().insert(dossier.id, lignes);
+        }
+        let contenus = self.contenus.borrow();
+        contenus.get(&dossier.id).map(|lignes| f(lignes))
+    }
+
+    /// Choisit, dans le niveau courant, la ligne de même sorte et de même
+    /// nom que `cible` (après un clic sur un sous-bloc de la Treemap).
+    pub fn choisir_comme(&mut self, cible: &Ligne) {
+        let sorte = std::mem::discriminant(cible);
+        let nom = cible.nom();
+        if let Some(i) = self
+            .lignes
+            .iter()
+            .position(|l| std::mem::discriminant(l) == sorte && l.nom() == nom)
+        {
+            self.selectionner(i);
         }
     }
 
@@ -497,6 +548,8 @@ impl Explorateur {
 
     /// Relit dans l'index les lignes du niveau courant.
     fn relire(&mut self) {
+        // `get_mut` : avec `&mut self`, pas besoin de vérifier les emprunts.
+        self.contenus.get_mut().clear();
         let Some(index) = &self.index else { return };
         let resultat = match self.pile.last() {
             None => lire_partitions(index),
@@ -522,6 +575,17 @@ impl Explorateur {
             }
         }
         self.selection = self.selection.min(self.lignes.len().saturating_sub(1));
+    }
+}
+
+/// Le chemin d'une ligne contenue dans le dossier `parent` ; pour le
+/// résumé des petits fichiers, le dossier lui-même.
+pub fn chemin_enfant(parent: &Path, ligne: &Ligne) -> Option<PathBuf> {
+    match ligne {
+        Ligne::Partition { chemin, .. } => Some(chemin.clone()),
+        Ligne::Dossier(d) => Some(parent.join(&d.nom)),
+        Ligne::Fichier(f) => Some(parent.join(&f.nom)),
+        Ligne::PetitsFichiers(_) => Some(parent.to_path_buf()),
     }
 }
 

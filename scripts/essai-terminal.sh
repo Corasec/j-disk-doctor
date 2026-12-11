@@ -968,6 +968,38 @@ scenario_grands_ecrans() {
   done
 }
 
+# --- Scénario : Treemap détaillée et couleur par contenu (E2-2)
+# En mode détaillé, un grand bloc montre son contenu ; m passe à la couleur
+# par contenu (légende, ligne du bas) ; un clic sur un sous-bloc entre dans
+# son dossier et le choisit.
+scenario_treemap_detaillee() {
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    mkdir -p "$H/Videos/2024" "$H/Videos/2023" "$H/Documents/factures"
+    head -c 3145728 /dev/zero > "$H/Videos/2024/vacances.mkv"
+    head -c 2097152 /dev/zero > "$H/Videos/2023/anniversaire.mp4"
+    head -c 1048576 /dev/zero > "$H/Documents/factures/releve.pdf"
+    # shellcheck disable=SC2086
+    lancer_jdd $taille
+    touches r;  attendre "Scan terminé"
+    touches 2;  attendre "Videos/"
+    touches d;  attendre "2024/"
+    ecran "treemap 1. détaillée ${taille/ /×}"
+    touches m;  attendre "par contenu"
+    attendre "■ "
+    # Le violet des médias (vraies couleurs) colore le bloc des vidéos.
+    tmux capture-pane -e -p -t "$SESSION" | grep -qF $'\e[48;2;123;77;186m' \
+      || { echo "!!! ÉCHEC : pas de bloc coloré comme des médias"; ecran "état"; exit 1; }
+    ecran "treemap 2. couleur par contenu ${taille/ /×}"
+    clic_texte "2024/"
+    attendre "› Videos"
+    attendre "2024 · 3,0 Mo"
+    ecran "treemap 3. clic sur un sous-bloc ${taille/ /×}"
+    arreter_jdd
+    echo "----- treemap détaillée ${taille/ /×} : OK"
+  done
+}
+
 # --- Scénario : la corbeille depuis tous les onglets (AUDIT D-4)
 # c ouvre la corbeille dans chaque onglet ; dans la Treemap, m change la
 # couleur ; « c corbeille » est dans la barre du bas quand il y a la place.
@@ -989,7 +1021,7 @@ scenario_corbeille_partout() {
     touches 3; touches c; attendre "~/vieille-note.txt"
     ecran "corbeille 2. depuis Gros fichiers ${taille/ /×}"
     touches Escape
-    touches 2; touches m; attendre "par ancienneté"
+    touches 2; touches m; attendre "par contenu"
     ecran "corbeille 3. m dans la Treemap ${taille/ /×}"
     # Peu de touches dans Caches : la corbeille y tient dès 120 colonnes
     # (dans la Treemap, elle s'efface la première pour laisser la place).

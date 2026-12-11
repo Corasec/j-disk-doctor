@@ -4261,7 +4261,13 @@ impl App {
         // molette y agit aussi.
         let sur_contenu = matches!(
             cible,
-            Some(Cible::Contenu | Cible::Ligne(_) | Cible::Bloc(_) | Cible::Case(_))
+            Some(
+                Cible::Contenu
+                    | Cible::Ligne(_)
+                    | Cible::Bloc(_)
+                    | Cible::SousBloc(..)
+                    | Cible::Case(_)
+            )
         );
 
         let maj = souris.modifiers.contains(KeyModifiers::SHIFT);
@@ -4576,6 +4582,22 @@ impl App {
             Cible::Bloc(ligne) => {
                 self.explorateur.selectionner(ligne);
                 self.explorateur.ouvrir_selection();
+            }
+            // Un sous-bloc (Treemap détaillée, E2-2) : on entre dans son
+            // dossier, où il est déjà choisi ; Entrée l'ouvre ensuite.
+            Cible::SousBloc(ligne, element) => {
+                let Some(parent) = self.explorateur.lignes.get(ligne) else {
+                    return;
+                };
+                let cible = self
+                    .explorateur
+                    .avec_contenu(parent, |enfants| enfants.get(element).cloned())
+                    .flatten();
+                self.explorateur.selectionner(ligne);
+                self.explorateur.ouvrir_selection();
+                if let Some(cible) = cible {
+                    self.explorateur.choisir_comme(&cible);
+                }
             }
             Cible::Action(Action::CouleurTreemap) => {
                 self.couleur_treemap = self.couleur_treemap.suivante();

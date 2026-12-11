@@ -187,6 +187,7 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
     let message = &app.message;
     let regles = &app.regles;
     let projets = &app.dev.projets;
+    let repartitions = &app.repartitions;
     let panier = &app.panier;
     let exclusions = &app.exclusions_resolues;
     let couleur = app.couleur_treemap;
@@ -271,6 +272,7 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
             ex,
             regles,
             projets,
+            repartitions,
             palette,
             couleur,
             survol,
@@ -407,16 +409,35 @@ pub(super) fn risque_affiche(
     projets: &[Projet],
     ligne: &Ligne,
 ) -> Option<RisqueAffiche> {
-    if let Some(c) = risque_de(ex, regles, ligne) {
+    let chemin = ex.chemin_de(ligne)?;
+    risque_au_chemin(
+        regles,
+        projets,
+        &chemin,
+        matches!(ligne, Ligne::PetitsFichiers(_)),
+    )
+}
+
+/// Le risque de ce qui est à `chemin` : d'après les règles, sinon d'après
+/// l'onglet Dev. `petits` : le résumé des petits fichiers d'un dossier, qui
+/// n'est jamais une correspondance exacte. Sert aussi aux sous-blocs de la
+/// Treemap, qui ne sont pas des lignes du niveau courant.
+pub(super) fn risque_au_chemin(
+    regles: &Regles,
+    projets: &[Projet],
+    chemin: &std::path::Path,
+    petits: bool,
+) -> Option<RisqueAffiche> {
+    if let Some(c) = regles.pour(chemin) {
         return Some(RisqueAffiche {
             risque: c.regle.risque,
-            exacte: c.exacte,
+            exacte: c.exacte && !petits,
         });
     }
-    let reconnu = reconnu_de(ex, projets, ligne)?;
+    let reconnu = reconnaitre(projets, chemin)?;
     Some(RisqueAffiche {
         risque: reconnu.risque(),
-        exacte: reconnu.exact() && !matches!(ligne, Ligne::PetitsFichiers(_)),
+        exacte: reconnu.exact() && !petits,
     })
 }
 

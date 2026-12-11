@@ -188,6 +188,34 @@ impl Palette {
         }
     }
 
+    /// Fond d'un bloc selon son contenu principal (Treemap « par contenu »).
+    /// Teintes moyennes, les mêmes dans les deux thèmes : le texte y est
+    /// blanc, comme sur les fonds d'ancienneté. « Mélangé » est le gris des
+    /// blocs sans risque connu.
+    pub fn couleur_contenu(self, contenu: crate::ui::treemap::Contenu) -> Color {
+        use crate::ui::treemap::Contenu::*;
+        if self.sans_couleur() {
+            return Color::Reset;
+        }
+        match (self.profondeur, contenu) {
+            (_, Melange) => self.fond_neutre(false),
+            (Profondeur::VraiesCouleurs, Medias) => Color::Rgb(123, 77, 186),
+            (Profondeur::VraiesCouleurs, Archives) => Color::Rgb(160, 90, 30),
+            (Profondeur::VraiesCouleurs, Documents) => Color::Rgb(30, 105, 180),
+            (Profondeur::VraiesCouleurs, Bases) => Color::Rgb(170, 50, 120),
+            (Profondeur::VraiesCouleurs, Regenerable) => Color::Rgb(46, 125, 50),
+            (Profondeur::VraiesCouleurs, OutilsApplis) => Color::Rgb(0, 115, 125),
+            (Profondeur::VraiesCouleurs, Corbeille) => Color::Rgb(160, 40, 40),
+            (Profondeur::Couleurs256, Medias) => Color::Indexed(97),
+            (Profondeur::Couleurs256, Archives) => Color::Indexed(130),
+            (Profondeur::Couleurs256, Documents) => Color::Indexed(25),
+            (Profondeur::Couleurs256, Bases) => Color::Indexed(125),
+            (Profondeur::Couleurs256, Regenerable) => Color::Indexed(28),
+            (Profondeur::Couleurs256, OutilsApplis) => Color::Indexed(30),
+            (Profondeur::Couleurs256, Corbeille) => Color::Indexed(124),
+        }
+    }
+
     /// La couleur d'accent : touches de raccourci, éléments survolés.
     pub fn accent(self) -> Color {
         match (self.theme, self.profondeur) {
@@ -423,6 +451,28 @@ mod tests {
     }
 
     #[test]
+    fn les_huit_contenus_ont_des_couleurs_distinctes_ou_le_texte_blanc_se_lit() {
+        use crate::ui::treemap::Contenu;
+        for palette in palettes_en_couleur() {
+            let couleurs: Vec<Color> = Contenu::TOUS
+                .iter()
+                .map(|&c| palette.couleur_contenu(c))
+                .collect();
+            for (i, a) in couleurs.iter().enumerate() {
+                for b in &couleurs[i + 1..] {
+                    assert_ne!(a, b, "{palette:?}");
+                }
+            }
+        }
+        // Texte blanc des blocs : au moins 4,5 de contraste (WCAG AA).
+        let p = Palette::VRAIES_COULEURS;
+        for c in Contenu::TOUS {
+            let rapport = contraste(p.couleur_contenu(c), (255, 255, 255));
+            assert!(rapport >= 4.5, "{c:?} : {rapport:.2}");
+        }
+    }
+
+    #[test]
     fn sans_couleur_rien_n_est_colore() {
         for p in [Palette::VRAIES_COULEURS, Palette::COULEURS_256] {
             let p = p.avec_theme(Theme::SansCouleur);
@@ -434,6 +484,10 @@ mod tests {
             assert_eq!(p.accent(), Color::Reset);
             assert_eq!(p.fond_neutre(false), Color::Reset);
             assert_eq!(p.couleur_age(Some(3)), Color::Reset);
+            assert_eq!(
+                p.couleur_contenu(crate::ui::treemap::Contenu::Medias),
+                Color::Reset
+            );
         }
     }
 

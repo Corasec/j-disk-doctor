@@ -15,6 +15,8 @@
 use ratatui::layout::Rect;
 
 use super::explorateur::Ligne;
+use crate::repartition::{Categorie, Repartition, Usage};
+use crate::types::TypeFichier;
 
 /// Ce que dit la couleur des blocs (`m` pour changer).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -22,6 +24,9 @@ pub enum Coloration {
     /// Vert, orange, rouge selon les règles ; gris si inconnu.
     #[default]
     Risque,
+    /// La catégorie principale du contenu (vidéos, archives, caches…) : voir
+    /// [`Contenu`].
+    Contenu,
     /// Du bleu vif (modifié récemment) au gris sombre (intouché depuis 2 ans).
     Age,
 }
@@ -29,7 +34,8 @@ pub enum Coloration {
 impl Coloration {
     pub fn suivante(self) -> Self {
         match self {
-            Coloration::Risque => Coloration::Age,
+            Coloration::Risque => Coloration::Contenu,
+            Coloration::Contenu => Coloration::Age,
             Coloration::Age => Coloration::Risque,
         }
     }
@@ -37,7 +43,162 @@ impl Coloration {
     pub fn libelle(self) -> &'static str {
         match self {
             Coloration::Risque => "par risque",
+            Coloration::Contenu => "par contenu",
             Coloration::Age => "par ancienneté",
+        }
+    }
+}
+
+/// Les couleurs de la Treemap « par contenu » : les 14 catégories de la
+/// répartition (`g`, E2-7) réunies en 8, pour rester lisibles à l'œil.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Contenu {
+    /// Vidéos, audio, images.
+    Medias,
+    /// Archives, images de disque, paquets.
+    Archives,
+    Documents,
+    Bases,
+    /// Caches et dev régénérable (`node_modules`, `target`…).
+    Regenerable,
+    /// Outils de dev et données d'applis.
+    OutilsApplis,
+    Corbeille,
+    /// Aucune catégorie n'atteint la moitié, autres fichiers, ou inconnu
+    /// (dossier de moins de 1 Mo : l'index n'a pas ses totaux par type).
+    Melange,
+}
+
+impl Contenu {
+    /// Dans l'ordre de la légende.
+    pub const TOUS: [Contenu; 8] = [
+        Contenu::Medias,
+        Contenu::Archives,
+        Contenu::Documents,
+        Contenu::Bases,
+        Contenu::Regenerable,
+        Contenu::OutilsApplis,
+        Contenu::Corbeille,
+        Contenu::Melange,
+    ];
+
+    /// Le libellé de la légende.
+    pub fn libelle(self) -> &'static str {
+        match self {
+            Contenu::Medias => "Vidéos, audio, images",
+            Contenu::Archives => "Archives, ISO, paquets",
+            Contenu::Documents => "Documents",
+            Contenu::Bases => "Bases",
+            Contenu::Regenerable => "Caches et dev régénérable",
+            Contenu::OutilsApplis => "Outils et applis",
+            Contenu::Corbeille => "Corbeille",
+            Contenu::Melange => "Mélangé",
+        }
+    }
+
+    /// Le libellé court : petit écran, et dans les blocs sans couleur.
+    pub fn court(self) -> &'static str {
+        match self {
+            Contenu::Medias => "Médias",
+            Contenu::Archives => "Archives",
+            Contenu::Documents => "Docs",
+            Contenu::Bases => "Bases",
+            Contenu::Regenerable => "Régénérable",
+            Contenu::OutilsApplis => "Applis",
+            Contenu::Corbeille => "Corbeille",
+            Contenu::Melange => "Mélangé",
+        }
+    }
+
+    pub fn de_type(t: TypeFichier) -> Self {
+        match t {
+            TypeFichier::Video | TypeFichier::Audio | TypeFichier::Image => Contenu::Medias,
+            TypeFichier::Archive | TypeFichier::ImageDisque | TypeFichier::Paquet => {
+                Contenu::Archives
+            }
+            TypeFichier::Document => Contenu::Documents,
+            TypeFichier::BaseDeDonnees => Contenu::Bases,
+            TypeFichier::Autre => Contenu::Melange,
+        }
+    }
+
+    pub fn de_usage(u: Usage) -> Self {
+        match u {
+            Usage::Caches | Usage::DevRegenerable => Contenu::Regenerable,
+            Usage::OutilsDev | Usage::DonneesApplis => Contenu::OutilsApplis,
+            Usage::Corbeille => Contenu::Corbeille,
+        }
+    }
+
+    pub fn de_categorie(c: Categorie) -> Self {
+        match c {
+            Categorie::Usage(u) => Contenu::de_usage(u),
+            Categorie::Type(t) => Contenu::de_type(t),
+        }
+    }
+}
+
+/// Ce qu'un dossier contient surtout.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Principal {
+    /// La couleur du bloc : la catégorie en tête si elle fait au moins la
+    /// moitié de la taille, sinon [`Contenu::Melange`].
+    pub contenu: Contenu,
+    /// La catégorie en tête (hors « autres fichiers ») et sa part, en %.
+    /// `None` : rien de reconnu.
+    pub en_tete: Option<(Contenu, u8)>,
+}
+
+/// La part minimale de la catégorie en tête pour colorer le bloc (validé
+/// par l'utilisateur, 2026-12-11) : en dessous, il est « Mélangé ».
+pub const SEUIL_PRINCIPAL: u64 = 50;
+
+impl Principal {
+    /// Un contenu tout entier d'une seule catégorie (un fichier, une zone).
+    pub fn entier(contenu: Contenu) -> Self {
+        Self {
+            contenu,
+            en_tete: (contenu != Contenu::Melange).then_some((contenu, 100)),
+        }
+    }
+
+    /// Rien de connu (dossier sans totaux par type, petits fichiers).
+    pub const INCONNU: Principal = Principal {
+        contenu: Contenu::Melange,
+        en_tete: None,
+    };
+
+    /// D'après la répartition d'un dossier : ses parts réunies par couleur.
+    pub fn de(repartition: &Repartition) -> Self {
+        if let Some(usage) = repartition.dans {
+            return Self::entier(Contenu::de_usage(usage));
+        }
+        let mut totaux: Vec<(Contenu, u64)> = Vec::new();
+        for part in &repartition.parts {
+            let contenu = Contenu::de_categorie(part.categorie);
+            match totaux.iter_mut().find(|(c, _)| *c == contenu) {
+                Some((_, t)) => *t += part.taille,
+                None => totaux.push((contenu, part.taille)),
+            }
+        }
+        // Les « autres fichiers » ne sont jamais en tête : ils ne disent rien.
+        let en_tete = totaux
+            .iter()
+            .filter(|(c, _)| *c != Contenu::Melange)
+            .max_by_key(|(_, t)| *t)
+            .copied();
+        let total = repartition.total.max(1);
+        let part = |t: u64| u8::try_from(u128::from(t) * 100 / u128::from(total)).unwrap_or(100);
+        match en_tete {
+            Some((contenu, t)) if t > 0 => Self {
+                contenu: if u128::from(t) * 100 >= u128::from(SEUIL_PRINCIPAL) * u128::from(total) {
+                    contenu
+                } else {
+                    Contenu::Melange
+                },
+                en_tete: Some((contenu, part(t))),
+            },
+            _ => Self::INCONNU,
         }
     }
 }
@@ -218,6 +379,119 @@ pub fn bande(tailles: &[u64], zone: Rect) -> Vec<Rect> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::repartition::Part;
+
+    fn repartition(total: u64, parts: &[(Categorie, u64)]) -> Repartition {
+        Repartition {
+            total,
+            parts: parts
+                .iter()
+                .map(|&(categorie, taille)| Part {
+                    categorie,
+                    taille,
+                    dossiers: 0,
+                })
+                .collect(),
+            dans: None,
+        }
+    }
+
+    #[test]
+    fn un_dossier_prend_la_couleur_de_sa_categorie_si_elle_fait_au_moins_la_moitie() {
+        let video = Categorie::Type(TypeFichier::Video);
+        let image = Categorie::Type(TypeFichier::Image);
+        let doc = Categorie::Type(TypeFichier::Document);
+
+        // Vidéos 30 + images 25 : les médias font 55 %, la couleur est la leur.
+        let r = repartition(100, &[(video, 30), (image, 25), (doc, 45)]);
+        assert_eq!(
+            Principal::de(&r),
+            Principal {
+                contenu: Contenu::Medias,
+                en_tete: Some((Contenu::Medias, 55)),
+            }
+        );
+        // Tout juste la moitié : encore la sienne.
+        let r = repartition(100, &[(doc, 50), (video, 50)]);
+        assert_ne!(Principal::de(&r).contenu, Contenu::Melange);
+        // 49 % au plus : mélangé, mais la catégorie en tête est dite.
+        let archive = Categorie::Type(TypeFichier::Archive);
+        let r = repartition(100, &[(doc, 49), (video, 30), (archive, 21)]);
+        assert_eq!(
+            Principal::de(&r),
+            Principal {
+                contenu: Contenu::Melange,
+                en_tete: Some((Contenu::Documents, 49)),
+            }
+        );
+    }
+
+    #[test]
+    fn les_autres_fichiers_ne_sont_jamais_en_tete() {
+        let autre = Categorie::Type(TypeFichier::Autre);
+        let doc = Categorie::Type(TypeFichier::Document);
+
+        let r = repartition(100, &[(autre, 80), (doc, 20)]);
+
+        assert_eq!(
+            Principal::de(&r),
+            Principal {
+                contenu: Contenu::Melange,
+                en_tete: Some((Contenu::Documents, 20)),
+            }
+        );
+        assert_eq!(
+            Principal::de(&repartition(100, &[(autre, 100)])),
+            Principal::INCONNU
+        );
+    }
+
+    #[test]
+    fn un_dossier_dans_une_zone_reconnue_prend_la_couleur_de_son_usage() {
+        let mut r = repartition(100, &[(Categorie::Type(TypeFichier::Video), 100)]);
+        r.dans = Some(Usage::Caches);
+
+        assert_eq!(Principal::de(&r), Principal::entier(Contenu::Regenerable));
+    }
+
+    #[test]
+    fn les_quatorze_categories_tombent_dans_les_huit_couleurs() {
+        assert_eq!(Contenu::de_type(TypeFichier::Paquet), Contenu::Archives);
+        assert_eq!(
+            Contenu::de_type(TypeFichier::ImageDisque),
+            Contenu::Archives
+        );
+        assert_eq!(Contenu::de_type(TypeFichier::Audio), Contenu::Medias);
+        assert_eq!(Contenu::de_type(TypeFichier::BaseDeDonnees), Contenu::Bases);
+        assert_eq!(
+            Contenu::de_usage(Usage::DevRegenerable),
+            Contenu::Regenerable
+        );
+        assert_eq!(
+            Contenu::de_usage(Usage::DonneesApplis),
+            Contenu::OutilsApplis
+        );
+        assert_eq!(Contenu::de_usage(Usage::Corbeille), Contenu::Corbeille);
+        // Chaque couleur a son libellé court, assez court pour un petit bloc.
+        for c in Contenu::TOUS {
+            assert!(c.court().chars().count() <= 11, "{c:?}");
+        }
+    }
+
+    #[test]
+    fn m_fait_le_tour_des_trois_couleurs() {
+        let mut c = Coloration::default();
+        let mut vues = Vec::new();
+        for _ in 0..3 {
+            vues.push(c);
+            c = c.suivante();
+        }
+        assert_eq!(c, Coloration::Risque);
+        assert_eq!(
+            vues,
+            [Coloration::Risque, Coloration::Contenu, Coloration::Age]
+        );
+    }
 
     fn surface(r: &Rect) -> u32 {
         u32::from(r.width) * u32::from(r.height)

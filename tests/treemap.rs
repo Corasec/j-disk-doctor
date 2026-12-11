@@ -240,6 +240,11 @@ fn m_et_le_bouton_changent_la_couleur() {
 
     touche(&mut banc.app, KeyCode::Char('m'));
     let texte = rendu(&mut banc.app);
+    assert_eq!(banc.app.couleur_treemap, Coloration::Contenu);
+    assert!(texte.contains("Couleur : [par contenu]"), "{texte}");
+
+    touche(&mut banc.app, KeyCode::Char('m'));
+    let texte = rendu(&mut banc.app);
     assert_eq!(banc.app.couleur_treemap, Coloration::Age);
     assert!(texte.contains("Couleur : [par ancienneté]"), "{texte}");
 
@@ -394,4 +399,187 @@ fn en_theme_clair_le_texte_des_blocs_de_risque_est_blanc() {
         "aucun texte blanc sur {vert:?}"
     );
     assert!(!cases.contains(&(Color::Black, vert)));
+}
+
+// --- Mode détaillé : un niveau de sous-dossiers (E2-2) ------------------------------------
+
+/// La couleur de fond de la première case d'une cible (son coin haut gauche).
+fn fond_de(app: &mut App, cible: Cible) -> Color {
+    let mut terminal = Terminal::new(TestBackend::new(110, 30)).unwrap();
+    terminal.draw(|frame| dessiner(frame, app)).unwrap();
+    let rect = app.zones.rect_de(cible).expect("cible à l'écran");
+    terminal.backend().buffer()[(rect.x, rect.y)].bg
+}
+
+#[test]
+fn en_mode_detaille_un_grand_bloc_montre_son_contenu() {
+    // Préparer
+    let mut banc = banc();
+    let videos = rang(&banc.app, "Videos");
+    let epure = rendu(&mut banc.app);
+
+    // Agir
+    touche(&mut banc.app, KeyCode::Char('d'));
+    let detaille = rendu(&mut banc.app);
+
+    // Vérifier : le fichier de Videos n'apparaît qu'en mode détaillé, avec
+    // sa zone ; le titre du bloc garde sa taille et sa part.
+    assert!(!epure.contains("film.mkv"), "{epure}");
+    assert!(detaille.contains("film.mkv"), "{detaille}");
+    assert!(detaille.contains("Videos/  6,0 Mo · 15 %"), "{detaille}");
+    assert!(banc.app.zones.rect_de(Cible::SousBloc(videos, 0)).is_some());
+}
+
+#[test]
+fn un_clic_sur_un_sous_bloc_entre_dans_son_dossier_et_le_choisit() {
+    // Préparer : `.cache` contient `pip/`.
+    let mut banc = banc();
+    touche(&mut banc.app, KeyCode::Char('d'));
+    rendu(&mut banc.app);
+    let cache = rang(&banc.app, ".cache");
+    let profondeur = banc.app.explorateur.profondeur();
+
+    // Agir
+    souris(&mut banc.app, Cible::SousBloc(cache, 0), MouseButton::Left);
+
+    // Vérifier
+    assert_eq!(banc.app.explorateur.profondeur(), profondeur + 1);
+    let choisie = banc.app.explorateur.ligne_selectionnee().unwrap();
+    assert_eq!(choisie.nom(), "pip");
+}
+
+#[test]
+fn le_survol_d_un_sous_bloc_le_decrit_dans_son_dossier() {
+    // Préparer
+    let mut banc = banc();
+    touche(&mut banc.app, KeyCode::Char('d'));
+    rendu(&mut banc.app);
+    let videos = rang(&banc.app, "Videos");
+    let rect = banc.app.zones.rect_de(Cible::SousBloc(videos, 0)).unwrap();
+
+    // Agir
+    banc.app.gerer_souris(MouseEvent {
+        kind: MouseEventKind::Moved,
+        column: rect.x,
+        row: rect.y,
+        modifiers: KeyModifiers::NONE,
+    });
+    let texte = rendu(&mut banc.app);
+
+    // Vérifier : sa part est comptée sur son dossier.
+    assert!(
+        texte.contains("Videos/film.mkv · 6,0 Mo · 100 %"),
+        "{texte}"
+    );
+}
+
+#[test]
+fn un_element_mis_a_la_corbeille_disparait_aussi_des_sous_blocs() {
+    // Préparer
+    let mut banc = banc();
+    touche(&mut banc.app, KeyCode::Char('d'));
+    rendu(&mut banc.app);
+    let videos = rang(&banc.app, "Videos");
+    let chemin = banc
+        .app
+        .explorateur
+        .chemin_de(&banc.app.explorateur.lignes[videos])
+        .unwrap();
+
+    // Agir
+    banc.app.explorateur.masquer(vec![chemin.join("film.mkv")]);
+    let texte = rendu(&mut banc.app);
+
+    // Vérifier
+    assert!(!texte.contains("film.mkv"), "{texte}");
+}
+
+// --- Couleur par contenu (E2-2) -----------------------------------------------------------
+
+#[test]
+fn par_contenu_chaque_bloc_prend_la_couleur_de_ce_qu_il_contient_surtout() {
+    use j_disk_doctor::ui::treemap::Contenu;
+    // Préparer
+    let mut banc = banc();
+    let palette = banc.app.palette;
+    touche(&mut banc.app, KeyCode::Char('m'));
+    let videos = Cible::Bloc(rang(&banc.app, "Videos"));
+    let downloads = Cible::Bloc(rang(&banc.app, "Downloads"));
+
+    // Agir
+    let texte = rendu(&mut banc.app);
+
+    // Vérifier : une vidéo, une image ISO ; la légende et la ligne du bas.
+    assert_eq!(
+        fond_de(&mut banc.app, videos),
+        palette.couleur_contenu(Contenu::Medias)
+    );
+    assert_eq!(
+        fond_de(&mut banc.app, downloads),
+        palette.couleur_contenu(Contenu::Archives)
+    );
+    assert!(texte.contains("■ Médias"), "{texte}");
+    // 99 % ou 100 % : le dossier lui-même occupe quelques Ko.
+    assert!(
+        texte.contains("Vidéos, audio, images : 99 %")
+            || texte.contains("Vidéos, audio, images : 100 %"),
+        "{texte}"
+    );
+}
+
+#[test]
+fn par_contenu_sans_couleur_la_categorie_s_ecrit_dans_le_bloc_et_pas_de_legende() {
+    // Préparer
+    let mut banc = banc();
+    banc.app.palette = banc.app.palette.avec_theme(Theme::SansCouleur);
+    touche(&mut banc.app, KeyCode::Char('m'));
+
+    // Agir
+    let texte = rendu(&mut banc.app);
+
+    // Vérifier
+    assert!(
+        texte.contains("Médias 99 %") || texte.contains("Médias 100 %"),
+        "{texte}"
+    );
+    assert!(!texte.contains("■"), "{texte}");
+}
+
+#[test]
+fn a_80_colonnes_la_legende_tient_sur_deux_lignes_et_l_info_ne_colle_pas_au_bouton() {
+    // Préparer
+    let mut banc = banc();
+    touche(&mut banc.app, KeyCode::Char('m'));
+    touche(&mut banc.app, KeyCode::Char('d'));
+
+    // Agir
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    terminal
+        .draw(|frame| dessiner(frame, &mut banc.app))
+        .unwrap();
+    let buffer = terminal.backend().buffer();
+    let lignes: Vec<String> = (0..buffer.area.height)
+        .map(|y| {
+            (0..buffer.area.width)
+                .map(|x| buffer[(x, y)].symbol())
+                .collect()
+        })
+        .collect();
+    let texte = lignes.join("\n");
+
+    // Vérifier : la légende sur deux lignes, la carte garde ses blocs, et
+    // un espace sépare la ligne du bas du bouton.
+    let premiere = lignes
+        .iter()
+        .position(|l| l.contains("■ Vidéos, audio, images"))
+        .expect(&texte);
+    assert!(lignes[premiere + 1].contains("■ Mélangé"), "{texte}");
+    assert!(texte.contains("Videos/"), "{texte}");
+    assert!(texte.contains(" Couleur : [par contenu]"), "{texte}");
+    assert!(!texte.contains("%Couleur"), "{texte}");
+    // Trop long pour la ligne : le libellé court plutôt qu'un pourcentage coupé.
+    assert!(
+        texte.contains("· Médias : 99 %") || texte.contains("· Médias : 100 %"),
+        "{texte}"
+    );
 }
