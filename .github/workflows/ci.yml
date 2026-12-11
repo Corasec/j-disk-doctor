@@ -5,6 +5,7 @@ name: CI
 
 on:
   push:
+  # (les étiquettes de version `v*` passent aussi par `push`)
   pull_request:
   # Bouton « Run workflow » dans l'onglet Actions.
   workflow_dispatch:
@@ -143,3 +144,78 @@ jobs:
           name: licences-tierces
           path: LICENCES-TIERCES.md
           retention-days: 30
+
+  binaires:
+    # Binaires publiés (D-94) : glibc 2.28 et musl statique, pour x86_64 et
+    # aarch64, compilés avec cargo-zigbuild (scripts/compiler-binaires.sh,
+    # qui les contrôle aussi : symboles glibc, binaire statique). Sur `main`,
+    # les branches `ci/…`, les étiquettes de version et à la main : quatre
+    # compilations avec LTO, trop longues pour chaque branche.
+    name: Binaire ${{ matrix.cible }}
+    if: >-
+      github.event_name != 'schedule' && (github.ref == 'refs/heads/main'
+      || startsWith(github.ref, 'refs/heads/ci/') || startsWith(github.ref, 'refs/tags/v')
+      || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { cible: x86_64-gnu, triplet: x86_64-unknown-linux-gnu }
+          - { cible: x86_64-musl, triplet: x86_64-unknown-linux-musl }
+          - { cible: aarch64-gnu, triplet: aarch64-unknown-linux-gnu }
+          - { cible: aarch64-musl, triplet: aarch64-unknown-linux-musl }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+          targets: ${{ matrix.triplet }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.cible }}
+      # Zig et cargo-zigbuild : versions et empreintes épinglées.
+      - name: Zig et cargo-zigbuild
+        run: |
+          python3 -m venv ~/.local/share/jdd-zig
+          ~/.local/share/jdd-zig/bin/pip install --require-hashes -r scripts/outils-binaires.txt
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: cargo-about
+      - name: Compilation et contrôles
+        run: scripts/compiler-binaires.sh ${{ matrix.cible }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: binaire-${{ matrix.cible }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 30
+
+  essai-binaires:
+    # Chaque binaire lancé dans des conteneurs de plusieurs distributions
+    # (scripts/essai-binaires.sh : almalinux:8 pour le plancher glibc 2.28,
+    # debian:12, almalinux:9, ubuntu ; alpine et busybox pour musl). aarch64
+    # en émulation (qemu) : D-94 l'annonce comme tel.
+    name: Essai du binaire ${{ matrix.cible }}
+    needs: binaires
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        cible: [x86_64-gnu, x86_64-musl, aarch64-gnu, aarch64-musl]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: binaire-${{ matrix.cible }}
+          path: dist
+      - if: startsWith(matrix.cible, 'aarch64')
+        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
+        with:
+          platforms: arm64
+      - name: Essai dans les conteneurs
+        env:
+          ESSAI_ARM: obligatoire
+        run: scripts/essai-binaires.sh dist/*.tar.gz

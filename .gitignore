@@ -16,3 +16,6 @@ data/
 
 # Mentions des licences des dépendances, produites par cargo-about (D-93)
 /LICENCES-TIERCES.md
+
+# Binaires publiés, produits par scripts/compiler-binaires.sh (D-94)
+/dist
