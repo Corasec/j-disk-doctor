@@ -551,4 +551,4 @@ n'a que le droit de lire le dépôt.
 **Ordre de correction validé le 2026-12-11.** `fix/dependances` (L7-1, L7-3) fait (148 paquets compilés au lieu de 156) ;
 `ci/audit` (L7-5, L7-6) fait (tâche « Audit des dépendances », `--deny warnings`, chaque push et chaque lundi ; avis acceptés dans `.cargo/audit.toml`) ; L7-2 : **passage à `jiff` décidé**, `fix/jiff` fait (D-91 : module
 `src/date.rs`, test du fuseau local ; `cargo audit --deny warnings` sans
-aucun avis accepté). **Lot 7 terminé.** L7-7 rejoint E11-3.
+aucun avis accepté). **Lot 7 terminé**, jalon vérifié le 2026-12-11 : suite complète (1 020 tests), essai complet sur la CI (38 scénarios, 101 s), essais en root (`scripts/essai-root.sh`, 3 sur 3). L7-7 rejoint E11-3.
