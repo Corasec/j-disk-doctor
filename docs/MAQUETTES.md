@@ -130,7 +130,7 @@ Au lancement, l'appli affiche le dernier scan s'il en existe un, sinon elle prop
 ┌ J Disk Doctor ────────────────────────────────── / · 410/500 Go · 82 % ─── Panier : 12,4 Go (8) ─┐
 │[1 Explorer] 2 Treemap  3 Gros fichiers  4 Caches  5 Dev  6 Docker  7 Doublons  8 Journal  ? Aide │
 ├──────────────────────────────────────────────────────────┬───────────────────────────────────────┤
-│ / › home › anna                               [Détails]  │ ~/.gradle                             │
+│ / › home › ana                                [Détails]  │ ~/.gradle                             │
 │     Nom              Taille                   Risque     │ 14,2 Go · ● régén.                    │
 │ [ ] ▸ Archives      30,1 Go  ████████████████            │                                       │
 │ [ ] ▸ Downloads     26,4 Go  ██████████████              │ Caches de Gradle : rien de perdu,     │
@@ -154,7 +154,7 @@ Au lancement, l'appli affiche le dernier scan s'il en existe un, sinon elle prop
 ┌ J Disk Doctor ────────────────────────────────── / · 410/500 Go · 82 % ─── Panier : 12,4 Go (8) ─┐
 │[1 Explorer] 2 Treemap  3 Gros fichiers  4 Caches  5 Dev  6 Docker  7 Doublons  8 Journal  ? Aide │
 ├──────────────────────────────────────────────────────────┬───────────────────────────────────────┤
-│ / › home › anna            Filtre [        ]  [Épuré]    │ ~/.gradle                             │
+│ / › home › ana             Filtre [        ]  [Épuré]    │ ~/.gradle                             │
 │     Nom              Taille   Fich.  Récent  Risque      │ ───────────────────────────────────── │
 │ [ ] ▸ Archives      30,1 Go    12 k  8 mois              │ Taille       14,2 Go                  │
 │ [ ] ▸ Downloads     26,4 Go     3 k  hier                │ Fichiers     92 341                   │
@@ -224,7 +224,7 @@ Dans la fiche d'un dossier (ou d'une partition), avant l'état du panier : ses p
 ┌ J Disk Doctor ────────────────────────────────── / · 410/500 Go · 82 % ─── Panier : 12,4 Go (8) ─┐
 │ 1 Explorer [2 Treemap] 3 Gros fichiers  4 Caches  5 Dev  6 Docker  7 Doublons  8 Journal  ? Aide │
 ├──────────────────────────────────────────────────────────────────────────────────────────────────┤
-│ / › home › anna                     Couleur : [par risque ▾]                          [Détails]  │
+│ / › home › ana                      Couleur : [par risque ▾]                          [Détails]  │
 │ ┌──────────────────────────────┬──────────────────────────┬──────────────────────┬─────────────┐ │
 │ │ Archives                     │ Downloads                │ Android      ▲       │ .gradle   ● │ │
 │ │ 30,1 Go                      │ 26,4 Go                  │ 21,0 Go              │ 14,2 Go     │ │

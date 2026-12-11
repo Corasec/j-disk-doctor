@@ -415,7 +415,7 @@ mod tests {
 
     #[test]
     fn un_disque_sous_media_est_considere_comme_amovible() {
-        let m = &analyser(&ligne("8:33", "/", "/media/anna/CLE", "vfat", "/dev/sdc1"))[0];
+        let m = &analyser(&ligne("8:33", "/", "/media/ana/CLE", "vfat", "/dev/sdc1"))[0];
         let n = &analyser(&ligne(
             "8:33",
             "/",
