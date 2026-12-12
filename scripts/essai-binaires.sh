@@ -50,11 +50,16 @@ export HOME="$d/maison" XDG_DATA_HOME="$d/data" XDG_CONFIG_HOME="$d/config" \
   XDG_CACHE_HOME="$d/cache" JDD_RACINE_SCAN="$d/racine"
 /essai/jdd --version
 /essai/jdd --help > /dev/null
+# Sans variable de langue (le cas des conteneurs) : anglais (D-97).
 /essai/jdd scan > "$d/sortie"
+grep -q "Total: 2 files" "$d/sortie"
+grep -q "Index saved" "$d/sortie"
+test -s "$d/data/j-disk-doctor/index.sqlite"
+# En français, même sans la locale installée : jdd ne lit que la variable.
+LC_MESSAGES=fr_FR.UTF-8 /essai/jdd scan > "$d/sortie"
 grep -q "Total : 2 fichiers" "$d/sortie"
 grep -q "Index enregistré" "$d/sortie"
-test -s "$d/data/j-disk-doctor/index.sqlite"
-echo "scan et index : bons"
+echo "scan et index : bons (anglais et français)"
 '
 
 arm_disponible() {
