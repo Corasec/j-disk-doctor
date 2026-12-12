@@ -382,7 +382,7 @@ fn signe(ecart: i128) -> String {
 }
 
 fn date_heure(secondes: i64) -> String {
-    date::ecrire(secondes, format::FORMAT_DATE_HEURE)
+    date::ecrire(secondes, format::format_date_heure())
 }
 
 fn date_courte(secondes: i64) -> String {

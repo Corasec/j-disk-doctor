@@ -4,11 +4,15 @@ use std::process::ExitCode;
 
 use clap::error::ErrorKind;
 use j_disk_doctor::cli::{self, Commande};
-use j_disk_doctor::{erreur, scan, ui};
+use j_disk_doctor::regles::motif::Environnement;
+use j_disk_doctor::{erreur, preferences, scan, textes, ui};
 
 // `ExitCode` : le code de sortie rendu au shell (0 : réussi ; 1 : erreur ;
 // 2 : ligne de commande incorrecte, comme le veut l'usage).
 fn main() -> ExitCode {
+    // La langue d'abord (E9-7) : l'aide et les erreurs de la ligne de
+    // commande sont déjà dans la bonne.
+    textes::choisir(langue_au_demarrage());
     let cli = match cli::analyser(std::env::args_os()) {
         Ok(cli) => cli,
         // L'aide et la version : `exit` les affiche et quitte (code 0).
@@ -23,7 +27,10 @@ fn main() -> ExitCode {
             e.exit()
         }
         Err(e) => {
-            eprintln!("Erreur : {}.\nPour l'aide : jdd --help", cli::expliquer(&e));
+            eprintln!(
+                "{}",
+                textes::t().erreur_ligne_de_commande(&cli::expliquer(&e))
+            );
             return ExitCode::from(2);
         }
     };
@@ -38,8 +45,21 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             // Chaque cause traduite (AUDIT L3-8), au lieu de « Error: … Caused by: ».
-            eprintln!("Erreur : {}", erreur::chaine(&e));
+            eprintln!("{}", textes::t().erreur(&erreur::chaine(&e)));
             ExitCode::FAILURE
         }
     }
+}
+
+/// La langue du réglage « langue » des préférences, ou en automatique (et
+/// sans fichier de préférences) celle de l'environnement.
+fn langue_au_demarrage() -> textes::Langue {
+    let choix = Environnement::actuel()
+        .map(|env| {
+            preferences::charger(&preferences::chemin(&env.config))
+                .preferences
+                .langue
+        })
+        .unwrap_or_default();
+    choix.resoudre(textes::detecter_dans_l_environnement())
 }

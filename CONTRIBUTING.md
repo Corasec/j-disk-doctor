@@ -211,7 +211,8 @@ src/
 ├── risque.rs      niveaux de risque (● régén., ▲ vérif., ■ protégé), sans dépendance à l'interface
 ├── date.rs        dates à l'heure locale (`jiff`) : Journal, Évolution, corbeille, Docker
 ├── erreur.rs      erreurs du système, de SQLite et de TOML dites en français (AUDIT L3-2)
-├── format.rs      tailles, nombres et durées à la française
+├── format.rs      tailles, nombres et durées dans la langue de l'interface
+├── textes/        langue de l'interface (E9-7) : trait Textes, fr.rs et en.rs
 ├── ouvrir.rs      ouvrir un fichier ou montrer son dossier (xdg-open, gio, D-Bus FileManager1), S-16
 ├── preferences.rs préférences retenues d'une session à l'autre (preferences.toml, D-37), exclusions comprises
 ├── doublons/      doublons : entonnoir taille → identité → empreintes, exemplaire gardé, vérification S-14 ; dossiers.rs : dossiers identiques (E7-4)
@@ -341,6 +342,21 @@ git ls-remote https://github.com/actions/checkout 'refs/tags/v4*'
 Pour `dtolnay/rust-toolchain`, on épingle la branche `master` et la version
 de Rust se choisit par `toolchain:`.
 
+## Textes de l'interface (français et anglais)
+
+Tout texte affiché passe par `crate::textes` (E9-7, D-97) : une méthode du
+trait `Textes`, écrite dans `src/textes/fr.rs` **et** `src/textes/en.rs`
+(sinon le code ne compile pas). `textes::t().ma_methode(…)` donne le texte
+dans la langue en cours. Règles :
+
+- un texte entier par méthode, avec ses paramètres (`fn fichiers_trouves(&self, n: u64) -> String`) ; jamais une phrase recollée par morceaux, l'ordre des mots change d'une langue à l'autre ;
+- tailles, nombres, dates et pluriels par `crate::format` (`format::taille`, `format::pluriel`…), qui suit la langue ;
+- même largeur dans les deux langues pour ce qui va dans une colonne (les tests le vérifient pour les âges et les dates) ;
+- les raccourcis clavier ne changent pas avec la langue.
+
+La langue : réglage « langue » (`auto`, `fr`, `en`), sinon `LC_ALL`, puis
+`LC_MESSAGES`, puis `LANG` (`fr…` : français ; tout le reste : anglais).
+
 ## Tests
 
 Les tests doivent être **clairs** : on doit comprendre ce qui est vérifié rien qu'en lisant leur nom.
@@ -356,6 +372,8 @@ Les tests travaillent dans des dossiers jetables (`tempfile`) et ne lisent rien 
 - **Où** : tests unitaires dans le module (`#[cfg(test)] mod tests`), tests d'intégration dans `tests/`.
 - **Données** : uniquement des arborescences créées pour le test dans un dossier temporaire (crate `tempfile`). Jamais de dépendance à la machine du développeur.
 - **Priorité** : les comportements de sécurité (panier, corbeille, chemins protégés, dépôts git non poussés, revérification avant action) sont couverts avant tout le reste.
+
+- **Langue** (E9-7) : les tests sont en français. Les tests unitaires et ceux qui construisent une `App` le sont d'office (personne n'y choisit de langue) ; ceux qui lancent le vrai binaire posent `LC_MESSAGES=fr_FR.UTF-8` et retirent `LC_ALL` (`scripts/essai-terminal.sh` aussi), sinon la langue de la machine décide. Un test en anglais impose la langue à **son fil seulement** (`textes::pour_ce_fil(Some(Langue::Anglais))`, remis à `None` à la fin) : les tests tournent en parallèle.
 
 Une tâche de code n'est terminée qu'avec ses tests.
 

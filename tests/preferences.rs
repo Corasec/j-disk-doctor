@@ -7,6 +7,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use j_disk_doctor::preferences;
+use j_disk_doctor::textes::{self, Langue};
 use j_disk_doctor::ui::explorateur::Tri;
 use j_disk_doctor::ui::onglet_docker::SousOngletDocker;
 use j_disk_doctor::ui::theme::Theme;
@@ -107,9 +108,9 @@ fn un_reglage_change_est_retrouve_a_la_session_suivante() {
     let config = tempfile::tempdir().unwrap();
     let mut app = session(config.path());
 
-    // Agir : fenêtre Réglages, quatrième ligne (tri de l'Explorateur).
+    // Agir : fenêtre Réglages, cinquième ligne (tri de l'Explorateur).
     touche(&mut app, KeyCode::Char(','));
-    for _ in 0..3 {
+    for _ in 0..4 {
         touche(&mut app, KeyCode::Down);
     }
     touche(&mut app, KeyCode::Enter);
@@ -142,8 +143,9 @@ fn le_fichier_ecrit_explique_ses_cles_et_porte_sa_version() {
     let config = tempfile::tempdir().unwrap();
     let mut app = session(config.path());
 
-    // Agir : la deuxième ligne (défilement des noms coupés).
+    // Agir : la troisième ligne (défilement des noms coupés).
     touche(&mut app, KeyCode::Char(','));
+    touche(&mut app, KeyCode::Down);
     touche(&mut app, KeyCode::Down);
     touche(&mut app, KeyCode::Enter);
     let texte = lire(config.path());
@@ -155,7 +157,9 @@ fn le_fichier_ecrit_explique_ses_cles_et_porte_sa_version() {
     );
     assert!(texte.contains("version = 1"), "{texte}");
     assert!(
-        texte.contains("[affichage]\ndefilement_horizontal = false\ntheme = \"auto\""),
+        texte.contains(
+            "[affichage]\ndefilement_horizontal = false\nlangue = \"auto\"\ntheme = \"auto\""
+        ),
         "{texte}"
     );
     assert!(
@@ -412,8 +416,8 @@ fn un_clic_sur_un_reglage_le_change_et_echap_ferme() {
     touche(&mut app, KeyCode::Char(','));
     rendu(&mut app);
 
-    // Agir : la ligne des tags Docker (9e).
-    cliquer(&mut app, Cible::LigneReglage(8));
+    // Agir : la ligne des tags Docker (10e).
+    cliquer(&mut app, Cible::LigneReglage(9));
     let apres_clic = app.docker.garder;
     let texte = rendu(&mut app);
     touche(&mut app, KeyCode::Esc);
@@ -507,4 +511,51 @@ fn un_theme_inconnu_dans_le_fichier_reprend_l_automatique_avec_un_message() {
         "{:?}",
         app.message
     );
+}
+
+#[test]
+fn le_reglage_langue_passe_d_automatique_au_francais_puis_a_l_anglais() {
+    // Préparer : une session dont l'environnement est en anglais.
+    let config = tempfile::tempdir().unwrap();
+    let mut app = session(config.path());
+    app.langue_environnement = Langue::Anglais;
+    touche(&mut app, KeyCode::Char(','));
+    let automatique = rendu(&mut app);
+
+    // Agir : deuxième ligne (langue), deux fois.
+    touche(&mut app, KeyCode::Down);
+    touche(&mut app, KeyCode::Enter);
+    let francais = (textes::langue(), rendu(&mut app));
+    touche(&mut app, KeyCode::Enter);
+    let anglais = (textes::langue(), rendu(&mut app));
+    let suivante = session(config.path());
+    // Les autres tests de ce fichier restent en français.
+    textes::pour_ce_fil(None);
+
+    // Vérifier
+    assert!(
+        automatique.contains("automatique (English)"),
+        "{automatique}"
+    );
+    assert_eq!(francais.0, Langue::Francais);
+    assert!(francais.1.contains("‹ français ›"), "{}", francais.1);
+    assert_eq!(anglais.0, Langue::Anglais);
+    assert!(anglais.1.contains("English"), "{}", anglais.1);
+    assert!(lire(config.path()).contains("langue = \"en\""));
+    assert_eq!(suivante.choix_langue, preferences::ChoixLangue::Anglais);
+}
+
+#[test]
+fn une_langue_inconnue_dans_le_fichier_reprend_automatique_avec_un_message() {
+    // Préparer
+    let config = tempfile::tempdir().unwrap();
+    ecrire(config.path(), "[affichage]\nlangue = \"de\"\n");
+
+    // Agir
+    let app = session(config.path());
+
+    // Vérifier
+    assert_eq!(app.choix_langue, preferences::ChoixLangue::Automatique);
+    let message = app.message.unwrap_or_default();
+    assert!(message.contains("langue"), "{message}");
 }

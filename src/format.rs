@@ -1,38 +1,47 @@
-//! Mise en forme des nombres, tailles et durées, à la française.
+//! Mise en forme des nombres, tailles et durées, dans la langue de
+//! l'interface (`crate::textes`) : `4,0 Ko` en français, `4.0 KB` en
+//! anglais. Les exemples ci-dessous sont en français.
 
 use std::time::Duration;
 
-/// Date et heure dans les listes (Journal, Corbeille) : `08/12/2026 22:00`
-/// (voir `crate::date`).
-pub const FORMAT_DATE_HEURE: &str = "%d/%m/%Y %H:%M";
+use crate::textes::{self, Age, Ecoule};
+
+/// Format `strftime` des dates avec l'heure dans les listes (Journal,
+/// Corbeille) : `08/12/2026 22:00`, `2026-12-08 22:00` en anglais (voir
+/// `crate::date`).
+pub fn format_date_heure() -> &'static str {
+    textes::t().format_date_heure()
+}
 
 /// Une taille lisible : `512 o`, `4,0 Ko`, `1,5 Go`…
 ///
 /// Les unités sont binaires (1 Ko = 1 024 octets), comme `du -h` et `df -h`.
 pub fn taille(octets: u64) -> String {
-    const UNITES: [&str; 6] = ["o", "Ko", "Mo", "Go", "To", "Po"];
+    let unites = textes::t().unites_taille();
 
     if octets < 1024 {
-        return format!("{octets} o");
+        return format!("{octets} {}", unites[0]);
     }
     // `as f64` : conversion en nombre à virgule. La perte de précision au-delà
     // de 2^53 octets (8 Po) est sans importance pour un affichage.
     let mut valeur = octets as f64;
     let mut unite = 0;
-    while valeur >= 1024.0 && unite < UNITES.len() - 1 {
+    while valeur >= 1024.0 && unite < unites.len() - 1 {
         valeur /= 1024.0;
         unite += 1;
     }
-    format!("{} {}", decimal(valeur, 1), UNITES[unite])
+    format!("{} {}", decimal(valeur, 1), unites[unite])
 }
 
-/// Un entier avec une espace tous les trois chiffres : `2 318 690`.
+/// Un entier avec une espace tous les trois chiffres : `2 318 690`
+/// (`2,318,690` en anglais).
 pub fn nombre(n: u64) -> String {
+    let separateur = textes::t().separateur_milliers();
     let chiffres = n.to_string();
     let mut resultat = String::with_capacity(chiffres.len() + chiffres.len() / 3);
     for (i, c) in chiffres.chars().enumerate() {
         if i > 0 && (chiffres.len() - i).is_multiple_of(3) {
-            resultat.push(' ');
+            resultat.push(separateur);
         }
         resultat.push(c);
     }
@@ -61,43 +70,47 @@ pub fn depuis(secondes: i64) -> String {
     const MOIS: i64 = 30 * JOUR;
     const AN: i64 = 365 * JOUR;
 
-    match secondes {
-        s if s < MINUTE => "à l'instant".to_string(),
-        s if s < HEURE => format!("il y a {} min", s / MINUTE),
-        s if s < JOUR => format!("il y a {} h", s / HEURE),
-        s if s < MOIS => format!("il y a {} j", s / JOUR),
-        s if s < AN => format!("il y a {} mois", s / MOIS),
-        s => {
-            let ans = s / AN;
-            format!("il y a {ans} an{}", pluriel(ans))
-        }
-    }
+    let ecoule = match secondes {
+        s if s < MINUTE => Ecoule::Instant,
+        s if s < HEURE => Ecoule::Minutes(s / MINUTE),
+        s if s < JOUR => Ecoule::Heures(s / HEURE),
+        s if s < MOIS => Ecoule::Jours(s / JOUR),
+        s if s < AN => Ecoule::Mois(s / MOIS),
+        s => Ecoule::Ans(s / AN),
+    };
+    textes::t().depuis(ecoule)
 }
 
 /// Ancienneté en quelques caractères, pour une colonne de tableau :
 /// `auj.`, `hier`, `3 j`, `8 mois`, `2 ans`. Une date inconnue (0) donne `—`.
 pub fn age_court(date: i64, maintenant: i64) -> String {
+    match age(date, maintenant) {
+        Some(age) => textes::t().age_court(age),
+        None => "—".to_string(),
+    }
+}
+
+/// L'ancienneté arrondie d'une date ; `None` pour une date inconnue (0).
+fn age(date: i64, maintenant: i64) -> Option<Age> {
     const JOUR: i64 = 24 * 60 * 60;
     if date <= 0 {
-        return "—".to_string();
+        return None;
     }
-    match maintenant.saturating_sub(date).max(0) / JOUR {
-        0 => "auj.".to_string(),
-        1 => "hier".to_string(),
-        j if j < 30 => format!("{j} j"),
-        j if j < 365 => format!("{} mois", j / 30),
-        j => format!("{} an{}", j / 365, if j >= 730 { "s" } else { "" }),
-    }
+    Some(match maintenant.saturating_sub(date).max(0) / JOUR {
+        0 => Age::Aujourdhui,
+        1 => Age::Hier,
+        j if j < 30 => Age::Jours(j),
+        j if j < 365 => Age::Mois(j / 30),
+        j => Age::Ans(j / 365),
+    })
 }
 
 /// Ancienneté courte précédée de « il y a », sauf aujourd'hui et hier :
 /// `aujourd'hui`, `hier`, `il y a 3 j`, `il y a 2 ans`.
 pub fn il_y_a(date: i64, maintenant: i64) -> String {
-    match age_court(date, maintenant).as_str() {
-        "auj." => "aujourd'hui".to_string(),
-        "hier" => "hier".to_string(),
-        "—" => "—".to_string(),
-        age => format!("il y a {age}"),
+    match age(date, maintenant) {
+        Some(age) => textes::t().il_y_a(age),
+        None => "—".to_string(),
     }
 }
 
@@ -150,9 +163,11 @@ pub fn secondes_depuis(date: i64) -> i64 {
     maintenant().saturating_sub(date).max(0)
 }
 
-/// Un nombre à virgule avec une virgule (et non un point) comme séparateur.
+/// Un nombre à virgule, avec le séparateur décimal de la langue (virgule
+/// en français, point en anglais).
 fn decimal(valeur: f64, chiffres_apres_virgule: usize) -> String {
-    format!("{valeur:.chiffres_apres_virgule$}").replace('.', ",")
+    format!("{valeur:.chiffres_apres_virgule$}")
+        .replace('.', &textes::t().separateur_decimal().to_string())
 }
 
 /// `/home/ana/.cache/pip` → `~/.cache/pip`.
@@ -164,12 +179,13 @@ pub fn abreger(chemin: &std::path::Path, home: Option<&std::path::Path>) -> Stri
     }
 }
 
-/// La marque du pluriel : `"s"` au-delà de 1 (en français, 0 et 1 sont au
-/// singulier). `format!("{n} fichier{}", pluriel(n))`.
+/// La marque du pluriel : `"s"` au-delà de 1 en français (0 et 1 sont au
+/// singulier), pour tout sauf 1 en anglais.
+/// `format!("{n} fichier{}", pluriel(n))`.
 pub fn pluriel(n: impl TryInto<u64>) -> &'static str {
     // `TryInto` : accepte `usize`, `u32`, `u64`… ; une valeur négative ou
-    // impossible à convertir compte comme un singulier.
-    if n.try_into().unwrap_or(0) > 1 {
+    // impossible à convertir compte comme un singulier (1).
+    if textes::t().est_pluriel(n.try_into().unwrap_or(1)) {
         "s"
     } else {
         ""
@@ -288,5 +304,90 @@ mod tests {
         assert_eq!(duree(Duration::from_millis(850)), "850 ms");
         assert_eq!(duree(Duration::from_millis(8_420)), "8,4 s");
         assert_eq!(duree(Duration::from_secs(125)), "2 min 05 s");
+    }
+
+    /// Le fil du test en anglais, rétabli à la fin même si une assertion
+    /// échoue (`Drop` s'exécute quand la garde sort de portée).
+    struct EnAnglais;
+    impl EnAnglais {
+        fn nouveau() -> Self {
+            crate::textes::pour_ce_fil(Some(crate::textes::Langue::Anglais));
+            EnAnglais
+        }
+    }
+    impl Drop for EnAnglais {
+        fn drop(&mut self) {
+            crate::textes::pour_ce_fil(None);
+        }
+    }
+
+    #[test]
+    fn en_anglais_les_tailles_ont_un_point_et_les_unites_anglaises() {
+        let _anglais = EnAnglais::nouveau();
+        assert_eq!(taille(512), "512 B");
+        assert_eq!(taille(1536), "1.5 KB");
+        assert_eq!(taille(5 * 1024 * 1024 * 1024), "5.0 GB");
+    }
+
+    #[test]
+    fn en_anglais_les_milliers_sont_separes_par_une_virgule() {
+        let _anglais = EnAnglais::nouveau();
+        assert_eq!(nombre(999), "999");
+        assert_eq!(nombre(2_318_690), "2,318,690");
+        assert_eq!(nombre_court(2_100_000), "2.1 M");
+        assert_eq!(duree(Duration::from_millis(8_420)), "8.4 s");
+    }
+
+    #[test]
+    fn en_anglais_les_anciennetes_sont_traduites() {
+        let _anglais = EnAnglais::nouveau();
+        const JOUR: i64 = 86_400;
+        let maintenant = 1_000 * JOUR;
+        assert_eq!(depuis(5), "just now");
+        assert_eq!(depuis(5 * 60), "5 min ago");
+        assert_eq!(depuis(120 * JOUR), "4 months ago");
+        assert_eq!(depuis(400 * JOUR), "1 year ago");
+        assert_eq!(age_court(maintenant, maintenant), "today");
+        assert_eq!(age_court(maintenant - 3 * JOUR, maintenant), "3 d");
+        assert_eq!(age_court(maintenant - 800 * JOUR, maintenant), "2 yr");
+        assert_eq!(il_y_a(maintenant - JOUR, maintenant), "yesterday");
+        assert_eq!(il_y_a(maintenant - 3 * JOUR, maintenant), "3 d ago");
+        assert_eq!(il_y_a(0, maintenant), "—");
+    }
+
+    #[test]
+    fn le_pluriel_suit_la_regle_de_chaque_langue() {
+        // Français : 0 et 1 au singulier.
+        assert_eq!((pluriel(0), pluriel(1), pluriel(2)), ("", "", "s"));
+        // Anglais : tout sauf 1 au pluriel (« 0 files »).
+        let _anglais = EnAnglais::nouveau();
+        assert_eq!((pluriel(0), pluriel(1), pluriel(2)), ("s", "", "s"));
+    }
+
+    #[test]
+    fn l_anciennete_courte_tient_dans_sa_colonne_dans_les_deux_langues() {
+        // Les colonnes « âge » sont larges de 7 caractères.
+        const JOUR: i64 = 86_400;
+        let maintenant = 100_000 * JOUR;
+        for langue in [
+            crate::textes::Langue::Francais,
+            crate::textes::Langue::Anglais,
+        ] {
+            crate::textes::pour_ce_fil(Some(langue));
+            for jours in 0..20_000 {
+                let texte = age_court(maintenant - jours * JOUR, maintenant);
+                assert!(texte.chars().count() <= 7, "{langue:?} {jours} j : {texte}");
+            }
+        }
+        crate::textes::pour_ce_fil(None);
+    }
+
+    #[test]
+    fn les_dates_ont_la_meme_largeur_dans_les_deux_langues() {
+        let francais = crate::date::ecrire(1_765_000_000, format_date_heure());
+        let _anglais = EnAnglais::nouveau();
+        let anglais = crate::date::ecrire(1_765_000_000, format_date_heure());
+        assert_eq!(francais.chars().count(), anglais.chars().count());
+        assert!(anglais.starts_with("2025-12-"), "{anglais}");
     }
 }

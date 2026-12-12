@@ -15,12 +15,14 @@ use super::vue::ligne_cliquable;
 use super::vue_explorateur::ajuster;
 use super::vue_panier::{abreger, bouton};
 use super::zones::{Action, Cible, Zones};
-use crate::preferences::ChoixTheme;
+use crate::preferences::{ChoixLangue, ChoixTheme};
+use crate::textes::Langue;
 
 /// Un réglage de la fenêtre.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reglage {
     Theme,
+    Langue,
     Defilement,
     ExplorateurMode,
     ExplorateurTri,
@@ -34,8 +36,9 @@ pub enum Reglage {
 
 impl Reglage {
     /// Tous les réglages, dans l'ordre de la fenêtre.
-    pub const TOUS: [Reglage; 10] = [
+    pub const TOUS: [Reglage; 11] = [
         Reglage::Theme,
+        Reglage::Langue,
         Reglage::Defilement,
         Reglage::ExplorateurMode,
         Reglage::ExplorateurTri,
@@ -51,6 +54,7 @@ impl Reglage {
     pub fn libelle(self) -> (&'static str, &'static str) {
         match self {
             Reglage::Theme => ("Affichage", "thème"),
+            Reglage::Langue => ("Affichage", crate::textes::t().reglage_langue()),
             Reglage::Defilement => ("Affichage", "défilement des noms coupés"),
             Reglage::ExplorateurMode => ("Explorateur", "mode"),
             Reglage::ExplorateurTri => ("Explorateur", "tri"),
@@ -78,6 +82,15 @@ impl Reglage {
                 ChoixTheme::Sombre => "sombre".into(),
                 ChoixTheme::Clair => "clair".into(),
                 ChoixTheme::SansCouleur => "sans couleur".into(),
+            },
+            // Le nom de chaque langue dans sa propre langue ; en
+            // automatique, celle trouvée dans l'environnement.
+            Reglage::Langue => match app.choix_langue {
+                ChoixLangue::Automatique => {
+                    crate::textes::t().langue_automatique(app.langue_environnement)
+                }
+                ChoixLangue::Francais => Langue::Francais.nom().into(),
+                ChoixLangue::Anglais => Langue::Anglais.nom().into(),
             },
             Reglage::Defilement => if app.defilement_horizontal {
                 "activé"
@@ -113,6 +126,10 @@ impl App {
             Reglage::Theme => {
                 self.choix_theme = self.choix_theme.suivant();
                 self.appliquer_theme();
+            }
+            Reglage::Langue => {
+                self.choix_langue = self.choix_langue.suivant();
+                self.appliquer_langue();
             }
             Reglage::Defilement => {
                 self.defilement_horizontal = !self.defilement_horizontal;

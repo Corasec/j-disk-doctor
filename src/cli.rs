@@ -9,6 +9,8 @@ use std::path::PathBuf;
 use clap::error::{ContextKind, ContextValue, ErrorKind};
 use clap::{Arg, ArgAction, Command, CommandFactory, FromArgMatches, Parser, Subcommand};
 
+use crate::textes;
+
 /// Comprendre, nettoyer et sauvegarder intelligemment une machine Linux de développeur.
 ///
 /// Sans sous-commande, ouvre l'interface terminal.
@@ -38,28 +40,51 @@ pub enum Commande {
     },
 }
 
-/// La présentation de l'aide, en français (`clap` écrit « Usage: »).
-const MODELE_AIDE: &str = "{about-with-newline}\nUtilisation : {usage}\n\n{all-args}{after-help}";
-
-/// La ligne de commande, avec son aide en français (AUDIT L3-8). `clap`
-/// fabrique la commande à partir de [`Cli`] ; on remplace ensuite ce qu'il
-/// écrit en anglais : titres, options `--help` et `--version`.
+/// La ligne de commande, avec son aide dans la langue de l'interface
+/// (AUDIT L3-8, E9-7). `clap` fabrique la commande à partir de [`Cli`] ;
+/// on remplace ensuite tous ses textes par ceux de `crate::textes` : les
+/// commentaires `///` ci-dessus ne servent que de documentation du code.
 pub fn commande() -> Command {
-    franciser(Cli::command()).disable_version_flag(true).arg(
+    let t = textes::t();
+    let commande = Cli::command()
+        .about(t.cli_a_propos())
+        .long_about(t.cli_a_propos_long())
+        .mut_subcommand("scan", |scan| {
+            scan.about(t.cli_scan_a_propos())
+                .long_about(t.cli_scan_a_propos_long())
+                .mut_arg("chemin", |a| {
+                    a.help(t.cli_scan_chemin())
+                        .value_name(t.cli_scan_nom_chemin())
+                })
+                .mut_arg("privilegie", |a| {
+                    a.help(t.cli_scan_privilegie())
+                        .long_help(t.cli_scan_privilegie_long())
+                })
+        });
+    traduire(commande).disable_version_flag(true).arg(
         Arg::new("version")
             .short('V')
             .long("version")
             .action(ArgAction::Version)
-            .help("Affiche la version"),
+            .help(t.cli_version()),
     )
 }
 
-/// Une commande et ses sous-commandes, en français.
-fn franciser(commande: Command) -> Command {
+/// Une commande et ses sous-commandes, avec les titres de l'aide et les
+/// options `--help` dans la langue de l'interface (`clap` les écrit en
+/// anglais, avec ses propres mots).
+fn traduire(commande: Command) -> Command {
+    let t = textes::t();
+    let modele = format!(
+        "{{about-with-newline}}\n{} : {{usage}}\n\n{{all-args}}{{after-help}}",
+        t.cli_utilisation()
+    );
+    // En anglais, pas d'espace avant les deux-points.
+    let modele = modele.replace("Usage :", "Usage:");
     let commande = commande
-        .help_template(MODELE_AIDE)
-        .subcommand_help_heading("Commandes")
-        .subcommand_value_name("COMMANDE")
+        .help_template(modele)
+        .subcommand_help_heading(t.cli_commandes())
+        .subcommand_value_name(t.cli_commande())
         .disable_help_subcommand(true)
         .disable_help_flag(true)
         .arg(
@@ -67,7 +92,7 @@ fn franciser(commande: Command) -> Command {
                 .short('h')
                 .long("help")
                 .action(ArgAction::HelpLong)
-                .help("Affiche l'aide"),
+                .help(t.cli_aide()),
         );
     let noms: Vec<String> = commande
         .get_subcommands()
@@ -76,10 +101,10 @@ fn franciser(commande: Command) -> Command {
     // `fold` : on part de la commande et on la transforme une sous-commande
     // après l'autre.
     noms.into_iter()
-        .fold(commande, |c, nom| c.mut_subcommand(nom, franciser))
+        .fold(commande, |c, nom| c.mut_subcommand(nom, traduire))
 }
 
-/// Lit la ligne de commande avec l'aide en français.
+/// Lit la ligne de commande, aide et erreurs dans la langue de l'interface.
 pub fn analyser<I, T>(arguments: I) -> Result<Cli, clap::Error>
 where
     I: IntoIterator<Item = T>,
@@ -89,8 +114,10 @@ where
     Cli::from_arg_matches(&correspondances)
 }
 
-/// Une erreur de ligne de commande, en français (`clap` l'écrit en anglais).
+/// Une erreur de ligne de commande, dans la langue de l'interface (`clap`
+/// l'écrit en anglais, avec ses propres mots).
 pub fn expliquer(erreur: &clap::Error) -> String {
+    let t = textes::t();
     let valeur = |genre: ContextKind| match erreur.get(genre) {
         Some(ContextValue::String(s)) => Some(s.clone()),
         Some(ContextValue::Strings(v)) => v.first().cloned(),
@@ -98,27 +125,26 @@ pub fn expliquer(erreur: &clap::Error) -> String {
     };
     let argument = valeur(ContextKind::InvalidArg).unwrap_or_default();
     let mut texte = match erreur.kind() {
-        ErrorKind::UnknownArgument => format!("argument inconnu : {argument}"),
-        ErrorKind::InvalidSubcommand => format!(
-            "sous-commande inconnue : {}",
-            valeur(ContextKind::InvalidSubcommand).unwrap_or_default()
+        ErrorKind::UnknownArgument => t.cli_argument_inconnu(&argument),
+        ErrorKind::InvalidSubcommand => t.cli_sous_commande_inconnue(
+            &valeur(ContextKind::InvalidSubcommand).unwrap_or_default(),
         ),
-        ErrorKind::InvalidValue | ErrorKind::ValueValidation => format!(
-            "valeur refusée pour {argument} : {}",
-            valeur(ContextKind::InvalidValue).unwrap_or_default()
+        ErrorKind::InvalidValue | ErrorKind::ValueValidation => t.cli_valeur_refusee(
+            &argument,
+            &valeur(ContextKind::InvalidValue).unwrap_or_default(),
         ),
         ErrorKind::TooManyValues | ErrorKind::TooFewValues | ErrorKind::WrongNumberOfValues => {
-            format!("nombre de valeurs incorrect pour {argument}")
+            t.cli_nombre_de_valeurs(&argument)
         }
-        ErrorKind::ArgumentConflict => format!("options incompatibles : {argument}"),
-        ErrorKind::MissingRequiredArgument => format!("argument manquant : {argument}"),
-        ErrorKind::InvalidUtf8 => "argument illisible (caractères invalides)".to_string(),
-        genre => format!("ligne de commande incorrecte ({genre})"),
+        ErrorKind::ArgumentConflict => t.cli_options_incompatibles(&argument),
+        ErrorKind::MissingRequiredArgument => t.cli_argument_manquant(&argument),
+        ErrorKind::InvalidUtf8 => t.cli_argument_illisible().to_string(),
+        genre => t.cli_incorrecte(&genre.to_string()),
     };
     if let Some(proposition) =
         valeur(ContextKind::SuggestedSubcommand).or_else(|| valeur(ContextKind::SuggestedArg))
     {
-        texte.push_str(&format!(" (vouliez-vous dire « {proposition} » ?)"));
+        texte.push_str(&t.cli_vouliez_vous_dire(&proposition));
     }
     texte
 }

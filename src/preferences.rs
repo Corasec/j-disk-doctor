@@ -21,6 +21,7 @@ use std::path::{Path, PathBuf};
 
 use toml::{Table, Value};
 
+use crate::textes::Langue;
 use crate::types::TypeFichier;
 use crate::ui::explorateur::Tri;
 use crate::ui::gros_fichiers::{SEUILS_AGE, SEUILS_TAILLE, TriGros};
@@ -68,6 +69,39 @@ impl ChoixTheme {
     }
 }
 
+/// La langue choisie dans les Réglages (E9-7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ChoixLangue {
+    /// D'après `LC_ALL`, `LC_MESSAGES`, `LANG` (voir `crate::textes`).
+    #[default]
+    Automatique,
+    Francais,
+    Anglais,
+}
+
+impl ChoixLangue {
+    pub const TOUS: [ChoixLangue; 3] = [
+        ChoixLangue::Automatique,
+        ChoixLangue::Francais,
+        ChoixLangue::Anglais,
+    ];
+
+    pub fn suivant(self) -> Self {
+        let i = Self::TOUS.iter().position(|&c| c == self).unwrap_or(0);
+        Self::TOUS[(i + 1) % Self::TOUS.len()]
+    }
+
+    /// La langue à employer : celle choisie, ou en automatique celle de
+    /// l'environnement (`automatique`, passée en paramètre pour les tests).
+    pub fn resoudre(self, automatique: Langue) -> Langue {
+        match self {
+            ChoixLangue::Automatique => automatique,
+            ChoixLangue::Francais => Langue::Francais,
+            ChoixLangue::Anglais => Langue::Anglais,
+        }
+    }
+}
+
 /// Les réglages retenus.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Preferences {
@@ -75,6 +109,8 @@ pub struct Preferences {
     pub defilement_horizontal: bool,
     /// Thème de couleurs (E9-1).
     pub theme: ChoixTheme,
+    /// Langue de l'interface (E9-7).
+    pub langue: ChoixLangue,
     pub explorateur_detaille: bool,
     pub explorateur_tri: Tri,
     /// `None` : tous les types.
@@ -96,6 +132,7 @@ impl Default for Preferences {
         Self {
             defilement_horizontal: true,
             theme: ChoixTheme::Automatique,
+            langue: ChoixLangue::Automatique,
             explorateur_detaille: false,
             explorateur_tri: Tri::Taille,
             gros_type: None,
@@ -122,6 +159,11 @@ const THEMES: [(ChoixTheme, &str); 4] = [
     (ChoixTheme::Sombre, "sombre"),
     (ChoixTheme::Clair, "clair"),
     (ChoixTheme::SansCouleur, "sans_couleur"),
+];
+const LANGUES: [(ChoixLangue, &str); 3] = [
+    (ChoixLangue::Automatique, "auto"),
+    (ChoixLangue::Francais, "fr"),
+    (ChoixLangue::Anglais, "en"),
 ];
 const TRIS_GROS: [(TriGros, &str); 3] = [
     (TriGros::Taille, "taille"),
@@ -156,7 +198,7 @@ fn ages_jours() -> Vec<i64> {
 
 /// Les sections et leurs clés connues.
 const CLES: [(&str, &[&str]); 5] = [
-    ("affichage", &["defilement_horizontal", "theme"]),
+    ("affichage", &["defilement_horizontal", "theme", "langue"]),
     ("explorateur", &["detaille", "tri"]),
     (
         "gros_fichiers",
@@ -285,6 +327,9 @@ fn interpreter(table: &Table) -> (Preferences, Vec<String>) {
     }
     if let Some((nom, v)) = lire("affichage", "theme") {
         p.theme = choix(&nom, v, &THEMES, defaut.theme, &mut avertissements);
+    }
+    if let Some((nom, v)) = lire("affichage", "langue") {
+        p.langue = choix(&nom, v, &LANGUES, defaut.langue, &mut avertissements);
     }
     if let Some((nom, v)) = lire("explorateur", "detaille") {
         p.explorateur_detaille = booleen(&nom, v, defaut.explorateur_detaille, &mut avertissements);
@@ -440,13 +485,14 @@ impl Fichier {
         }
         let mut table = self.table.clone();
         table.insert("version".into(), Value::Integer(VERSION));
-        let valeurs: [(&str, &str, Value); 11] = [
+        let valeurs: [(&str, &str, Value); 12] = [
             (
                 "affichage",
                 "defilement_horizontal",
                 Value::Boolean(p.defilement_horizontal),
             ),
             ("affichage", "theme", mot(&THEMES, p.theme)),
+            ("affichage", "langue", mot(&LANGUES, p.langue)),
             (
                 "explorateur",
                 "detaille",
@@ -532,6 +578,7 @@ fn entete() -> String {
          #\n\
          # [affichage]      defilement_horizontal : true ou false\n\
          #                  theme : {}\n\
+         #                  langue : {} (auto : d'après LC_ALL, LC_MESSAGES, LANG)\n\
          # [explorateur]    detaille : true ou false\n\
          #                  tri : {}\n\
          # [gros_fichiers]  tri : {}\n\
@@ -544,6 +591,7 @@ fn entete() -> String {
          #                  règles : [\"~/Archives\", \"/mnt/sauvegardes\", \"~/VMs/*/disques\"]\n\
          #                  (refusés : /, le dossier personnel entier, un chemin relatif)\n",
         mots(&THEMES.map(|(_, m)| m)),
+        mots(&LANGUES.map(|(_, m)| m)),
         mots(&TRIS_EXPLORATEUR.map(|(_, m)| m)),
         mots(&TRIS_GROS.map(|(_, m)| m)),
         mots(&TYPES.map(|(_, m)| m)),

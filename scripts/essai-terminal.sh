@@ -107,7 +107,7 @@ preparer() {
 
 lancer_jdd() { # [largeur hauteur], 120×30 par défaut
   tmux new-session -d -s "$SESSION" -x "${1:-120}" -y "${2:-30}" \
-    env -i HOME="$H" PATH="${CHEMINS:-/usr/bin:/bin}" TERM=xterm-256color COLORTERM=truecolor LANG=C.UTF-8 \
+    env -i HOME="$H" PATH="${CHEMINS:-/usr/bin:/bin}" TERM=xterm-256color COLORTERM=truecolor LANG=C.UTF-8 LC_MESSAGES=fr_FR.UTF-8 \
     XDG_CONFIG_HOME="$T/config" XDG_DATA_HOME="$T/donnees" \
     XDG_CACHE_HOME="$T/cache" XDG_STATE_HOME="$T/etat" \
     JDD_RACINE_SCAN="$H" ${ENV_JDD:-} "$J"
@@ -170,11 +170,11 @@ for y, l in enumerate(sys.stdin.read().split("\n")):
   set -- $pos
   envoyer "$(printf '\e[<0;%s;%sM\e[<0;%s;%sm' "$1" "$2" "$1" "$2")" 600
 }
-env_jdd() { env -i HOME="$H" PATH=/usr/bin:/bin LANG=C.UTF-8 XDG_CONFIG_HOME="$T/config" \
+env_jdd() { env -i HOME="$H" PATH=/usr/bin:/bin LANG=C.UTF-8 LC_MESSAGES=fr_FR.UTF-8 XDG_CONFIG_HOME="$T/config" \
   XDG_DATA_HOME="$T/donnees" XDG_CACHE_HOME="$T/cache" XDG_STATE_HOME="$T/etat" "$@"; }
 lancer_jdd_dans_un_shell() {
   tmux new-session -d -s "$SESSION" -x 120 -y 30 \
-    env -i HOME="$H" PATH="/usr/bin:/bin" TERM=xterm-256color COLORTERM=truecolor LANG=C.UTF-8 \
+    env -i HOME="$H" PATH="/usr/bin:/bin" TERM=xterm-256color COLORTERM=truecolor LANG=C.UTF-8 LC_MESSAGES=fr_FR.UTF-8 \
     XDG_CONFIG_HOME="$T/config" XDG_DATA_HOME="$T/donnees" \
     XDG_CACHE_HOME="$T/cache" XDG_STATE_HOME="$T/etat" \
     JDD_RACINE_SCAN="$H" ${ENV_JDD:-} \
@@ -194,7 +194,7 @@ git_restants() { pgrep -f "$T/bin/git" || true; }
 pid_jdd_essai() { jdd_restants "$T"; }
 lancer_dans_bash() { # largeur hauteur
   tmux new-session -d -s "$SESSION" -x "$1" -y "$2" \
-    env -i HOME="$H" PATH="/usr/bin:/bin" TERM=xterm-256color LANG=C.UTF-8 PS1='$ ' \
+    env -i HOME="$H" PATH="/usr/bin:/bin" TERM=xterm-256color LANG=C.UTF-8 LC_MESSAGES=fr_FR.UTF-8 PS1='$ ' \
     XDG_CONFIG_HOME="$T/config" XDG_DATA_HOME="$T/donnees" \
     XDG_CACHE_HOME="$T/cache" XDG_STATE_HOME="$T/etat" JDD_RACINE_SCAN="$H" \
     bash --norc --noprofile -i
@@ -211,7 +211,7 @@ reprendre() { # après une suspension : fg, puis l'interface doit répondre
 }
 shell_seul() { # largeur hauteur : un bash interactif, sans jdd
   tmux new-session -d -s "$SESSION" -x "$1" -y "$2" \
-    env -i HOME="$H" PATH="/usr/bin:/bin" TERM=xterm-256color LANG=C.UTF-8 PS1='$ ' \
+    env -i HOME="$H" PATH="/usr/bin:/bin" TERM=xterm-256color LANG=C.UTF-8 LC_MESSAGES=fr_FR.UTF-8 PS1='$ ' \
     XDG_CONFIG_HOME="$T/config" XDG_DATA_HOME="$T/donnees" \
     XDG_CACHE_HOME="$T/cache" XDG_STATE_HOME="$T/etat" JDD_RACINE_SCAN="$H" \
     bash --norc --noprofile -i
@@ -662,6 +662,35 @@ scenario_theme() {
     touches ,;      attendre "NO_COLOR";         ecran "theme 3. NO_COLOR ${taille/ /×}"
     arreter_jdd
     echo "----- theme ${taille/ /×} : OK"
+  done
+}
+
+# --- Scénario : langue de l'interface (E9-7, socle)
+# Environnement en anglais (LC_MESSAGES) : tailles en « MB », réglage
+# « automatic (English) » ; passer au français dans les Réglages change les
+# tailles aussitôt, et le choix est retrouvé à la session suivante.
+scenario_langue() {
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
+    ENV_JDD="LC_MESSAGES=en_US.UTF-8" lancer_jdd $taille
+    touches r;      attendre "Scan terminé";       attendre "2.0 MB"
+    ecran "langue 1. anglais ${taille/ /×}"
+    touches ,;      attendre "automatic (English)"
+    touches Down;   touches Enter;                  attendre "‹ français ›"
+    ecran "langue 2. réglage ${taille/ /×}"
+    touches Escape; attendre "2,0 Mo"
+    arreter_jdd
+    grep -q 'langue = "fr"' "$T/config/j-disk-doctor/preferences.toml" \
+      || { echo "!!! ÉCHEC : langue non enregistrée"; exit 1; }
+    # Session suivante, sans l'index (lancer_jdd attend « aucun scan ») :
+    # toujours en français malgré l'environnement en anglais.
+    rm -rf "$T/donnees/j-disk-doctor"
+    # shellcheck disable=SC2086
+    ENV_JDD="LC_MESSAGES=en_US.UTF-8" lancer_jdd $taille
+    touches r;      attendre "Scan terminé";       attendre "2,0 Mo"
+    arreter_jdd
+    echo "----- langue ${taille/ /×} : OK"
   done
 }
 
@@ -1203,7 +1232,7 @@ scenario_ligne_de_commande() {
     || { echo "!!! ÉCHEC : dossier absent mal expliqué"; exit 1; }
   # Dans un vrai terminal, mais la sortie redirigée vers un fichier.
   tmux new-session -d -s "$SESSION" -x 100 -y 20 \
-    env -i HOME="$H" PATH=/usr/bin:/bin TERM=xterm-256color LANG=C.UTF-8 XDG_CONFIG_HOME="$T/config" \
+    env -i HOME="$H" PATH=/usr/bin:/bin TERM=xterm-256color LANG=C.UTF-8 LC_MESSAGES=fr_FR.UTF-8 XDG_CONFIG_HOME="$T/config" \
     XDG_DATA_HOME="$T/donnees" sh -c '"$0" > "$1"; echo "code=$?"; exec sleep 600' "$J" "$T/sortie.txt"
   attendre "code=1";  ecran "sortie redirigée"
   attendre "la sortie n'est pas un terminal"
@@ -1243,7 +1272,7 @@ scenario_terminal_rendu() {
   for piege in "" "trap '' HUP;"; do
     preparer
     tmux new-session -d -s "$SESSION" -x 100 -y 30 \
-      env -i HOME="$H" PATH="/usr/bin:/bin" TERM=xterm-256color LANG=C.UTF-8 \
+      env -i HOME="$H" PATH="/usr/bin:/bin" TERM=xterm-256color LANG=C.UTF-8 LC_MESSAGES=fr_FR.UTF-8 \
       XDG_CONFIG_HOME="$T/config" XDG_DATA_HOME="$T/donnees" \
       XDG_CACHE_HOME="$T/cache" XDG_STATE_HOME="$T/etat" JDD_RACINE_SCAN="$H" \
       sh -c "$piege exec \"\$0\"" "$J"
@@ -1292,7 +1321,7 @@ scenario_git_muet() {
   # cacherait le défaut. (Index retiré : le lancement attend « aucun scan ».)
   rm -rf "${T:?}/donnees/"*
   tmux new-session -d -s "$SESSION" -x 80 -y 24 \
-    env -i HOME="$H" PATH="$T/bin:/usr/bin:/bin" TERM=xterm-256color LANG=C.UTF-8 \
+    env -i HOME="$H" PATH="$T/bin:/usr/bin:/bin" TERM=xterm-256color LANG=C.UTF-8 LC_MESSAGES=fr_FR.UTF-8 \
     XDG_CONFIG_HOME="$T/config" XDG_DATA_HOME="$T/donnees" \
     XDG_CACHE_HOME="$T/cache" XDG_STATE_HOME="$T/etat" JDD_RACINE_SCAN="$H" \
     sh -c '"$0"; echo "jdd sorti"; sleep 600' "$J"
@@ -1342,7 +1371,7 @@ scenario_suspension() {
   # Sans contrôle des tâches : refusé, l'interface continue.
   preparer
   tmux new-session -d -s "$SESSION" -x 80 -y 24 \
-    env -i HOME="$H" PATH="/usr/bin:/bin" TERM=xterm-256color LANG=C.UTF-8 \
+    env -i HOME="$H" PATH="/usr/bin:/bin" TERM=xterm-256color LANG=C.UTF-8 LC_MESSAGES=fr_FR.UTF-8 \
     XDG_CONFIG_HOME="$T/config" XDG_DATA_HOME="$T/donnees" \
     XDG_CACHE_HOME="$T/cache" XDG_STATE_HOME="$T/etat" JDD_RACINE_SCAN="$H" \
     sh -c '"$0"; echo "jdd sorti"; sleep 600' "$J"

@@ -398,6 +398,9 @@ fn jdd_scan(bac: &Bac, dossier: &Path) -> String {
         .env("XDG_DATA_HOME", bac.donnees.path())
         .env_remove("XDG_CACHE_HOME")
         .env_remove("XDG_STATE_HOME")
+        // Textes en français, quelle que soit la langue de la machine (E9-7).
+        .env_remove("LC_ALL")
+        .env("LC_MESSAGES", "fr_FR.UTF-8")
         .output()
         .unwrap();
     assert!(sortie.status.success(), "{sortie:?}");
@@ -442,6 +445,9 @@ fn jdd_scan_sans_dossier_respecte_jdd_racine_scan_et_ecrit_l_index() {
         .env("XDG_DATA_HOME", bac.donnees.path())
         .env_remove("XDG_CACHE_HOME")
         .env_remove("XDG_STATE_HOME")
+        // Textes en français, quelle que soit la langue de la machine (E9-7).
+        .env_remove("LC_ALL")
+        .env("LC_MESSAGES", "fr_FR.UTF-8")
         .env("JDD_RACINE_SCAN", home)
         .output()
         .unwrap();
