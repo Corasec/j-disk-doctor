@@ -187,13 +187,13 @@ const TYPES: [(Option<TypeFichier>, &str); 10] = [
 fn tailles_mo() -> Vec<i64> {
     SEUILS_TAILLE
         .iter()
-        .map(|(octets, _)| i64::try_from(octets / MO).unwrap_or(i64::MAX))
+        .map(|octets| i64::try_from(octets / MO).unwrap_or(i64::MAX))
         .collect()
 }
 
 /// Les seuils d'âge, en jours.
 fn ages_jours() -> Vec<i64> {
-    SEUILS_AGE.iter().map(|(s, _)| s / JOUR).collect()
+    SEUILS_AGE.iter().map(|s| s / JOUR).collect()
 }
 
 /// Les sections et leurs clés connues.

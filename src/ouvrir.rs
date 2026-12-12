@@ -23,6 +23,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use crate::commande::trouver;
+use crate::textes::t;
 
 /// Ce que l'on veut voir.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,33 +79,28 @@ pub fn preparer(
     graphique: bool,
 ) -> Result<Ouverture, String> {
     if !graphique {
-        return Err(
-            "pas de session graphique (connexion SSH ou console ?) : rien ne peut s'ouvrir".into(),
-        );
+        return Err(t().pas_de_session_graphique().into());
     }
     // `symlink_metadata` ne suit pas les liens : un lien n'est jamais ouvert,
     // il pourrait mener n'importe où.
-    let infos = std::fs::symlink_metadata(chemin).map_err(|_| "il n'existe plus".to_string())?;
+    let infos = std::fs::symlink_metadata(chemin).map_err(|_| t().n_existe_plus().to_string())?;
     if infos.file_type().is_symlink() {
-        return Err("c'est un lien symbolique : il n'est pas ouvert".into());
+        return Err(t().lien_symbolique().into());
     }
     match mode {
         Mode::Ouvrir => {
             if infos.is_file() && pourrait_s_executer(chemin, infos.permissions().mode()) {
-                return Err(
-                    "c'est un programme ou un script : par sécurité il n'est pas ouvert, seulement montré dans son dossier (O)"
-                        .into(),
-                );
+                return Err(t().programme_non_ouvert().into());
             }
             if !infos.is_file() && !infos.is_dir() {
-                return Err("ce n'est ni un fichier ni un dossier ordinaire".into());
+                return Err(t().ni_fichier_ni_dossier().into());
             }
             ouvreur(chemin, path)
         }
         Mode::MontrerDansLeDossier => {
             let parent = chemin
                 .parent()
-                .ok_or_else(|| "il n'a pas de dossier parent".to_string())?;
+                .ok_or_else(|| t().pas_de_parent().to_string())?;
             let dans_le_dossier = ouvreur(parent, path)?;
             // Le gestionnaire de fichiers sélectionne l'élément s'il connaît
             // l'interface D-Bus standard `org.freedesktop.FileManager1`
@@ -150,13 +146,10 @@ fn pourrait_s_executer(chemin: &Path, mode: u32) -> bool {
 /// chiffres) : rien d'autre ne peut se glisser dans le lien.
 pub fn desinstaller_steam(id: &str, path: &OsStr, graphique: bool) -> Result<Ouverture, String> {
     if id.is_empty() || id.len() > 10 || !id.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(format!("« {id} » n'est pas un numéro de jeu Steam"));
+        return Err(t().pas_un_jeu_steam(id));
     }
     if !graphique {
-        return Err(
-            "pas de session graphique (connexion SSH ou console ?) : Steam ne peut pas s'ouvrir"
-                .into(),
-        );
+        return Err(t().steam_sans_session().into());
     }
     ouvreur(OsStr::new(&format!("steam://uninstall/{id}")), path)
 }
@@ -172,7 +165,7 @@ fn ouvreur(chemin: impl AsRef<OsStr>, path: &OsStr) -> Result<Ouverture, String>
     } else if let Some(p) = trouver("kde-open", path).or_else(|| trouver("kde-open5", path)) {
         (p, Vec::new())
     } else {
-        return Err("aucun programme pour ouvrir les fichiers (xdg-open, gio ou kde-open)".into());
+        return Err(t().aucun_programme_d_ouverture().into());
     };
     // Un chemin absolu (ou un lien `steam://`) ne commence jamais par `-` :
     // il ne peut pas être pris pour une option du programme.

@@ -28,6 +28,7 @@ use crate::panier::{Etat, Panier};
 use crate::regles::{Correspondance, Methode, Regles};
 use crate::risque::Risque;
 use crate::scan::exclusions::Exclusions;
+use crate::textes::{self, Champ, ChampRegle, Exclusion};
 
 const LARGEUR_TAILLE: usize = 10;
 const LARGEUR_BARRE: usize = 16;
@@ -70,28 +71,21 @@ pub(super) enum EtatExclusion {
 impl EtatExclusion {
     /// Pour la colonne Risque (11 colonnes au plus).
     fn etiquette(self) -> &'static str {
+        textes::t().exclusion_etiquette(self.dans_le_catalogue())
+    }
+
+    /// Le même état, tel que le connaît le catalogue des textes.
+    fn dans_le_catalogue(self) -> Exclusion {
         match self {
-            EtatExclusion::Exclu => "⊘ exclu",
-            EtatExclusion::AExclure => "⊘ à exclure",
-            EtatExclusion::AScanner => "⊘ à scanner",
+            EtatExclusion::Exclu => Exclusion::Exclu,
+            EtatExclusion::AExclure => Exclusion::AExclure,
+            EtatExclusion::AScanner => Exclusion::AScanner,
         }
     }
 
     /// Pour la fiche.
     fn phrase(self) -> &'static str {
-        match self {
-            EtatExclusion::Exclu => {
-                "⊘ Exclu des scans (Réglages) : son contenu n'est ni lu ni compté. \
-                 Pour le scanner de nouveau : e, ou la fenêtre Réglages (,), puis r."
-            }
-            EtatExclusion::AExclure => {
-                "⊘ Sera exclu au prochain scan : son contenu disparaîtra de l'index (r, ou R \
-                 sur le dossier parent, pour le faire maintenant ; e pour annuler)."
-            }
-            EtatExclusion::AScanner => {
-                "⊘ N'est plus exclu : son contenu sera lu au prochain scan (r), ou tout de suite avec R."
-            }
-        }
+        textes::t().exclusion_phrase(self.dans_le_catalogue())
     }
 }
 
@@ -194,7 +188,7 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
     let avec_bande = app.bande_treemap;
     let ex = &mut app.explorateur;
 
-    let mut cadre = Block::bordered().title(" Explorer ");
+    let mut cadre = Block::bordered().title(format!(" {} ", super::Onglet::Explorer.titre()));
     let interieur = cadre.inner(zone);
     // La bande de treemap (`t`) prend les deux dernières lignes, s'il reste
     // assez de place pour le tableau.
@@ -286,9 +280,9 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
     }
     if ex.lignes.is_empty() {
         let texte = if ex.dossier_courant().is_some_and(|(_, d)| d.exclu) {
-            "   Dossier exclu des scans (Réglages) : son contenu n'a pas été lu."
+            format!("   {}", textes::t().dossier_exclu_non_lu())
         } else {
-            "   Dossier vide."
+            format!("   {}", textes::t().dossier_vide())
         };
         frame.render_widget(Span::styled(texte, Style::new().dim()), corps);
         return;
@@ -467,8 +461,8 @@ fn lignes_reconnu(reconnu: &Reconnu, palette: Palette) -> Vec<Line<'static>> {
             if *exact {
                 let recette = dossier.recette();
                 vec![
-                    entete(format!("{quoi} du projet « {nom} »")),
-                    Line::from(format!("Se recrée : ↻ {}", recette.etapes_texte())),
+                    entete(textes::t().dev_du_projet(quoi, &nom)),
+                    Line::from(textes::t().se_recree(&recette.etapes_texte())),
                 ]
             } else {
                 let parent = format::nom_affichable(
@@ -478,9 +472,7 @@ fn lignes_reconnu(reconnu: &Reconnu, palette: Palette) -> Vec<Line<'static>> {
                         .unwrap_or_default()
                         .to_string_lossy(),
                 );
-                vec![entete(format!(
-                    "fait partie de « {parent} » ({quoi} du projet « {nom} »)"
-                ))]
+                vec![entete(textes::t().dev_fait_partie(&parent, quoi, &nom))]
             }
         }
         Reconnu::HistoriqueGit { depot, exact } => {
@@ -488,17 +480,11 @@ fn lignes_reconnu(reconnu: &Reconnu, palette: Palette) -> Vec<Line<'static>> {
                 format::nom_affichable(&depot.file_name().unwrap_or_default().to_string_lossy());
             if *exact {
                 vec![
-                    entete(format!("historique git du projet « {nom} »")),
-                    Line::from(
-                        "Sans lui, le dossier n'est plus un dépôt git : commits, branches et \
-                         réglages locaux disparaissent. Au panier seulement si tout est \
-                         commité et poussé : récupérable alors par git clone.",
-                    ),
+                    entete(textes::t().historique_git(&nom)),
+                    Line::from(textes::t().historique_git_explication()),
                 ]
             } else {
-                vec![entete(format!(
-                    "fait partie de l'historique git du projet « {nom} »"
-                ))]
+                vec![entete(textes::t().fait_partie_historique_git(&nom))]
             }
         }
     }
@@ -671,7 +657,7 @@ fn cellules(
             spans.push(span);
         }
         None if ligne.est_illisible() => spans.push(Span::styled(
-            "⚠ illisible",
+            textes::t().illisible(),
             Style::new().fg(palette.couleur_risque(Risque::AVerifier)),
         )),
         None => {}
@@ -690,9 +676,9 @@ pub(super) fn dessiner_fil(
 ) {
     // Le bouton à droite.
     let libelle_bouton = if ex.detaille {
-        "[Épuré]"
+        textes::t().bouton_epure()
     } else {
-        "[Détails]"
+        textes::t().bouton_details()
     };
     let largeur_bouton = u16::try_from(libelle_bouton.width()).unwrap_or(0);
     let cible_bouton = Cible::Action(Action::Details);
@@ -796,18 +782,24 @@ fn dessiner_entete(
     let cols = colonnes(largeur, ex.detaille);
     let mut morceaux = vec![
         (Span::raw(" ".repeat(LARGEUR_MARQUE)), None),
-        colonne(Tri::Nom, ajuster(&titre(Tri::Nom, "Nom"), cols.nom)),
+        colonne(
+            Tri::Nom,
+            ajuster(&titre(Tri::Nom, textes::t().colonne_nom()), cols.nom),
+        ),
         (Span::raw(" "), None),
         colonne(
             Tri::Taille,
-            a_droite(&titre(Tri::Taille, "Taille"), LARGEUR_TAILLE),
+            a_droite(
+                &titre(Tri::Taille, textes::t().colonne_taille()),
+                LARGEUR_TAILLE,
+            ),
         ),
     ];
     // Le tri sur une colonne qui n'est pas affichée (mode épuré, petit
     // écran) : on le dit à la place de la barre, cliquable pour en changer.
     let tri_cache = match ex.tri {
-        Tri::Fichiers if !cols.fichiers => Some("fichiers"),
-        Tri::Recent if !cols.recent => Some("récent"),
+        Tri::Fichiers if !cols.fichiers => Some(Tri::Fichiers.libelle()),
+        Tri::Recent if !cols.recent => Some(Tri::Recent.libelle()),
         _ => None,
     };
     if ex.detaille {
@@ -815,20 +807,26 @@ fn dessiner_entete(
             morceaux.push((Span::raw(" "), None));
             morceaux.push(colonne(
                 Tri::Fichiers,
-                a_droite(&titre(Tri::Fichiers, "Fich."), LARGEUR_FICHIERS),
+                a_droite(
+                    &titre(Tri::Fichiers, textes::t().colonne_fichiers()),
+                    LARGEUR_FICHIERS,
+                ),
             ));
         }
         if cols.recent {
             morceaux.push((Span::raw(" "), None));
             morceaux.push(colonne(
                 Tri::Recent,
-                a_droite(&titre(Tri::Recent, "Récent"), LARGEUR_RECENT),
+                a_droite(
+                    &titre(Tri::Recent, textes::t().colonne_recent()),
+                    LARGEUR_RECENT,
+                ),
             ));
         }
         morceaux.push((Span::raw("  "), None));
     } else if cols.barre > 0 {
         morceaux.push((Span::raw("  "), None));
-        let texte = tri_cache.map_or(String::new(), |t| format!("tri : {t} ▾"));
+        let texte = tri_cache.map_or(String::new(), |t| textes::t().tri_cache(t));
         morceaux.push((
             Span::styled(ajuster(&texte, cols.barre), Style::new().bold()),
             Some(Cible::Action(Action::TriSuivant)),
@@ -837,7 +835,10 @@ fn dessiner_entete(
     } else {
         morceaux.push((Span::raw("  "), None));
     }
-    morceaux.push((Span::styled("Risque", Style::new().dim()), None));
+    morceaux.push((
+        Span::styled(textes::t().colonne_risque(), Style::new().dim()),
+        None,
+    ));
 
     ligne_cliquable(frame, zone, morceaux, zones);
 }
@@ -868,7 +869,7 @@ fn dessiner_fiche(frame: &mut Frame, zone: Rect, app: &App, complements: Complem
         atime,
     } = complements;
     let cadre = Block::bordered()
-        .title(" Fiche ")
+        .title(format!(" {} ", textes::t().titre_fiche()))
         .padding(Padding::horizontal(1));
     let largeur = usize::from(cadre.inner(zone).width);
     let lignes = match ex.ligne_selectionnee() {
@@ -876,7 +877,7 @@ fn dessiner_fiche(frame: &mut Frame, zone: Rect, app: &App, complements: Complem
             let mut lignes = lignes_fiche(ex, ligne, largeur, regles, projets, palette, atime);
             if let Some(date_rescan) = rescanne {
                 lignes.push(Line::from(Span::styled(
-                    format!("↻ Rescanné {}", date(date_rescan)),
+                    textes::t().rescanne_le(&date(date_rescan)),
                     Style::new().dim(),
                 )));
             }
@@ -892,7 +893,7 @@ fn dessiner_fiche(frame: &mut Frame, zone: Rect, app: &App, complements: Complem
                 )));
                 if !paquet.ends_with('…') {
                     lignes.push(Line::from(Span::styled(
-                        "Se désinstalle par l'onglet 9 Applis, jamais à la main (S-13).",
+                        textes::t().paquet_applis(),
                         Style::new().dim(),
                     )));
                 }
@@ -965,22 +966,20 @@ pub fn lignes_fiche(
     let maintenant = format::maintenant();
     let total = ex.taille_totale();
     let part = if total > 0 {
-        format!(
-            "{} %",
-            format::nombre((ligne.taille() as f64 * 100.0 / total as f64).round() as u64)
-        )
+        textes::t().pour_cent(&format::nombre(
+            (ligne.taille() as f64 * 100.0 / total as f64).round() as u64,
+        ))
     } else {
         "—".to_string()
     };
     let de_quoi = match ex.dossier_courant() {
-        Some((chemin, _)) => format!(
-            "de « {} »",
-            format::nom_affichable(&chemin.file_name().map_or_else(
+        Some((chemin, _)) => {
+            textes::t().part_de(&format::nom_affichable(&chemin.file_name().map_or_else(
                 || chemin.display().to_string(),
-                |n| n.to_string_lossy().into_owned()
-            ))
-        ),
-        None => "des partitions scannées".to_string(),
+                |n| n.to_string_lossy().into_owned(),
+            )))
+        }
+        None => textes::t().part_des_partitions().to_string(),
     };
 
     let mut lignes = vec![Line::from(Span::styled(
@@ -995,11 +994,14 @@ pub fn lignes_fiche(
             && let Some(chemin) = ex.chemin_selection()
         {
             lignes.push(Line::from(vec![
-                Span::styled(format!("{:<13}", "Chemin"), Style::new().dim()),
+                Span::styled(
+                    format!("{:<13}", textes::t().champ(Champ::Chemin)),
+                    Style::new().dim(),
+                ),
                 Span::raw(format::nom_affichable(&chemin.display().to_string())),
             ]));
         }
-        lignes.push(Line::from("Taille inconnue : contenu non parcouru."));
+        lignes.push(Line::from(textes::t().taille_inconnue_exclu()));
         return lignes;
     }
 
@@ -1008,7 +1010,8 @@ pub fn lignes_fiche(
             "─".repeat(largeur),
             Style::new().dim(),
         )));
-        let mut champ = |cle: &str, valeur: String| {
+        let mut champ = |cle: Champ, valeur: String| {
+            let cle = textes::t().champ(cle);
             lignes.push(Line::from(vec![
                 Span::styled(format!("{cle:<13}"), Style::new().dim()),
                 Span::raw(valeur),
@@ -1016,39 +1019,45 @@ pub fn lignes_fiche(
         };
         if let Some(chemin) = ex.chemin_selection() {
             champ(
-                "Chemin",
+                Champ::Chemin,
                 format::nom_affichable(&chemin.display().to_string()),
             );
         }
-        champ("Taille", format::taille(ligne.taille()));
-        champ("Part", format!("{part} {de_quoi}"));
+        champ(Champ::Taille, format::taille(ligne.taille()));
+        champ(Champ::Part, format!("{part} {de_quoi}"));
         match ligne {
             Ligne::Partition {
                 type_fs, dossier, ..
             } => {
-                champ("Système", type_fs.clone());
-                champ("Apparente", format::taille(dossier.totaux.taille_apparente));
-                champ("Fichiers", format::nombre(dossier.totaux.fichiers));
-                champ("Dossiers", format::nombre(dossier.totaux.dossiers));
+                champ(Champ::Systeme, type_fs.clone());
+                champ(
+                    Champ::Apparente,
+                    format::taille(dossier.totaux.taille_apparente),
+                );
+                champ(Champ::Fichiers, format::nombre(dossier.totaux.fichiers));
+                champ(Champ::Dossiers, format::nombre(dossier.totaux.dossiers));
             }
             Ligne::Dossier(dossier) => {
-                champ("Apparente", format::taille(dossier.totaux.taille_apparente));
-                champ("Fichiers", format::nombre(dossier.totaux.fichiers));
-                champ("Dossiers", format::nombre(dossier.totaux.dossiers));
-                champ("Plus récent", date(dossier.plus_recent));
+                champ(
+                    Champ::Apparente,
+                    format::taille(dossier.totaux.taille_apparente),
+                );
+                champ(Champ::Fichiers, format::nombre(dossier.totaux.fichiers));
+                champ(Champ::Dossiers, format::nombre(dossier.totaux.dossiers));
+                champ(Champ::PlusRecent, date(dossier.plus_recent));
             }
             Ligne::Fichier(f) => {
-                champ("Apparente", format::taille(f.taille_apparente));
-                champ("Modifié", date(f.modifie));
+                champ(Champ::Apparente, format::taille(f.taille_apparente));
+                champ(Champ::Modifie, date(f.modifie));
                 // E1-10 : selon le montage, à un jour près, ou inconnue.
-                champ("Ouvert", atime.texte(&date(f.accede)));
+                champ(Champ::Ouvert, atime.texte(&date(f.accede)));
                 if f.liens > 1 {
-                    champ("Liens", format!("{} noms pour ce fichier", f.liens));
+                    champ(Champ::Liens, textes::t().noms_pour_ce_fichier(f.liens));
                 }
             }
             Ligne::PetitsFichiers(t) => {
-                champ("Fichiers", format::nombre(t.fichiers));
-                champ("Apparente", format::taille(t.taille_apparente));
+                champ(Champ::Fichiers, format::nombre(t.fichiers));
+                champ(Champ::Apparente, format::taille(t.taille_apparente));
             }
         }
     } else {
@@ -1077,18 +1086,12 @@ pub fn lignes_fiche(
         && let Some(protege) = regles.protege_present_dedans(&chemin)
     {
         lignes.push(Line::default());
-        lignes.push(Line::from(format!(
-            "■ Contient un élément protégé ({}) : ne pourra pas aller au panier en entier.",
-            protege.nom
-        )));
+        lignes.push(Line::from(textes::t().contient_protege(&protege.nom)));
     }
 
     if ligne.est_illisible() {
         lignes.push(Line::default());
-        lignes.push(Line::from(
-            "⚠ Une partie du contenu n'a pas pu être lue (droits). Pour l'inclure : \
-             sudo jdd scan --privileged",
-        ));
+        lignes.push(Line::from(textes::t().partie_illisible()));
     }
     lignes
 }
@@ -1116,20 +1119,19 @@ pub(super) fn etat_panier_pour(
 ) -> Line<'static> {
     match panier.etat(&candidat.chemin) {
         Etat::Coche => Line::from(Span::styled(
-            "[x] Dans le panier. Espace pour le retirer.",
+            textes::t().dans_le_panier(),
             Style::new().fg(palette.accent()),
         )),
-        Etat::Couvert(parent) => Line::from(format!(
-            "[x] Partira avec {}, dans le panier.",
-            format::nom_affichable(&parent.display().to_string())
-        )),
+        Etat::Couvert(parent) => Line::from(
+            textes::t().partira_avec(&format::nom_affichable(&parent.display().to_string())),
+        ),
         Etat::Absent => match candidat.refus_immediat(regles) {
             Some(refus) => Line::from(Span::styled(
-                format!("Pas de panier : {}.", refus.explication()),
+                textes::t().pas_de_panier(&refus.explication()),
                 Style::new().dim(),
             )),
             None => Line::from(Span::styled(
-                "Espace : ajouter au panier.",
+                textes::t().espace_ajouter(),
                 Style::new().dim(),
             )),
         },
@@ -1148,7 +1150,7 @@ pub(super) fn lignes_regle(
     let titre = if c.exacte {
         r.nom.clone()
     } else {
-        format!("fait partie de « {} »", r.nom)
+        textes::t().fait_partie_de(&r.nom)
     };
     let mut lignes = vec![Line::from(vec![risque, Span::raw(format!(" · {titre}"))])];
 
@@ -1162,34 +1164,42 @@ pub(super) fn lignes_regle(
         return lignes;
     }
 
-    let paragraphe = |cle: &str, texte: &str| {
+    let paragraphe = |cle: ChampRegle, texte: &str| {
+        let cle = textes::t().champ_regle(cle);
         Line::from(vec![
-            Span::styled(format!("{cle} : "), Style::new().dim()),
+            Span::styled(
+                format!("{cle}{}", textes::t().deux_points()),
+                Style::new().dim(),
+            ),
             Span::raw(texte.to_string()),
         ])
     };
     lignes.push(Line::default());
-    lignes.push(paragraphe("Famille", &r.famille));
-    lignes.push(paragraphe("C'est quoi", &r.c_est_quoi));
+    lignes.push(paragraphe(ChampRegle::Famille, &r.famille));
+    lignes.push(paragraphe(ChampRegle::CEstQuoi, &r.c_est_quoi));
     if !r.on_perd.is_empty() {
-        lignes.push(paragraphe("On perd", &r.on_perd));
+        lignes.push(paragraphe(ChampRegle::OnPerd, &r.on_perd));
     }
     if !r.recuperer.is_empty() {
-        lignes.push(paragraphe("Récupérer", &r.recuperer));
+        lignes.push(paragraphe(ChampRegle::Recuperer, &r.recuperer));
     }
     if r.risque != Risque::Protege {
         let methode = match r.methode {
             Methode::Commande => format!(
-                "{} : {}",
+                "{}{}{}",
                 r.methode.libelle(),
+                textes::t().deux_points(),
                 crate::commande::texte_shell(&r.commande)
             ),
             autre => autre.libelle().to_string(),
         };
-        lignes.push(paragraphe("Méthode", &methode));
+        lignes.push(paragraphe(ChampRegle::Methode, &methode));
     }
     if !r.fermer_avant.is_empty() {
-        lignes.push(paragraphe("Fermer avant", &r.fermer_avant.join(", ")));
+        lignes.push(paragraphe(
+            ChampRegle::FermerAvant,
+            &r.fermer_avant.join(", "),
+        ));
     }
     lignes
 }
@@ -1200,28 +1210,16 @@ fn phrase(ligne: &Ligne, maintenant: i64) -> String {
         if date > 0 {
             format::depuis(maintenant.saturating_sub(date))
         } else {
-            "à une date inconnue".to_string()
+            textes::t().date_inconnue().to_string()
         }
     };
     match ligne {
         Ligne::Partition {
             type_fs, dossier, ..
-        } => format!(
-            "Partition {type_fs} : {} fichier{}. Entrée pour l'ouvrir.",
-            format::nombre(dossier.totaux.fichiers),
-            format::pluriel(dossier.totaux.fichiers)
-        ),
-        Ligne::Dossier(d) => format!(
-            "Dossier de {} fichier{}, modifié {}.",
-            format::nombre(d.totaux.fichiers),
-            format::pluriel(d.totaux.fichiers),
-            modifie(d.plus_recent)
-        ),
-        Ligne::Fichier(f) => format!("Fichier modifié {}.", modifie(f.modifie)),
-        Ligne::PetitsFichiers(_) => {
-            "Les fichiers de moins de 1 Mo, comptés ensemble : l'index ne les garde pas un par un."
-                .to_string()
-        }
+        } => textes::t().phrase_partition(type_fs, dossier.totaux.fichiers),
+        Ligne::Dossier(d) => textes::t().phrase_dossier(d.totaux.fichiers, &modifie(d.plus_recent)),
+        Ligne::Fichier(f) => textes::t().phrase_fichier(&modifie(f.modifie)),
+        Ligne::PetitsFichiers(_) => textes::t().phrase_petits_fichiers().to_string(),
     }
 }
 

@@ -242,7 +242,13 @@ fn panneau_scan(app: &App) -> Vec<LignePanneau> {
         .map(|c| c.display().to_string())
         .unwrap_or_default();
     let (proportion, libelle) = match scan.avancement() {
-        Some(a) => (a, format!("≈ {:.0} %", a * 100.0)),
+        Some(a) => (
+            a,
+            format!(
+                "≈ {}",
+                crate::textes::t().pour_cent(&format!("{:.0}", a * 100.0))
+            ),
+        ),
         None => (0.0, "…".to_string()),
     };
     let annule = scan.progression.est_annule();

@@ -1196,14 +1196,10 @@ impl App {
                 });
             }
             None if self.repartitions.a_des_types() => {
-                self.message =
-                    Some("Pas de répartition pour un dossier de moins de 1 Mo.".to_string());
+                self.message = Some(textes::t().pas_de_repartition_petit().to_string());
             }
             None => {
-                self.message = Some(
-                    "Répartition inconnue : relancez un scan complet (r) pour la calculer."
-                        .to_string(),
-                );
+                self.message = Some(textes::t().repartition_inconnue().to_string());
             }
         }
     }
@@ -3761,13 +3757,13 @@ impl App {
                 Ok(ouverture) => {
                     crate::ouvrir::lancer(ouverture);
                     match mode {
-                        crate::ouvrir::Mode::Ouvrir => format!("Ouverture de « {nom} »…"),
+                        crate::ouvrir::Mode::Ouvrir => textes::t().ouverture_de(&nom),
                         crate::ouvrir::Mode::MontrerDansLeDossier => {
-                            format!("« {nom} » montré dans son dossier…")
+                            textes::t().montre_dans_son_dossier(&nom)
                         }
                     }
                 }
-                Err(raison) => format!("« {nom} » : {raison}."),
+                Err(raison) => textes::t().nom_raison(&nom, &raison),
             },
         );
     }
@@ -3811,16 +3807,14 @@ impl App {
         }
         let reste = chemins.len().saturating_sub(OUVERTES_MAX);
         self.message = Some(match (ouvertes, refus) {
-            (0, Some(raison)) => format!("Rien n'a pu être ouvert : {raison}."),
+            (0, Some(raison)) => textes::t().rien_n_a_pu_etre_ouvert(&raison),
             (n, refus) => {
-                let mut texte = format!("{n} {quoi}.");
+                let mut texte = textes::t().n_ouverts(n, quoi);
                 if reste > 0 {
-                    texte.push_str(&format!(
-                        " {reste} autres : dépliez le groupe (→) et ouvrez-les une à une."
-                    ));
+                    texte.push_str(&textes::t().autres_a_ouvrir(reste));
                 }
                 if let Some(raison) = refus {
-                    texte.push_str(&format!(" Certaines non : {raison}."));
+                    texte.push_str(&textes::t().certains_non(&raison));
                 }
                 texte
             }

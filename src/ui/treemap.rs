@@ -41,11 +41,7 @@ impl Coloration {
     }
 
     pub fn libelle(self) -> &'static str {
-        match self {
-            Coloration::Risque => "par risque",
-            Coloration::Contenu => "par contenu",
-            Coloration::Age => "par ancienneté",
-        }
+        crate::textes::t().coloration(self)
     }
 }
 
@@ -84,30 +80,12 @@ impl Contenu {
 
     /// Le libellé de la légende.
     pub fn libelle(self) -> &'static str {
-        match self {
-            Contenu::Medias => "Vidéos, audio, images",
-            Contenu::Archives => "Archives, ISO, paquets",
-            Contenu::Documents => "Documents",
-            Contenu::Bases => "Bases",
-            Contenu::Regenerable => "Caches et dev régénérable",
-            Contenu::OutilsApplis => "Outils et applis",
-            Contenu::Corbeille => "Corbeille",
-            Contenu::Melange => "Mélangé",
-        }
+        crate::textes::t().contenu(self)
     }
 
     /// Le libellé court : petit écran, et dans les blocs sans couleur.
     pub fn court(self) -> &'static str {
-        match self {
-            Contenu::Medias => "Médias",
-            Contenu::Archives => "Archives",
-            Contenu::Documents => "Docs",
-            Contenu::Bases => "Bases",
-            Contenu::Regenerable => "Régénérable",
-            Contenu::OutilsApplis => "Applis",
-            Contenu::Corbeille => "Corbeille",
-            Contenu::Melange => "Mélangé",
-        }
+        crate::textes::t().contenu_court(self)
     }
 
     pub fn de_type(t: TypeFichier) -> Self {

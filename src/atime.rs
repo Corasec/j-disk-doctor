@@ -57,12 +57,7 @@ impl Fiabilite {
 
     /// Le texte d'une fiche : `il y a 3 mois (à un jour près)`.
     pub fn texte(self, date: &str) -> String {
-        match self {
-            Fiabilite::Exacte => date.to_string(),
-            Fiabilite::AUnJourPres => format!("{date} (à un jour près)"),
-            Fiabilite::Jamais => "inconnu (partition en noatime)".to_string(),
-            Fiabilite::Inconnue => format!("{date} (peu fiable)"),
-        }
+        crate::textes::t().atime(self, date)
     }
 }
 

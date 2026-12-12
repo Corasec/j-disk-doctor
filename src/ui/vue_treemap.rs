@@ -313,7 +313,11 @@ fn etiquette(ctx: &Contexte, principal: &Principal) -> Option<String> {
     }
     Some(match (principal.contenu, principal.en_tete) {
         (Contenu::Melange, _) | (_, None) => Contenu::Melange.court().to_string(),
-        (c, Some((_, part))) => format!("{} {part} %", c.court()),
+        (c, Some((_, part))) => format!(
+            "{} {}",
+            c.court(),
+            crate::textes::t().pour_cent(&part.to_string())
+        ),
     })
 }
 
@@ -352,7 +356,7 @@ fn dessiner_autres(
             .fg(palette.texte_sur_fond())
     };
     let texte = Texte {
-        nom: format!("{n} autres"),
+        nom: crate::textes::t().n_autres(n),
         risque: None,
         taille,
         part: None,
@@ -432,7 +436,10 @@ impl Texte {
         // tient avec le nom entier.
         let mut fins = Vec::new();
         if let Some(p) = &self.part {
-            fins.push(format!("  {complete} · {p} %"));
+            fins.push(format!(
+                "  {complete} · {}",
+                crate::textes::t().pour_cent(p)
+            ));
         }
         fins.extend([
             format!("  {complete}"),
@@ -470,14 +477,14 @@ impl Texte {
             lignes.push(Line::from(format!(" {}", ajuster(e, place))));
         }
         if let Some(p) = &self.part {
-            lignes.push(Line::from(format!(" {p} %")));
+            lignes.push(Line::from(format!(" {}", crate::textes::t().pour_cent(p))));
         }
         lignes
     }
 }
 
 pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones) {
-    let cadre = Block::bordered().title(" Treemap ");
+    let cadre = Block::bordered().title(format!(" {} ", super::Onglet::Treemap.titre()));
     let interieur = cadre.inner(zone);
     frame.render_widget(cadre, zone);
     // La légende (couleur par contenu) prend une ou deux lignes en bas, si
@@ -505,7 +512,8 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
     let ex = &app.explorateur;
     if ex.lignes.is_empty() || ex.taille_totale() == 0 {
         frame.render_widget(
-            Paragraph::new(" Dossier vide.").style(Style::new().dim()),
+            Paragraph::new(format!(" {}", crate::textes::t().dossier_vide()))
+                .style(Style::new().dim()),
             carte,
         );
         return;
@@ -604,7 +612,8 @@ fn dessiner_info(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
     let ex = &app.explorateur;
     // Un espace devant : la description, coupée au besoin, ne colle jamais
     // au bouton.
-    let bouton = format!(" Couleur : [{}] ", app.couleur_treemap.libelle());
+    let couleur = crate::textes::t().couleur();
+    let bouton = format!(" {couleur} [{}] ", app.couleur_treemap.libelle());
     let largeur_bouton = u16::try_from(bouton.chars().count()).unwrap_or(0);
     let [texte, rect_bouton] =
         Layout::horizontal([Constraint::Min(0), Constraint::Length(largeur_bouton)]).areas(zone);
@@ -619,7 +628,7 @@ fn dessiner_info(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
         frame,
         rect_bouton,
         vec![
-            (Span::raw(" Couleur : "), None),
+            (Span::raw(format!(" {couleur} ")), None),
             (
                 Span::styled(format!("[{}]", app.couleur_treemap.libelle()), style),
                 Some(cible),
@@ -684,9 +693,9 @@ fn description(
     let mut spans = vec![
         Span::styled(format!(" {nom}"), Style::new().bold()),
         Span::raw(format!(
-            " · {} · {} %",
+            " · {} · {}",
             format::taille(ligne.taille()),
-            format::pourcentage(ligne.taille(), total)
+            crate::textes::t().pour_cent(&format::pourcentage(ligne.taille(), total))
         )),
     ];
     if let Some(c) = chemin.and_then(|c| app.regles.pour(c)) {
@@ -733,10 +742,15 @@ fn texte_principal(ligne: &Ligne, principal: &Principal, court: bool) -> String 
         (Ligne::Fichier(_), c, _) => format!(" · {}", nom(c)),
         (Ligne::PetitsFichiers(_), ..) => String::new(),
         (_, Contenu::Melange, Some((c, part))) => {
-            format!(" · mélangé (en tête : {}, {part} %)", nom(c))
+            crate::textes::t().melange_en_tete(nom(c), u64::from(part))
         }
-        (_, Contenu::Melange, None) => " · contenu non détaillé".to_string(),
-        (_, c, Some((_, part))) => format!(" · {} : {part} %", nom(c)),
+        (_, Contenu::Melange, None) => crate::textes::t().contenu_non_detaille().to_string(),
+        (_, c, Some((_, part))) => format!(
+            " · {}{}{}",
+            nom(c),
+            crate::textes::t().deux_points(),
+            crate::textes::t().pour_cent(&part.to_string())
+        ),
         (_, c, None) => format!(" · {}", nom(c)),
     }
 }
