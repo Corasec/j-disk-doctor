@@ -38,34 +38,17 @@ impl Usage {
     ];
 
     pub fn libelle(self) -> &'static str {
-        match self {
-            Usage::Caches => "Caches",
-            Usage::DevRegenerable => "Dev régénérable",
-            Usage::Corbeille => "Corbeille",
-            Usage::OutilsDev => "Outils de dev",
-            Usage::DonneesApplis => "Données d'applis",
-        }
+        crate::textes::t().usage(self)
     }
 
     /// Le libellé pour une fiche étroite (10 colonnes au plus).
     pub fn court(self) -> &'static str {
-        match self {
-            Usage::Caches => "Caches",
-            Usage::DevRegenerable => "Dev régén.",
-            Usage::Corbeille => "Corbeille",
-            Usage::OutilsDev => "Outils dev",
-            Usage::DonneesApplis => "Applis",
-        }
+        crate::textes::t().usage_court(self)
     }
 
     /// Où en savoir plus.
     pub fn onglet(self) -> &'static str {
-        match self {
-            Usage::Caches => "onglet 4 Caches",
-            Usage::DevRegenerable | Usage::OutilsDev => "onglet 5 Dev",
-            Usage::Corbeille => "touche c",
-            Usage::DonneesApplis => "onglet 9 Applis",
-        }
+        crate::textes::t().usage_onglet(self)
     }
 }
 
@@ -88,8 +71,8 @@ impl Categorie {
     pub fn court(self) -> &'static str {
         match self {
             Categorie::Usage(u) => u.court(),
-            Categorie::Type(TypeFichier::ImageDisque) => "Img disque",
-            Categorie::Type(TypeFichier::BaseDeDonnees) => "Bases",
+            Categorie::Type(TypeFichier::ImageDisque) => crate::textes::t().img_disque_court(),
+            Categorie::Type(TypeFichier::BaseDeDonnees) => crate::textes::t().bases_court(),
             Categorie::Type(t) => t.libelle_pluriel(),
         }
     }

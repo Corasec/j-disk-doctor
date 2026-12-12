@@ -8,7 +8,7 @@ use ratatui::widgets::{Block, Padding, Paragraph, Wrap};
 
 use super::app::App;
 use super::colonne;
-use super::gros_fichiers::{GrosFichier, SEUILS_AGE, SEUILS_TAILLE};
+use super::gros_fichiers::GrosFichier;
 use super::vue::ligne_cliquable;
 use super::vue_explorateur::{
     NOM_MAX, ajuster, case_pour, date, etat_panier_pour, largeur_fiche, lignes_regle, span_case,
@@ -17,6 +17,7 @@ use super::vue_panier::abreger;
 use super::zones::{Action, Cible, Zones};
 use crate::format;
 use crate::regles::Environnement;
+use crate::textes;
 
 const LARGEUR_TAILLE: usize = 10;
 const LARGEUR_AGE: usize = 8;
@@ -61,18 +62,17 @@ fn colonnes(largeur: usize) -> (usize, usize, usize) {
 fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones) {
     let g = &app.gros;
     // Seuls les plus gros fichiers de l'index sont lus : on le dit.
+    let t = textes::t();
     let titre = if g.nombre_lus() >= super::gros_fichiers::LIMITE {
-        format!(
-            " Gros fichiers · {} parmi les {} plus gros · {} ",
-            format::nombre(g.visibles.len() as u64),
-            format::nombre(super::gros_fichiers::LIMITE as u64),
-            format::taille(g.total_visible())
+        t.titre_gros_limite(
+            &format::nombre(g.visibles.len() as u64),
+            &format::nombre(super::gros_fichiers::LIMITE as u64),
+            &format::taille(g.total_visible()),
         )
     } else {
-        format!(
-            " Gros fichiers · {} · {} ",
-            format::nombre(g.visibles.len() as u64),
-            format::taille(g.total_visible())
+        t.titre_gros(
+            &format::nombre(g.visibles.len() as u64),
+            &format::taille(g.total_visible()),
         )
     };
     let cadre = Block::bordered().title(titre);
@@ -88,16 +88,17 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
     dessiner_filtres(frame, filtres, app, zones);
 
     let (largeur_nom, largeur_type, largeur_dossier) = colonnes(usize::from(corps.width));
+    let [fichier, taille, age, type_, dossier] = t.colonnes_gros();
     frame.render_widget(
         Line::from(Span::styled(
             format!(
                 "{:LARGEUR_CASE$}{}{:>LARGEUR_TAILLE$}  {:<LARGEUR_AGE$}{}{}",
                 "",
-                ajuster("Fichier", largeur_nom),
-                "Taille",
-                "Âge",
-                ajuster("Type", largeur_type),
-                ajuster("Dossier", largeur_dossier)
+                ajuster(fichier, largeur_nom),
+                taille,
+                age,
+                ajuster(type_, largeur_type),
+                ajuster(dossier, largeur_dossier)
             ),
             Style::new().dim(),
         )),
@@ -111,7 +112,8 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
     }
     if g.visibles.is_empty() {
         frame.render_widget(
-            Paragraph::new(" Aucun fichier ne passe ces filtres.").style(Style::new().dim()),
+            Paragraph::new(format!(" {}", textes::t().aucun_fichier_filtre()))
+                .style(Style::new().dim()),
             corps,
         );
         return;
@@ -187,20 +189,18 @@ fn dessiner_filtres(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones)
             (Span::styled(format!("[{valeur}]"), style), Some(cible)),
         ]
     };
-    let type_choisi = g.type_choisi.map_or("Tous", |t| t.libelle());
+    let t = textes::t();
+    let type_choisi = g.type_choisi.map_or(t.type_tous(), |t| t.libelle());
     let valeurs = [
         (type_choisi, Action::FiltreType),
-        (SEUILS_TAILLE[g.seuil_taille].1, Action::FiltreTaille),
-        (SEUILS_AGE[g.seuil_age].1, Action::FiltreAge),
+        (t.seuil_taille(g.seuil_taille), Action::FiltreTaille),
+        (t.seuil_age(g.seuil_age), Action::FiltreAge),
         (g.tri.libelle(), Action::TriGros),
     ];
     // Les libellés, du plus clair au plus court : sur un petit écran, la
     // ligne tient quand même (les valeurs restent cliquables).
-    let libelles: [[&str; 4]; 3] = [
-        ["Type", "Taille ≥", "Âge ≥", "Tri"],
-        ["Type", "≥", "Âge", "Tri"],
-        ["", "", "", ""],
-    ];
+    let [clairs, courts] = t.filtres_gros();
+    let libelles: [[&str; 4]; 3] = [clairs, courts, ["", "", "", ""]];
     let construire = |noms: &[&str; 4]| {
         let mut morceaux = Vec::new();
         for (nom, (valeur, action)) in noms.iter().zip(valeurs) {
@@ -223,7 +223,7 @@ fn dessiner_filtres(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones)
 
 fn dessiner_fiche(frame: &mut Frame, zone: Rect, app: &App) {
     let cadre = Block::bordered()
-        .title(" Fiche ")
+        .title(format!(" {} ", textes::t().titre_fiche()))
         .padding(Padding::horizontal(1));
     let lignes = match app.gros.selection() {
         Some(gros) => lignes_fiche(gros, app),
@@ -253,30 +253,23 @@ fn lignes_fiche(gros: &GrosFichier, app: &App) -> Vec<Line<'static>> {
         Line::default(),
         Line::from(gros.type_fichier.explication()),
         Line::default(),
-        Line::from(format!(
-            "Dans {}",
-            format::nom_affichable(
+        Line::from(
+            textes::t().dans(&format::nom_affichable(
                 &gros
                     .chemin
                     .parent()
                     .map(|p| abreger(p, home.as_deref()))
-                    .unwrap_or_default()
-            )
-        )),
-        Line::from(format!("Modifié {}", date(f.modifie))),
+                    .unwrap_or_default(),
+            )),
+        ),
+        Line::from(textes::t().modifie(&date(f.modifie))),
         // E1-10 : ce que vaut la date d'ouverture sur cette partition.
-        Line::from(format!(
-            "Ouvert {}",
-            app.atime.pour(&gros.chemin).texte(&date(f.accede))
-        )),
+        Line::from(textes::t().ouvert(&app.atime.pour(&gros.chemin).texte(&date(f.accede)))),
     ];
     if f.liens > 1 {
         lignes.push(Line::default());
         lignes.push(Line::from(Span::styled(
-            format!(
-                "⚠ Ce fichier a {} noms sur le disque : le supprimer ici ne libère rien tant que les autres existent.",
-                f.liens
-            ),
+            textes::t().plusieurs_noms(f.liens),
             Style::new().fg(app.palette.couleur_risque(crate::risque::Risque::AVerifier)),
         )));
     }

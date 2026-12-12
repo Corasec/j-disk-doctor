@@ -156,7 +156,7 @@ inverse_sur() { # le bouton $1 est-il en vidéo inverse ?
   grep -oE $'(\e\\[[0-9;]*m)+$' <<< "$avant" | grep -qE '[[;]7[;m]'
 }
 pas_de_francais() { # $1 : nom de l'écran ; des mots du cadre restés en français ?
-  if tmux capture-pane -p -t "$SESSION" | grep -qE "Panier|quitter|aucun scan|Aucun scan|réglages|corbeille|Lancer un scan"; then
+  if tmux capture-pane -p -t "$SESSION" | grep -qE "Panier|panier|quitter|aucun scan|Aucun scan|réglages|corbeille|Lancer un scan|Fiche|Taille|Dossier de|Couleur"; then
     echo "!!! ÉCHEC : du français dans l'interface en anglais ($1)"; ecran "état"; exit 1
   fi
 }
@@ -685,11 +685,18 @@ scenario_langue() {
     ecran "langue 1. accueil anglais ${taille/ /×}"
     pas_de_francais "accueil"
     touches r;      attendre "Scan finished";      attendre "2.0 MB"
-    attendre "last scan"
+    attendre "last scan";     attendre "Card";       attendre "Space: add to the basket"
     ecran "langue 2. anglais ${taille/ /×}"
     pas_de_francais "après le scan"
     touches "?";    attendre "open this help"
     ecran "langue 3. aide ${taille/ /×}"
+    # feat/anglais-explorateur : Gros fichiers et Treemap.
+    touches 3;      attendre "Large files ·";       attendre "[all]"
+    ecran "langue 3b. gros fichiers ${taille/ /×}"
+    pas_de_francais "gros fichiers"
+    touches 2;      attendre "Colour:"
+    ecran "langue 3c. treemap ${taille/ /×}"
+    pas_de_francais "treemap"
     touches 1;      attendre "2.0 MB"
     touches ,;      attendre "automatic (English)"; attendre "Scan exclusions"
     ecran "langue 4. réglages ${taille/ /×}"

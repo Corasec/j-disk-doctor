@@ -21,6 +21,7 @@ use crate::format;
 use crate::regles::Environnement;
 use crate::repartition::{Categorie, Repartition, Usage};
 use crate::risque::Risque;
+use crate::textes;
 
 /// Largeur réservée à la taille (`1 023,9 Go`).
 const LARGEUR_TAILLE: usize = 10;
@@ -71,20 +72,24 @@ pub fn lignes_fiche(
     nombre: usize,
     palette: Palette,
 ) -> Vec<Line<'static>> {
+    let t = textes::t();
     if nombre == 0 {
         // Pas la place : le titre seul rappelle la touche.
         return vec![Line::from(vec![
-            Span::styled("Répartition", Style::new().bold()),
-            Span::styled(" : touche g", Style::new().dim()),
+            Span::styled(t.repartition(), Style::new().bold()),
+            Span::styled(t.touche_g(), Style::new().dim()),
         ])];
     }
     let mut lignes = vec![Line::from(vec![
-        Span::styled("Répartition", Style::new().bold()),
-        Span::styled(" (g) :", Style::new().dim()),
+        Span::styled(t.repartition(), Style::new().bold()),
+        Span::styled(
+            format!(" (g){}", t.deux_points().trim_end()),
+            Style::new().dim(),
+        ),
     ])];
     if let Some(usage) = r.dans {
         lignes.push(Line::from(Span::styled(
-            format!("{} ; par type :", usage.libelle()),
+            t.par_type(usage.libelle()),
             Style::new().dim(),
         )));
     }
@@ -119,11 +124,9 @@ pub fn lignes_fiche(
     let reste = &r.parts[nombre.min(r.parts.len())..];
     if !reste.is_empty() {
         lignes.push(Line::from(Span::styled(
-            format!(
-                "+ {} autre{} : {}",
+            t.autres_parts(
                 reste.len(),
-                format::pluriel(reste.len()),
-                format::taille(reste.iter().map(|p| p.taille).sum())
+                &format::taille(reste.iter().map(|p| p.taille).sum()),
             ),
             Style::new().dim(),
         )));
@@ -146,10 +149,9 @@ pub fn lignes_fenetre(r: &Repartition, largeur: usize, palette: Palette) -> Vec<
     let mut lignes: Vec<Line<'static>> = Vec::new();
     for part in &r.parts {
         let pourcent = if r.total > 0 {
-            format!(
-                "{} %",
-                format::nombre((part.taille as f64 * 100.0 / r.total as f64).round() as u64)
-            )
+            textes::t().pour_cent(&format::nombre(
+                (part.taille as f64 * 100.0 / r.total as f64).round() as u64,
+            ))
         } else {
             "—".to_string()
         };
@@ -172,9 +174,8 @@ pub fn lignes_fenetre(r: &Repartition, largeur: usize, palette: Palette) -> Vec<
         if let Categorie::Usage(usage) = part.categorie {
             spans.push(Span::styled(
                 format!(
-                    "  {} dossier{} · {}",
-                    format::nombre(part.dossiers as u64),
-                    format::pluriel(part.dossiers),
+                    "  {} · {}",
+                    textes::t().n_dossiers(part.dossiers as u64),
                     usage.onglet()
                 ),
                 Style::new().dim(),
@@ -184,9 +185,9 @@ pub fn lignes_fenetre(r: &Repartition, largeur: usize, palette: Palette) -> Vec<
     }
     lignes.push(Line::default());
     let explication = if r.dans.is_some() {
-        "Ce dossier est reconnu en entier : son contenu est réparti par type de fichier (d'après l'extension)."
+        textes::t().repartition_reconnu()
     } else {
-        "Ce que jdd reconnaît par son usage (caches, Dev, corbeille, données d'applis) d'abord ; le reste par type de fichier (d'après l'extension). La place des dossiers eux-mêmes compte dans « Autres »."
+        textes::t().repartition_explication()
     };
     lignes.extend(
         couper(explication, largeur.saturating_sub(2))
@@ -256,9 +257,12 @@ pub fn dessiner_fenetre(
         bas,
         vec![
             (Span::raw(" "), None),
-            bouton(app, "Fermer", Action::FermerRepartition, true),
+            bouton(app, textes::t().fermer(), Action::FermerRepartition, true),
             (
-                Span::styled("  ↑↓ molette · Échap fermer", Style::new().dim()),
+                Span::styled(
+                    format!("  {}", textes::t().aide_fenetre_defilante()),
+                    Style::new().dim(),
+                ),
                 None,
             ),
         ],

@@ -17,23 +17,14 @@ pub const LIMITE: usize = 5_000;
 const MO: u64 = 1024 * 1024;
 const JOUR: i64 = 24 * 3600;
 
-/// Seuils de taille proposés par le filtre (un clic passe au suivant).
-pub const SEUILS_TAILLE: [(u64, &str); 5] = [
-    (0, "tous"),
-    (100 * MO, "100 Mo"),
-    (500 * MO, "500 Mo"),
-    (1024 * MO, "1 Go"),
-    (5 * 1024 * MO, "5 Go"),
-];
+/// Seuils de taille proposés par le filtre (un clic passe au suivant) ;
+/// 0 : tous. Leur libellé, dans la langue de l'interface :
+/// `textes::t().seuil_taille(i)`.
+pub const SEUILS_TAILLE: [u64; 5] = [0, 100 * MO, 500 * MO, 1024 * MO, 5 * 1024 * MO];
 
-/// Seuils d'âge (depuis la dernière modification).
-pub const SEUILS_AGE: [(i64, &str); 5] = [
-    (0, "tous"),
-    (30 * JOUR, "1 mois"),
-    (182 * JOUR, "6 mois"),
-    (365 * JOUR, "1 an"),
-    (730 * JOUR, "2 ans"),
-];
+/// Seuils d'âge (depuis la dernière modification) ; libellé :
+/// `textes::t().seuil_age(i)`.
+pub const SEUILS_AGE: [i64; 5] = [0, 30 * JOUR, 182 * JOUR, 365 * JOUR, 730 * JOUR];
 
 /// Ordre de la liste.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -55,11 +46,7 @@ impl TriGros {
     }
 
     pub fn libelle(self) -> &'static str {
-        match self {
-            TriGros::Taille => "taille",
-            TriGros::Age => "âge",
-            TriGros::Nom => "nom",
-        }
+        crate::textes::t().tri_gros(self)
     }
 }
 
@@ -120,10 +107,9 @@ impl GrosFichiers {
             }
             Err(erreur) => {
                 self.tous.clear();
-                self.erreur = Some(format!(
-                    "Lecture de l'index impossible : {}",
-                    crate::erreur::chaine(&erreur)
-                ));
+                self.erreur = Some(
+                    crate::textes::t().lecture_index_impossible(&crate::erreur::chaine(&erreur)),
+                );
             }
         }
         self.filtrer();
@@ -138,8 +124,8 @@ impl GrosFichiers {
 
     pub fn filtrer(&mut self) {
         let maintenant = crate::format::maintenant();
-        let taille_min = SEUILS_TAILLE[self.seuil_taille].0;
-        let age_min = SEUILS_AGE[self.seuil_age].0;
+        let taille_min = SEUILS_TAILLE[self.seuil_taille];
+        let age_min = SEUILS_AGE[self.seuil_age];
         let mut visibles: Vec<usize> = (0..self.tous.len())
             .filter(|&i| {
                 let g = &self.tous[i];

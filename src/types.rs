@@ -110,52 +110,16 @@ impl TypeFichier {
 
     /// Le libellé d'une catégorie de la répartition, au pluriel.
     pub fn libelle_pluriel(self) -> &'static str {
-        match self {
-            TypeFichier::Video => "Vidéos",
-            TypeFichier::Audio => "Audio",
-            TypeFichier::Image => "Images",
-            TypeFichier::Archive => "Archives",
-            TypeFichier::ImageDisque => "Images disque",
-            TypeFichier::Paquet => "Paquets",
-            TypeFichier::BaseDeDonnees => "Bases de données",
-            TypeFichier::Document => "Documents",
-            TypeFichier::Autre => "Autres",
-        }
+        crate::textes::t().types_fichier(self)
     }
 
     pub fn libelle(self) -> &'static str {
-        match self {
-            TypeFichier::Video => "Vidéo",
-            TypeFichier::Audio => "Audio",
-            TypeFichier::Image => "Image",
-            TypeFichier::Archive => "Archive",
-            TypeFichier::ImageDisque => "Image disque",
-            TypeFichier::Paquet => "Paquet",
-            TypeFichier::BaseDeDonnees => "Base de données",
-            TypeFichier::Document => "Document",
-            TypeFichier::Autre => "Autre",
-        }
+        crate::textes::t().type_fichier(self)
     }
 
     /// Une phrase pour la fiche : ce que c'est d'habitude.
     pub fn explication(self) -> &'static str {
-        match self {
-            TypeFichier::Video => "Vidéo : souvent personnelle, parfois retéléchargeable.",
-            TypeFichier::Audio => "Fichier audio.",
-            TypeFichier::Image => "Image ou photo : souvent personnelle.",
-            TypeFichier::Archive => {
-                "Archive : vérifiez si son contenu a déjà été extrait ailleurs."
-            }
-            TypeFichier::ImageDisque => {
-                "Image disque : installateur souvent retéléchargeable, ou disque de machine virtuelle encore utilisé."
-            }
-            TypeFichier::Paquet => "Paquet ou installateur : souvent retéléchargeable.",
-            TypeFichier::BaseDeDonnees => {
-                "Base de données ou sauvegarde : vérifiez qu'elle n'est plus utile."
-            }
-            TypeFichier::Document => "Document : souvent personnel.",
-            TypeFichier::Autre => "Type non reconnu.",
-        }
+        crate::textes::t().type_explication(self)
     }
 }
 

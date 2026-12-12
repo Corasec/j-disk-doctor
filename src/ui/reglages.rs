@@ -10,7 +10,6 @@ use ratatui::widgets::{Paragraph, Wrap};
 use unicode_width::UnicodeWidthStr;
 
 use super::app::App;
-use super::gros_fichiers::{SEUILS_AGE, SEUILS_TAILLE};
 use super::theme::Theme;
 use super::vue::ligne_cliquable;
 use super::vue_explorateur::ajuster;
@@ -92,8 +91,8 @@ impl Reglage {
                 .type_choisi
                 .map_or(t.mot(Mot::Tous), |t| t.libelle())
                 .into(),
-            Reglage::GrosTaille => SEUILS_TAILLE[app.gros.seuil_taille].1.into(),
-            Reglage::GrosAge => SEUILS_AGE[app.gros.seuil_age].1.into(),
+            Reglage::GrosTaille => t.seuil_taille(app.gros.seuil_taille).into(),
+            Reglage::GrosAge => t.seuil_age(app.gros.seuil_age).into(),
             Reglage::GrosTri => app.gros.tri.libelle().into(),
             Reglage::DockerTags => app.docker.garder.to_string(),
             Reglage::DockerRetention => t.jours(app.docker.jours_cache),

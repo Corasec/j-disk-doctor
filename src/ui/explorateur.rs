@@ -44,12 +44,7 @@ impl Ligne {
             // mais le vrai nom (en octets) est conservé dans l'index.
             Ligne::Dossier(d) => d.nom.to_string_lossy().into_owned(),
             Ligne::Fichier(f) => f.nom.to_string_lossy().into_owned(),
-            Ligne::PetitsFichiers(t) => format!(
-                "({} petit{} fichier{})",
-                t.fichiers,
-                pluriel(t.fichiers),
-                pluriel(t.fichiers)
-            ),
+            Ligne::PetitsFichiers(t) => crate::textes::t().petits_fichiers(t.fichiers),
         }
     }
 
@@ -119,10 +114,6 @@ impl Ligne {
     }
 }
 
-fn pluriel(n: u64) -> &'static str {
-    crate::format::pluriel(n)
-}
-
 /// L'ordre des lignes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Tri {
@@ -141,12 +132,7 @@ impl Tri {
     pub const TOUS: [Tri; 4] = [Tri::Taille, Tri::Nom, Tri::Fichiers, Tri::Recent];
 
     pub fn libelle(self) -> &'static str {
-        match self {
-            Tri::Taille => "taille",
-            Tri::Nom => "nom",
-            Tri::Fichiers => "fichiers",
-            Tri::Recent => "récent",
-        }
+        crate::textes::t().tri(self)
     }
 
     pub fn suivant(self) -> Tri {
@@ -249,7 +235,7 @@ impl Explorateur {
 
     /// Le fil d'Ariane : « Partitions », puis un libellé par dossier ouvert.
     pub fn fil(&self) -> Vec<String> {
-        std::iter::once("Partitions".to_string())
+        std::iter::once(crate::textes::t().partitions().to_string())
             .chain(self.pile.iter().map(|n| n.libelle.clone()))
             .collect()
     }
@@ -568,10 +554,9 @@ impl Explorateur {
             }
             Err(erreur) => {
                 self.lignes.clear();
-                self.erreur = Some(format!(
-                    "Lecture de l'index impossible : {}",
-                    crate::erreur::chaine(&erreur)
-                ));
+                self.erreur = Some(
+                    crate::textes::t().lecture_index_impossible(&crate::erreur::chaine(&erreur)),
+                );
             }
         }
         self.selection = self.selection.min(self.lignes.len().saturating_sub(1));

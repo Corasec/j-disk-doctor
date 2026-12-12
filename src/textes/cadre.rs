@@ -113,6 +113,11 @@ pub enum Titre {
 pub trait Cadre {
     fn touche(&self, touche: Touche) -> &'static str;
     fn mot(&self, mot: Mot) -> &'static str;
+    /// Entre une étiquette et sa valeur : « Méthode : … », « Method: … ».
+    fn deux_points(&self) -> &'static str;
+    /// Un pourcentage : « 66 % » (espace insécable fine en typographie
+    /// soignée, simple espace ici), « 66% » en anglais.
+    fn pour_cent(&self, valeur: &str) -> String;
     fn titre_fenetre(&self, titre: Titre) -> &'static str;
     /// Le nom d'un onglet, en entier, raccourci (D-26), puis en 5 lettres
     /// au plus (80 colonnes : la barre entière tient en 77).
@@ -180,6 +185,12 @@ pub trait Cadre {
 }
 
 impl Cadre for Francais {
+    fn deux_points(&self) -> &'static str {
+        " : "
+    }
+    fn pour_cent(&self, valeur: &str) -> String {
+        format!("{valeur} %")
+    }
     fn titre_fenetre(&self, titre: Titre) -> &'static str {
         match titre {
             Titre::Message => "Message",
@@ -488,6 +499,12 @@ impl Cadre for Francais {
 }
 
 impl Cadre for Anglais {
+    fn deux_points(&self) -> &'static str {
+        ": "
+    }
+    fn pour_cent(&self, valeur: &str) -> String {
+        format!("{valeur}%")
+    }
     fn titre_fenetre(&self, titre: Titre) -> &'static str {
         match titre {
             Titre::Message => "Message",

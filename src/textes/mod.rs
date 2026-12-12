@@ -22,6 +22,7 @@ mod aide;
 mod cadre;
 mod en;
 mod erreur;
+mod explorateur;
 mod fr;
 mod messages;
 mod preferences;
@@ -34,6 +35,7 @@ pub use aide::{Aide, Raccourcis};
 pub use cadre::{Cadre, Mot, Titre, Touche};
 pub use en::Anglais;
 pub use erreur::{AvecDetail, Erreurs, Panne};
+pub use explorateur::{Champ, ChampRegle, Exclusion, TextesExplorateur};
 pub use fr::Francais;
 pub use messages::Messages;
 pub use preferences::{Entete, TextesPreferences};
@@ -188,7 +190,7 @@ pub enum Ecoule {
 /// Règle d'écriture : un texte entier par méthode, jamais une phrase
 /// recollée par morceaux (l'ordre des mots diffère d'une langue à l'autre).
 pub trait Textes:
-    Aide + Cadre + Erreurs + Messages + TextesPreferences + TextesScan + Sync
+    Aide + Cadre + Erreurs + Messages + TextesExplorateur + TextesPreferences + TextesScan + Sync
 {
     // --- Nombres, tailles, dates ------------------------------------------------
 
