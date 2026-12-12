@@ -17,8 +17,10 @@ use super::zones::{Cible, Zones};
 use crate::dev::projets::Projet;
 use crate::format;
 use crate::panier::Etat;
+use crate::panier::admissibilite::Refus;
 use crate::regles::Environnement;
 use crate::risque::Risque;
+use crate::textes::{self, ColonneGit};
 
 const LARGEUR_ACTIVITE: usize = 9;
 const LARGEUR_GIT: usize = 15;
@@ -60,26 +62,12 @@ fn dessiner_sous_onglets(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Z
     let n_inutilises = app.dev.inutilises.len();
     // Trois façons d'écrire chaque titre, de la plus longue à la plus courte.
     let titre = |sous_onglet: SousOnglet, niveau: usize| -> String {
-        match (sous_onglet, niveau) {
-            (SousOnglet::Outils, 0) => {
-                format!("Outils installés ({})", format::taille(taille_outils))
-            }
-            (SousOnglet::Outils, 1) => format!("Outils ({})", format::taille(taille_outils)),
-            (SousOnglet::Outils, _) => "Outils".into(),
-            (SousOnglet::Projets, 0) => format!(
-                "Projets ({n_projets} · {} régén.)",
-                format::taille(taille_projets)
-            ),
-            (SousOnglet::Projets, 1) => {
-                format!("Projets ({n_projets} · {})", format::taille(taille_projets))
-            }
-            (SousOnglet::Projets, _) => "Projets".into(),
-            (SousOnglet::Inutilises, 0 | 1) => format!(
-                "Inutilisés ({n_inutilises} · {})",
-                format::taille(taille_inutilises)
-            ),
-            (SousOnglet::Inutilises, _) => "Inutilisés".into(),
-        }
+        let (nombre, taille) = match sous_onglet {
+            SousOnglet::Outils => (String::new(), taille_outils),
+            SousOnglet::Projets => (n_projets.clone(), taille_projets),
+            SousOnglet::Inutilises => (n_inutilises.to_string(), taille_inutilises),
+        };
+        textes::t().sous_onglet_dev(sous_onglet, niveau, &nombre, &format::taille(taille))
     };
     let ordre = [
         SousOnglet::Outils,
@@ -131,7 +119,7 @@ fn dessiner_sous_onglets(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Z
         spans.push(Span::raw(" "));
     }
     // Le tri, s'il reste la place (la barre du bas le dit aussi : `s`).
-    let tri = format!(" · tri : {}", app.dev.tri.libelle());
+    let tri = textes::t().tri_dev_ligne(app.dev.tri.libelle());
     if app.dev.sous_onglet == SousOnglet::Projets && occupe + tri.width() <= place {
         spans.push(Span::styled(tri, Style::new().dim()));
     }
@@ -142,19 +130,27 @@ fn dessiner_sous_onglets(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Z
 }
 
 /// La colonne Git : propre, travail en danger, pas de git, ou en cours.
-fn colonne_git(git: &Git) -> (String, bool) {
-    match git {
-        Git::Aucun => ("—".into(), false),
-        Git::EnCours => ("…".into(), false),
+/// Lue sur la raison elle-même, pas sur sa phrase : la même dans toutes
+/// les langues.
+fn colonne_git(git: &Git) -> (&'static str, bool) {
+    use crate::panier::admissibilite::TravailGit;
+    let colonne = match git {
+        Git::Aucun => return ("—", false),
+        Git::EnCours => return ("…", false),
         Git::Connu(etat) => match &etat.probleme {
-            None => ("propre".into(), false),
-            Some(p) if p.contains("commité") || p.contains("stash") => {
-                ("⚠ non commité".into(), true)
-            }
-            Some(p) if p.contains("pouss") => ("⚠ non poussé".into(), true),
-            Some(_) => ("⚠ à vérifier".into(), true),
+            None => ColonneGit::Propre,
+            Some(Refus::DepotGit { raison, .. }) => match raison {
+                TravailGit::NonCommite(_) | TravailGit::Stash(_) => ColonneGit::NonCommite,
+                TravailGit::JamaisPoussee(_) | TravailGit::NonPoussee(_) => ColonneGit::NonPousse,
+                _ => ColonneGit::AVerifier,
+            },
+            Some(_) => ColonneGit::AVerifier,
         },
-    }
+    };
+    (
+        textes::t().colonne_git(colonne),
+        colonne != ColonneGit::Propre,
+    )
 }
 
 /// La case d'un projet : cochée si tous ses dossiers régénérables sont au panier.
@@ -186,12 +182,9 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
     }
     if app.dev.projets.is_empty() {
         frame.render_widget(
-            Paragraph::new(
-                " Aucun projet trouvé (dépôt git, package.json, Cargo.toml…). Le scan \
-                 couvre-t-il vos dossiers de travail ?",
-            )
-            .style(Style::new().dim())
-            .wrap(Wrap { trim: false }),
+            Paragraph::new(textes::t().aucun_projet())
+                .style(Style::new().dim())
+                .wrap(Wrap { trim: false }),
             corps,
         );
         return;
@@ -207,14 +200,15 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
         0
     };
     let place_nom = (dispo - activite).min(NOM_MAX);
+    let [c_projet, c_activite, c_git, c_regen] = textes::t().colonnes_projets();
     frame.render_widget(
         Line::from(Span::styled(
             format!(
                 "       {}{}{:<LARGEUR_GIT$}{:>LARGEUR_TAILLE$}",
-                ajuster("Projet", place_nom),
-                ajuster("Activité", activite),
-                "Git",
-                "Régén."
+                ajuster(c_projet, place_nom),
+                ajuster(c_activite, activite),
+                c_git,
+                c_regen
             ),
             Style::new().dim(),
         )),
@@ -337,7 +331,7 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
 
 fn dessiner_fiche(frame: &mut Frame, zone: Rect, app: &App) {
     let cadre = Block::bordered()
-        .title(" Fiche ")
+        .title(format!(" {} ", textes::t().titre_fiche()))
         .padding(Padding::horizontal(1));
     let largeur = usize::from(cadre.inner(zone).width);
     let lignes = match app.dev.sous_onglet {
@@ -371,6 +365,7 @@ pub(super) fn lignes_fiche(app: &App, p: usize, largeur: usize) -> Vec<Line<'sta
     let projet = &app.dev.projets[p];
     let home = Environnement::actuel().map(|e| e.home);
     let attention = Style::new().fg(app.palette.couleur_risque(Risque::AVerifier));
+    let t = textes::t();
     let mut lignes = vec![
         Line::from(Span::styled(
             format::nom_affichable(&projet.nom()),
@@ -380,53 +375,52 @@ pub(super) fn lignes_fiche(app: &App, p: usize, largeur: usize) -> Vec<Line<'sta
             &projet.chemin,
             home.as_deref(),
         ))),
-        Line::from(format!("{} au total", format::taille(projet.taille_disque))),
+        Line::from(t.au_total(&format::taille(projet.taille_disque))),
     ];
     let types: Vec<&str> = projet.reperes.noms().collect();
     if !types.is_empty() {
         lignes.push(Line::from(Span::styled(
-            format!("Repères : {}", types.join(", ")),
+            t.reperes(&types.join(", ")),
             Style::new().dim(),
         )));
     }
     lignes.push(Line::default());
     match &app.dev.git[p] {
         Git::Aucun => {
-            lignes.push(Line::from("Pas de dépôt git."));
-            lignes.push(Line::from(format!(
-                "Dernière modification {}",
-                super::vue_explorateur::date(projet.plus_recent)
+            lignes.push(Line::from(t.pas_de_depot_git()));
+            lignes.push(Line::from(t.derniere_modification(
+                &super::vue_explorateur::date(projet.plus_recent),
             )));
         }
-        Git::EnCours => lignes.push(Line::from("Git : vérification en cours…")),
+        Git::EnCours => lignes.push(Line::from(t.git_verification())),
         Git::Connu(etat) => {
             lignes.push(Line::from(match etat.dernier_commit {
-                Some(d) => format!("Dernier commit {}", super::vue_explorateur::date(d)),
-                None => "Aucun commit.".into(),
+                Some(d) => t.dernier_commit(&super::vue_explorateur::date(d)),
+                None => t.aucun_commit().into(),
             }));
             lignes.push(match &etat.probleme {
-                None => Line::from("Git propre et poussé."),
-                Some(probleme) => Line::from(Span::styled(format!("⚠ {probleme}"), attention)),
+                None => Line::from(t.git_propre()),
+                Some(probleme) => Line::from(Span::styled(
+                    format!("⚠ {}", probleme.explication()),
+                    attention,
+                )),
             });
         }
     }
     lignes.extend(lignes_besoins(app, p));
     if app.dev.inactif(p, format::maintenant()) && !projet.regenerables.is_empty() {
         lignes.push(Line::from(Span::styled(
-            "Inactif depuis plus de 6 mois : ses dossiers régénérables sont de bons candidats.",
+            t.projet_inactif(),
             Style::new().fg(app.palette.accent()),
         )));
     }
     lignes.push(Line::default());
     if projet.regenerables.is_empty() {
-        lignes.push(Line::from("Aucun dossier régénérable."));
+        lignes.push(Line::from(t.aucun_regenerable()));
         return lignes;
     }
     lignes.push(Line::from(Span::styled(
-        format!(
-            "Dossiers régénérables ({}) :",
-            format::taille(projet.regenerable())
-        ),
+        t.dossiers_regenerables(&format::taille(projet.regenerable())),
         Style::new().bold(),
     )));
     for reg in &projet.regenerables {
@@ -464,19 +458,15 @@ pub(super) fn lignes_fiche(app: &App, p: usize, largeur: usize) -> Vec<Line<'sta
     }
     lignes.push(Line::default());
     lignes.push(Line::from(Span::styled(
-        match app.dev.probleme_git(p) {
-            // La raison est déjà dans la fiche, plus haut.
-            Some(_) => "Espace : au panier, seulement les dossiers ignorés par git (le code \
-                 reste) ; les autres attendent un dépôt commité et poussé.",
-            None => "Espace : au panier (sur le projet : tous ses dossiers). → : les voir un par un. Un dossier suivi par git n'est jamais pris.",
-        },
+        // La raison, s'il y en a une, est déjà dans la fiche, plus haut.
+        t.espace_projet(app.dev.probleme_git(p).is_some()),
         Style::new().dim(),
     )));
     lignes
 }
 
 const LARGEUR_AGE: usize = 9;
-const LARGEUR_PROJETS: usize = 7;
+const LARGEUR_PROJETS: usize = 8;
 
 /// Le sous-onglet Outils installés (maquette 6a) : chaque outil vu par son
 /// gestionnaire, puis ses versions.
@@ -484,12 +474,9 @@ fn dessiner_outils(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zon
     let [entete, corps] = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(zone);
     if app.dev.outils.is_empty() {
         frame.render_widget(
-            Paragraph::new(
-                " Aucun outil trouvé (nvm, pyenv, SDK Android, Gradle, rustup, SDKMAN, asdf…). \
-                 Le scan couvre-t-il le dossier personnel, dossiers cachés compris ?",
-            )
-            .style(Style::new().dim())
-            .wrap(Wrap { trim: false }),
+            Paragraph::new(textes::t().aucun_outil())
+                .style(Style::new().dim())
+                .wrap(Wrap { trim: false }),
             corps,
         );
         return;
@@ -498,14 +485,15 @@ fn dessiner_outils(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zon
     let place = largeur
         .saturating_sub(5 + LARGEUR_TAILLE + LARGEUR_AGE + LARGEUR_PROJETS + 2)
         .min(NOM_MAX);
+    let [c_outil, c_taille, c_modifie, c_projets] = textes::t().colonnes_outils();
     frame.render_widget(
         Line::from(Span::styled(
             format!(
                 "     {}{:>LARGEUR_TAILLE$}  {:<LARGEUR_AGE$}{:>LARGEUR_PROJETS$}",
-                ajuster("Outil / version", place),
-                "Taille",
-                "Modifié",
-                "Projets"
+                ajuster(c_outil, place),
+                c_taille,
+                c_modifie,
+                c_projets
             ),
             Style::new().dim(),
         )),
@@ -524,66 +512,66 @@ fn dessiner_outils(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zon
     {
         let y = corps.y + u16::try_from(rang).unwrap_or(u16::MAX);
         let rect = Rect::new(corps.x, y, corps.width, 1);
-        let spans = match *ligne {
-            LigneOutil::Groupe(g) => {
-                let groupe = &app.dev.outils[g];
-                let fleche = if app.dev.replies.contains(&g) {
-                    "▸"
-                } else {
-                    "▾"
-                };
-                let mut titre = groupe.titre();
-                if groupe.versions.len() > 1 {
-                    let mot = if groupe.outil == "Android SDK" {
-                        "paquets"
+        let spans =
+            match *ligne {
+                LigneOutil::Groupe(g) => {
+                    let groupe = &app.dev.outils[g];
+                    let fleche = if app.dev.replies.contains(&g) {
+                        "▸"
                     } else {
-                        "versions"
+                        "▾"
                     };
-                    titre.push_str(&format!(" · {} {mot}", groupe.versions.len()));
-                }
-                vec![
-                    Span::raw(format!(" {fleche} ")),
-                    Span::styled(
-                        colonne::nom(&titre, place + 2, app.decalage),
-                        Style::new().bold(),
-                    ),
-                    Span::raw(format!(
-                        "{:>LARGEUR_TAILLE$}",
-                        format::taille(groupe.taille())
-                    )),
-                ]
-            }
-            LigneOutil::Version(g, v) => {
-                let version = &app.dev.outils[g].versions[v];
-                let mut nom = format::nom_affichable(&version.libelle);
-                if version.defaut {
-                    nom.push_str("  (défaut)");
-                }
-                vec![
-                    Span::raw("     "),
-                    Span::raw(colonne::nom(&nom, place, app.decalage)),
-                    Span::raw(format!(
-                        "{:>LARGEUR_TAILLE$}  ",
-                        format::taille(version.taille_disque)
-                    )),
-                    Span::styled(
-                        format!(
-                            "{:<LARGEUR_AGE$}",
-                            format::age_court(version.plus_recent, maintenant)
+                    let mut titre = groupe.titre();
+                    if groupe.versions.len() > 1 {
+                        titre.push_str(&textes::t().n_versions_groupe(
+                            groupe.versions.len(),
+                            groupe.outil == "Android SDK",
+                        ));
+                    }
+                    vec![
+                        Span::raw(format!(" {fleche} ")),
+                        Span::styled(
+                            colonne::nom(&titre, place + 2, app.decalage),
+                            Style::new().bold(),
                         ),
-                        Style::new().dim(),
-                    ),
-                    // Combien de projets elle peut servir (E5-9).
-                    match version.utilisateurs.len() {
-                        0 => Span::styled(
-                            format!("{:>LARGEUR_PROJETS$}", "aucun"),
+                        Span::raw(format!(
+                            "{:>LARGEUR_TAILLE$}",
+                            format::taille(groupe.taille())
+                        )),
+                    ]
+                }
+                LigneOutil::Version(g, v) => {
+                    let version = &app.dev.outils[g].versions[v];
+                    let mut nom = format::nom_affichable(&version.libelle);
+                    if version.defaut {
+                        nom.push_str("  ");
+                        nom.push_str(textes::t().marque_defaut());
+                    }
+                    vec![
+                        Span::raw("     "),
+                        Span::raw(colonne::nom(&nom, place, app.decalage)),
+                        Span::raw(format!(
+                            "{:>LARGEUR_TAILLE$}  ",
+                            format::taille(version.taille_disque)
+                        )),
+                        Span::styled(
+                            format!(
+                                "{:<LARGEUR_AGE$}",
+                                format::age_court(version.plus_recent, maintenant)
+                            ),
                             Style::new().dim(),
                         ),
-                        n => Span::raw(format!("{n:>LARGEUR_PROJETS$}")),
-                    },
-                ]
-            }
-        };
+                        // Combien de projets elle peut servir (E5-9).
+                        match version.utilisateurs.len() {
+                            0 => Span::styled(
+                                format!("{:>LARGEUR_PROJETS$}", textes::t().aucun_projet_court()),
+                                Style::new().dim(),
+                            ),
+                            n => Span::raw(format!("{n:>LARGEUR_PROJETS$}")),
+                        },
+                    ]
+                }
+            };
         let cible = Cible::Ligne(i);
         let style = if i == app.dev.curseur_outils.selection {
             app.palette.selection()
@@ -606,15 +594,13 @@ pub(super) fn lignes_fiche_outil(app: &App, ligne: LigneOutil) -> Vec<Line<'stat
         LigneOutil::Version(g, v) => (g, Some(v)),
     };
     let groupe = &app.dev.outils[g];
+    let t = textes::t();
     let Some(v) = v else {
         let mut lignes = vec![
             Line::from(Span::styled(groupe.titre(), Style::new().bold())),
-            Line::from(format!(
-                "{} version{} · {}",
-                groupe.versions.len(),
-                format::pluriel(groupe.versions.len()),
-                format::taille(groupe.taille())
-            )),
+            Line::from(
+                t.n_versions_taille(groupe.versions.len(), &format::taille(groupe.taille())),
+            ),
             Line::default(),
         ];
         for version in &groupe.versions {
@@ -622,7 +608,11 @@ pub(super) fn lignes_fiche_outil(app: &App, ligne: LigneOutil) -> Vec<Line<'stat
                 "{:>9}  {}{}",
                 format::taille(version.taille_disque),
                 format::nom_affichable(&version.libelle),
-                if version.defaut { " (défaut)" } else { "" }
+                if version.defaut {
+                    format!(" {}", t.marque_defaut())
+                } else {
+                    String::new()
+                }
             )));
         }
         return lignes;
@@ -637,26 +627,22 @@ pub(super) fn lignes_fiche_outil(app: &App, ligne: LigneOutil) -> Vec<Line<'stat
             ),
             Style::new().bold(),
         )),
-        Line::from(format!("par {}", groupe.gestionnaire)),
+        Line::from(t.par_gestionnaire(groupe.gestionnaire_affiche())),
         Line::from(format::nom_affichable(&abreger(
             &version.chemin,
             home.as_deref(),
         ))),
-        Line::from(format!(
-            "{} · modifié {}",
-            format::taille(version.taille_disque),
-            super::vue_explorateur::date(version.plus_recent)
+        Line::from(t.taille_modifiee(
+            &format::taille(version.taille_disque),
+            &super::vue_explorateur::date(version.plus_recent),
         )),
     ];
     if version.defaut {
-        lignes.push(Line::from("Version par défaut du gestionnaire."));
+        lignes.push(Line::from(t.version_par_defaut()));
     }
     if !version.globaux.is_empty() {
         lignes.push(Line::default());
-        lignes.push(Line::from(format!(
-            "Paquets globaux ({}) :",
-            version.globaux.len()
-        )));
+        lignes.push(Line::from(t.paquets_globaux(version.globaux.len())));
         lignes.push(Line::from(Span::styled(
             version.globaux.join(", "),
             Style::new().dim(),
@@ -664,16 +650,11 @@ pub(super) fn lignes_fiche_outil(app: &App, ligne: LigneOutil) -> Vec<Line<'stat
     }
     lignes.push(Line::default());
     if groupe.systeme {
-        lignes.push(Line::from(
-            "Installé par la distribution : à désinstaller avec son gestionnaire de paquets, \
-             jamais à la main.",
-        ));
+        lignes.push(Line::from(t.installe_par_distribution()));
     } else if version.desinstaller.is_empty() {
-        lignes.push(Line::from(
-            "Pas de commande officielle : le dossier lui-même peut partir à la corbeille.",
-        ));
+        lignes.push(Line::from(t.pas_de_commande_officielle_corbeille()));
     } else {
-        lignes.push(Line::from("Désinstaller proprement :"));
+        lignes.push(Line::from(t.desinstaller_proprement()));
         lignes.push(Line::from(Span::styled(
             crate::commande::texte_shell(&version.desinstaller),
             Style::new().fg(app.palette.accent()),
@@ -690,12 +671,9 @@ pub(super) fn lignes_fiche_outil(app: &App, ligne: LigneOutil) -> Vec<Line<'stat
 fn ligne_reinstaller(reinstaller: &[String]) -> Line<'static> {
     Line::from(Span::styled(
         if reinstaller.is_empty() {
-            "Pas de commande pour la réinstaller : son contenu serait perdu.".to_string()
+            textes::t().pas_de_reinstallation().to_string()
         } else {
-            format!(
-                "↻ Réinstaller : {}",
-                crate::commande::texte_shell(reinstaller)
-            )
+            textes::t().reinstaller(&crate::commande::texte_shell(reinstaller))
         },
         Style::new().dim(),
     ))
@@ -708,27 +686,24 @@ fn lignes_utilisateurs(
     version: &crate::dev::outils::Installe,
 ) -> Vec<Line<'static>> {
     let maintenant = format::maintenant();
+    let t = textes::t();
     if version.utilisateurs.is_empty() {
-        let mut lignes = vec![Line::from("Aucun projet ne la demande.")];
+        let mut lignes = vec![Line::from(t.aucun_projet_ne_la_demande())];
         if version.defaut {
             lignes.push(Line::from(Span::styled(
-                "C'est la version par défaut : celle des projets qui ne précisent rien.",
+                t.version_par_defaut_explication(),
                 Style::new().dim(),
             )));
         }
         return lignes;
     }
-    let mut lignes = vec![Line::from(format!(
-        "Utilisée par {} projet{} :",
-        version.utilisateurs.len(),
-        format::pluriel(version.utilisateurs.len())
-    ))];
+    let mut lignes = vec![Line::from(t.utilisee_par(version.utilisateurs.len()))];
     for &p in &version.utilisateurs {
         let projet = &app.dev.projets[p];
         let demandes: Vec<String> = app.dev.besoins[p]
             .iter()
             .filter(|b| b.satisfait_par(groupe, version))
-            .map(|b| format!("{} dans {}", b.texte, b.source))
+            .map(|b| t.demande_dans(&b.texte, &b.source))
             .collect();
         lignes.push(Line::from(format!(
             "• {} ({})",
@@ -755,7 +730,10 @@ fn lignes_besoins(app: &App, p: usize) -> Vec<Line<'static>> {
     let attention = Style::new().fg(app.palette.couleur_risque(Risque::AVerifier));
     let mut lignes = vec![
         Line::default(),
-        Line::from(Span::styled("Outils demandés :", Style::new().bold())),
+        Line::from(Span::styled(
+            textes::t().outils_demandes(),
+            Style::new().bold(),
+        )),
     ];
     for besoin in besoins {
         let installees: Vec<String> = app
@@ -770,7 +748,7 @@ fn lignes_besoins(app: &App, p: usize) -> Vec<Line<'static>> {
                         format!(
                             "{} ({})",
                             format::nom_affichable(&v.libelle),
-                            g.gestionnaire
+                            g.gestionnaire_affiche()
                         )
                     })
             })
@@ -794,7 +772,7 @@ fn lignes_besoins(app: &App, p: usize) -> Vec<Line<'static>> {
             Span::styled(format!(" ({source})"), Style::new().dim()),
         ]));
         lignes.push(if installees.is_empty() {
-            Line::from(Span::styled("  ⚠ pas installé (ou pas repéré)", attention))
+            Line::from(Span::styled(textes::t().pas_installe(), attention))
         } else {
             Line::from(Span::styled(
                 format!("  → {}", installees.join(", ")),
@@ -811,14 +789,9 @@ fn dessiner_inutilises(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut
     let [entete, corps] = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(zone);
     if app.dev.inutilises.is_empty() {
         frame.render_widget(
-            Paragraph::new(
-                " Rien à proposer. Une version n'apparaît ici que si aucun projet ne peut \
-                 l'utiliser, alors que son outil est demandé par d'autres projets ; jamais la \
-                 version par défaut, ni celle du système. La fiche de l'onglet Outils installés \
-                 dit pourquoi une version est gardée.",
-            )
-            .style(Style::new().dim())
-            .wrap(Wrap { trim: false }),
+            Paragraph::new(textes::t().rien_a_proposer())
+                .style(Style::new().dim())
+                .wrap(Wrap { trim: false }),
             corps,
         );
         return;
@@ -829,13 +802,14 @@ fn dessiner_inutilises(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut
     let dispo = largeur.saturating_sub(7 + LARGEUR_TAILLE + 1);
     let largeur_outil = dispo.saturating_sub(16).min(26);
     let place = (dispo - largeur_outil).min(NOM_MAX);
+    let [c_version, c_outil, c_taille] = textes::t().colonnes_inutilises();
     frame.render_widget(
         Line::from(Span::styled(
             format!(
                 "       {}{}{:>LARGEUR_TAILLE$}",
-                ajuster("Version", place),
-                ajuster("Outil", largeur_outil),
-                "Taille"
+                ajuster(c_version, place),
+                ajuster(c_outil, largeur_outil),
+                c_taille
             ),
             Style::new().dim(),
         )),
@@ -898,6 +872,7 @@ fn lignes_fiche_inutilise(app: &App, g: usize, v: usize) -> Vec<Line<'static>> {
     let groupe = &app.dev.outils[g];
     let version = &groupe.versions[v];
     let home = Environnement::actuel().map(|e| e.home);
+    let t = textes::t();
     let mut lignes = vec![
         Line::from(Span::styled(
             format!(
@@ -907,24 +882,21 @@ fn lignes_fiche_inutilise(app: &App, g: usize, v: usize) -> Vec<Line<'static>> {
             ),
             Style::new().bold(),
         )),
-        Line::from(format!("par {}", groupe.gestionnaire)),
+        Line::from(t.par_gestionnaire(groupe.gestionnaire_affiche())),
         Line::from(format::nom_affichable(&abreger(
             &version.chemin,
             home.as_deref(),
         ))),
-        Line::from(format!(
-            "{} · modifié {}",
-            format::taille(version.taille_disque),
-            super::vue_explorateur::date(version.plus_recent)
+        Line::from(t.taille_modifiee(
+            &format::taille(version.taille_disque),
+            &super::vue_explorateur::date(version.plus_recent),
         )),
         Line::default(),
     ];
     if version.libelle.starts_with("system-images;") {
-        lignes.push(Line::from("Aucun émulateur (AVD) ne l'utilise."));
+        lignes.push(Line::from(t.aucun_emulateur()));
     } else {
-        lignes.push(Line::from(
-            "Aucun projet ne peut l'utiliser. Les projets demandent :",
-        ));
+        lignes.push(Line::from(t.aucun_projet_ne_peut()));
         let demandes =
             crate::dev::inutilises::demandes_de_la_famille(&app.dev.outils, &app.dev.besoins, g, v);
         for (p, besoin) in demandes.iter().take(6) {
@@ -940,7 +912,7 @@ fn lignes_fiche_inutilise(app: &App, g: usize, v: usize) -> Vec<Line<'static>> {
         }
         if demandes.len() > 6 {
             lignes.push(Line::from(Span::styled(
-                format!("… et {} autres", demandes.len() - 6),
+                t.et_n_de_plus(demandes.len() - 6),
                 Style::new().dim(),
             )));
         }
@@ -948,7 +920,7 @@ fn lignes_fiche_inutilise(app: &App, g: usize, v: usize) -> Vec<Line<'static>> {
     lignes.push(Line::default());
     match app.preparer_desinstallation(g, v) {
         Ok(demande) => {
-            lignes.push(Line::from("x : lancer la commande officielle"));
+            lignes.push(Line::from(t.x_lancer_commande()));
             lignes.push(Line::from(Span::styled(
                 demande.texte(),
                 Style::new().fg(app.palette.accent()),
@@ -958,9 +930,7 @@ fn lignes_fiche_inutilise(app: &App, g: usize, v: usize) -> Vec<Line<'static>> {
             ));
         }
         Err(raison) => {
-            lignes.push(Line::from(format!(
-                "Espace : au panier, puis à la corbeille. {raison}"
-            )));
+            lignes.push(Line::from(t.espace_corbeille(&raison)));
         }
     }
     lignes

@@ -13,6 +13,7 @@ use crate::dev::inutilises;
 use crate::dev::outils::{self, Groupe};
 use crate::dev::projets::{self, EtatGit, Projet};
 use crate::index::Index;
+use crate::panier::admissibilite::Refus;
 use crate::regles::Environnement;
 
 /// Les sous-onglets de l'onglet Dev, dans l'ordre de `Tab`.
@@ -64,10 +65,7 @@ impl Tri {
     }
 
     pub fn libelle(self) -> &'static str {
-        match self {
-            Tri::Regenerable => "régénérable",
-            Tri::Inactifs => "inactifs d'abord",
-        }
+        crate::textes::t().tri_dev(self)
     }
 }
 
@@ -118,10 +116,9 @@ impl OngletDev {
         match projets::lister(index, home) {
             Ok(trouves) => self.projets = trouves,
             Err(erreur) => {
-                self.erreur = Some(format!(
-                    "Lecture de l'index impossible : {}",
-                    crate::erreur::chaine(&erreur)
-                ));
+                self.erreur = Some(
+                    crate::textes::t().lecture_index_impossible(&crate::erreur::chaine(&erreur)),
+                );
                 return;
             }
         }
@@ -140,10 +137,10 @@ impl OngletDev {
                     self.inutilises = inutilises::inutilises(&self.outils, &self.besoins);
                 }
                 Err(erreur) => {
-                    self.erreur = Some(format!(
-                        "Lecture de l'index impossible : {}",
-                        crate::erreur::chaine(&erreur)
-                    ));
+                    self.erreur = Some(
+                        crate::textes::t()
+                            .lecture_index_impossible(&crate::erreur::chaine(&erreur)),
+                    );
                 }
             }
         }
@@ -408,8 +405,8 @@ impl OngletDev {
     pub fn probleme_git(&self, p: usize) -> Option<String> {
         match self.git.get(p)? {
             Git::Aucun => None,
-            Git::EnCours => Some("vérification git en cours, patientez un instant".into()),
-            Git::Connu(etat) => etat.probleme.clone(),
+            Git::EnCours => Some(crate::textes::t().verification_git_en_cours().into()),
+            Git::Connu(etat) => etat.probleme.as_ref().map(Refus::explication),
         }
     }
 
@@ -504,7 +501,10 @@ mod tests {
         assert!(o.probleme_git(0).unwrap().contains("en cours"));
         o.git[0] = Git::Connu(EtatGit {
             dernier_commit: None,
-            probleme: Some("branche « main » jamais poussée".into()),
+            probleme: Some(Refus::DepotGit {
+                depot: PathBuf::from("/h/web"),
+                raison: crate::panier::admissibilite::TravailGit::JamaisPoussee("main".into()),
+            }),
         });
         assert!(o.probleme_git(0).unwrap().contains("jamais poussée"));
         assert_eq!(o.probleme_git(1), None, "sans git, rien à protéger");

@@ -267,11 +267,20 @@ fn l_etat_git_donne_le_dernier_commit_et_le_travail_en_danger() {
     // Vérifier
     assert!(etat.dernier_commit.is_some_and(|d| d > 0));
     assert!(
-        etat.probleme.as_deref().unwrap().contains("jamais poussée"),
+        etat.probleme
+            .as_ref()
+            .unwrap()
+            .explication()
+            .contains("jamais poussée"),
         "{etat:?}"
     );
     assert!(
-        apres.probleme.as_deref().unwrap().contains("non commité"),
+        apres
+            .probleme
+            .as_ref()
+            .unwrap()
+            .explication()
+            .contains("non commité"),
         "{apres:?}"
     );
 }

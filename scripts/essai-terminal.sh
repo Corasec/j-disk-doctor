@@ -678,6 +678,11 @@ scenario_theme() {
 scenario_langue() {
   for taille in "80 24" "120 32" "200 50"; do
     preparer
+    # Un cache et un projet Node (sans git), pour les onglets Caches et Dev.
+    mkdir -p "$H/go/pkg/mod/exemple.com/module-a" "$H/projet-a/node_modules/lodash"
+    head -c 1048576 /dev/zero > "$H/go/pkg/mod/exemple.com/module-a/archive.zip"
+    echo '{}' > "$H/projet-a/package.json"
+    head -c 1048576 /dev/zero > "$H/projet-a/node_modules/lodash/index.js"
     # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
     ACCUEIL="no scan yet" ENV_JDD="LC_MESSAGES=en_US.UTF-8" lancer_jdd $taille
     # Le cadre (E9-7, feat/anglais-cadre) : accueil, barres, aide, réglages.
@@ -697,6 +702,19 @@ scenario_langue() {
     touches 2;      attendre "Colour:"
     ecran "langue 3c. treemap ${taille/ /×}"
     pas_de_francais "treemap"
+    # feat/anglais-caches-dev : Caches, puis les trois sous-onglets de Dev.
+    touches 4;      attendre "1 regenerable cache"; attendre "reclaimable"
+    ecran "langue 3d. caches ${taille/ /×}"
+    pas_de_francais "caches"
+    touches 5;      attendre "Projects (";          attendre "Regen."
+    attendre "Not a git repository"
+    ecran "langue 3e. dev projets ${taille/ /×}"
+    pas_de_francais "dev projets"
+    touches BTab;   attendre "No tool found"
+    ecran "langue 3f. dev outils ${taille/ /×}"
+    pas_de_francais "dev outils"
+    touches Tab Tab; attendre "Nothing to suggest"
+    pas_de_francais "dev inutilisés"
     touches 1;      attendre "2.0 MB"
     touches ,;      attendre "automatic (English)"; attendre "Scan exclusions"
     ecran "langue 4. réglages ${taille/ /×}"

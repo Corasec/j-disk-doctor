@@ -44,66 +44,49 @@ pub enum Refus {
     Disparu,
     /// Le dépôt git qui le contient, ou un dépôt à l'intérieur, a du travail
     /// qui n'existe nulle part ailleurs (E4-4, AUDIT D-1).
-    DepotGit { depot: PathBuf, raison: String },
+    DepotGit { depot: PathBuf, raison: TravailGit },
     /// `git` n'est pas installé : les dépôts ne peuvent pas être vérifiés.
     GitIntrouvable,
     /// L'index n'a pas pu être lu.
     Index(String),
 }
 
+/// Ce qui retient un dépôt git (E4-4) : du travail qui n'existe nulle part
+/// ailleurs, ou ce qui a empêché de le vérifier. Une énumération plutôt
+/// qu'une phrase : l'onglet Dev en tire sa colonne Git (« ⚠ non commité »…)
+/// quelle que soit la langue, et la phrase s'écrit au moment d'être
+/// affichée ([`TravailGit::texte`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TravailGit {
+    /// Fichiers modifiés ou non suivis, non commités.
+    NonCommite(usize),
+    /// Modifications mises de côté (`git stash`).
+    Stash(usize),
+    /// Une branche sans branche distante.
+    JamaisPoussee(String),
+    /// Une branche en avance sur sa branche distante.
+    NonPoussee(String),
+    /// Le dépôt appartient à quelqu'un d'autre : pas examiné.
+    AutreProprietaire,
+    /// git n'a pas pu être lancé (l'erreur, déjà traduite).
+    Lancement(String),
+    /// git n'a pas répondu dans le délai (secondes).
+    Delai(u64),
+    /// git a répondu par une erreur (sa première ligne, telle quelle).
+    Echec(String),
+}
+
+impl TravailGit {
+    /// La phrase, dans la langue de l'interface.
+    pub fn texte(&self) -> String {
+        crate::textes::t().travail_git(self)
+    }
+}
+
 impl Refus {
-    /// Une phrase pour l'utilisateur.
+    /// Une phrase pour l'utilisateur, dans la langue de l'interface.
     pub fn explication(&self) -> String {
-        match self {
-            Refus::Protege { regle } => format!("protégé ({regle}) : jamais proposé au nettoyage"),
-            Refus::ContientProtege { regle } => {
-                format!(
-                    "contient un élément protégé ({regle}) : choisissez plutôt ses sous-dossiers"
-                )
-            }
-            Refus::DansHistoriqueGit => "fait partie de l'historique d'un dépôt git : en retirer \
-                 une partie abîmerait le dépôt (git gc le compacte ; .git entier peut partir)"
-                .into(),
-            Refus::Partition => "une partition entière ne va pas au panier".into(),
-            Refus::PetitsFichiers => {
-                "les petits fichiers ne se choisissent pas un par un : prenez leur dossier".into()
-            }
-            Refus::CommandeOfficielle { commande } => {
-                format!("se nettoie avec sa commande officielle ({commande}) : touche x")
-            }
-            Refus::ADesinstaller { regle } => format!(
-                "tenu par un gestionnaire de logiciels ({regle}) : on désinstalle par lui, \
-                 jamais à la main"
-            ),
-            Refus::Paquet {
-                paquets,
-                dossier: false,
-            } => format!(
-                "appartient au paquet {paquets} : se désinstalle par l'onglet 9 Applis, jamais \
-                 à la main"
-            ),
-            Refus::Paquet {
-                paquets,
-                dossier: true,
-            } => format!(
-                "contient des fichiers du paquet {paquets} : un paquet se désinstalle par \
-                 l'onglet 9 Applis, jamais à la main"
-            ),
-            Refus::PasLesDroits { raison } => format!("droits insuffisants : {raison}"),
-            Refus::Disparu => "n'existe plus sur le disque : relancez un scan".into(),
-            Refus::DepotGit { depot, raison } => {
-                let home = crate::regles::Environnement::actuel().map(|e| e.home);
-                format!(
-                    "dépôt git {} : {raison}",
-                    crate::format::abreger(depot, home.as_deref())
-                )
-            }
-            Refus::GitIntrouvable => {
-                "dans un dépôt git ou en contient un, mais git est introuvable pour le vérifier"
-                    .into()
-            }
-            Refus::Index(erreur) => format!("lecture de l'index impossible : {erreur}"),
-        }
+        crate::textes::t().refus(self)
     }
 }
 
@@ -214,10 +197,7 @@ pub fn verifier_droits(chemin: &Path, est_dossier: bool) -> Option<Refus> {
     let refus = |raison: String| Some(Refus::PasLesDroits { raison });
 
     if rustix::fs::access(parent, Access::WRITE_OK | Access::EXEC_OK).is_err() {
-        return refus(format!(
-            "le dossier {} n'est pas modifiable par vous",
-            parent.display()
-        ));
+        return refus(crate::textes::t().droits_parent(&parent.display().to_string()));
     }
     let moi = rustix::process::geteuid().as_raw();
     if let Ok(infos_parent) = std::fs::metadata(parent)
@@ -225,13 +205,10 @@ pub fn verifier_droits(chemin: &Path, est_dossier: bool) -> Option<Refus> {
         && infos.uid() != moi
         && infos_parent.uid() != moi
     {
-        return refus(format!(
-            "{} est un dossier partagé : seul le propriétaire peut déplacer cet élément",
-            parent.display()
-        ));
+        return refus(crate::textes::t().droits_dossier_partage(&parent.display().to_string()));
     }
     if est_dossier && infos.is_dir() && rustix::fs::access(chemin, Access::WRITE_OK).is_err() {
-        return refus("ce dossier n'est pas modifiable par vous".into());
+        return refus(crate::textes::t().droits_dossier().into());
     }
     None
 }
@@ -269,7 +246,7 @@ fn verifier_proprietaire(depot: &Path) -> Result<(), Refus> {
         Ok(infos) if infos.uid() == rustix::process::geteuid().as_raw() => Ok(()),
         Ok(_) => Err(Refus::DepotGit {
             depot: depot.to_path_buf(),
-            raison: "appartient à un autre utilisateur, impossible à vérifier".into(),
+            raison: TravailGit::AutreProprietaire,
         }),
         Err(_) => Err(Refus::Disparu),
     }
@@ -318,11 +295,11 @@ pub fn verifier_depot_contenant(chemin: &Path) -> Result<DepotContenant, Refus> 
         // `.ok().flatten()` : `Result<Option<_>>` vers `Option<_>`, une
         // erreur de git comptant comme « rien à signaler ».
         let avertissement = examiner(&depot).ok().flatten().map(|raison| {
-            format!(
-                "Ignoré par git dans {} ({raison}) : le code reste",
-                crate::format::nom_affichable(
-                    &depot.file_name().unwrap_or_default().to_string_lossy()
-                )
+            crate::textes::t().ignore_par_git(
+                &crate::format::nom_affichable(
+                    &depot.file_name().unwrap_or_default().to_string_lossy(),
+                ),
+                &raison.texte(),
             )
         });
         return Ok(DepotContenant::Ignore {
@@ -357,22 +334,14 @@ pub fn ignore_sans_suivi(depot: &Path, chemin: &Path) -> Result<bool, Refus> {
 
 /// Interroge git sur le dépôt. L'opérateur `?` arrête la fonction à la
 /// première commande qui échoue.
-fn examiner(depot: &Path) -> Result<Option<String>, Refus> {
-    let pluriel = |n: usize| crate::format::pluriel(n);
-
+fn examiner(depot: &Path) -> Result<Option<TravailGit>, Refus> {
     let modifies = git(depot, &["status", "--porcelain"])?.lines().count();
     if modifies > 0 {
-        let s = pluriel(modifies);
-        return Ok(Some(format!(
-            "{modifies} fichier{s} modifié{s} ou non suivi{s}, non commité{s}"
-        )));
+        return Ok(Some(TravailGit::NonCommite(modifies)));
     }
     let stash = git(depot, &["stash", "list"])?.lines().count();
     if stash > 0 {
-        return Ok(Some(format!(
-            "{stash} modification{s} mise{s} de côté (stash)",
-            s = pluriel(stash)
-        )));
+        return Ok(Some(TravailGit::Stash(stash)));
     }
     let branches = git(
         depot,
@@ -388,10 +357,10 @@ fn examiner(depot: &Path) -> Result<Option<String>, Refus> {
         let amont = champs.next().unwrap_or_default();
         let suivi = champs.next().unwrap_or_default();
         if amont.is_empty() {
-            return Ok(Some(format!("branche « {branche} » jamais poussée")));
+            return Ok(Some(TravailGit::JamaisPoussee(branche.to_string())));
         }
         if suivi.contains("ahead") {
-            return Ok(Some(format!("branche « {branche} » : commits non poussés")));
+            return Ok(Some(TravailGit::NonPoussee(branche.to_string())));
         }
     }
     Ok(None)
@@ -443,15 +412,11 @@ fn lancer_git_avec(
         }
         Err(Echec::Lancement(erreur)) => Err(Refus::DepotGit {
             depot: depot.to_path_buf(),
-            raison: format!("git n'a pas pu être lancé ({})", crate::erreur::io(&erreur)),
+            raison: TravailGit::Lancement(crate::erreur::io(&erreur)),
         }),
         Err(Echec::Delai) => Err(Refus::DepotGit {
             depot: depot.to_path_buf(),
-            raison: format!(
-                "git ne répond pas après {} s (dépôt très gros, ou disque réseau lent ?) : \
-                 impossible à vérifier, laissé de côté",
-                delai.as_secs()
-            ),
+            raison: TravailGit::Delai(delai.as_secs()),
         }),
     }
 }
@@ -465,10 +430,7 @@ fn echec_git(depot: &Path, sortie: &std::process::Output) -> Refus {
     let message = String::from_utf8_lossy(&sortie.stderr);
     Refus::DepotGit {
         depot: depot.to_path_buf(),
-        raison: format!(
-            "vérification impossible ({})",
-            message.lines().next().unwrap_or("erreur de git")
-        ),
+        raison: TravailGit::Echec(message.lines().next().unwrap_or_default().to_string()),
     }
 }
 

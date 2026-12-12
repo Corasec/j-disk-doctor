@@ -172,6 +172,8 @@ pub trait Cadre {
     fn jours(&self, n: i64) -> String;
     fn plus_exclu(&self, dossier: &str) -> String;
     fn et_autres(&self, n: usize) -> String;
+    /// « … et 3 autres », sous une liste coupée.
+    fn et_n_de_plus(&self, n: usize) -> String;
     fn non_enregistres(&self) -> &'static str;
     fn fichier_preferences(&self) -> &'static str;
     fn preferences_illisibles(&self, raison: &str) -> String;
@@ -462,6 +464,9 @@ impl Cadre for Francais {
     }
     fn et_autres(&self, n: usize) -> String {
         format!(" (+{n} autre{})", if n > 1 { "s" } else { "" })
+    }
+    fn et_n_de_plus(&self, n: usize) -> String {
+        format!("… et {n} autre{}", if n > 1 { "s" } else { "" })
     }
     fn non_enregistres(&self) -> &'static str {
         "(non enregistrés pendant cette session)"
@@ -772,6 +777,9 @@ impl Cadre for Anglais {
     }
     fn et_autres(&self, n: usize) -> String {
         format!(" (+{n} other{})", if n == 1 { "" } else { "s" })
+    }
+    fn et_n_de_plus(&self, n: usize) -> String {
+        format!("… and {n} more")
     }
     fn non_enregistres(&self) -> &'static str {
         "(not saved during this session)"

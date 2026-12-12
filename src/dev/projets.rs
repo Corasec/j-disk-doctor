@@ -68,31 +68,15 @@ pub enum Sorte {
 }
 
 impl Sorte {
+    /// Ce que c'est, en quelques mots (« dépendances Node »).
     pub fn libelle(self) -> &'static str {
-        match self {
-            Sorte::ModulesNode => "dépendances Node",
-            Sorte::CacheWeb => "cache de construction web",
-            Sorte::CibleCargo => "compilation Rust",
-            Sorte::EnvironnementPython => "environnement Python",
-            Sorte::Gradle => "construction Gradle",
-            Sorte::Dart => "construction Dart / Flutter",
-            Sorte::VendorComposer => "dépendances PHP",
-            Sorte::CacheMarque => "cache (CACHEDIR.TAG)",
-        }
+        crate::textes::t().sorte(self)
     }
 
-    /// Comment le recréer.
+    /// Comment le recréer, quand on ne sait pas mieux (voir
+    /// [`super::recettes`]).
     pub fn recreer(self) -> &'static str {
-        match self {
-            Sorte::ModulesNode => "npm install (ou yarn, pnpm install)",
-            Sorte::CacheWeb => "recréé à la prochaine construction",
-            Sorte::CibleCargo => "cargo build",
-            Sorte::EnvironnementPython => "python -m venv, puis pip install -r requirements.txt",
-            Sorte::Gradle => "./gradlew build",
-            Sorte::Dart => "flutter pub get / flutter build",
-            Sorte::VendorComposer => "composer install",
-            Sorte::CacheMarque => "recréé par l'outil qui l'a marqué",
-        }
+        crate::textes::t().sorte_recreer(self)
     }
 
     /// La sorte d'un sous-dossier `nom` (de repères `reperes`) d'un dossier
@@ -282,7 +266,7 @@ impl Reconnu<'_> {
     pub fn libelle(&self) -> &'static str {
         match self {
             Reconnu::Regenerable { dossier, .. } => dossier.sorte.libelle(),
-            Reconnu::HistoriqueGit { .. } => "historique git",
+            Reconnu::HistoriqueGit { .. } => crate::textes::t().historique_git_court(),
         }
     }
 }
@@ -332,8 +316,10 @@ pub struct EtatGit {
     /// Date du dernier commit (secondes), s'il y en a un.
     pub dernier_commit: Option<i64>,
     /// Le travail en danger (non commité, stash, non poussé), ou ce qui a
-    /// empêché de vérifier. `None` : propre et poussé.
-    pub probleme: Option<String>,
+    /// empêché de vérifier. `None` : propre et poussé. Gardé tel quel, et
+    /// non en phrase : la phrase s'écrit à l'affichage, dans la langue du
+    /// moment, et la colonne Git se lit sur lui.
+    pub probleme: Option<crate::panier::admissibilite::Refus>,
 }
 
 /// Interroge git sur un dépôt : dernier commit et travail en danger.
@@ -341,7 +327,7 @@ pub fn etat_git(depot: &Path) -> EtatGit {
     let dernier_commit = git(depot, &["log", "-1", "--format=%ct"])
         .ok()
         .and_then(|sortie| sortie.trim().parse().ok());
-    let probleme = probleme_depot(depot).map(|refus| refus.explication());
+    let probleme = probleme_depot(depot);
     EtatGit {
         dernier_commit,
         probleme,
