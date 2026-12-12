@@ -25,6 +25,10 @@ use super::vue_journal;
 use super::vue_panier;
 use super::vue_treemap;
 use super::zones::{Action, Cible, Zones};
+use crate::textes::{self, Mot, Touche};
+
+/// La touche Tab : la même dans toutes les langues.
+const TAB: &str = "Tab";
 use crate::format;
 use unicode_width::UnicodeWidthStr;
 
@@ -89,29 +93,25 @@ pub(super) fn ligne_cliquable(
 }
 
 fn dessiner_titre(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
+    let t = textes::t();
     let etat = if let Some(scan) = &app.scan {
         match scan.avancement() {
-            Some(a) => format!("· scan en cours ≈ {:.0} %", a * 100.0),
-            None => "· scan en cours".to_string(),
+            Some(a) => t.scan_en_cours_pourcent(a * 100.0),
+            None => t.scan_en_cours().to_string(),
         }
     } else if let Some(resume) = &app.resume {
-        format!(
-            "· dernier scan {} · {} indexés",
-            format::depuis(format::secondes_depuis(resume.date_scan)),
-            format::taille(resume.total.taille_disque)
+        t.dernier_scan(
+            &format::depuis(format::secondes_depuis(resume.date_scan)),
+            &format::taille(resume.total.taille_disque),
         )
     } else {
-        "· aucun scan pour l'instant".to_string()
+        t.aucun_scan_titre().to_string()
     };
     // À droite, le panier, toujours visible (cliquable pour l'ouvrir).
     let libelle_panier = if app.panier.is_empty() {
-        " Panier vide ".to_string()
+        t.panier_vide().to_string()
     } else {
-        format!(
-            " Panier : {} ({}) ",
-            format::taille(app.panier.total()),
-            app.panier.len()
-        )
+        t.panier_resume(&format::taille(app.panier.total()), app.panier.len())
     };
     let cible = Cible::Action(Action::OuvrirPanier);
     let style_panier = if app.survol == Some(cible) {
@@ -247,27 +247,30 @@ fn panneau_scan(app: &App) -> Vec<LignePanneau> {
     };
     let annule = scan.progression.est_annule();
 
+    let t = textes::t();
     vec![
         LignePanneau::Texte(Line::from(if annule {
-            "Arrêt du scan en cours…".to_string()
+            t.arret_du_scan().to_string()
         } else {
-            format!("Scan en cours, en lecture seule : {}", racines.join(", "))
+            t.scan_en_cours_dans(&racines.join(", "))
         })),
         LignePanneau::Texte(Line::default()),
         LignePanneau::Jauge(proportion, libelle),
         LignePanneau::Texte(Line::default()),
-        LignePanneau::Texte(Line::from(format!(
-            "{} fichier{} · {} dossier{} · {} · {}",
-            format::nombre(etat.fichiers),
-            format::pluriel(etat.fichiers),
-            format::nombre(etat.dossiers),
-            format::pluriel(etat.dossiers),
-            format::taille(etat.taille_disque),
-            format::duree(scan.debut.elapsed())
+        LignePanneau::Texte(Line::from(t.avancement_scan(
+            etat.fichiers,
+            etat.dossiers,
+            &format::taille(etat.taille_disque),
+            &format::duree(scan.debut.elapsed()),
         ))),
         LignePanneau::Texte(Line::from(Span::styled(courant, Style::new().dim()))),
         LignePanneau::Texte(Line::default()),
-        LignePanneau::Boutons(bouton(app, "Annuler le scan", "Échap", Action::AnnulerScan)),
+        LignePanneau::Boutons(bouton(
+            app,
+            t.annuler_le_scan_bouton(),
+            t.touche(Touche::Echap),
+            Action::AnnulerScan,
+        )),
     ]
 }
 
@@ -282,27 +285,24 @@ fn panneau_accueil(app: &App, actif: Onglet) -> Vec<LignePanneau> {
         lignes.push(LignePanneau::Texte(Line::default()));
     }
 
-    lignes.push(LignePanneau::Texte(Line::from(
-        "Aucun scan pour l'instant.",
-    )));
+    let t = textes::t();
+    lignes.push(LignePanneau::Texte(Line::from(t.aucun_scan())));
     // Ce que l'onglet montrera, une fois le scan fait (AUDIT A-1).
     let apres = match actif {
-        Onglet::Treemap => Some("La carte de l'espace occupé s'affichera après le scan."),
-        Onglet::GrosFichiers => Some("Les plus gros fichiers s'afficheront après le scan."),
-        Onglet::Caches => Some("Les caches reconnus s'afficheront après le scan."),
-        Onglet::Dev => Some("Les projets et outils de développement s'afficheront après le scan."),
-        Onglet::Doublons => Some("La recherche de doublons se fait sur l'index du scan."),
+        Onglet::Treemap => Some(t.apres_scan_treemap()),
+        Onglet::GrosFichiers => Some(t.apres_scan_gros()),
+        Onglet::Caches => Some(t.apres_scan_caches()),
+        Onglet::Dev => Some(t.apres_scan_dev()),
+        Onglet::Doublons => Some(t.apres_scan_doublons()),
         _ => None,
     };
     if let Some(apres) = apres {
         lignes.push(LignePanneau::Texte(Line::from(apres)));
     }
     lignes.extend([
-        LignePanneau::Texte(Line::from(
-            "Le scan parcourt toutes les partitions locales, en lecture seule.",
-        )),
+        LignePanneau::Texte(Line::from(t.le_scan_parcourt())),
         LignePanneau::Texte(Line::default()),
-        LignePanneau::Boutons(bouton(app, "Lancer un scan", "r", Action::LancerScan)),
+        LignePanneau::Boutons(bouton(app, t.lancer_un_scan(), "r", Action::LancerScan)),
     ]);
     lignes
 }
@@ -373,7 +373,14 @@ fn dessiner_contenu(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zo
     if app.scan.is_some() && actif != Onglet::Aide {
         app.defilement_max = 0;
         let lignes = panneau_scan(app);
-        dessiner_panneau(frame, zone, "Scan", lignes, app.palette.accent(), zones);
+        dessiner_panneau(
+            frame,
+            zone,
+            textes::t().titre_scan(),
+            lignes,
+            app.palette.accent(),
+            zones,
+        );
         return;
     }
     if actif == Onglet::Explorer && app.explorateur.est_charge() {
@@ -453,7 +460,7 @@ fn dessiner_contenu(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zo
 
     let lignes = match actif {
         Onglet::Aide => aide::lignes(app.palette, usize::from(zone.width.saturating_sub(3))),
-        _ => vec![Line::from("Aucun scan pour l'instant : r pour scanner.").centered()],
+        _ => vec![Line::from(textes::t().aucun_scan_r()).centered()],
     };
 
     // Limite de défilement : nombre de lignes moins la hauteur visible
@@ -467,10 +474,10 @@ fn dessiner_contenu(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zo
         cadre.title_bottom(
             // AUDIT C-9 : les lignes visibles, comme dans la liste des
             // Doublons, plutôt que « 0/102 ».
-            Line::from(format!(
-                " lignes {}–{} sur {nb_lignes} · ↑↓ molette ",
+            Line::from(textes::t().lignes_sur(
                 app.defilement + 1,
-                (app.defilement + hauteur_visible).min(nb_lignes)
+                (app.defilement + hauteur_visible).min(nb_lignes),
+                nb_lignes,
             ))
             .alignment(Alignment::Right),
         )
@@ -489,72 +496,65 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
     let mut morceaux: Vec<(Span<'static>, Option<Cible>)> = vec![(Span::raw(" "), None)];
 
     // Une fenêtre ouverte capte le clavier : on n'affiche que ses touches.
+    let t = textes::t();
     if let Some(fenetre) = &app.fenetre {
-        let touches: &[(&str, &str)] = match fenetre {
-            Fenetre::Message { .. } => &[("Entrée", "fermer")],
-            Fenetre::Panier => &[
-                ("↑↓", "choisir"),
-                ("Espace", "retirer"),
-                ("s", "simuler"),
-                ("Entrée", "exécuter"),
-                ("Échap", "fermer"),
+        let (entree, echap) = (t.touche(Touche::Entree), t.touche(Touche::Echap));
+        let fermer = (entree, t.mot(Mot::Fermer));
+        let bouton = (TAB, t.mot(Mot::ChangerDeBouton));
+        let valider = (entree, t.mot(Mot::Valider));
+        let touches: Vec<(&str, &str)> = match fenetre {
+            Fenetre::Message { .. } => vec![fermer],
+            Fenetre::Panier => vec![
+                ("↑↓", t.mot(Mot::Choisir)),
+                (t.touche(Touche::Espace), t.mot(Mot::Retirer)),
+                ("s", t.mot(Mot::Simuler)),
+                (entree, t.mot(Mot::Executer)),
+                (echap, t.mot(Mot::Fermer)),
             ],
-            Fenetre::Confirmation { .. } => &[
-                ("Tab", "changer de bouton"),
-                ("Entrée", "valider"),
-                ("Échap", "revenir au panier"),
+            Fenetre::Confirmation { .. } => {
+                vec![bouton, valider, (echap, t.mot(Mot::RevenirAuPanier))]
+            }
+            Fenetre::Simulation(_) => vec![
+                (entree, t.mot(Mot::ExecuterSuite)),
+                (echap, t.mot(Mot::RevenirAuPanier)),
             ],
-            Fenetre::Simulation(_) => &[("Entrée", "exécuter…"), ("Échap", "revenir au panier")],
             // « l » seulement si quelque chose est parti (AUDIT L3-6).
             Fenetre::CompteRendu(c) if c.reussis().count() > 0 => {
-                &[("l", "libérer l'espace maintenant"), ("Entrée", "fermer")]
+                vec![("l", t.mot(Mot::LibererMaintenant)), fermer]
             }
-            Fenetre::CompteRendu(_) => &[("Entrée", "fermer")],
-            Fenetre::ConfirmerLiberation { .. } => &[
-                ("Tab", "changer de bouton"),
-                ("Entrée", "valider"),
-                ("Échap", "revenir au compte rendu"),
-            ],
-            Fenetre::Liberation(_) => &[("Entrée", "fermer")],
-            Fenetre::Perdus { .. } | Fenetre::Repartition { .. } => {
-                &[("↑↓ Page↑↓", "défiler"), ("Échap", "fermer")]
+            Fenetre::CompteRendu(_) => vec![fermer],
+            Fenetre::ConfirmerLiberation { .. } => {
+                vec![bouton, valider, (echap, t.mot(Mot::RevenirAuCompteRendu))]
             }
-            Fenetre::Reglages { .. } => &[
-                ("↑↓", "choisir"),
-                ("Entrée", "valeur suivante"),
-                ("Échap", "fermer"),
+            Fenetre::Liberation(_) => vec![fermer],
+            Fenetre::Perdus { .. } | Fenetre::Repartition { .. } => vec![
+                (t.touche(Touche::Pages), t.mot(Mot::Defiler)),
+                (echap, t.mot(Mot::Fermer)),
             ],
-            Fenetre::Corbeille(_) => &[
-                ("↑↓", "choisir"),
-                ("r", "restaurer"),
-                ("Suppr", "supprimer…"),
-                ("v", "vider…"),
-                ("Échap", "fermer"),
+            Fenetre::Reglages { .. } => vec![
+                ("↑↓", t.mot(Mot::Choisir)),
+                (entree, t.mot(Mot::ValeurSuivante)),
+                (echap, t.mot(Mot::Fermer)),
             ],
-            Fenetre::ConfirmerCorbeille { .. } => &[
-                ("Tab", "changer de bouton"),
-                ("Entrée", "valider"),
-                ("Échap", "revenir à la corbeille"),
+            Fenetre::Corbeille(_) => vec![
+                ("↑↓", t.mot(Mot::Choisir)),
+                ("r", t.mot(Mot::Restaurer)),
+                (t.touche(Touche::Suppr), t.mot(Mot::SupprimerSuite)),
+                ("v", t.mot(Mot::ViderSuite)),
+                (echap, t.mot(Mot::Fermer)),
             ],
-            Fenetre::LancerPetits { .. } => &[
-                ("Tab", "changer de bouton"),
-                ("Entrée", "valider"),
-                ("Échap", "annuler"),
+            Fenetre::ConfirmerCorbeille { .. } => {
+                vec![bouton, valider, (echap, t.mot(Mot::RevenirALaCorbeille))]
+            }
+            Fenetre::LancerPetits { .. } => vec![bouton, valider, (echap, t.mot(Mot::Annuler))],
+            Fenetre::ConfirmerCommande { .. } | Fenetre::ConfirmerDocker { .. } => vec![
+                bouton,
+                valider,
+                ("C", t.mot(Mot::Copier)),
+                (echap, t.mot(Mot::Annuler)),
             ],
-            Fenetre::ConfirmerCommande { .. } => &[
-                ("Tab", "changer de bouton"),
-                ("Entrée", "valider"),
-                ("C", "copier"),
-                ("Échap", "annuler"),
-            ],
-            Fenetre::BilanCommande(_) => &[("r", "rescanner"), ("Entrée", "fermer")],
-            Fenetre::ConfirmerDocker { .. } => &[
-                ("Tab", "changer de bouton"),
-                ("Entrée", "valider"),
-                ("C", "copier"),
-                ("Échap", "annuler"),
-            ],
-            Fenetre::BilanDocker(_) => &[("Entrée", "fermer")],
+            Fenetre::BilanCommande(_) => vec![("r", t.mot(Mot::Rescanner)), fermer],
+            Fenetre::BilanDocker(_) => vec![fermer],
         };
         for (touche, description, action) in actions_defilement(app) {
             let cible = Cible::Action(action);
@@ -565,7 +565,7 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
         // Un message à montrer (AUDIT L3-1) : s'il manque de la place, les
         // premières touches (les plus évidentes : ↑↓, Tab…) s'effacent, les
         // deux dernières (valider, fermer) restent.
-        let mut touches = touches;
+        let mut touches = touches.as_slice();
         if app.message.is_some() && !matches!(fenetre, Fenetre::Message { .. }) {
             let deja: usize = morceaux.iter().map(|(s, _)| s.width()).sum();
             let largeur = |t: &[(&str, &str)]| {
@@ -575,7 +575,8 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
                     + 3 * t.len().saturating_sub(1)
             };
             let place = usize::from(zone.width).saturating_sub(1);
-            while touches.len() > 2 && deja + largeur(touches) + " · M message".width() > place {
+            let m_message = format!(" · M {}", t.mot(Mot::Message));
+            while touches.len() > 2 && deja + largeur(touches) + m_message.width() > place {
                 touches = &touches[1..];
             }
         }
@@ -591,7 +592,7 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
         if !touches.iter().any(|(t, _)| *t == "C") && app.commande_a_copier().is_some() {
             morceaux.push((Span::styled(" · ", Style::new().dim()), None));
             morceaux.push((Span::styled("C".to_string(), palette.touche()), None));
-            morceaux.push((Span::raw(" copier".to_string()), None));
+            morceaux.push((Span::raw(format!(" {}", t.mot(Mot::Copier))), None));
         }
         // Le dernier message, à droite des touches (AUDIT L3-1 : sans quoi
         // un refus posé pendant que la fenêtre est ouverte restait
@@ -607,11 +608,11 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
         if let Some(message) = message {
             if reste >= 3 + LARGEUR_MESSAGE_MINIMUM {
                 a_droite = Some((message, reste));
-            } else if reste >= " · M message".width() {
+            } else if reste >= format!(" · M {}", t.mot(Mot::Message)).width() {
                 let cible = Cible::Action(Action::LireMessage);
                 morceaux.push((Span::styled(" · ", Style::new().dim()), None));
                 morceaux.push((Span::styled("M", palette.touche()), Some(cible)));
-                morceaux.push((Span::raw(" message"), Some(cible)));
+                morceaux.push((Span::raw(format!(" {}", t.mot(Mot::Message))), Some(cible)));
             }
         }
         ligne_cliquable(frame, zone, morceaux, zones);
@@ -628,41 +629,73 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
     let mut actions: Vec<(&str, String, Action)> = actions_defilement(app);
     if explorateur {
         let mode = if app.explorateur.detaille {
-            "épuré"
+            t.mot(Mot::Epure)
         } else {
-            "détails"
+            t.mot(Mot::Details)
         };
         actions.extend([
-            ("Entrée", "ouvrir".to_string(), Action::Ouvrir),
-            ("Retour", "remonter".to_string(), Action::Remonter),
-            ("Espace", "panier".to_string(), Action::BasculerPanier),
-            ("s", "tri".to_string(), Action::TriSuivant),
+            (
+                t.touche(Touche::Entree),
+                t.mot(Mot::Ouvrir).to_string(),
+                Action::Ouvrir,
+            ),
+            (
+                t.touche(Touche::Retour),
+                t.mot(Mot::Remonter).to_string(),
+                Action::Remonter,
+            ),
+            (
+                t.touche(Touche::Espace),
+                t.mot(Mot::Panier).to_string(),
+                Action::BasculerPanier,
+            ),
+            ("s", t.mot(Mot::Tri).to_string(), Action::TriSuivant),
             ("d", mode.to_string(), Action::Details),
-            ("R", "rescanner".to_string(), Action::Rescanner),
-            ("g", "répartition".to_string(), Action::Repartition),
+            ("R", t.mot(Mot::Rescanner).to_string(), Action::Rescanner),
+            (
+                "g",
+                t.mot(Mot::Repartition).to_string(),
+                Action::Repartition,
+            ),
         ]);
     }
     if app.treemap_actif() {
         let mode = if app.explorateur.detaille {
-            "épuré"
+            t.mot(Mot::Epure)
         } else {
-            "détails"
+            t.mot(Mot::Details)
         };
         actions.extend([
-            ("Entrée", "ouvrir".to_string(), Action::Ouvrir),
-            ("Retour", "remonter".to_string(), Action::Remonter),
-            ("Espace", "panier".to_string(), Action::BasculerPanier),
-            ("m", "couleur".to_string(), Action::CouleurTreemap),
+            (
+                t.touche(Touche::Entree),
+                t.mot(Mot::Ouvrir).to_string(),
+                Action::Ouvrir,
+            ),
+            (
+                t.touche(Touche::Retour),
+                t.mot(Mot::Remonter).to_string(),
+                Action::Remonter,
+            ),
+            (
+                t.touche(Touche::Espace),
+                t.mot(Mot::Panier).to_string(),
+                Action::BasculerPanier,
+            ),
+            ("m", t.mot(Mot::Couleur).to_string(), Action::CouleurTreemap),
             ("d", mode.to_string(), Action::Details),
-            ("R", "rescanner".to_string(), Action::Rescanner),
-            ("g", "répartition".to_string(), Action::Repartition),
+            ("R", t.mot(Mot::Rescanner).to_string(), Action::Rescanner),
+            (
+                "g",
+                t.mot(Mot::Repartition).to_string(),
+                Action::Repartition,
+            ),
         ]);
     }
     if app.doublons_actif() && app.doublons.resultats() && !app.doublons.cherche() {
         let mode = if app.explorateur.detaille {
-            "épuré"
+            t.mot(Mot::Epure)
         } else {
-            "détails"
+            t.mot(Mot::Details)
         };
         // Sur un groupe, `o` ouvre toutes ses copies ; sur une paire de
         // dossiers presque identiques, les deux. Là, `d` donne la liste de ce
@@ -670,149 +703,210 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
         let ouvrir = match app.doublons.selection() {
             Some(
                 LigneDoublons::Groupe(_) | LigneDoublons::Paire(_) | LigneDoublons::GroupeImages(_),
-            ) => "tout ouvrir",
-            _ => "ouvrir",
+            ) => t.mot(Mot::ToutOuvrir),
+            _ => t.mot(Mot::Ouvrir),
         };
         let mode = if app.doublons.paire_choisie().is_some() {
-            "liste des pertes"
+            t.mot(Mot::ListeDesPertes)
         } else {
             mode
         };
         actions.extend([
-            ("Espace", "panier".to_string(), Action::BasculerPanier),
             (
-                "Entrée",
-                "déplier / garder".to_string(),
+                t.touche(Touche::Espace),
+                t.mot(Mot::Panier).to_string(),
+                Action::BasculerPanier,
+            ),
+            (
+                t.touche(Touche::Entree),
+                t.mot(Mot::DeplierGarder).to_string(),
                 Action::GarderCopie,
             ),
             ("o", ouvrir.to_string(), Action::OuvrirAppli),
-            ("O", "dossier".to_string(), Action::OuvrirDossier),
+            ("O", t.mot(Mot::Dossier).to_string(), Action::OuvrirDossier),
             ("d", mode.to_string(), Action::Details),
-            ("i", "images similaires".to_string(), Action::ChercherImages),
-            ("f", "petits fichiers".to_string(), Action::DemanderPetits),
+            (
+                "i",
+                t.mot(Mot::ImagesSimilaires).to_string(),
+                Action::ChercherImages,
+            ),
+            (
+                "f",
+                t.mot(Mot::PetitsFichiers).to_string(),
+                Action::DemanderPetits,
+            ),
         ]);
     }
     if app.gros_actif() {
         actions.extend([
-            ("Espace", "panier".to_string(), Action::BasculerPanier),
-            ("t", "type".to_string(), Action::FiltreType),
-            ("f", "taille".to_string(), Action::FiltreTaille),
-            ("a", "âge".to_string(), Action::FiltreAge),
-            ("s", "tri".to_string(), Action::TriGros),
-            ("o", "ouvrir".to_string(), Action::OuvrirAppli),
-            ("O", "dossier".to_string(), Action::OuvrirDossier),
+            (
+                t.touche(Touche::Espace),
+                t.mot(Mot::Panier).to_string(),
+                Action::BasculerPanier,
+            ),
+            ("t", t.mot(Mot::Type).to_string(), Action::FiltreType),
+            ("f", t.mot(Mot::Taille).to_string(), Action::FiltreTaille),
+            ("a", t.mot(Mot::Age).to_string(), Action::FiltreAge),
+            ("s", t.mot(Mot::Tri).to_string(), Action::TriGros),
+            ("o", t.mot(Mot::Ouvrir).to_string(), Action::OuvrirAppli),
+            ("O", t.mot(Mot::Dossier).to_string(), Action::OuvrirDossier),
         ]);
     }
     if app.caches_actif() {
-        actions.push(("Espace", "panier".to_string(), Action::BasculerPanier));
+        actions.push((
+            t.touche(Touche::Espace),
+            t.mot(Mot::Panier).to_string(),
+            Action::BasculerPanier,
+        ));
     }
     if app.docker_actif() {
-        actions.push(("Tab", "sous-onglet".to_string(), Action::OngletSuivant));
-        actions.push(("Espace", "sélection".to_string(), Action::BasculerPanier));
+        actions.push((
+            TAB,
+            t.mot(Mot::SousOnglet).to_string(),
+            Action::OngletSuivant,
+        ));
+        actions.push((
+            t.touche(Touche::Espace),
+            t.mot(Mot::Selection).to_string(),
+            Action::BasculerPanier,
+        ));
         actions.push((
             "x",
-            format!("nettoyer ({})", app.docker.choisis.len()),
+            t.nettoyer_n(app.docker.choisis.len()),
             Action::LancerCommande,
         ));
-        actions.push(("a", "actualiser".to_string(), Action::ActualiserDocker));
+        actions.push((
+            "a",
+            t.mot(Mot::Actualiser).to_string(),
+            Action::ActualiserDocker,
+        ));
         if app.docker.sous_onglet == super::onglet_docker::SousOngletDocker::Images {
-            actions.push((
-                "g",
-                format!(
-                    "garder {} tag{}/dépôt",
-                    app.docker.garder,
-                    crate::format::pluriel(app.docker.garder)
-                ),
-                Action::TagsGardes,
-            ));
+            actions.push(("g", t.garder_tags(app.docker.garder), Action::TagsGardes));
         }
         if app.docker.sous_onglet == super::onglet_docker::SousOngletDocker::Cache {
             actions.push((
                 "j",
-                format!("garder {} j", app.docker.jours_cache),
+                t.garder_jours(app.docker.jours_cache),
                 Action::RetentionCache,
             ));
         }
     }
     if app.applis_actif() {
-        actions.push(("Tab", "sous-onglet".to_string(), Action::OngletSuivant));
+        actions.push((
+            TAB,
+            t.mot(Mot::SousOnglet).to_string(),
+            Action::OngletSuivant,
+        ));
         let restes = app.applis.sous_onglet == super::onglet_applis::SousOngletApplis::Restes;
         actions.push((
             "→",
-            if restes { "dossiers" } else { "traces" }.to_string(),
+            if restes {
+                t.mot(Mot::Dossiers)
+            } else {
+                t.mot(Mot::Traces)
+            }
+            .to_string(),
             Action::Ouvrir,
         ));
-        actions.push(("Espace", "panier".to_string(), Action::BasculerPanier));
+        actions.push((
+            t.touche(Touche::Espace),
+            t.mot(Mot::Panier).to_string(),
+            Action::BasculerPanier,
+        ));
         // Un reste n'a rien à désinstaller : ses dossiers vont au panier.
         if !restes {
-            actions.push(("x", "désinstaller".to_string(), Action::LancerCommande));
+            actions.push((
+                "x",
+                t.mot(Mot::Desinstaller).to_string(),
+                Action::LancerCommande,
+            ));
         }
         if app.applis.sous_onglet == super::onglet_applis::SousOngletApplis::Paquets {
             actions.push((
                 "t",
                 if app.applis.tous_les_paquets {
-                    "ceux du menu"
+                    t.mot(Mot::CeuxDuMenu)
                 } else {
-                    "tous"
+                    t.mot(Mot::Tous)
                 }
                 .to_string(),
                 Action::TousPaquets,
             ));
         }
-        actions.push(("O", "dossier".to_string(), Action::OuvrirDossier));
-        actions.push(("a", "actualiser".to_string(), Action::ActualiserApplis));
+        actions.push(("O", t.mot(Mot::Dossier).to_string(), Action::OuvrirDossier));
+        actions.push((
+            "a",
+            t.mot(Mot::Actualiser).to_string(),
+            Action::ActualiserApplis,
+        ));
     }
     if app.onglet_actif == Onglet::Journal
         && app.config.is_some()
         && app.fenetre.is_none()
         && app.scan.is_none()
     {
-        actions.push(("Tab", "sous-onglet".to_string(), Action::OngletSuivant));
+        actions.push((
+            TAB,
+            t.mot(Mot::SousOnglet).to_string(),
+            Action::OngletSuivant,
+        ));
         if app.evolution_actif() && app.evolution.points().len() > 1 {
-            actions.push(("→", "partition".to_string(), Action::PartitionSuivante));
+            actions.push((
+                "→",
+                t.mot(Mot::Partition).to_string(),
+                Action::PartitionSuivante,
+            ));
         }
     }
     if app.dev_actif() {
         let projets = app.dev.sous_onglet == super::onglet_dev::SousOnglet::Projets;
-        actions.push(("Tab", "sous-onglet".to_string(), Action::OngletSuivant));
+        actions.push((
+            TAB,
+            t.mot(Mot::SousOnglet).to_string(),
+            Action::OngletSuivant,
+        ));
         if projets {
-            actions.push(("Espace", "panier".to_string(), Action::BasculerPanier));
+            actions.push((
+                t.touche(Touche::Espace),
+                t.mot(Mot::Panier).to_string(),
+                Action::BasculerPanier,
+            ));
         }
         let inutilises = app.dev.sous_onglet == super::onglet_dev::SousOnglet::Inutilises;
         if inutilises {
-            actions.push(("Espace", "panier".to_string(), Action::BasculerPanier));
+            actions.push((
+                t.touche(Touche::Espace),
+                t.mot(Mot::Panier).to_string(),
+                Action::BasculerPanier,
+            ));
             actions.push((
                 "x",
-                "commande officielle…".to_string(),
+                t.mot(Mot::CommandeOfficielle).to_string(),
                 Action::LancerCommande,
             ));
         } else {
-            actions.push(("→", "déplier".to_string(), Action::Ouvrir));
+            actions.push(("→", t.mot(Mot::Deplier).to_string(), Action::Ouvrir));
         }
         if projets {
-            actions.push((
-                "s",
-                format!("tri : {}", app.dev.tri.libelle()),
-                Action::TriDev,
-            ));
+            actions.push(("s", t.tri_valeur(app.dev.tri.libelle()), Action::TriDev));
         }
         actions.extend([
-            ("o", "ouvrir".to_string(), Action::OuvrirAppli),
-            ("O", "dossier".to_string(), Action::OuvrirDossier),
+            ("o", t.mot(Mot::Ouvrir).to_string(), Action::OuvrirAppli),
+            ("O", t.mot(Mot::Dossier).to_string(), Action::OuvrirDossier),
         ]);
     }
     if (explorateur || app.caches_actif() || app.treemap_actif()) && app.a_une_commande() {
         actions.push((
             "x",
-            "lancer la commande…".to_string(),
+            t.mot(Mot::LancerLaCommande).to_string(),
             Action::LancerCommande,
         ));
     }
     if let Some(lignes) = app.commande_a_copier() {
         let quoi = if lignes.len() > 1 {
-            "copier les commandes"
+            t.mot(Mot::CopierLesCommandes)
         } else {
-            "copier la commande"
+            t.mot(Mot::CopierLaCommande)
         };
         // Juste après `x` (lancer), sinon après Espace : la barre coupe d'abord à
         // droite, et copier compte plus qu'actualiser ou trier.
@@ -836,25 +930,45 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
         || app.docker_actif()
         || app.applis_actif();
     if app.scan.is_some() {
-        actions.push(("Échap", "annuler le scan".to_string(), Action::AnnulerScan));
+        actions.push((
+            t.touche(Touche::Echap),
+            t.mot(Mot::AnnulerLeScan).to_string(),
+            Action::AnnulerScan,
+        ));
     } else if explorateur {
-        actions.push(("r", "scan".to_string(), Action::LancerScan));
+        actions.push(("r", t.mot(Mot::Scan).to_string(), Action::LancerScan));
     } else {
-        actions.push(("r", "scanner".to_string(), Action::LancerScan));
+        actions.push(("r", t.mot(Mot::Scanner).to_string(), Action::LancerScan));
     }
     // Une vue à sous-onglets a déjà son « Tab sous-onglet » : pas de doublon.
-    if !explorateur && !actions.iter().any(|(touche, ..)| *touche == "Tab") {
-        actions.push(("Tab", "onglet suivant".to_string(), Action::OngletSuivant));
+    if !explorateur && !actions.iter().any(|(touche, ..)| *touche == TAB) {
+        actions.push((
+            TAB,
+            t.mot(Mot::OngletSuivant).to_string(),
+            Action::OngletSuivant,
+        ));
     }
     // Le panier se remplit avec Espace : dès qu'il contient quelque chose,
     // on rappelle comment l'ouvrir.
     if !app.panier.is_empty() {
-        actions.push(("p", "voir le panier".to_string(), Action::OuvrirPanier));
+        actions.push((
+            "p",
+            t.mot(Mot::VoirLePanier).to_string(),
+            Action::OuvrirPanier,
+        ));
     }
-    actions.push(("c", "corbeille".to_string(), Action::OuvrirCorbeille));
-    actions.push((",", "réglages".to_string(), Action::OuvrirReglages));
-    actions.push(("?", "aide".to_string(), Action::Aide));
-    actions.push(("q", "quitter".to_string(), Action::Quitter));
+    actions.push((
+        "c",
+        t.mot(Mot::Corbeille).to_string(),
+        Action::OuvrirCorbeille,
+    ));
+    actions.push((
+        ",",
+        t.mot(Mot::Reglages).to_string(),
+        Action::OuvrirReglages,
+    ));
+    actions.push(("?", t.mot(Mot::Aide).to_string(), Action::Aide));
+    actions.push(("q", t.mot(Mot::Quitter).to_string(), Action::Quitter));
 
     // Le dernier message (fin de scan…), hors de l'Explorateur qui l'affiche
     // déjà. Les touches passent d'abord ; le message prend la place qui
@@ -865,7 +979,7 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
         .filter(|_| app.onglet_actif != Onglet::Explorer);
     let place = usize::from(zone.width).saturating_sub(1);
     let voulu = message.map_or(0, |m| m.width() + 3);
-    let suffixe = if explorateur { "" } else { " · 1…9 onglets" };
+    let suffixe = if explorateur { "" } else { t.suffixe_onglets() };
     let actions = actions_qui_tiennent(actions, place - voulu.min(place / 3));
     let largeur_actions = 1 + largeur_actions(&actions);
     let largeur_message = voulu.min(place.saturating_sub(largeur_actions));
@@ -899,8 +1013,11 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
 /// La place en dessous de laquelle un message n'est plus lisible.
 const LARGEUR_MESSAGE_MINIMUM: usize = 12;
 
-/// Ce qui termine un message coupé : la touche qui l'ouvre en entier.
-pub(super) const LIRE_EN_ENTIER: &str = " M lire en entier";
+/// Ce qui termine un message coupé : la touche qui l'ouvre en entier
+/// (« M lire en entier »).
+pub(super) fn lire_en_entier() -> String {
+    format!(" M {}", textes::t().mot(Mot::LireEnEntier))
+}
 
 /// Le texte qu'un message coupé garde au moins avant « lire en entier » ;
 /// en dessous, seule la touche « M » suit le texte.
@@ -929,10 +1046,11 @@ fn dessiner_message(
     } else {
         // Le plus de texte possible, puis la touche ; sa description
         // seulement s'il reste assez de texte à lire à côté.
-        let (touche, description) = if dispo >= LIRE_EN_ENTIER.width() + TEXTE_AVANT_DESCRIPTION {
-            (" M", " lire en entier")
+        let description = format!(" {}", textes::t().mot(Mot::LireEnEntier));
+        let (touche, description) = if dispo >= lire_en_entier().width() + TEXTE_AVANT_DESCRIPTION {
+            (" M", description)
         } else {
-            (" M", "")
+            (" M", String::new())
         };
         let texte_max = dispo.saturating_sub(touche.width() + description.width());
         let texte = vue_explorateur::ajuster(message, texte_max);
@@ -1009,12 +1127,17 @@ fn actions_defilement(app: &App) -> Vec<(&'static str, String, Action)> {
     } else {
         super::colonne::depassement()
     };
+    let t = textes::t();
     let mut actions = Vec::new();
     if app.decalage > 0 {
-        actions.push(("Maj+←", "◂".to_string(), Action::DefilerGauche));
+        actions.push((t.maj_gauche(), "◂".to_string(), Action::DefilerGauche));
     }
     if depassement > 0 && app.decalage <= depassement {
-        actions.push(("Maj+→", "▸ noms coupés".to_string(), Action::DefilerDroite));
+        actions.push((
+            t.maj_droite(),
+            format!("▸ {}", t.mot(Mot::NomsCoupes)),
+            Action::DefilerDroite,
+        ));
     }
     actions
 }

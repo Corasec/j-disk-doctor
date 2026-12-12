@@ -13,7 +13,7 @@
 //! Avant la corbeille, les deux arborescences sont recomparées **octet par
 //! octet** ([`verifier_avant_corbeille`], S-14).
 
-use crate::erreur::EnFrancais;
+use crate::erreur::Traduite;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::io::{self, Read};
@@ -339,7 +339,7 @@ pub(super) fn verifier_avant_corbeille(
     if !meme_dossier(&garde.chemin, garde.identite) {
         return Err("l'exemplaire gardé n'existe plus ou a été remplacé".into());
     }
-    let illisible = |e: io::Error| format!("arborescence illisible ({})", e.fr());
+    let illisible = |e: io::Error| format!("arborescence illisible ({})", e.texte());
     let a = inventaire(copie).map_err(illisible)?;
     let b = inventaire(&garde.chemin).map_err(illisible)?;
     let meme_arborescence = a.len() == b.len()

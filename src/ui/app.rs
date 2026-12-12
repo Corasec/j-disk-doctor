@@ -43,6 +43,7 @@ use crate::panier::admissibilite::{self, Candidat, DepotContenant, Refus};
 use crate::panier::{Ajout, Element, Etat, ExemplaireGarde, Panier};
 use crate::preferences as prefs;
 use crate::regles::{self, Environnement, Regles};
+use crate::textes;
 
 /// Nombre de lignes défilées par cran de molette.
 const LIGNES_PAR_CRAN: i32 = 3;
@@ -439,12 +440,9 @@ impl App {
                 Regles::charger(&env, Some(&regles::dossier_utilisateur(&env)));
             app.regles = regles;
             if let Some(premier) = avertissements.first() {
+                let t = textes::t();
                 let autres = avertissements.len() - 1;
-                app.message = Some(if autres > 0 {
-                    format!("Règle ignorée : {premier} (+{autres} autres)")
-                } else {
-                    format!("Règle ignorée : {premier}")
-                });
+                app.message = Some(t.regle_ignoree(&t.premier_et_autres(premier, autres)));
             }
             app.charger_preferences(prefs::chemin(&env.config));
         }
@@ -482,9 +480,8 @@ impl App {
                     crate::historique::Historique::ouvrir(&config.destination.dossier)
                         .and_then(|mut h| h.importer(&index))
                 {
-                    self.message = Some(format!(
-                        "Historique non mis à jour : {}",
-                        self.decrire_base(&erreur, crate::historique::NOM_HISTORIQUE)
+                    self.message = Some(textes::t().historique_non_mis_a_jour_ui(
+                        &self.decrire_base(&erreur, crate::historique::NOM_HISTORIQUE),
                     ));
                 }
                 self.relire_evolution();
@@ -511,9 +508,8 @@ impl App {
                 self.resume = None;
                 self.explorateur = Explorateur::default();
                 self.repartitions = Default::default();
-                self.message = Some(format!(
-                    "Index illisible : {}",
-                    self.decrire_base(&erreur, crate::index::emplacement::NOM_INDEX)
+                self.message = Some(textes::t().index_illisible(
+                    &self.decrire_base(&erreur, crate::index::emplacement::NOM_INDEX),
                 ));
             }
         }
@@ -1378,11 +1374,11 @@ impl App {
             return;
         }
         if self.rescan.is_some() {
-            self.message = Some("Rescan d'un dossier en cours : réessayez dans un instant.".into());
+            self.message = Some(textes::t().rescan_en_cours().into());
             return;
         }
         let Some(config) = &self.config else {
-            self.message = Some("Scan indisponible.".into());
+            self.message = Some(textes::t().scan_indisponible().into());
             return;
         };
         let env = self.environnement.clone().or_else(Environnement::actuel);
@@ -1395,27 +1391,17 @@ impl App {
                 let plan = plan.avec_exclusions(exclusions);
                 let exclues = plan.racines_exclues.len();
                 self.scan = Some(TacheScan::demarrer(plan, Some(config.destination.clone())));
+                let t = textes::t();
                 self.message = match (refus.first(), exclues) {
-                    (Some(premier), _) => Some(format!(
-                        "Préférences : {premier}{}",
-                        if refus.len() > 1 {
-                            format!(" (+{} autres)", refus.len() - 1)
-                        } else {
-                            String::new()
-                        }
-                    )),
+                    (Some(premier), _) => Some(
+                        t.prefixe_preferences_ui(&t.premier_et_autres(premier, refus.len() - 1)),
+                    ),
                     (None, 0) => None,
-                    (None, n) => {
-                        let s = format::pluriel(n);
-                        Some(format!("{n} partition{s} exclue{s} par les Réglages."))
-                    }
+                    (None, n) => Some(t.partitions_exclues(n)),
                 };
             }
             Err(erreur) => {
-                self.message = Some(format!(
-                    "Scan impossible : {}",
-                    crate::erreur::chaine(&erreur)
-                ))
+                self.message = Some(textes::t().scan_impossible_ui(&crate::erreur::chaine(&erreur)))
             }
         }
     }
@@ -1427,7 +1413,7 @@ impl App {
             return;
         };
         if self.scan.is_some() {
-            self.message = Some("Un scan complet est en cours.".into());
+            self.message = Some(textes::t().scan_complet_en_cours().into());
             return;
         }
         let Some(cible) = self
@@ -1438,19 +1424,13 @@ impl App {
             return;
         };
         if self.exclusions_resolues.couvre(&cible) {
-            self.message = Some(format!(
-                "« {} » est exclu des scans (Réglages) : rien à relire.",
-                nom_court(&cible)
-            ));
+            self.message = Some(textes::t().exclu_rien_a_relire(&nom_court(&cible)));
             return;
         }
         let annonce = if self.rescan.is_some() {
-            format!(
-                "{} sera rescanné après le rescan en cours.",
-                cible.display()
-            )
+            textes::t().rescanne_apres(&cible.display().to_string())
         } else {
-            format!("Rescan de {}…", cible.display())
+            textes::t().rescan_de(&cible.display().to_string())
         };
         self.demander_rescan(vec![cible]);
         self.message = Some(annonce);
@@ -1520,12 +1500,12 @@ impl App {
         };
         let mut a_recharger = false;
         self.message = Some(match rescan.terminer() {
-            Ok(bilan) if bilan.interrompu => "Rescan annulé : l'index est inchangé.".to_string(),
+            Ok(bilan) if bilan.interrompu => textes::t().rescan_annule().to_string(),
             Ok(bilan) => {
                 a_recharger = true;
                 message_rescan(bilan.greffe.as_ref(), bilan.duree)
             }
-            Err(erreur) => format!("Échec du rescan : {}", crate::erreur::chaine(&erreur)),
+            Err(erreur) => textes::t().echec_rescan(&crate::erreur::chaine(&erreur)),
         });
         if a_recharger {
             self.recharger_index();
@@ -1565,22 +1545,14 @@ impl App {
         // `take` sort la tâche de l'`Option` (qui devient `None`).
         let Some(scan) = self.scan.take() else { return };
         self.message = Some(match scan.terminer() {
-            Ok(bilan) if bilan.interrompu => {
-                "Scan annulé : l'index précédent est conservé.".to_string()
-            }
-            Ok(bilan) => format!(
-                "Scan terminé en {} : {} fichier{}, {} sur disque.{}",
-                format::duree(bilan.duree),
-                format::nombre(bilan.total.fichiers),
-                format::pluriel(bilan.total.fichiers),
-                format::taille(bilan.total.taille_disque),
-                match bilan.exclus {
-                    0 => String::new(),
-                    1 => " 1 dossier exclu (Réglages).".to_string(),
-                    n => format!(" {n} dossiers exclus (Réglages)."),
-                }
+            Ok(bilan) if bilan.interrompu => textes::t().scan_annule().to_string(),
+            Ok(bilan) => textes::t().scan_termine(
+                &format::duree(bilan.duree),
+                bilan.total.fichiers,
+                &format::taille(bilan.total.taille_disque),
+                bilan.exclus,
             ),
-            Err(erreur) => format!("Échec du scan : {}", crate::erreur::chaine(&erreur)),
+            Err(erreur) => textes::t().echec_scan(&crate::erreur::chaine(&erreur)),
         });
         self.charger_index();
         // Les rescans demandés pendant le scan (après la corbeille, par
@@ -2439,8 +2411,7 @@ impl App {
                     match Reglage::TOUS.get(*selection).copied() {
                         Some(reglage) => self.changer_reglage(reglage),
                         None => {
-                            self.message =
-                                Some("Suppr (ou clic sur ✕) pour retirer cette exclusion.".into());
+                            self.message = Some(textes::t().suppr_pour_retirer_exclusion().into());
                         }
                     }
                 }
@@ -2815,10 +2786,7 @@ impl App {
     /// `Maj+→` (vers la fin des noms) ou `Maj+←` : d'un pas.
     pub fn defiler_horizontalement(&mut self, vers_la_fin: bool) {
         if !self.defilement_horizontal {
-            self.message = Some(
-                "Défilement horizontal désactivé : il se réactive dans les Réglages (touche « , »)."
-                    .into(),
-            );
+            self.message = Some(textes::t().defilement_desactive().into());
             return;
         }
         self.decalage = if vers_la_fin {
@@ -2841,19 +2809,13 @@ impl App {
         let chargement = prefs::charger(&chemin);
         self.appliquer_preferences(&chargement.preferences);
         self.preferences_vues = chargement.preferences;
+        let t = textes::t();
         let message = if let Some(raison) = &chargement.fichier.abime {
-            Some(format!(
-                "Préférences illisibles ({raison}) : valeurs par défaut ; le fichier n'est pas \
-                 modifié tant qu'il n'est pas corrigé."
-            ))
+            Some(t.preferences_illisibles_ui(raison))
         } else {
             chargement.avertissements.first().map(|premier| {
                 let autres = chargement.avertissements.len() - 1;
-                if autres > 0 {
-                    format!("Préférences : {premier} (+{autres} autres)")
-                } else {
-                    format!("Préférences : {premier}")
-                }
+                t.prefixe_preferences_ui(&t.premier_et_autres(premier, autres))
             })
         };
         if let Some(message) = message {
@@ -2951,7 +2913,7 @@ impl App {
             return;
         };
         if !matches!(ligne, Ligne::Dossier(_) | Ligne::Partition { .. }) {
-            self.message = Some("Seul un dossier peut être exclu des scans.".into());
+            self.message = Some(textes::t().seul_un_dossier_s_exclut().into());
             return;
         }
         let Some(chemin) = self.explorateur.chemin_de(ligne) else {
@@ -2973,23 +2935,15 @@ impl App {
             let mut liste = self.exclusions.clone();
             let texte = liste.remove(i);
             self.regler_exclusions(liste);
-            self.message = Some(format!(
-                "{texte} n'est plus exclu : il sera parcouru au prochain scan (r), ou tout de suite avec R."
-            ));
+            self.message = Some(textes::t().plus_exclu(&texte));
             return;
         }
         if let Some(motif) = self.exclusions.iter().find(|t| seule(t)) {
-            self.message = Some(format!(
-                "Exclu par le motif « {motif} » : à retirer dans les Réglages (touche « , »)."
-            ));
+            self.message = Some(textes::t().exclu_par_motif(motif));
             return;
         }
         if chemin == Path::new("/") || chemin == env.home {
-            self.message = Some(
-                "Ni la racine ni le dossier personnel entier ne peuvent être exclus : \
-                 le scan serait vide."
-                    .into(),
-            );
+            self.message = Some(textes::t().ni_racine_ni_home().into());
             return;
         }
         let texte = match chemin.strip_prefix(&env.home) {
@@ -2997,19 +2951,13 @@ impl App {
             Err(_) => chemin.to_str().map(str::to_string),
         };
         let Some(texte) = texte else {
-            self.message = Some(
-                "Ce nom contient des caractères non représentables : à écrire à la main \
-                 dans le fichier de préférences."
-                    .into(),
-            );
+            self.message = Some(textes::t().nom_non_representable().into());
             return;
         };
         let mut liste = self.exclusions.clone();
         liste.push(texte.clone());
         self.regler_exclusions(liste);
-        self.message = Some(format!(
-            "{texte} sera exclu des prochains scans (r : scanner maintenant, e : annuler)."
-        ));
+        self.message = Some(textes::t().sera_exclu(&texte));
     }
 
     /// Enregistre les préférences si un réglage a changé depuis la dernière
@@ -3028,9 +2976,7 @@ impl App {
             Ok(()) => self.erreur_preferences = None,
             Err(erreur) => {
                 if self.erreur_preferences.is_none() {
-                    self.message = Some(format!(
-                        "Réglage non enregistré : {erreur}. Il reste valable jusqu'à la fermeture."
-                    ));
+                    self.message = Some(textes::t().reglage_non_enregistre(&erreur));
                 }
                 self.erreur_preferences = Some(erreur);
             }
@@ -3712,10 +3658,7 @@ impl App {
         match self.commande_a_copier() {
             Some(lignes) => self.a_copier = Some(lignes),
             None => {
-                self.message = Some(
-                    "Rien à copier ici : C copie la commande officielle de l'élément choisi."
-                        .into(),
-                );
+                self.message = Some(textes::t().rien_a_copier().into());
             }
         }
     }
@@ -4119,9 +4062,8 @@ impl App {
     /// Ajoute une ligne au journal ; une erreur d'écriture est signalée.
     fn noter(&mut self, journal: &Journal, entree: journal::Entree) {
         if let Err(erreur) = journal.noter(&entree) {
-            self.message = Some(format!(
-                "Écriture du journal impossible : {}",
-                self.decrire_base(&erreur, crate::journal::NOM_JOURNAL)
+            self.message = Some(textes::t().ecriture_journal_impossible(
+                &self.decrire_base(&erreur, crate::journal::NOM_JOURNAL),
             ));
         }
     }
@@ -4131,10 +4073,10 @@ impl App {
         match self.ouvrir_journal().and_then(|j| j.dernieres(500)) {
             Ok(entrees) => self.journal = entrees,
             Err(erreur) => {
-                self.message = Some(format!(
-                    "Journal illisible : {}",
-                    self.decrire_base(&erreur, crate::journal::NOM_JOURNAL)
-                ))
+                self.message =
+                    Some(textes::t().journal_illisible(
+                        &self.decrire_base(&erreur, crate::journal::NOM_JOURNAL),
+                    ))
             }
         }
     }
@@ -4259,21 +4201,20 @@ impl App {
                 format::abreger(&c.destination.dossier.join(nom), home)
             },
         );
+        let t = textes::t();
         let conseil = if nom == crate::index::emplacement::NOM_INDEX {
-            "un nouveau scan (r) le remplace".to_string()
+            t.conseil_index()
         } else {
-            "jdd n'y touche pas ; pour en commencer un nouveau, mettez-le de côté \
-             (renommez-le)"
-                .to_string()
+            t.conseil_base()
         };
-        format!("{cause} ; {conseil}. Fichier : {fichier}")
+        t.base_abimee_detail(&cause, conseil, &fichier)
     }
 
     fn ouvrir_journal(&self) -> anyhow::Result<Journal> {
         let config = self
             .config
             .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("dossier de données inconnu"))?;
+            .ok_or_else(|| anyhow::anyhow!(textes::t().dossier_donnees_inconnu()))?;
         let dossier = &config.destination.dossier;
         emplacement::creer_dossier(dossier, None)?;
         // Vérifie le propriétaire et referme le dossier en `0700` si besoin.
@@ -4811,26 +4752,19 @@ fn nom_court(chemin: &Path) -> String {
 
 /// Le message de fin d'un rescan ciblé : ce qui a changé.
 fn message_rescan(greffe: Option<&crate::index::Greffe>, duree: std::time::Duration) -> String {
+    let t = textes::t();
     let Some(greffe) = greffe else {
-        return "Rescan terminé.".to_string();
+        return t.rescan_termine().to_string();
     };
     let difference = greffe.difference();
     let ecart = format::taille(u64::try_from(difference.unsigned_abs()).unwrap_or(u64::MAX));
-    let variation = match difference {
-        0 => "taille inchangée".to_string(),
-        d if d < 0 => format!("{ecart} de moins"),
-        _ => format!("{ecart} de plus"),
-    };
     let quoi = match greffe.dossiers.as_slice() {
-        [seul] => format!("« {} » rescanné", nom_court(&seul.chemin)),
-        [] => {
-            return "Rescan terminé : ces dossiers ne sont plus dans l'index (r pour un scan complet)."
-                .to_string();
-        }
+        [seul] => t.rescanne(&nom_court(&seul.chemin)),
+        [] => return t.rescan_plus_dans_l_index().to_string(),
         // AUDIT C-2 : l'accord suit le nombre de dossiers.
-        plusieurs => format!("{} dossiers rescannés", plusieurs.len()),
+        plusieurs => t.n_dossiers_rescannes(plusieurs.len()),
     };
-    format!("{quoi} en {} : {variation}.", format::duree(duree))
+    t.bilan_rescan(&quoi, &format::duree(duree), difference, &ecart)
 }
 
 #[cfg(test)]

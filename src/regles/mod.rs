@@ -11,7 +11,7 @@
 
 pub mod motif;
 
-use crate::erreur::EnFrancais;
+use crate::erreur::Traduite;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
@@ -364,7 +364,7 @@ fn lire_dossier_utilisateur(dossier: &Path) -> Vec<(String, Result<String, Strin
         .map(|chemin| {
             let nom = chemin.display().to_string();
             let contenu = verifier_fiable(&chemin).and_then(|()| {
-                std::fs::read_to_string(&chemin).map_err(|e| format!("{nom} : {}", e.fr()))
+                std::fs::read_to_string(&chemin).map_err(|e| format!("{nom} : {}", e.texte()))
             });
             (nom, contenu)
         })

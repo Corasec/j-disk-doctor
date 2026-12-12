@@ -105,13 +105,14 @@ preparer() {
   echo "plage" > "$H/photos/plage.jpg"
 }
 
-lancer_jdd() { # [largeur hauteur], 120×30 par défaut
+lancer_jdd() { # [largeur hauteur], 120×30 par défaut ; ACCUEIL : le texte
+  # attendu au lancement (« aucun scan » ; en anglais, « no scan yet »)
   tmux new-session -d -s "$SESSION" -x "${1:-120}" -y "${2:-30}" \
     env -i HOME="$H" PATH="${CHEMINS:-/usr/bin:/bin}" TERM=xterm-256color COLORTERM=truecolor LANG=C.UTF-8 LC_MESSAGES=fr_FR.UTF-8 \
     XDG_CONFIG_HOME="$T/config" XDG_DATA_HOME="$T/donnees" \
     XDG_CACHE_HOME="$T/cache" XDG_STATE_HOME="$T/etat" \
     JDD_RACINE_SCAN="$H" ${ENV_JDD:-} "$J"
-  attendre "aucun scan"
+  attendre "${ACCUEIL:-aucun scan}"
 }
 
 arreter_jdd() { touches q; sleep 0.5; tmux kill-session -t "$SESSION" 2>/dev/null || true; }
@@ -153,6 +154,11 @@ inverse_sur() { # le bouton $1 est-il en vidéo inverse ?
   [ -n "$ligne" ] || return 1
   avant="${ligne%%"$1"*}"
   grep -oE $'(\e\\[[0-9;]*m)+$' <<< "$avant" | grep -qE '[[;]7[;m]'
+}
+pas_de_francais() { # $1 : nom de l'écran ; des mots du cadre restés en français ?
+  if tmux capture-pane -p -t "$SESSION" | grep -qE "Panier|quitter|aucun scan|Aucun scan|réglages|corbeille|Lancer un scan"; then
+    echo "!!! ÉCHEC : du français dans l'interface en anglais ($1)"; ecran "état"; exit 1
+  fi
 }
 pas_d_anglais() { ! tmux capture-pane -p -t "$SESSION" | grep -qE "Error code|os error|parse error|Permission denied" \
   || { echo "!!! ÉCHEC : texte d'erreur anglais à l'écran ($1)"; exit 1; }; }
@@ -673,13 +679,24 @@ scenario_langue() {
   for taille in "80 24" "120 32" "200 50"; do
     preparer
     # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
-    ENV_JDD="LC_MESSAGES=en_US.UTF-8" lancer_jdd $taille
-    touches r;      attendre "Scan terminé";       attendre "2.0 MB"
-    ecran "langue 1. anglais ${taille/ /×}"
-    touches ,;      attendre "automatic (English)"
+    ACCUEIL="no scan yet" ENV_JDD="LC_MESSAGES=en_US.UTF-8" lancer_jdd $taille
+    # Le cadre (E9-7, feat/anglais-cadre) : accueil, barres, aide, réglages.
+    attendre "Start a scan";  attendre "Basket empty"; attendre "quit"
+    ecran "langue 1. accueil anglais ${taille/ /×}"
+    pas_de_francais "accueil"
+    touches r;      attendre "Scan finished";      attendre "2.0 MB"
+    attendre "last scan"
+    ecran "langue 2. anglais ${taille/ /×}"
+    pas_de_francais "après le scan"
+    touches "?";    attendre "open this help"
+    ecran "langue 3. aide ${taille/ /×}"
+    touches 1;      attendre "2.0 MB"
+    touches ,;      attendre "automatic (English)"; attendre "Scan exclusions"
+    ecran "langue 4. réglages ${taille/ /×}"
     touches Down;   touches Enter;                  attendre "‹ français ›"
-    ecran "langue 2. réglage ${taille/ /×}"
-    touches Escape; attendre "2,0 Mo"
+    attendre "Réglages"
+    ecran "langue 5. réglage ${taille/ /×}"
+    touches Escape; attendre "2,0 Mo";             attendre "dernier scan"
     arreter_jdd
     grep -q 'langue = "fr"' "$T/config/j-disk-doctor/preferences.toml" \
       || { echo "!!! ÉCHEC : langue non enregistrée"; exit 1; }

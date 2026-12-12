@@ -36,46 +36,24 @@ impl Onglet {
         Onglet::Aide,
     ];
 
-    /// Le nom affiché dans la barre d'onglets.
+    /// Le nom affiché dans la barre d'onglets, dans la langue de
+    /// l'interface (`crate::textes`).
     ///
     /// `&'static str` : un texte écrit dans le programme lui-même, valable
     /// pendant toute son exécution.
     pub fn titre(self) -> &'static str {
-        match self {
-            Onglet::Explorer => "Explorer",
-            Onglet::Treemap => "Treemap",
-            Onglet::GrosFichiers => "Gros fichiers",
-            Onglet::Caches => "Caches",
-            Onglet::Dev => "Dev",
-            Onglet::Docker => "Docker",
-            Onglet::Doublons => "Doublons",
-            Onglet::Journal => "Journal",
-            Onglet::Applis => "Applis",
-            Onglet::Aide => "Aide",
-        }
+        crate::textes::t().onglet(self)
     }
 
     /// Le nom raccourci, quand la barre manque de place (D-26).
     pub fn titre_court(self) -> &'static str {
-        match self {
-            Onglet::GrosFichiers => "Gros",
-            autre => autre.titre(),
-        }
+        crate::textes::t().onglet_court(self)
     }
 
     /// Le nom le plus court (5 lettres au plus), pour un terminal de 80
     /// colonnes : la barre entière tient en 77 colonnes.
     pub fn titre_mini(self) -> &'static str {
-        match self {
-            Onglet::Explorer => "Explo",
-            Onglet::Treemap => "Tree",
-            Onglet::Caches => "Cache",
-            Onglet::Docker => "Dock",
-            Onglet::Doublons => "Doubl",
-            Onglet::Journal => "Journ",
-            Onglet::Applis => "Appli",
-            autre => autre.titre_court(),
-        }
+        crate::textes::t().onglet_mini(self)
     }
 
     /// La touche du clavier qui ouvre cet onglet : `1` à `9`, `?` pour l'aide.

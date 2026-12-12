@@ -25,6 +25,7 @@ use crate::format;
 use crate::index::{self, emplacement, emplacement::Destination};
 use crate::preferences;
 use crate::regles::Environnement;
+use crate::textes::t;
 use exclusions::Exclusions;
 use montages::Selection;
 use parcours::{Options, Rapport};
@@ -94,7 +95,7 @@ pub fn planifier(chemin: Option<&Path>) -> anyhow::Result<Plan> {
     let plan = match chemin {
         Some(chemin) => {
             let racine = std::fs::canonicalize(chemin)
-                .with_context(|| format!("impossible d'accéder à {}", chemin.display()))?;
+                .with_context(|| t().acces_impossible(&chemin.display().to_string()))?;
             Plan {
                 racines: vec![racine],
                 selection: None,
@@ -183,7 +184,7 @@ pub fn executer(plan: &Plan, progression: &Progression) -> anyhow::Result<Vec<Ra
             Err(erreur) if plan.est_complet() => parcours::Rapport::illisible(racine, &erreur),
             Err(erreur) => {
                 return Err(erreur)
-                    .with_context(|| format!("scan de {} impossible", racine.display()));
+                    .with_context(|| t().scan_impossible(&racine.display().to_string()));
             }
         };
         rapports.push(rapport);
@@ -222,7 +223,7 @@ pub fn enregistrer_index(
         seuil_gros_fichier: parcours::SEUIL_GROS_FICHIER,
     };
     let taille = index::enregistrer(&chemin, &scan, destination.proprietaire)
-        .context("enregistrement de l'index impossible")?;
+        .context(t().enregistrement_index_impossible())?;
 
     Ok(IndexEnregistre {
         chemin,
@@ -248,7 +249,7 @@ pub fn greffer_index(
         rapports,
         destination.proprietaire,
     )
-    .context("mise à jour de l'index impossible")
+    .context(t().mise_a_jour_index_impossible())
 }
 
 /// `jdd scan` : scan sans interface, résumé, puis index (scan complet seulement).
@@ -256,7 +257,7 @@ pub fn lancer(chemin: Option<PathBuf>, privilegie: bool) -> anyhow::Result<()> {
     verifier_droits(privilegie, rustix::process::geteuid().is_root())?;
     let (exclusions, refus) = exclusions_utilisateur(privilegie);
     for refus in &refus {
-        eprintln!("Préférences : {refus}");
+        eprintln!("{}", t().prefixe_preferences(refus));
     }
     // Pour les essais (CONTRIBUTING.md), comme l'interface : sans dossier
     // demandé, `JDD_RACINE_SCAN` remplace le disque entier, et l'index est
@@ -264,15 +265,12 @@ pub fn lancer(chemin: Option<PathBuf>, privilegie: bool) -> anyhow::Result<()> {
     // qui est lu.
     let racine_essai = racine_d_essai(chemin.as_deref(), std::env::var_os("JDD_RACINE_SCAN"));
     if let Some(racine) = &racine_essai {
-        println!(
-            "Scan limité à {} (JDD_RACINE_SCAN, essais)",
-            racine.display()
-        );
+        println!("{}", t().scan_limite(&racine.display().to_string()));
     }
     let plan =
         planifier(chemin.as_deref().or(racine_essai.as_deref()))?.avec_exclusions(exclusions);
     for racine in &plan.racines_exclues {
-        println!("Partition exclue (Réglages) : {}", racine.display());
+        println!("{}", t().partition_exclue(&racine.display().to_string()));
     }
 
     let progression = Progression::default();
@@ -292,9 +290,9 @@ pub fn lancer(chemin: Option<PathBuf>, privilegie: bool) -> anyhow::Result<()> {
     resume::afficher(&rapports, plan.selection.as_ref(), duree, privilegie);
 
     if !plan.est_complet() && racine_essai.is_none() {
-        println!("\nScan d'un seul dossier : l'index du disque n'est pas modifié.");
+        println!("\n{}", t().scan_d_un_dossier());
     } else if rapports.iter().any(|r| r.interrompu) {
-        println!("\nScan interrompu : l'index précédent est conservé.");
+        println!("\n{}", t().scan_interrompu_index_garde());
     } else {
         let destination = if privilegie {
             emplacement::destination_privilegiee()?
@@ -309,17 +307,19 @@ pub fn lancer(chemin: Option<PathBuf>, privilegie: bool) -> anyhow::Result<()> {
             privilegie,
         )?;
         println!(
-            "\nIndex enregistré : {} ({}, écrit en {})",
-            ecrit.chemin.display(),
-            format::taille(ecrit.taille),
-            format::duree(ecrit.duree_ecriture)
+            "\n{}",
+            t().index_enregistre(
+                &ecrit.chemin.display().to_string(),
+                &format::taille(ecrit.taille),
+                &format::duree(ecrit.duree_ecriture),
+            )
         );
         // L'historique (E1-8) : root n'y écrit pas, l'interface notera ce
         // scan à sa prochaine ouverture.
         if !privilegie && let Err(erreur) = noter_historique(&destination) {
             eprintln!(
-                "Historique non mis à jour : {}",
-                crate::erreur::chaine(&erreur)
+                "{}",
+                t().historique_non_mis_a_jour(&crate::erreur::chaine(&erreur))
             );
         }
     }
@@ -353,9 +353,7 @@ fn exclusions_utilisateur(privilegie: bool) -> (Exclusions, Vec<String>) {
     let chargement = preferences::charger(&preferences::chemin(&env.config));
     let mut refus = chargement.avertissements;
     if let Some(raison) = chargement.fichier.abime {
-        refus.push(format!(
-            "fichier illisible ({raison}) : aucune exclusion appliquée"
-        ));
+        refus.push(t().preferences_illisibles_scan(&raison));
     }
     let exclusions = Exclusions::depuis(&chargement.preferences.exclusions, &env);
     refus.extend(exclusions.refusees.iter().cloned());
@@ -366,13 +364,8 @@ fn exclusions_utilisateur(privilegie: bool) -> (Exclusions, Vec<String>) {
 /// doit toujours être explicite (D-11).
 fn verifier_droits(privilegie: bool, est_root: bool) -> anyhow::Result<()> {
     match (privilegie, est_root) {
-        (true, false) => bail!(
-            "--privileged demande les droits root. Relancez avec : sudo jdd scan --privileged"
-        ),
-        (false, true) => bail!(
-            "jdd est lancé en root. Pour un scan complet en lecture seule, ajoutez \
-             explicitement --privileged ; sinon, relancez sans sudo."
-        ),
+        (true, false) => bail!(t().privilegie_sans_root()),
+        (false, true) => bail!(t().root_sans_privilegie()),
         _ => Ok(()),
     }
 }
@@ -394,10 +387,8 @@ fn afficher_progression(progression: &Progression, fini: &AtomicBool) {
         // `\r` revient en début de ligne, `\x1b[2K` efface la ligne.
         let _ = write!(
             sortie,
-            "\r\x1b[2K  {} fichier{} · {} · {courant}",
-            format::nombre(etat.fichiers),
-            format::pluriel(etat.fichiers),
-            format::taille(etat.taille_disque),
+            "\r\x1b[2K  {}",
+            t().progression_cli(etat.fichiers, &format::taille(etat.taille_disque), &courant),
         );
         let _ = sortie.flush();
         std::thread::sleep(Duration::from_millis(150));

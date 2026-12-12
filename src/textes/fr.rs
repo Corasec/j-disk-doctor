@@ -155,10 +155,6 @@ impl Textes for Francais {
         format!("Erreur : {message}.\nPour l'aide : jdd --help")
     }
 
-    fn reglage_langue(&self) -> &'static str {
-        "langue"
-    }
-
     fn langue_automatique(&self, trouvee: Langue) -> String {
         format!("automatique ({})", trouvee.nom())
     }

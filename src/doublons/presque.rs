@@ -20,7 +20,7 @@
 //!    petite ; une paire contenue dans une paire retenue n'est pas proposée
 //!    en plus.
 
-use crate::erreur::EnFrancais;
+use crate::erreur::Traduite;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::io;
@@ -583,7 +583,7 @@ pub fn verifier_avant_corbeille(
         .map(|f| (f.relatif.as_path(), f))
         .collect();
     let actuels = dossiers::inventaire(dossier)
-        .map_err(|e| format!("arborescence illisible ({})", e.fr()))?;
+        .map_err(|e| format!("arborescence illisible ({})", e.texte()))?;
     for e in &actuels {
         if let Genre::Fichier { taille } = e.genre
             && annonces.get(e.relatif.as_path()).map(|f| f.taille) != Some(taille)

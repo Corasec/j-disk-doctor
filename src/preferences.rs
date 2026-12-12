@@ -13,7 +13,7 @@
 //! - Écriture sûre : fichier provisoire puis renommage ; un fichier à moitié
 //!   écrit est impossible.
 
-use crate::erreur::EnFrancais;
+use crate::erreur::Traduite;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::ops::RangeInclusive;
@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 
 use toml::{Table, Value};
 
-use crate::textes::Langue;
+use crate::textes::{Entete, Langue, t};
 use crate::types::TypeFichier;
 use crate::ui::explorateur::Tri;
 use crate::ui::gros_fichiers::{SEUILS_AGE, SEUILS_TAILLE, TriGros};
@@ -247,10 +247,7 @@ pub fn charger(chemin: &Path) -> Chargement {
         Err(e) => {
             return Chargement {
                 preferences: Preferences::default(),
-                fichier: fichier(
-                    Table::new(),
-                    Some(format!("lecture impossible : {}", e.fr())),
-                ),
+                fichier: fichier(Table::new(), Some(t().lecture_impossible(&e.texte()))),
                 avertissements: Vec::new(),
             };
         }
@@ -288,27 +285,20 @@ fn interpreter(table: &Table) -> (Preferences, Vec<String>) {
     for (cle, valeur) in table {
         if cle == "version" {
             match valeur.as_integer() {
-                Some(v) if v > VERSION => avertissements.push(format!(
-                    "fichier écrit par une version plus récente de jdd (version {v}) : \
-                     seules les clés connues sont lues"
-                )),
+                Some(v) if v > VERSION => avertissements.push(t().version_plus_recente(v)),
                 Some(_) => {}
-                None => avertissements.push("« version » : un nombre est attendu".into()),
+                None => avertissements.push(t().version_nombre().into()),
             }
             continue;
         }
         match CLES.iter().find(|(section, _)| section == cle) {
-            None => avertissements.push(format!("clé inconnue « {cle} » (faute de frappe ?)")),
+            None => avertissements.push(t().cle_inconnue(cle)),
             Some((section, connues)) => match valeur.as_table() {
-                None => avertissements.push(format!(
-                    "« {section} » doit être une section [{section}] : ignorée"
-                )),
+                None => avertissements.push(t().pas_une_section(section)),
                 Some(contenu) => {
                     for sous_cle in contenu.keys() {
                         if !connues.contains(&sous_cle.as_str()) {
-                            avertissements.push(format!(
-                                "clé inconnue « {section}.{sous_cle} » (faute de frappe ?)"
-                            ));
+                            avertissements.push(t().cle_inconnue(&format!("{section}.{sous_cle}")));
                         }
                     }
                 }
@@ -383,18 +373,14 @@ fn interpreter(table: &Table) -> (Preferences, Vec<String>) {
 /// autres sont gardés.
 fn liste_de_textes(nom: &str, v: &Value, avertissements: &mut Vec<String>) -> Vec<String> {
     let Some(liste) = v.as_array() else {
-        avertissements.push(format!(
-            "« {nom} » : une liste de chemins est attendue ([\"~/Archives\"]), ignorée"
-        ));
+        avertissements.push(t().liste_attendue(nom));
         return Vec::new();
     };
     let mut textes = Vec::new();
     for element in liste {
         match element.as_str() {
             Some(t) => textes.push(t.to_string()),
-            None => avertissements.push(format!(
-                "« {nom} » : {element} n'est pas un chemin entre guillemets, ignoré"
-            )),
+            None => avertissements.push(t().pas_un_chemin(nom, &element.to_string())),
         }
     }
     textes
@@ -402,9 +388,7 @@ fn liste_de_textes(nom: &str, v: &Value, avertissements: &mut Vec<String>) -> Ve
 
 fn booleen(nom: &str, v: &Value, defaut: bool, avertissements: &mut Vec<String>) -> bool {
     v.as_bool().unwrap_or_else(|| {
-        avertissements.push(format!(
-            "« {nom} » : true ou false attendu, valeur par défaut ({defaut}) gardée"
-        ));
+        avertissements.push(t().booleen_attendu(nom, defaut));
         defaut
     })
 }
@@ -423,10 +407,7 @@ fn choix<T: Copy>(
         Some((valeur, _)) => *valeur,
         None => {
             let mots: Vec<&str> = possibles.iter().map(|(_, m)| *m).collect();
-            avertissements.push(format!(
-                "« {nom} » : {v} n'est pas une valeur proposée ({}), valeur par défaut gardée",
-                mots.join(", ")
-            ));
+            avertissements.push(t().valeur_non_proposee(nom, &v.to_string(), &mots.join(", ")));
             defaut
         }
     }
@@ -441,10 +422,7 @@ fn seuil(nom: &str, v: &Value, possibles: &[i64], avertissements: &mut Vec<Strin
         Some(i) => i,
         None => {
             let liste: Vec<String> = possibles.iter().map(i64::to_string).collect();
-            avertissements.push(format!(
-                "« {nom} » : {v} n'est pas une valeur proposée ({}), valeur par défaut (0) gardée",
-                liste.join(", ")
-            ));
+            avertissements.push(t().seuil_non_propose(nom, &v.to_string(), &liste.join(", ")));
             0
         }
     }
@@ -462,11 +440,7 @@ fn entier(
     match v.as_integer() {
         Some(n) if bornes.contains(&n) => n,
         _ => {
-            avertissements.push(format!(
-                "« {nom} » : {v} hors des bornes ({} à {}), valeur par défaut ({defaut}) gardée",
-                bornes.start(),
-                bornes.end()
-            ));
+            avertissements.push(t().hors_bornes(nom, &v.to_string(), &bornes, defaut));
             defaut
         }
     }
@@ -478,10 +452,7 @@ impl Fichier {
     /// est peut-être en train de corriger.
     pub fn enregistrer(&mut self, p: &Preferences) -> Result<(), String> {
         if let Some(raison) = &self.abime {
-            return Err(format!(
-                "le fichier de préférences est illisible ({raison}) : il n'est pas modifié \
-                 tant qu'il n'est pas corrigé"
-            ));
+            return Err(t().preferences_abimees(raison));
         }
         let mut table = self.table.clone();
         table.insert("version".into(), Value::Integer(VERSION));
@@ -570,38 +541,17 @@ fn entete() -> String {
             .collect::<Vec<_>>()
             .join(", ")
     };
-    format!(
-        "# Préférences de J Disk Doctor (jdd), enregistrées dès qu'un réglage\n\
-         # change (fenêtre Réglages : touche « , »). Ce fichier s'édite aussi à la\n\
-         # main ; il est lu au lancement. Une valeur refusée reprend sa valeur par\n\
-         # défaut, avec un message. Les commentaires ajoutés ici ne sont pas gardés.\n\
-         #\n\
-         # [affichage]      defilement_horizontal : true ou false\n\
-         #                  theme : {}\n\
-         #                  langue : {} (auto : d'après LC_ALL, LC_MESSAGES, LANG)\n\
-         # [explorateur]    detaille : true ou false\n\
-         #                  tri : {}\n\
-         # [gros_fichiers]  tri : {}\n\
-         #                  type : {}\n\
-         #                  taille_min_mo : {}\n\
-         #                  age_min_jours : {}\n\
-         # [docker]         tags_gardes : {} à {}\n\
-         #                  retention_cache_jours : {} à {}\n\
-         # [scan]           exclusions : dossiers jamais parcourus, écrits comme dans les\n\
-         #                  règles : [\"~/Archives\", \"/mnt/sauvegardes\", \"~/VMs/*/disques\"]\n\
-         #                  (refusés : /, le dossier personnel entier, un chemin relatif)\n",
-        mots(&THEMES.map(|(_, m)| m)),
-        mots(&LANGUES.map(|(_, m)| m)),
-        mots(&TRIS_EXPLORATEUR.map(|(_, m)| m)),
-        mots(&TRIS_GROS.map(|(_, m)| m)),
-        mots(&TYPES.map(|(_, m)| m)),
-        nombres(tailles_mo()),
-        nombres(ages_jours()),
-        BORNES_TAGS.start(),
-        BORNES_TAGS.end(),
-        BORNES_RETENTION.start(),
-        BORNES_RETENTION.end(),
-    )
+    t().entete_preferences(&Entete {
+        themes: mots(&THEMES.map(|(_, m)| m)),
+        langues: mots(&LANGUES.map(|(_, m)| m)),
+        tris_explorateur: mots(&TRIS_EXPLORATEUR.map(|(_, m)| m)),
+        tris_gros: mots(&TRIS_GROS.map(|(_, m)| m)),
+        types: mots(&TYPES.map(|(_, m)| m)),
+        tailles: nombres(tailles_mo()),
+        ages: nombres(ages_jours()),
+        tags: BORNES_TAGS,
+        retention: BORNES_RETENTION,
+    })
 }
 
 /// Écrit `texte` dans `chemin` sans jamais laisser un fichier à moitié

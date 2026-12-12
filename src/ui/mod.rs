@@ -146,20 +146,15 @@ fn verifier_terminal(
     clavier: bool,
     term: Option<&str>,
 ) -> anyhow::Result<()> {
-    let conseil = "l'interface de jdd a besoin d'un terminal ; sans interface : « jdd scan »";
+    let t = crate::textes::t();
     if !clavier {
-        anyhow::bail!("aucun terminal (tâche planifiée, service ?) : {conseil}");
+        anyhow::bail!(t.pas_de_clavier());
     }
     if !sortie_terminal {
-        anyhow::bail!(
-            "la sortie n'est pas un terminal (redirigée vers un fichier ou un tube ?) : {conseil}"
-        );
+        anyhow::bail!(t.sortie_pas_terminal());
     }
     if term == Some("dumb") {
-        anyhow::bail!(
-            "ce terminal ne sait pas dessiner (TERM=dumb : shell d'Emacs, fenêtre d'un \
-             éditeur ?) : lancez jdd dans un vrai terminal ; sans interface : « jdd scan »"
-        );
+        anyhow::bail!(t.terminal_dumb());
     }
     Ok(())
 }
@@ -187,10 +182,7 @@ fn langue_non_utf8(
     {
         return None;
     }
-    Some(format!(
-        "langue du système {nom}={valeur}, pas en UTF-8 : si les cadres ou les accents \
-         s'affichent mal, lancez « LC_ALL=C.UTF-8 jdd » ou passez le terminal en UTF-8"
-    ))
+    Some(crate::textes::t().langue_non_utf8(nom, &valeur))
 }
 
 /// Boucle principale : dessiner, attendre un événement (ou un délai), mettre à jour.
@@ -204,11 +196,7 @@ fn boucle(terminal: &mut DefaultTerminal, app: &mut App) -> anyhow::Result<()> {
             if plantage::suspension_possible() {
                 suspendre(terminal)?;
             } else if ctrl_z {
-                app.message = Some(
-                    "Ctrl+Z sans effet : jdd n'a pas été lancé depuis un shell qui gère les \
-                     tâches (fg), personne ne pourrait le reprendre."
-                        .into(),
-                );
+                app.message = Some(crate::textes::t().ctrl_z_sans_effet().into());
             }
             continue;
         }
@@ -322,21 +310,22 @@ fn lancer_hors_interface(
     execute!(stdout(), DisableMouseCapture, LeaveAlternateScreen)?;
     disable_raw_mode()?;
 
-    println!("\nJ Disk Doctor · commande officielle : {}", demande.nom);
+    let t = crate::textes::t();
+    println!("\n{}", t.titre_commande(&demande.nom));
     println!("$ {}\n", demande.texte());
     if demande.avec_sudo() {
-        println!("(sudo demande votre mot de passe ; J Disk Doctor ne le voit pas.)\n");
+        println!("{}\n", t.sudo_mot_de_passe());
     }
     let bilan = {
         let _garde = plantage::SuspensionParDefaut::installer();
         commande::executer(demande)
     };
     match bilan.raison_echec() {
-        None => println!("\nTerminé."),
+        None => println!("\n{}", t.termine()),
         Some(raison) => println!("\n{raison}."),
     }
     if !plantage::arret_demande() {
-        print!("Entrée pour revenir à J Disk Doctor… ");
+        print!("{}", t.entree_pour_revenir());
         let _ = stdout().flush();
         plantage::attendre_entree();
     }
@@ -356,11 +345,8 @@ fn lancer_lot_hors_interface(
 ) -> anyhow::Result<Vec<commande::Bilan>> {
     execute!(stdout(), DisableMouseCapture, LeaveAlternateScreen)?;
     disable_raw_mode()?;
-    println!(
-        "\nJ Disk Doctor · nettoyage Docker ({} commande{})",
-        lot.len(),
-        crate::format::pluriel(lot.len())
-    );
+    let t = crate::textes::t();
+    println!("\n{}", t.titre_lot_docker(lot.len()));
     let mut bilans = Vec::new();
     let garde = plantage::SuspensionParDefaut::installer();
     for demande in lot {
@@ -373,7 +359,7 @@ fn lancer_lot_hors_interface(
     }
     drop(garde);
     if !plantage::arret_demande() {
-        print!("\nTerminé. Entrée pour revenir à J Disk Doctor… ");
+        print!("\n{} {}", t.termine(), t.entree_pour_revenir());
         let _ = stdout().flush();
         plantage::attendre_entree();
     }

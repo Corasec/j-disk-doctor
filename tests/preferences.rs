@@ -234,7 +234,7 @@ fn une_valeur_du_mauvais_type_ou_non_proposee_est_signalee() {
     assert_eq!(app.explorateur.tri, Tri::Taille);
     let message = app.message.unwrap();
     assert!(message.contains("explorateur.detaille"), "{message}");
-    assert!(message.contains("+1 autres"), "{message}");
+    assert!(message.contains("(+1 autre)"), "{message}");
 }
 
 #[test]

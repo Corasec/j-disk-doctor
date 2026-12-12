@@ -115,7 +115,7 @@ impl TacheScan {
     pub fn terminer(self) -> anyhow::Result<Bilan> {
         match self.fil.join() {
             Ok(resultat) => resultat,
-            Err(_) => anyhow::bail!("le scan s'est arrêté brutalement"),
+            Err(_) => anyhow::bail!(crate::textes::t().scan_arrete()),
         }
     }
 }
