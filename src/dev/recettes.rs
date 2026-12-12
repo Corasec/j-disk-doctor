@@ -118,7 +118,7 @@ pub fn recette(sorte: Sorte, projet: &Path, nom: &str) -> Recette {
                         "requirements.txt".into(),
                     ]);
                 } else {
-                    note = Some("ses paquets ne sont pas connus : à réinstaller à la main");
+                    note = Some(crate::textes::t().paquets_python_inconnus());
                 }
                 etapes
             }

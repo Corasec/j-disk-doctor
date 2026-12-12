@@ -686,8 +686,18 @@ impl Groupe {
         self.versions.iter().map(|v| v.taille_disque).sum()
     }
 
+    /// « Node (nvm) ». Le nom du gestionnaire reste la clé (comparée
+    /// ailleurs : `"AVD"`, `"venv isolés"`) ; seul son affichage change de
+    /// langue ([`Groupe::gestionnaire_affiche`]).
     pub fn titre(&self) -> String {
-        format!("{} ({})", self.outil, self.gestionnaire)
+        format!("{} ({})", self.outil, self.gestionnaire_affiche())
+    }
+
+    /// Le nom du gestionnaire, dans la langue de l'interface.
+    pub fn gestionnaire_affiche(&self) -> &str {
+        crate::textes::t()
+            .gestionnaire(&self.gestionnaire)
+            .unwrap_or(&self.gestionnaire)
     }
 }
 
@@ -839,7 +849,7 @@ fn relier_emulateurs(groupes: &mut [Groupe]) {
                 .filter(|(_, image)| image.as_ref().is_none_or(|i| *i == v.libelle))
                 .map(|(nom, image)| match image {
                     Some(_) => nom.clone(),
-                    None => format!("{nom} (image illisible)"),
+                    None => crate::textes::t().image_illisible(nom),
                 })
                 .collect();
         }

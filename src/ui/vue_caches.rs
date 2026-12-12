@@ -18,6 +18,7 @@ use crate::caches::{self, Cache};
 use crate::format;
 use crate::panier::Etat;
 use crate::regles::{Correspondance, Environnement, Methode};
+use crate::textes;
 
 const LARGEUR_TAILLE: usize = 10;
 const LARGEUR_RISQUE: usize = 11;
@@ -76,13 +77,7 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
     }
     frame.render_widget(
         Line::from(Span::styled(
-            format!(
-                " {} cache{} régénérable{} · {} récupérables",
-                onglet.caches.len(),
-                crate::format::pluriel(onglet.caches.len()),
-                crate::format::pluriel(onglet.caches.len()),
-                format::taille(onglet.total())
-            ),
+            textes::t().resume_caches(onglet.caches.len(), &format::taille(onglet.total())),
             Style::new().bold(),
         )),
         resume,
@@ -97,15 +92,20 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
         0
     };
     let largeur_nom = (dispo - dossiers).clamp(8, NOM_MAX);
+    let t = textes::t();
     frame.render_widget(
         Line::from(Span::styled(
             format!(
                 "{:LARGEUR_CASE$}{}{:>LARGEUR_TAILLE$}  {:<LARGEUR_RISQUE$}{:>dossiers$}",
                 "",
-                ajuster("Cache", largeur_nom),
-                "Taille",
-                "Risque",
-                if dossiers == 0 { "" } else { "Dossiers" }
+                ajuster(t.colonne_cache(), largeur_nom),
+                t.colonne_taille(),
+                t.colonne_risque(),
+                if dossiers == 0 {
+                    ""
+                } else {
+                    t.colonne_dossiers()
+                }
             ),
             Style::new().dim(),
         )),
@@ -113,7 +113,7 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
     );
     if onglet.caches.is_empty() {
         frame.render_widget(
-            Paragraph::new(" Aucun cache reconnu dans le dernier scan.").style(Style::new().dim()),
+            Paragraph::new(t.aucun_cache()).style(Style::new().dim()),
             corps,
         );
         return;
@@ -199,7 +199,7 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
 
 fn dessiner_fiche(frame: &mut Frame, zone: Rect, app: &App) {
     let cadre = Block::bordered()
-        .title(" Fiche ")
+        .title(format!(" {} ", textes::t().titre_fiche()))
         .padding(Padding::horizontal(1));
     let largeur = usize::from(cadre.inner(zone).width);
     let lignes = match app.caches.selection() {
@@ -218,7 +218,7 @@ fn dessiner_fiche(frame: &mut Frame, zone: Rect, app: &App) {
 /// dossiers est listée à part (AUDIT A-7).
 fn nom_affiche(cache: &Cache, caches: &[Cache]) -> String {
     if cache.liste_a_part(caches) > 0 {
-        format!("{} (le reste)", cache.regle.nom)
+        textes::t().le_reste(&cache.regle.nom)
     } else {
         cache.regle.nom.clone()
     }
@@ -229,27 +229,22 @@ fn lignes_fiche(cache: &Cache, app: &App, largeur: usize) -> Vec<Line<'static>> 
     let regle = &cache.regle;
     let nombre = cache.emplacements.len();
     let a_part = cache.liste_a_part(&app.caches.caches);
+    let t = textes::t();
     let mut lignes = vec![
         Line::from(Span::styled(
             format::nom_affichable(&regle.nom),
             Style::new().bold(),
         )),
-        Line::from(format!(
-            "{} · {} dossier{}",
-            format::taille(cache.taille_propre(&app.caches.caches)),
+        Line::from(t.taille_et_dossiers(
+            &format::taille(cache.taille_propre(&app.caches.caches)),
             nombre,
-            crate::format::pluriel(nombre)
         )),
     ];
     if a_part > 0 {
         // AUDIT A-7 : la ligne ne compte pas ce qui a sa propre ligne, mais
         // la cocher prend tout le dossier.
         lignes.push(Line::from(Span::styled(
-            format!(
-                "Sans les {} des caches listés à part. Au panier, le dossier part en entier ({}).",
-                format::taille(a_part),
-                format::taille(cache.taille())
-            ),
+            t.sans_les_caches_a_part(&format::taille(a_part), &format::taille(cache.taille())),
             Style::new().dim(),
         )));
     }
@@ -273,43 +268,37 @@ fn lignes_fiche(cache: &Cache, app: &App, largeur: usize) -> Vec<Line<'static>> 
         )));
         if let Some(parent) = caches::contenu_dans(&app.caches.caches, &emplacement.chemin) {
             lignes.push(Line::from(Span::styled(
-                format!(
-                    "  déjà compris dans {}",
-                    format::nom_affichable(&abreger(parent, home.as_deref()))
-                ),
+                t.deja_compris_dans(&format::nom_affichable(&abreger(parent, home.as_deref()))),
                 Style::new().dim(),
             )));
         }
     }
     if nombre > 6 {
         lignes.push(Line::from(Span::styled(
-            format!("… et {} autres", nombre - 6),
+            t.et_n_de_plus(nombre - 6),
             Style::new().dim(),
         )));
     }
     lignes.push(Line::default());
     lignes.push(match regle.methode {
         Methode::Commande if regle.integree => Line::from(Span::styled(
-            "x : lancer la commande officielle (après confirmation) ; C : la copier.",
+            t.x_commande_officielle(),
             Style::new().fg(app.palette.accent()),
         )),
         Methode::Commande => Line::from(Span::styled(
-            "Commande d'une règle personnelle : à lancer vous-même ; C pour la copier.",
+            t.commande_regle_personnelle(),
             Style::new().dim(),
         )),
         _ => match case_de(cache, app) {
             Case::Cochee => Line::from(Span::styled(
-                "[x] Dans le panier. Espace pour le retirer.",
+                t.dans_le_panier(),
                 Style::new().fg(app.palette.accent()),
             )),
             Case::Aucune => Line::from(Span::styled(
-                "Ne peut pas aller au panier.",
+                t.ne_peut_pas_aller_au_panier(),
                 Style::new().dim(),
             )),
-            _ => Line::from(Span::styled(
-                "Espace : ajouter au panier.",
-                Style::new().dim(),
-            )),
+            _ => Line::from(Span::styled(t.espace_ajouter(), Style::new().dim())),
         },
     });
     lignes

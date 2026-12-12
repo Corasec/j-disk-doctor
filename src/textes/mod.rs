@@ -19,12 +19,15 @@
 //! ```
 
 mod aide;
+mod caches;
 mod cadre;
+mod dev;
 mod en;
 mod erreur;
 mod explorateur;
 mod fr;
 mod messages;
+mod panier;
 mod preferences;
 mod scan;
 
@@ -32,12 +35,15 @@ use std::cell::Cell;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 pub use aide::{Aide, Raccourcis};
+pub use caches::TextesCaches;
 pub use cadre::{Cadre, Mot, Titre, Touche};
+pub use dev::{ColonneGit, TextesDev};
 pub use en::Anglais;
 pub use erreur::{AvecDetail, Erreurs, Panne};
 pub use explorateur::{Champ, ChampRegle, Exclusion, TextesExplorateur};
 pub use fr::Francais;
 pub use messages::Messages;
+pub use panier::TextesPanier;
 pub use preferences::{Entete, TextesPreferences};
 pub use scan::TextesScan;
 
@@ -190,7 +196,17 @@ pub enum Ecoule {
 /// Règle d'écriture : un texte entier par méthode, jamais une phrase
 /// recollée par morceaux (l'ordre des mots diffère d'une langue à l'autre).
 pub trait Textes:
-    Aide + Cadre + Erreurs + Messages + TextesExplorateur + TextesPreferences + TextesScan + Sync
+    Aide
+    + Cadre
+    + Erreurs
+    + Messages
+    + TextesCaches
+    + TextesDev
+    + TextesExplorateur
+    + TextesPanier
+    + TextesPreferences
+    + TextesScan
+    + Sync
 {
     // --- Nombres, tailles, dates ------------------------------------------------
 

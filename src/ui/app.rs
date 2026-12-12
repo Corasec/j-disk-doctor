@@ -2057,11 +2057,7 @@ impl App {
     pub fn basculer_dev(&mut self) {
         match self.dev.sous_onglet {
             SousOnglet::Outils => {
-                self.message = Some(
-                    "Outils installés : lecture seule. Les versions qu'aucun projet n'utilise \
-                     sont dans le sous-onglet Inutilisés."
-                        .into(),
-                );
+                self.message = Some(textes::t().outils_lecture_seule().into());
                 return;
             }
             SousOnglet::Inutilises => {
@@ -2080,7 +2076,7 @@ impl App {
         let projet = &self.dev.projets[p];
         let nom = format::nom_affichable(&projet.nom());
         if rangs.is_empty() {
-            self.message = Some(format!("« {nom} » n'a aucun dossier régénérable."));
+            self.message = Some(textes::t().aucun_regenerable_projet(&nom));
             return;
         }
         let chemins: Vec<PathBuf> = rangs
@@ -2091,7 +2087,7 @@ impl App {
             for c in &chemins {
                 self.panier.retirer(c);
             }
-            self.message = Some(format!("Dossiers de « {nom} » retirés du panier."));
+            self.message = Some(textes::t().dossiers_retires(&nom));
             return;
         }
         let depot = projet.git.then(|| projet.chemin.clone());
@@ -2108,10 +2104,10 @@ impl App {
             if let Some(depot) = &depot
                 && crate::dev::projets::suivi_par_git(depot, &reg.chemin)
             {
-                refus = Some(format!(
-                    "« {} » est suivi par git",
-                    reg.chemin.file_name().unwrap_or_default().to_string_lossy()
-                ));
+                refus =
+                    Some(textes::t().suivi_par_git(
+                        &reg.chemin.file_name().unwrap_or_default().to_string_lossy(),
+                    ));
                 continue;
             }
             let candidat = Candidat {
@@ -2135,13 +2131,9 @@ impl App {
                 Err(r) => refus = Some(r.explication()),
             }
         }
-        let s = format::pluriel(ajoutes);
-        let mut texte = format!(
-            "{ajoutes} dossier{s} de « {nom} » ajouté{s} au panier ({}).",
-            format::taille(octets)
-        );
+        let mut texte = textes::t().n_dossiers_ajoutes(ajoutes, &nom, &format::taille(octets));
         if let Some(r) = refus {
-            texte.push_str(&format!(" Refusé : {r}."));
+            texte.push_str(&textes::t().refuse(&r));
         }
         texte.push_str(&avertissement);
         self.message = Some(texte);
@@ -2161,7 +2153,7 @@ impl App {
         let groupe = &self.dev.outils[g];
         let version = &groupe.versions[v];
         let Some(programme) = version.desinstaller.first() else {
-            return Err("Pas de commande officielle.".into());
+            return Err(textes::t().pas_de_commande_officielle().into());
         };
         if version.version.starts_with('-')
             || version
@@ -2169,26 +2161,20 @@ impl App {
                 .iter()
                 .any(|a| commande::caractere_interdit(a).is_some())
         {
-            return Err("Nom de version inhabituel : la commande n'est pas lancée.".into());
+            return Err(textes::t().nom_de_version_inhabituel().into());
         }
         let path = self
             .chemins_programmes
             .clone()
             .or_else(|| std::env::var_os("PATH"));
         let Some(lance) = commande::trouver(programme, path.as_deref().unwrap_or_default()) else {
-            return Err(format!(
-                "« {programme} » n'est pas un programme du PATH (fonction du shell, ou outil \
-                 absent) : sa commande n'est pas lancée."
-            ));
+            return Err(textes::t().pas_un_programme_du_path(programme));
         };
         Ok(commande::Demande {
             nom: format!("{} {}", groupe.outil, version.libelle),
             programme: lance,
             arguments: version.desinstaller.clone(),
-            on_perd: format!(
-                "Cette version de {} ; réinstallable avec {}.",
-                groupe.outil, groupe.gestionnaire
-            ),
+            on_perd: textes::t().on_perd_version(&groupe.outil, groupe.gestionnaire_affiche()),
             chemin: version.chemin.clone(),
             taille_estimee: version.taille_disque,
             reinstaller: (!version.reinstaller.is_empty())
@@ -2209,7 +2195,7 @@ impl App {
                 });
             }
             Err(raison) => {
-                self.message = Some(format!("{raison} Espace : le dossier au panier."));
+                self.message = Some(textes::t().espace_dossier_au_panier(&raison));
             }
         }
     }
@@ -2224,14 +2210,11 @@ impl App {
         let nom = format::nom_affichable(&version.libelle);
         if self.panier.etat(&version.chemin) != Etat::Absent {
             self.panier.retirer(&version.chemin);
-            self.message = Some(format!("« {nom} » retiré du panier."));
+            self.message = Some(textes::t().retire_du_panier(&nom));
             return;
         }
         if let Ok(demande) = self.preparer_desinstallation(g, v) {
-            self.message = Some(format!(
-                "« {nom} » se désinstalle avec sa commande officielle : x pour lancer « {} ».",
-                demande.texte()
-            ));
+            self.message = Some(textes::t().se_desinstalle_x(&nom, &demande.texte()));
             return;
         }
         let candidat = Candidat {
@@ -2244,15 +2227,11 @@ impl App {
             est_petits_fichiers: false,
         };
         self.message = Some(match self.ajouter_candidat(candidat) {
-            Ok(Ajout::Ajoute { .. }) => format!(
-                "« {nom} » ajouté au panier ({}).",
-                format::taille(version.taille_disque)
-            ),
-            Ok(_) => format!("« {nom} » est déjà couvert par le panier."),
-            Err(r) => format!(
-                "« {nom} » ne peut pas aller au panier : {}.",
-                r.explication()
-            ),
+            Ok(Ajout::Ajoute { .. }) => {
+                textes::t().ajoute_au_panier_taille(&nom, &format::taille(version.taille_disque))
+            }
+            Ok(_) => textes::t().deja_couvert_par_le_panier(&nom),
+            Err(r) => textes::t().ne_peut_pas_aller_au_panier_car(&nom, &r.explication()),
         });
     }
 
@@ -2562,7 +2541,7 @@ impl App {
             for c in &candidats {
                 self.panier.retirer(&c.chemin);
             }
-            self.message = Some(format!("« {nom} » retiré du panier."));
+            self.message = Some(textes::t().retire_du_panier(&nom));
             return;
         }
         let nombre = candidats.len();
@@ -2579,21 +2558,11 @@ impl App {
                 Err(r) => refus = refus.or(Some(r)),
             }
         }
+        let t = textes::t();
         self.message = Some(match refus {
-            None if nombre > 1 => format!("« {nom} » ajouté au panier ({nombre} dossiers)."),
-            None => format!("« {nom} » ajouté au panier."),
-            Some(r) if ajoutes == 0 => {
-                format!(
-                    "« {nom} » ne peut pas aller au panier : {}.",
-                    r.explication()
-                )
-            }
-            Some(r) => format!(
-                "« {nom} » : {ajoutes} dossier{} sur {nombre} ajouté{} ; les autres : {}.",
-                format::pluriel(ajoutes),
-                format::pluriel(ajoutes),
-                r.explication()
-            ),
+            None => t.cache_ajoute(&nom, nombre),
+            Some(r) if ajoutes == 0 => t.ne_peut_pas_aller_au_panier_car(&nom, &r.explication()),
+            Some(r) => t.cache_en_partie(&nom, ajoutes, nombre, &r.explication()),
         });
     }
 
