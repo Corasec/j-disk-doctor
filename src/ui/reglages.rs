@@ -11,12 +11,13 @@ use unicode_width::UnicodeWidthStr;
 
 use super::app::App;
 use super::gros_fichiers::{SEUILS_AGE, SEUILS_TAILLE};
+use super::theme::Theme;
 use super::vue::ligne_cliquable;
 use super::vue_explorateur::ajuster;
 use super::vue_panier::{abreger, bouton};
 use super::zones::{Action, Cible, Zones};
 use crate::preferences::{ChoixLangue, ChoixTheme};
-use crate::textes::Langue;
+use crate::textes::{self, Langue, Mot};
 
 /// Un réglage de la fenêtre.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,38 +51,24 @@ impl Reglage {
         Reglage::DockerRetention,
     ];
 
-    /// Le groupe (onglet) et le nom du réglage.
+    /// Le groupe (onglet) et le nom du réglage, dans la langue de
+    /// l'interface.
     pub fn libelle(self) -> (&'static str, &'static str) {
-        match self {
-            Reglage::Theme => ("Affichage", "thème"),
-            Reglage::Langue => ("Affichage", crate::textes::t().reglage_langue()),
-            Reglage::Defilement => ("Affichage", "défilement des noms coupés"),
-            Reglage::ExplorateurMode => ("Explorateur", "mode"),
-            Reglage::ExplorateurTri => ("Explorateur", "tri"),
-            Reglage::GrosType => ("Gros fichiers", "type"),
-            Reglage::GrosTaille => ("Gros fichiers", "taille minimum"),
-            Reglage::GrosAge => ("Gros fichiers", "non modifiés depuis"),
-            Reglage::GrosTri => ("Gros fichiers", "tri"),
-            Reglage::DockerTags => ("Docker", "tags gardés par dépôt"),
-            Reglage::DockerRetention => ("Docker", "cache de construction gardé"),
-        }
+        textes::t().reglage(self)
     }
 
     /// La valeur actuelle, telle qu'affichée.
     pub fn valeur(self, app: &App) -> String {
+        let t = textes::t();
         match self {
             // En automatique, le thème trouvé (ou « sans couleur » si
             // NO_COLOR est posée).
             Reglage::Theme => match app.choix_theme {
-                ChoixTheme::Automatique if app.no_color => {
-                    "automatique (NO_COLOR : sans couleur)".into()
-                }
-                ChoixTheme::Automatique => {
-                    format!("automatique ({})", app.theme_terminal.libelle())
-                }
-                ChoixTheme::Sombre => "sombre".into(),
-                ChoixTheme::Clair => "clair".into(),
-                ChoixTheme::SansCouleur => "sans couleur".into(),
+                ChoixTheme::Automatique if app.no_color => t.theme_no_color().into(),
+                ChoixTheme::Automatique => t.automatique(app.theme_terminal.libelle()),
+                ChoixTheme::Sombre => Theme::Sombre.libelle().into(),
+                ChoixTheme::Clair => Theme::Clair.libelle().into(),
+                ChoixTheme::SansCouleur => Theme::SansCouleur.libelle().into(),
             },
             // Le nom de chaque langue dans sa propre langue ; en
             // automatique, celle trouvée dans l'environnement.
@@ -92,28 +79,24 @@ impl Reglage {
                 ChoixLangue::Francais => Langue::Francais.nom().into(),
                 ChoixLangue::Anglais => Langue::Anglais.nom().into(),
             },
-            Reglage::Defilement => if app.defilement_horizontal {
-                "activé"
-            } else {
-                "désactivé"
-            }
-            .into(),
+            Reglage::Defilement => t.active(app.defilement_horizontal).into(),
             Reglage::ExplorateurMode => if app.explorateur.detaille {
-                "détaillé"
+                t.detaille()
             } else {
-                "épuré"
+                t.mot(Mot::Epure)
             }
             .into(),
             Reglage::ExplorateurTri => app.explorateur.tri.libelle().into(),
-            Reglage::GrosType => app.gros.type_choisi.map_or("tous", |t| t.libelle()).into(),
+            Reglage::GrosType => app
+                .gros
+                .type_choisi
+                .map_or(t.mot(Mot::Tous), |t| t.libelle())
+                .into(),
             Reglage::GrosTaille => SEUILS_TAILLE[app.gros.seuil_taille].1.into(),
             Reglage::GrosAge => SEUILS_AGE[app.gros.seuil_age].1.into(),
             Reglage::GrosTri => app.gros.tri.libelle().into(),
             Reglage::DockerTags => app.docker.garder.to_string(),
-            Reglage::DockerRetention => match app.docker.jours_cache {
-                1 => "1 jour".into(),
-                j => format!("{j} jours"),
-            },
+            Reglage::DockerRetention => t.jours(app.docker.jours_cache),
         }
     }
 }
@@ -159,9 +142,7 @@ impl App {
         let mut liste = self.exclusions.clone();
         let texte = liste.remove(j);
         self.regler_exclusions(liste);
-        self.message = Some(format!(
-            "{texte} n'est plus exclu : il sera parcouru au prochain scan (r), ou tout de suite avec R."
-        ));
+        self.message = Some(textes::t().plus_exclu(&texte));
     }
 }
 
@@ -181,15 +162,17 @@ pub fn hauteur(app: &App) -> u16 {
 
 /// Dessine l'intérieur de la fenêtre Réglages.
 pub fn dessiner(frame: &mut Frame, zone: Rect, app: &App, selection: usize, zones: &mut Zones) {
+    let t = textes::t();
     let refus = u16::from(!app.exclusions_resolues.refusees.is_empty());
     // Le titre des exclusions passe sur deux lignes s'il ne tient pas sur une
     // (AUDIT A-10) : jamais coupé net.
-    let hauteur_titre =
-        if TITRE_EXCLUSIONS.width() + DETAIL_EXCLUSIONS.width() <= usize::from(zone.width) {
-            1
-        } else {
-            2
-        };
+    let hauteur_titre = if 1 + t.titre_exclusions().width() + 3 + t.detail_exclusions().width()
+        <= usize::from(zone.width)
+    {
+        1
+    } else {
+        2
+    };
     let nombre_exclusions = u16::try_from(app.exclusions.len().max(1)).unwrap_or(u16::MAX);
     let [
         liste,
@@ -248,7 +231,7 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &App, selection: usize, zone
                 format!(
                     " ⚠ {premier}{}",
                     if autres > 0 {
-                        format!(" (+{autres} autres)")
+                        t.et_autres(autres)
                     } else {
                         String::new()
                     }
@@ -260,14 +243,20 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &App, selection: usize, zone
     }
 
     let home = app.environnement.as_ref().map(|e| e.home.as_path());
-    let chemin = app.preferences.as_ref().map_or(
-        "(non enregistrés pendant cette session)".to_string(),
-        |f| abreger(&f.chemin, home),
+    let chemin = app
+        .preferences
+        .as_ref()
+        .map_or(t.non_enregistres().to_string(), |f| {
+            abreger(&f.chemin, home)
+        });
+    let etiquette = format!(" {} ", t.fichier_preferences());
+    let chemin = super::colonne::milieu(
+        &chemin,
+        usize::from(fichier.width).saturating_sub(etiquette.width() + 1),
     );
-    let chemin = super::colonne::milieu(&chemin, usize::from(fichier.width).saturating_sub(11));
     frame.render_widget(
         Line::from(vec![
-            Span::styled(" Fichier : ", Style::new().dim()),
+            Span::styled(etiquette, Style::new().dim()),
             Span::raw(chemin),
         ]),
         fichier,
@@ -275,20 +264,17 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &App, selection: usize, zone
     let (texte, style) = match (&app.preferences, &app.erreur_preferences) {
         (Some(f), _) if f.abime.is_some() => (
             format!(
-                " ⚠ Fichier illisible ({}) : les changements ne sont pas enregistrés tant qu'il \
-                 n'est pas corrigé ; ils restent valables jusqu'à la fermeture.",
-                f.abime.as_deref().unwrap_or_default()
+                " ⚠ {}",
+                t.preferences_illisibles(f.abime.as_deref().unwrap_or_default())
             ),
             Style::new().fg(app.palette.accent()),
         ),
         (_, Some(erreur)) => (
-            format!(" ⚠ Non enregistré : {erreur}. Valable jusqu'à la fermeture."),
+            format!(" ⚠ {}", t.preferences_non_enregistrees(&erreur.to_string())),
             Style::new().fg(app.palette.accent()),
         ),
         (Some(_), None) => (
-            " Enregistré dès qu'un réglage change. Le fichier s'édite aussi à la main \
-             (lu au lancement)."
-                .to_string(),
+            format!(" {}", t.preferences_enregistrees()),
             Style::new().dim(),
         ),
         (None, None) => (String::new(), Style::new()),
@@ -309,21 +295,15 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &App, selection: usize, zone
         bas,
         vec![
             (Span::raw(" "), None),
-            bouton(app, "Fermer", Action::FermerReglages, false),
+            bouton(app, t.fermer(), Action::FermerReglages, false),
             (
-                Span::styled(
-                    "  Entrée ou clic : valeur suivante · Suppr : retirer une exclusion",
-                    Style::new().dim(),
-                ),
+                Span::styled(format!("  {}", t.aide_reglages()), Style::new().dim()),
                 None,
             ),
         ],
         zones,
     );
 }
-
-const TITRE_EXCLUSIONS: &str = " Exclusions des scans";
-const DETAIL_EXCLUSIONS: &str = " · dossiers jamais parcourus (e dans l'Explorateur)";
 
 /// La partie « Exclusions » : le titre, puis une ligne par dossier exclu,
 /// avec `✕` pour le retirer. Si la liste dépasse la place, elle défile pour
@@ -344,15 +324,21 @@ fn dessiner_exclusions(
     };
     frame.render_widget(
         Paragraph::new(Line::from(vec![
-            Span::styled(TITRE_EXCLUSIONS.trim_start(), Style::new().bold()),
-            Span::styled(DETAIL_EXCLUSIONS, Style::new().dim()),
+            Span::styled(textes::t().titre_exclusions(), Style::new().bold()),
+            Span::styled(
+                format!(" · {}", textes::t().detail_exclusions()),
+                Style::new().dim(),
+            ),
         ]))
         .wrap(Wrap { trim: true }),
         titre,
     );
     if app.exclusions.is_empty() {
         frame.render_widget(
-            Line::from(Span::styled("   aucune", Style::new().dim())),
+            Line::from(Span::styled(
+                format!("   {}", textes::t().aucune_exclusion()),
+                Style::new().dim(),
+            )),
             zone,
         );
         return;

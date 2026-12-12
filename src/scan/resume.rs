@@ -35,16 +35,8 @@ pub fn rediger(
     // `write!` dans une `String` ne peut pas échouer : on ignore le résultat avec `let _`.
     let mut s = String::new();
     let interrompu = rapports.iter().any(|r| r.interrompu);
-    let _ = writeln!(
-        s,
-        "{} en {}.\n",
-        if interrompu {
-            "Scan interrompu"
-        } else {
-            "Scan terminé"
-        },
-        duree(duree_scan)
-    );
+    let t = crate::textes::t();
+    let _ = writeln!(s, "{}\n", t.scan_fini(interrompu, &duree(duree_scan)));
 
     // Total général
     let mut total = Totaux::default();
@@ -53,28 +45,27 @@ pub fn rediger(
     }
     let _ = writeln!(
         s,
-        "Total : {} fichier{} · {} dossier{} · {} sur disque ({} apparents)\n",
-        nombre(total.fichiers),
-        crate::format::pluriel(total.fichiers),
-        nombre(total.dossiers),
-        crate::format::pluriel(total.dossiers),
-        taille(total.taille_disque),
-        taille(total.taille_apparente),
+        "{}\n",
+        t.total_scan(
+            total.fichiers,
+            total.dossiers,
+            &taille(total.taille_disque),
+            &taille(total.taille_apparente),
+        )
     );
 
     // Partitions
     if let Some(selection) = selection {
-        let _ = writeln!(s, "Partitions scannées");
+        let _ = writeln!(s, "{}", t.partitions_scannees());
         for (m, r) in selection.a_scanner.iter().zip(rapports) {
             let _ = writeln!(
                 s,
-                "  {:<14} {:<8} {:<22} {:>10}   {} fichier{}",
+                "  {:<14} {:<8} {:<22} {:>10}   {}",
                 m.point.display(),
                 m.type_fs,
                 m.source,
                 taille(r.racine.totaux.taille_disque),
-                nombre(r.racine.totaux.fichiers),
-                crate::format::pluriel(r.racine.totaux.fichiers)
+                t.n_fichiers(r.racine.totaux.fichiers),
             );
         }
         if selection.a_scanner.is_empty() {
@@ -83,17 +74,17 @@ pub fn rediger(
             for r in rapports {
                 let _ = writeln!(
                     s,
-                    "  {:<14} {:>10}   {} fichier{}   (aucune partition de disque reconnue : parcouru tel quel)",
+                    "  {:<14} {:>10}   {}   {}",
                     r.chemin.display(),
                     taille(r.racine.totaux.taille_disque),
-                    nombre(r.racine.totaux.fichiers),
-                    crate::format::pluriel(r.racine.totaux.fichiers)
+                    t.n_fichiers(r.racine.totaux.fichiers),
+                    t.aucune_partition_reconnue(),
                 );
             }
         }
         let ignores = resumer_ignores(selection);
         if !ignores.is_empty() {
-            let _ = writeln!(s, "  Ignorés : {ignores}");
+            let _ = writeln!(s, "  {}", t.ignores(&ignores));
         }
         let _ = writeln!(s);
     }
@@ -101,7 +92,7 @@ pub fn rediger(
     // Plus gros dossiers
     let dossiers = plus_gros_dossiers(rapports);
     if !dossiers.is_empty() {
-        let _ = writeln!(s, "Plus gros dossiers");
+        let _ = writeln!(s, "{}", t.plus_gros_dossiers());
         for (chemin, t) in dossiers {
             let _ = writeln!(s, "  {:>10}  {}", taille(t), chemin.display());
         }
@@ -111,7 +102,7 @@ pub fn rediger(
     // Plus gros fichiers
     let fichiers = plus_gros_fichiers(rapports);
     if !fichiers.is_empty() {
-        let _ = writeln!(s, "Plus gros fichiers");
+        let _ = writeln!(s, "{}", t.plus_gros_fichiers());
         for (chemin, t) in fichiers {
             let _ = writeln!(s, "  {:>10}  {}", taille(t), chemin.display());
         }
@@ -121,7 +112,11 @@ pub fn rediger(
     // Zones illisibles
     let illisibles: Vec<_> = rapports.iter().flat_map(|r| &r.illisibles).collect();
     if !illisibles.is_empty() {
-        let _ = writeln!(s, "Zones illisibles : {}", nombre(illisibles.len() as u64));
+        let _ = writeln!(
+            s,
+            "{}",
+            t.zones_illisibles(&nombre(illisibles.len() as u64))
+        );
         // Les chemins les plus courts d'abord : les plus proches de la racine parlent le plus.
         let mut tries = illisibles.clone();
         tries.sort_by_key(|i| (i.chemin.components().count(), i.chemin.clone()));
@@ -132,21 +127,14 @@ pub fn rediger(
             let _ = writeln!(s, "  …");
         }
         if !privilegie {
-            let _ = writeln!(
-                s,
-                "  Pour les inclure, en lecture seule : sudo jdd scan --privileged"
-            );
+            let _ = writeln!(s, "  {}", t.pour_les_inclure());
         }
     }
 
     // Dossiers exclus par l'utilisateur (E1-9).
     let exclus: Vec<_> = rapports.iter().flat_map(|r| &r.exclus).collect();
     if !exclus.is_empty() {
-        let _ = writeln!(
-            s,
-            "Dossiers exclus (Réglages) : {}, non parcourus",
-            nombre(exclus.len() as u64)
-        );
+        let _ = writeln!(s, "{}", t.dossiers_exclus(&nombre(exclus.len() as u64)));
         for chemin in exclus.iter().take(5) {
             let _ = writeln!(s, "  {}", chemin.display());
         }
@@ -166,7 +154,10 @@ fn resumer_ignores(selection: &Selection) -> String {
         *par_categorie.entry(categorie.description()).or_default() += 1;
     }
     if !selection.doublons.is_empty() {
-        par_categorie.insert("montage en double", selection.doublons.len());
+        par_categorie.insert(
+            crate::textes::t().montage_en_double(),
+            selection.doublons.len(),
+        );
     }
     // Les systèmes virtuels sont attendus partout : on les mentionne en dernier.
     let virtuel = Categorie::Virtuel.description();

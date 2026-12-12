@@ -38,11 +38,7 @@ pub enum Theme {
 
 impl Theme {
     pub fn libelle(self) -> &'static str {
-        match self {
-            Theme::Sombre => "sombre",
-            Theme::Clair => "clair",
-            Theme::SansCouleur => "sans couleur",
-        }
+        crate::textes::t().theme(self)
     }
 
     /// Le thème à appliquer : le choix de l'utilisateur, ou en automatique

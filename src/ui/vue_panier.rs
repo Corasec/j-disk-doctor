@@ -21,6 +21,7 @@ use crate::corbeille::execution::{CompteRendu, Liberation};
 use crate::format;
 use crate::panier::Element;
 use crate::regles::Environnement;
+use crate::textes::{self, Titre};
 
 const LARGEUR_TAILLE: usize = 10;
 const LARGEUR_RISQUE: usize = 10;
@@ -32,7 +33,9 @@ pub fn dessiner_fenetre(frame: &mut Frame, ecran: Rect, app: &App, zones: &mut Z
     zones.ajouter(ecran, Cible::Fond);
     match &app.fenetre {
         Some(Fenetre::Message { texte, .. }) => {
-            if let Some(interieur) = cadre(frame, centrer_fixe(ecran, 80, 12), " Message ") {
+            if let Some(interieur) =
+                cadre(frame, centrer_fixe(ecran, 80, 12), &titre(Titre::Message))
+            {
                 dessiner_message(frame, interieur, app, texte, zones);
             }
         }
@@ -43,7 +46,7 @@ pub fn dessiner_fenetre(frame: &mut Frame, ecran: Rect, app: &App, zones: &mut Z
             } else {
                 centrer(ecran, 96, 80)
             };
-            if let Some(interieur) = cadre(frame, fenetre, " Panier ") {
+            if let Some(interieur) = cadre(frame, fenetre, &titre(Titre::Panier)) {
                 dessiner_panier(frame, interieur, app, zones);
             }
         }
@@ -63,21 +66,24 @@ pub fn dessiner_fenetre(frame: &mut Frame, ecran: Rect, app: &App, zones: &mut Z
                 } else {
                     0
                 };
-            if let Some(interieur) = cadre(frame, centrer_fixe(ecran, 72, hauteur), " Confirmer ") {
+            if let Some(interieur) = cadre(
+                frame,
+                centrer_fixe(ecran, 72, hauteur),
+                &titre(Titre::Confirmer),
+            ) {
                 dessiner_confirmation(frame, interieur, app, *confirmer_choisi, zones);
             }
         }
         Some(Fenetre::Simulation(simulation)) => {
-            if let Some(interieur) = cadre(
-                frame,
-                centrer(ecran, 96, 80),
-                " Simulation · rien n'a été touché ",
-            ) {
+            if let Some(interieur) = cadre(frame, centrer(ecran, 96, 80), &titre(Titre::Simulation))
+            {
                 dessiner_simulation(frame, interieur, app, simulation, zones);
             }
         }
         Some(Fenetre::CompteRendu(compte_rendu)) => {
-            if let Some(interieur) = cadre(frame, centrer(ecran, 96, 80), " Compte rendu ") {
+            if let Some(interieur) =
+                cadre(frame, centrer(ecran, 96, 80), &titre(Titre::CompteRendu))
+            {
                 dessiner_compte_rendu(frame, interieur, app, compte_rendu, zones);
             }
         }
@@ -85,8 +91,11 @@ pub fn dessiner_fenetre(frame: &mut Frame, ecran: Rect, app: &App, zones: &mut Z
             compte_rendu,
             confirmer_choisi,
         }) => {
-            if let Some(interieur) = cadre(frame, centrer_fixe(ecran, 72, 11), " Libérer l'espace ")
-            {
+            if let Some(interieur) = cadre(
+                frame,
+                centrer_fixe(ecran, 72, 11),
+                &titre(Titre::LibererEspace),
+            ) {
                 dessiner_confirmer_liberation(
                     frame,
                     interieur,
@@ -98,7 +107,8 @@ pub fn dessiner_fenetre(frame: &mut Frame, ecran: Rect, app: &App, zones: &mut Z
             }
         }
         Some(Fenetre::Corbeille(vue)) => {
-            if let Some(interieur) = cadre(frame, centrer(ecran, 96, 80), " Corbeille ") {
+            if let Some(interieur) = cadre(frame, centrer(ecran, 96, 80), &titre(Titre::Corbeille))
+            {
                 vue_corbeille::dessiner(frame, interieur, app, vue, zones);
             }
         }
@@ -107,7 +117,9 @@ pub fn dessiner_fenetre(frame: &mut Frame, ecran: Rect, app: &App, zones: &mut Z
             tout,
             confirmer_choisi,
         }) => {
-            if let Some(interieur) = cadre(frame, centrer_fixe(ecran, 72, 10), " Confirmer ") {
+            if let Some(interieur) =
+                cadre(frame, centrer_fixe(ecran, 72, 10), &titre(Titre::Confirmer))
+            {
                 vue_corbeille::dessiner_confirmation(
                     frame,
                     interieur,
@@ -120,7 +132,9 @@ pub fn dessiner_fenetre(frame: &mut Frame, ecran: Rect, app: &App, zones: &mut Z
             }
         }
         Some(Fenetre::Liberation(liberation)) => {
-            if let Some(interieur) = cadre(frame, centrer(ecran, 96, 80), " Espace libéré ") {
+            if let Some(interieur) =
+                cadre(frame, centrer(ecran, 96, 80), &titre(Titre::EspaceLibere))
+            {
                 dessiner_liberation(frame, interieur, app, liberation, zones);
             }
         }
@@ -128,7 +142,7 @@ pub fn dessiner_fenetre(frame: &mut Frame, ecran: Rect, app: &App, zones: &mut Z
             if let Some(interieur) = cadre(
                 frame,
                 centrer_fixe(ecran, 76, 15),
-                " Petits fichiers en double ",
+                &titre(Titre::PetitsDoublons),
             ) {
                 super::vue_doublons::dessiner_lancer_petits(
                     frame,
@@ -143,9 +157,11 @@ pub fn dessiner_fenetre(frame: &mut Frame, ecran: Rect, app: &App, zones: &mut Z
             demande,
             confirmer_choisi,
         }) => {
-            if let Some(interieur) =
-                cadre(frame, centrer_fixe(ecran, 80, 15), " Commande officielle ")
-            {
+            if let Some(interieur) = cadre(
+                frame,
+                centrer_fixe(ecran, 80, 15),
+                &titre(Titre::CommandeOfficielle),
+            ) {
                 vue_commande::dessiner_confirmation(
                     frame,
                     interieur,
@@ -160,7 +176,7 @@ pub fn dessiner_fenetre(frame: &mut Frame, ecran: Rect, app: &App, zones: &mut Z
             if let Some(interieur) = cadre(
                 frame,
                 centrer_fixe(ecran, 80, super::reglages::hauteur(app) + 2),
-                " Réglages ",
+                &titre(Titre::Reglages),
             ) {
                 super::reglages::dessiner(frame, interieur, app, *selection, zones);
             }
@@ -170,7 +186,7 @@ pub fn dessiner_fenetre(frame: &mut Frame, ecran: Rect, app: &App, zones: &mut Z
             repartition,
         }) => {
             if let Some(interieur) =
-                cadre(frame, centrer(ecran, 96, 80), " Répartition de l'espace ")
+                cadre(frame, centrer(ecran, 96, 80), &titre(Titre::Repartition))
             {
                 super::vue_repartition::dessiner_fenetre(
                     frame,
@@ -184,11 +200,7 @@ pub fn dessiner_fenetre(frame: &mut Frame, ecran: Rect, app: &App, zones: &mut Z
         }
         Some(Fenetre::Perdus { paire, part_a }) => {
             if let Some(r) = app.doublons.presque.get(*paire)
-                && let Some(interieur) = cadre(
-                    frame,
-                    centrer(ecran, 96, 80),
-                    " Ce que perdrait ce dossier ",
-                )
+                && let Some(interieur) = cadre(frame, centrer(ecran, 96, 80), &titre(Titre::Perdus))
             {
                 vue_doublons::dessiner_perdus(frame, interieur, app, r, *part_a, zones);
             }
@@ -203,7 +215,7 @@ pub fn dessiner_fenetre(frame: &mut Frame, ecran: Rect, app: &App, zones: &mut Z
             if let Some(interieur) = cadre(
                 frame,
                 centrer_fixe(ecran, 90, hauteur),
-                " Nettoyage Docker ",
+                &titre(Titre::NettoyageDocker),
             ) {
                 vue_commande::dessiner_confirmation_docker(
                     frame,
@@ -222,7 +234,7 @@ pub fn dessiner_fenetre(frame: &mut Frame, ecran: Rect, app: &App, zones: &mut Z
             if let Some(interieur) = cadre(
                 frame,
                 centrer_fixe(ecran, 90, hauteur),
-                " Compte rendu Docker ",
+                &titre(Titre::CompteRenduDocker),
             ) {
                 vue_commande::dessiner_bilan_docker(frame, interieur, app, bilans, zones);
             }
@@ -234,14 +246,21 @@ pub fn dessiner_fenetre(frame: &mut Frame, ecran: Rect, app: &App, zones: &mut Z
             } else {
                 13
             };
-            if let Some(interieur) =
-                cadre(frame, centrer_fixe(ecran, 80, hauteur), " Compte rendu ")
-            {
+            if let Some(interieur) = cadre(
+                frame,
+                centrer_fixe(ecran, 80, hauteur),
+                &titre(Titre::CompteRendu),
+            ) {
                 vue_commande::dessiner_bilan(frame, interieur, app, bilan, zones);
             }
         }
         None => {}
     }
+}
+
+/// Le titre d'une fenêtre, encadré d'espaces, dans la langue de l'interface.
+fn titre(titre: Titre) -> String {
+    format!(" {} ", textes::t().titre_fenetre(titre))
 }
 
 /// Efface la zone, dessine le cadre et renvoie l'intérieur (s'il est assez grand).

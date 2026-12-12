@@ -19,7 +19,7 @@
 //! son chemin absolu, ses sorties sont muettes (l'écran de l'interface reste
 //! intact) et il est arrêté s'il ne rend pas la main.
 
-use crate::erreur::EnFrancais;
+use crate::erreur::Traduite;
 use std::ffi::OsString;
 use std::io::Write;
 use std::path::PathBuf;
@@ -148,7 +148,7 @@ pub fn copier(
                 terminal
                     .write_all(sequence_osc52(&texte).as_bytes())
                     .and_then(|()| terminal.flush())
-                    .map_err(|e| format!("écriture vers le terminal impossible : {}", e.fr()))?;
+                    .map_err(|e| format!("écriture vers le terminal impossible : {}", e.texte()))?;
                 return Ok(Issue::EnvoyeeAuTerminal {
                     outil_absent: (env.wayland || env.x11) && programmes == 0,
                 });
@@ -170,13 +170,13 @@ fn par_programme(chemin: &PathBuf, arguments: &[&str], texte: &str) -> Result<()
             .stdout(Stdio::null())
             .stderr(Stdio::null()),
     )
-    .map_err(|e| format!("lancement impossible ({})", e.fr()))?;
+    .map_err(|e| format!("lancement impossible ({})", e.texte()))?;
     // `take` : on prend l'entrée de l'enfant pour la fermer après écriture
     // (fermée, elle lui dit que le texte est fini).
     if let Some(mut entree) = enfant.stdin.take() {
         entree
             .write_all(texte.as_bytes())
-            .map_err(|e| format!("texte non transmis ({})", e.fr()))?;
+            .map_err(|e| format!("texte non transmis ({})", e.texte()))?;
     }
     let debut = Instant::now();
     loop {
@@ -189,7 +189,7 @@ fn par_programme(chemin: &PathBuf, arguments: &[&str], texte: &str) -> Result<()
                 return Err("ne répond pas".into());
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(20)),
-            Err(e) => return Err(format!("attente impossible ({})", e.fr())),
+            Err(e) => return Err(format!("attente impossible ({})", e.texte())),
         }
     }
 }

@@ -14,7 +14,7 @@ pub mod execution;
 pub mod verifications;
 pub mod vidage;
 
-use crate::erreur::EnFrancais;
+use crate::erreur::Traduite;
 use std::ffi::{OsStr, OsString};
 use std::io::Write;
 use std::os::fd::OwnedFd;
@@ -199,14 +199,19 @@ fn verifier(element: &Element, ctx: &Contexte) -> Result<Verifie, Blocage> {
         Errno::NOTDIR | Errno::LOOP => {
             Blocage::Change("un dossier du chemin est devenu un lien".into())
         }
-        e => Blocage::Erreur(format!("ouverture du dossier impossible : {}", e.fr())),
+        e => Blocage::Erreur(format!("ouverture du dossier impossible : {}", e.texte())),
     })?;
 
     // S-4, élément : même système de fichiers, même inode, même nature.
     let infos = match rustix::fs::statat(&fd_parent, nom, AtFlags::SYMLINK_NOFOLLOW) {
         Ok(infos) => infos,
         Err(Errno::NOENT) => return Err(Blocage::Disparu),
-        Err(e) => return Err(Blocage::Erreur(format!("lecture impossible : {}", e.fr()))),
+        Err(e) => {
+            return Err(Blocage::Erreur(format!(
+                "lecture impossible : {}",
+                e.texte()
+            )));
+        }
     };
     let est_dossier = FileType::from_raw_mode(infos.st_mode) == FileType::Directory;
     if (infos.st_dev, infos.st_ino) != (element.identite.peripherique, element.identite.inode) {
@@ -366,7 +371,7 @@ fn deplacer(
             Err(e) => {
                 return Err(Blocage::Corbeille(format!(
                     "écriture de l'info impossible : {}",
-                    e.fr()
+                    e.texte()
                 )));
             }
         };
@@ -381,7 +386,7 @@ fn deplacer(
             annuler_info();
             return Err(Blocage::Corbeille(format!(
                 "écriture de l'info impossible : {}",
-                e.fr()
+                e.texte()
             )));
         }
 
@@ -425,7 +430,7 @@ fn deplacer(
                         )
                     }
                     Errno::BUSY => Blocage::Erreur("élément occupé (point de montage ?)".into()),
-                    e => Blocage::Erreur(format!("déplacement impossible : {}", e.fr())),
+                    e => Blocage::Erreur(format!("déplacement impossible : {}", e.texte())),
                 });
             }
         }

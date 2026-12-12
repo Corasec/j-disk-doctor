@@ -1,4 +1,5 @@
-//! Les erreurs des bibliothèques et du système, dites en français (AUDIT L3-2).
+//! Les erreurs des bibliothèques et du système, dites dans la langue de
+//! l'interface (AUDIT L3-2, E9-7 ; les mots sont dans `crate::textes`).
 //!
 //! Une erreur du système s'affiche par défaut en anglais
 //! (« Permission denied (os error 13) ») ; celles de SQLite et de TOML aussi.
@@ -16,40 +17,42 @@ use std::io::{self, ErrorKind};
 
 use rustix::io::Errno;
 
-/// `erreur.fr()` : le texte en français de n'importe quelle erreur traduite
-/// ici. Un *trait* ajoute une méthode à des types qui ne sont pas à nous
+use crate::textes::{AvecDetail, Panne, t};
+
+/// `erreur.texte()` : le texte, dans la langue de l'interface, de n'importe
+/// quelle erreur traduite ici. Un *trait* ajoute une méthode à des types qui ne sont pas à nous
 /// (`std::io::Error`, celles de SQLite…) ; sur un autre type, le compilateur
 /// refuse l'appel.
-pub trait EnFrancais {
-    /// Le texte de l'erreur, en français.
-    fn fr(&self) -> String;
+pub trait Traduite {
+    /// Le texte de l'erreur, dans la langue de l'interface.
+    fn texte(&self) -> String;
 }
 
-impl EnFrancais for io::Error {
-    fn fr(&self) -> String {
+impl Traduite for io::Error {
+    fn texte(&self) -> String {
         io(self)
     }
 }
 
-impl EnFrancais for Errno {
-    fn fr(&self) -> String {
+impl Traduite for Errno {
+    fn texte(&self) -> String {
         errno(*self)
     }
 }
 
-impl EnFrancais for rusqlite::Error {
-    fn fr(&self) -> String {
+impl Traduite for rusqlite::Error {
+    fn texte(&self) -> String {
         sqlite(self)
     }
 }
 
-impl EnFrancais for anyhow::Error {
-    fn fr(&self) -> String {
+impl Traduite for anyhow::Error {
+    fn texte(&self) -> String {
         chaine(self)
     }
 }
 
-/// Une erreur d'entrée-sortie, en français.
+/// Une erreur d'entrée-sortie, traduite.
 pub fn io(e: &io::Error) -> String {
     match e.raw_os_error() {
         // Une erreur du système : on se fie à son numéro, le même partout
@@ -61,9 +64,13 @@ pub fn io(e: &io::Error) -> String {
             Some(numero) => systeme(numero, e),
             // Une erreur fabriquée par une bibliothèque : son texte est à elle.
             None => match e.kind() {
-                ErrorKind::UnexpectedEof => format!("fichier tronqué ({e})"),
-                ErrorKind::InvalidData => format!("contenu invalide ({e})"),
-                ErrorKind::OutOfMemory => "mémoire insuffisante".into(),
+                ErrorKind::UnexpectedEof => {
+                    t().avec_detail(AvecDetail::FichierTronque, &e.to_string())
+                }
+                ErrorKind::InvalidData => {
+                    t().avec_detail(AvecDetail::ContenuInvalide, &e.to_string())
+                }
+                ErrorKind::OutOfMemory => t().panne(Panne::Memoire).into(),
                 _ => e.to_string(),
             },
         },
@@ -91,7 +98,7 @@ fn numero_du_genre(genre: ErrorKind) -> Option<Errno> {
     })
 }
 
-/// Une erreur de `rustix` (appel système direct), en français.
+/// Une erreur de `rustix` (appel système direct), traduite.
 pub fn errno(e: Errno) -> String {
     io(&io::Error::from(e))
 }
@@ -99,61 +106,60 @@ pub fn errno(e: Errno) -> String {
 /// Le texte d'un numéro d'erreur du système. `brute` sert aux cas rares.
 fn systeme(numero: Errno, brute: &io::Error) -> String {
     // `match` sur des constantes : `Errno` les compare comme des valeurs.
-    let texte = match numero {
-        Errno::ACCESS | Errno::PERM => "droits insuffisants",
-        Errno::NOENT => "introuvable (déplacé ou supprimé entre-temps ?)",
-        Errno::NOTDIR => "un élément du chemin n'est pas un dossier",
-        Errno::ISDIR => "c'est un dossier",
-        Errno::EXIST => "existe déjà",
-        Errno::NOTEMPTY => "dossier non vide",
-        Errno::LOOP => "trop de liens symboliques (un lien qui tourne en rond ?)",
-        Errno::NAMETOOLONG => "nom trop long pour ce système de fichiers",
-        Errno::XDEV => "ce n'est pas le même disque",
-        Errno::BUSY => "occupé (en cours d'utilisation ou point de montage)",
-        Errno::TXTBSY => "fichier en cours d'utilisation par un programme",
-        Errno::ROFS => "système de fichiers en lecture seule",
-        Errno::NOSPC => "disque plein : libérez de la place, puis réessayez",
-        Errno::DQUOT => "quota de disque dépassé : libérez de la place, puis réessayez",
-        Errno::FBIG => "fichier trop gros pour ce système de fichiers",
-        Errno::IO => "erreur de lecture ou d'écriture du disque (abîmé ou débranché ?)",
-        Errno::NOMEM => "mémoire insuffisante",
-        Errno::MFILE | Errno::NFILE => "trop de fichiers ouverts",
-        Errno::NXIO | Errno::NODEV => "périphérique absent",
-        Errno::NOTTY => "ce n'est pas un terminal",
-        Errno::AGAIN => "momentanément indisponible : réessayez",
-        Errno::TIMEDOUT => "délai dépassé",
-        Errno::NOTSUP => "non pris en charge par ce système de fichiers",
-        Errno::STALE => "partage réseau perdu : remontez-le, puis réessayez",
-        Errno::NOEXEC => "ce n'est pas un programme exécutable",
-        Errno::PIPE => "le programme s'est arrêté en cours de route",
-        Errno::INVAL => return format!("demande refusée par le système ({brute})"),
-        _ => return format!("erreur du système ({brute})"),
+    let panne = match numero {
+        Errno::ACCESS | Errno::PERM => Panne::Droits,
+        Errno::NOENT => Panne::Introuvable,
+        Errno::NOTDIR => Panne::PasUnDossier,
+        Errno::ISDIR => Panne::EstUnDossier,
+        Errno::EXIST => Panne::ExisteDeja,
+        Errno::NOTEMPTY => Panne::DossierNonVide,
+        Errno::LOOP => Panne::TropDeLiens,
+        Errno::NAMETOOLONG => Panne::NomTropLong,
+        Errno::XDEV => Panne::AutreDisque,
+        Errno::BUSY => Panne::Occupe,
+        Errno::TXTBSY => Panne::ProgrammeEnCours,
+        Errno::ROFS => Panne::LectureSeule,
+        Errno::NOSPC => Panne::DisquePlein,
+        Errno::DQUOT => Panne::Quota,
+        Errno::FBIG => Panne::FichierTropGros,
+        Errno::IO => Panne::ErreurDisque,
+        Errno::NOMEM => Panne::Memoire,
+        Errno::MFILE | Errno::NFILE => Panne::TropDeFichiers,
+        Errno::NXIO | Errno::NODEV => Panne::PeripheriqueAbsent,
+        Errno::NOTTY => Panne::PasUnTerminal,
+        Errno::AGAIN => Panne::Reessayer,
+        Errno::TIMEDOUT => Panne::Delai,
+        Errno::NOTSUP => Panne::NonPrisEnCharge,
+        Errno::STALE => Panne::PartagePerdu,
+        Errno::NOEXEC => Panne::PasUnProgramme,
+        Errno::PIPE => Panne::ProgrammeArrete,
+        Errno::INVAL => {
+            return t().avec_detail(AvecDetail::DemandeRefusee, &brute.to_string());
+        }
+        _ => return t().avec_detail(AvecDetail::ErreurSysteme, &brute.to_string()),
     };
-    texte.into()
+    t().panne(panne).into()
 }
 
-/// Une erreur SQLite (index, journal, historique), en français.
+/// Une erreur SQLite (index, journal, historique), traduite.
 pub fn sqlite(e: &rusqlite::Error) -> String {
     use rusqlite::ErrorCode as C;
     match e {
-        rusqlite::Error::SqliteFailure(f, _) => match f.code {
-            C::NotADatabase => "fichier abîmé (pas une base SQLite)".into(),
-            C::DatabaseCorrupt => "base abîmée".into(),
-            C::DatabaseBusy | C::DatabaseLocked => {
-                "base occupée (un autre jdd est-il ouvert ?)".into()
-            }
-            C::ReadOnly => "base en lecture seule".into(),
-            C::DiskFull => "disque plein : libérez de la place, puis réessayez".into(),
-            C::PermissionDenied => "droits insuffisants".into(),
-            C::CannotOpen => {
-                "ouverture impossible (dossier absent ou droits insuffisants ?)".into()
-            }
-            C::SystemIoFailure => {
-                "erreur de lecture ou d'écriture du disque (abîmé ou débranché ?)".into()
-            }
-            _ => format!("erreur SQLite ({e})"),
-        },
-        _ => format!("erreur SQLite ({e})"),
+        rusqlite::Error::SqliteFailure(f, _) => {
+            let panne = match f.code {
+                C::NotADatabase => Panne::PasUneBase,
+                C::DatabaseCorrupt => Panne::BaseAbimee,
+                C::DatabaseBusy | C::DatabaseLocked => Panne::BaseOccupee,
+                C::ReadOnly => Panne::BaseLectureSeule,
+                C::DiskFull => Panne::DisquePlein,
+                C::PermissionDenied => Panne::Droits,
+                C::CannotOpen => Panne::OuvertureImpossible,
+                C::SystemIoFailure => Panne::ErreurDisque,
+                _ => return t().avec_detail(AvecDetail::ErreurSqlite, &e.to_string()),
+            };
+            t().panne(panne).into()
+        }
+        _ => t().avec_detail(AvecDetail::ErreurSqlite, &e.to_string()),
     }
 }
 
@@ -171,7 +177,7 @@ pub fn base_abimee(e: &anyhow::Error) -> bool {
 }
 
 /// Une erreur `anyhow` avec toutes ses causes, chacune traduite si possible,
-/// séparées par « : » (comme `{erreur:#}`, mais en français).
+/// séparées par « : » (comme `{erreur:#}`, mais traduite).
 pub fn chaine(e: &anyhow::Error) -> String {
     let mut morceaux = Vec::new();
     for c in e.chain() {
@@ -186,7 +192,7 @@ pub fn chaine(e: &anyhow::Error) -> String {
             None => morceaux.push(c.to_string()),
         }
     }
-    morceaux.join(" : ")
+    morceaux.join(t().separateur_cause())
 }
 
 /// Une cause de la chaîne, traduite si on reconnaît son type.
@@ -203,7 +209,7 @@ fn traduite(e: &(dyn Error + 'static)) -> Option<String> {
     }
 }
 
-/// Un fichier TOML mal écrit : « ligne N : … » en français. `texte` est le
+/// Un fichier TOML mal écrit : « ligne N : … » traduit. `texte` est le
 /// contenu du fichier, pour retrouver la ligne de l'erreur.
 pub fn toml(e: &::toml::de::Error, texte: &str) -> String {
     let message = toml_message(e.message());
@@ -215,13 +221,13 @@ pub fn toml(e: &::toml::de::Error, texte: &str) -> String {
             let ligne = texte
                 .get(..fin)
                 .map_or(1, |avant| avant.lines().count().max(1));
-            format!("ligne {ligne} : {message}")
+            t().ligne_toml(ligne, &message)
         }
         None => message,
     }
 }
 
-/// Les messages courants de `serde` et de TOML, en français ; les autres
+/// Les messages courants de `serde` et de TOML, traduits ; les autres
 /// (fautes de syntaxe, très variées) gardent leur texte entre guillemets.
 fn toml_message(message: &str) -> String {
     let message = message.trim();
@@ -234,34 +240,28 @@ fn toml_message(message: &str) -> String {
     if message.starts_with("missing field")
         && let Some(champ) = entre_accents(message)
     {
-        return format!("champ « {champ} » manquant");
+        return t().champ_manquant(&champ);
     }
     if message.starts_with("unknown field")
         && let Some(champ) = entre_accents(message)
     {
-        return match attendus(message) {
-            Some(liste) => format!("champ « {champ} » inconnu (possibles : {liste})"),
-            None => format!("champ « {champ} » inconnu"),
-        };
+        return t().champ_inconnu(&champ, attendus(message).as_deref());
     }
     if message.starts_with("unknown variant")
         && let Some(valeur) = entre_accents(message)
     {
-        return match attendus(message) {
-            Some(liste) => format!("valeur « {valeur} » inconnue (possibles : {liste})"),
-            None => format!("valeur « {valeur} » inconnue"),
-        };
+        return t().valeur_inconnue(&valeur, attendus(message).as_deref());
     }
     if message.starts_with("duplicate key") || message.starts_with("duplicate field") {
         return match entre_accents(message) {
-            Some(cle) => format!("« {cle} » écrit deux fois"),
-            None => format!("clé écrite deux fois (« {message} »)"),
+            Some(cle) => t().ecrit_deux_fois(&cle),
+            None => t().avec_detail(AvecDetail::CleDeuxFois, message),
         };
     }
     if message.starts_with("invalid type") {
-        return format!("type de valeur incorrect (« {message} »)");
+        return t().avec_detail(AvecDetail::TypeIncorrect, message);
     }
-    format!("syntaxe TOML incorrecte (« {message} »)")
+    t().avec_detail(AvecDetail::SyntaxeToml, message)
 }
 
 #[cfg(test)]
@@ -391,6 +391,25 @@ mod tests {
         assert_eq!(
             toml_message("unknown variant `rouge`, expected `a` or `b`"),
             "valeur « rouge » inconnue"
+        );
+    }
+
+    #[test]
+    fn en_anglais_les_erreurs_sont_dites_en_anglais() {
+        let _anglais = crate::textes::pour_ce_test(crate::textes::Langue::Anglais);
+        let droits = io::Error::from_raw_os_error(13);
+        assert_eq!(io(&droits), "permission denied");
+        let chaine = anyhow::Error::from(io::Error::from_raw_os_error(28)).context("écriture");
+        assert_eq!(
+            super::chaine(&chaine),
+            "écriture: disk full: free some space, then try again"
+        );
+        let e = ::toml::from_str::<std::collections::HashMap<String, i64>>("a = 1\nb = \"x\"")
+            .unwrap_err();
+        assert!(
+            toml(&e, "a = 1\nb = \"x\"").starts_with("line 2: "),
+            "{}",
+            toml(&e, "a = 1\nb = \"x\"")
         );
     }
 }

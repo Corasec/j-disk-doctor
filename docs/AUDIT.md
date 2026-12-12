@@ -185,7 +185,7 @@ l'autre. Rien n'est installé avec `sudo`.
 | `cargo-about` 0.9.3 (`cargo install cargo-about --locked --features cli`, 16 Mo dans `~/.cargo/bin`) | 2026-12-11 | Mentions des licences des dépendances (D-93) | Fin d'E11, sauf si on le garde (la CI l'installe d'elle-même) | `cargo uninstall cargo-about` |
 | Cibles Rust `x86_64-unknown-linux-musl`, `aarch64-unknown-linux-gnu`, `aarch64-unknown-linux-musl` (≈ 550 Mo dans `~/.rustup`) | 2026-12-11 | Compiler les binaires publiés (D-94) | Fin d'E11, sauf si on garde la compilation locale | `rustup target remove x86_64-unknown-linux-musl aarch64-unknown-linux-gnu aarch64-unknown-linux-musl` |
 | Images Docker `almalinux:8`, `almalinux:9`, `debian:12`, `ubuntu:latest`, `alpine:latest`, `busybox:latest` (≈ 620 Mo en tout) | 2026-12-11 | Essais des binaires publiés (`scripts/essai-binaires.sh`) | Fin d'E11 ; re-téléchargées d'elles-mêmes si le script resert | `docker rmi almalinux:8 almalinux:9 debian:12 ubuntu:latest alpine:latest busybox:latest` |
-| Zig 0.15.2 et cargo-zigbuild dans un environnement Python du brouillon de session (≈ 400 Mo) | 2026-12-11 | Compiler les binaires (D-94) | Fin de la branche `ci/binaires` | `rm -rf` du dossier `venv-h` du brouillon |
+| Zig 0.15.2 et cargo-zigbuild dans un environnement Python du brouillon de session (≈ 400 Mo) | 2026-12-11 | Compiler les binaires (D-94) | Fin de la branche `ci/binaires` : **supprimé** (brouillon nettoyé) | — |
 
 ### Lot 1 · Sécurité des suppressions
 

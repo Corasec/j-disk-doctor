@@ -84,7 +84,7 @@ fn decrire(info: &PanicHookInfo) -> String {
         .downcast_ref::<&str>()
         .map(|s| (*s).to_string())
         .or_else(|| info.payload().downcast_ref::<String>().cloned())
-        .unwrap_or_else(|| "cause inconnue".into());
+        .unwrap_or_else(|| crate::textes::t().cause_inconnue().into());
     match info.location() {
         Some(lieu) => format!("{texte} ({}:{})", lieu.file(), lieu.line()),
         None => texte,
@@ -102,12 +102,9 @@ fn noter(message: String) {
 /// appel (le premier seulement : les suivants en découlent souvent).
 pub(super) fn prendre_message() -> Option<String> {
     let mut garde = MESSAGE.lock().unwrap_or_else(|e| e.into_inner());
-    garde.take().map(|cause| {
-        format!(
-            "Un calcul en arrière-plan s'est arrêté brutalement (défaut à signaler ; le reste continue) : {}",
-            crate::format::nom_affichable(&cause)
-        )
-    })
+    garde
+        .take()
+        .map(|cause| crate::textes::t().calcul_arrete(&crate::format::nom_affichable(&cause)))
 }
 
 /// Le gestionnaire de signal : il ne fait que lever un drapeau (une écriture

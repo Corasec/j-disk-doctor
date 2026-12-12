@@ -31,22 +31,14 @@ impl Risque {
         }
     }
 
-    /// Le mot court affiché après le symbole.
+    /// Le mot court affiché après le symbole, dans la langue de l'interface.
     pub fn libelle(self) -> &'static str {
-        match self {
-            Risque::Regenerable => "régén.",
-            Risque::AVerifier => "vérif.",
-            Risque::Protege => "protégé",
-        }
+        crate::textes::t().risque(self)
     }
 
     /// Une explication en une phrase, pour l'aide et les fiches.
     pub fn explication(self) -> &'static str {
-        match self {
-            Risque::Regenerable => "se retélécharge ou se reconstruit",
-            Risque::AVerifier => "peut contenir des données",
-            Risque::Protege => "jamais proposé au nettoyage",
-        }
+        crate::textes::t().risque_explication(self)
     }
 
     /// Un élément de ce niveau peut-il être mis dans le panier ?

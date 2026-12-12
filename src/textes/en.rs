@@ -161,10 +161,6 @@ impl Textes for Anglais {
         format!("Error: {message}.\nFor help: jdd --help")
     }
 
-    fn reglage_langue(&self) -> &'static str {
-        "language"
-    }
-
     fn langue_automatique(&self, trouvee: Langue) -> String {
         format!("automatic ({})", trouvee.nom())
     }

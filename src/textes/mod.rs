@@ -18,14 +18,26 @@
 //! textes::pour_ce_fil(None);
 //! ```
 
+mod aide;
+mod cadre;
 mod en;
+mod erreur;
 mod fr;
+mod messages;
+mod preferences;
+mod scan;
 
 use std::cell::Cell;
 use std::sync::atomic::{AtomicU8, Ordering};
 
+pub use aide::{Aide, Raccourcis};
+pub use cadre::{Cadre, Mot, Titre, Touche};
 pub use en::Anglais;
+pub use erreur::{AvecDetail, Erreurs, Panne};
 pub use fr::Francais;
+pub use messages::Messages;
+pub use preferences::{Entete, TextesPreferences};
+pub use scan::TextesScan;
 
 /// Les langues de l'interface.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,6 +104,26 @@ pub fn pour_ce_fil(langue: Option<Langue>) {
     LANGUE_DU_FIL.with(|l| l.set(langue));
 }
 
+/// [`pour_ce_fil`], rétabli tout seul à la fin : la langue reste celle
+/// choisie tant que la garde renvoyée existe, même si une assertion échoue
+/// (`Drop` s'exécute quand la garde sort de portée). Pour les tests :
+/// `let _anglais = textes::pour_ce_test(Langue::Anglais);`.
+#[must_use = "la langue revient dès que la garde disparaît"]
+pub fn pour_ce_test(langue: Langue) -> GardeLangue {
+    pour_ce_fil(Some(langue));
+    GardeLangue(())
+}
+
+/// Voir [`pour_ce_test`]. Le champ `()` privé : on ne la fabrique qu'avec
+/// cette fonction.
+pub struct GardeLangue(());
+
+impl Drop for GardeLangue {
+    fn drop(&mut self) {
+        pour_ce_fil(None);
+    }
+}
+
 /// La langue d'après les variables du système, dans l'ordre où elles
 /// comptent pour les messages : `LC_ALL`, puis `LC_MESSAGES`, puis `LANG`.
 /// La première non vide décide : `fr`, `fr_FR.UTF-8`, `fr_CA`… donnent le
@@ -147,13 +179,17 @@ pub enum Ecoule {
     Ans(i64),
 }
 
-/// Tous les textes de l'interface. Une méthode par texte ; les paramètres
+/// Tous les textes de l'interface : ceux d'ici (nombres, ligne de commande,
+/// langue), plus ceux de chaque domaine, un trait par domaine dans son
+/// fichier ([`Cadre`]…). Une méthode par texte ; les paramètres
 /// sont ce qui change d'une fois à l'autre (nombre, nom…). Le trait doit
 /// être `Sync` pour être lu depuis n'importe quel fil.
 ///
 /// Règle d'écriture : un texte entier par méthode, jamais une phrase
 /// recollée par morceaux (l'ordre des mots diffère d'une langue à l'autre).
-pub trait Textes: Sync {
+pub trait Textes:
+    Aide + Cadre + Erreurs + Messages + TextesPreferences + TextesScan + Sync
+{
     // --- Nombres, tailles, dates ------------------------------------------------
 
     /// Unités de taille, de l'octet au pétaoctet (binaires : 1 Ko = 1 024 o).
@@ -207,7 +243,6 @@ pub trait Textes: Sync {
 
     // --- Réglages ---------------------------------------------------------------
 
-    fn reglage_langue(&self) -> &'static str;
     /// « automatique (English) » : le choix automatique et ce qu'il donne.
     fn langue_automatique(&self, trouvee: Langue) -> String;
 }

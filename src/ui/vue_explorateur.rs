@@ -220,12 +220,11 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
         } else {
             // Coupé : « … M lire en entier », et un clic l'ouvre en entier
             // (AUDIT L3-3).
-            let lire = if place
-                >= super::vue::LIRE_EN_ENTIER.width() + super::vue::TEXTE_AVANT_DESCRIPTION
-            {
-                super::vue::LIRE_EN_ENTIER
+            let complet = super::vue::lire_en_entier();
+            let lire = if place >= complet.width() + super::vue::TEXTE_AVANT_DESCRIPTION {
+                complet
             } else {
-                " M"
+                " M".to_string()
             };
             let texte = ajuster(message, place.saturating_sub(lire.width()));
             let ligne = Line::from(vec![

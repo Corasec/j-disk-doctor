@@ -306,24 +306,9 @@ mod tests {
         assert_eq!(duree(Duration::from_secs(125)), "2 min 05 s");
     }
 
-    /// Le fil du test en anglais, rétabli à la fin même si une assertion
-    /// échoue (`Drop` s'exécute quand la garde sort de portée).
-    struct EnAnglais;
-    impl EnAnglais {
-        fn nouveau() -> Self {
-            crate::textes::pour_ce_fil(Some(crate::textes::Langue::Anglais));
-            EnAnglais
-        }
-    }
-    impl Drop for EnAnglais {
-        fn drop(&mut self) {
-            crate::textes::pour_ce_fil(None);
-        }
-    }
-
     #[test]
     fn en_anglais_les_tailles_ont_un_point_et_les_unites_anglaises() {
-        let _anglais = EnAnglais::nouveau();
+        let _anglais = crate::textes::pour_ce_test(crate::textes::Langue::Anglais);
         assert_eq!(taille(512), "512 B");
         assert_eq!(taille(1536), "1.5 KB");
         assert_eq!(taille(5 * 1024 * 1024 * 1024), "5.0 GB");
@@ -331,7 +316,7 @@ mod tests {
 
     #[test]
     fn en_anglais_les_milliers_sont_separes_par_une_virgule() {
-        let _anglais = EnAnglais::nouveau();
+        let _anglais = crate::textes::pour_ce_test(crate::textes::Langue::Anglais);
         assert_eq!(nombre(999), "999");
         assert_eq!(nombre(2_318_690), "2,318,690");
         assert_eq!(nombre_court(2_100_000), "2.1 M");
@@ -340,7 +325,7 @@ mod tests {
 
     #[test]
     fn en_anglais_les_anciennetes_sont_traduites() {
-        let _anglais = EnAnglais::nouveau();
+        let _anglais = crate::textes::pour_ce_test(crate::textes::Langue::Anglais);
         const JOUR: i64 = 86_400;
         let maintenant = 1_000 * JOUR;
         assert_eq!(depuis(5), "just now");
@@ -360,7 +345,7 @@ mod tests {
         // Français : 0 et 1 au singulier.
         assert_eq!((pluriel(0), pluriel(1), pluriel(2)), ("", "", "s"));
         // Anglais : tout sauf 1 au pluriel (« 0 files »).
-        let _anglais = EnAnglais::nouveau();
+        let _anglais = crate::textes::pour_ce_test(crate::textes::Langue::Anglais);
         assert_eq!((pluriel(0), pluriel(1), pluriel(2)), ("s", "", "s"));
     }
 
@@ -385,7 +370,7 @@ mod tests {
     #[test]
     fn les_dates_ont_la_meme_largeur_dans_les_deux_langues() {
         let francais = crate::date::ecrire(1_765_000_000, format_date_heure());
-        let _anglais = EnAnglais::nouveau();
+        let _anglais = crate::textes::pour_ce_test(crate::textes::Langue::Anglais);
         let anglais = crate::date::ecrire(1_765_000_000, format_date_heure());
         assert_eq!(francais.chars().count(), anglais.chars().count());
         assert!(anglais.starts_with("2025-12-"), "{anglais}");

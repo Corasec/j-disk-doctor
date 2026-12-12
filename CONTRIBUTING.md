@@ -344,15 +344,29 @@ de Rust se choisit par `toolchain:`.
 
 ## Textes de l'interface (français et anglais)
 
-Tout texte affiché passe par `crate::textes` (E9-7, D-97) : une méthode du
-trait `Textes`, écrite dans `src/textes/fr.rs` **et** `src/textes/en.rs`
-(sinon le code ne compile pas). `textes::t().ma_methode(…)` donne le texte
-dans la langue en cours. Règles :
+Tout texte affiché passe par `crate::textes` (E9-7, D-97). `textes::t()`
+donne le catalogue de la langue en cours ; chaque texte est une méthode,
+écrite pour le français (`Francais`) **et** l'anglais (`Anglais`), sinon le
+code ne compile pas. Les textes sont rangés par domaine, un trait par
+fichier, les deux langues côte à côte pour relire une traduction à côté
+de l'original :
+
+- `mod.rs` (trait `Textes`, qui réunit tous les autres), `fr.rs`, `en.rs` : nombres, dates, ligne de commande ;
+- `cadre.rs` : barres, onglets, accueil, titres des fenêtres, Réglages ; les mots courts des barres de touches sont une énumération (`Mot`, `Touche` pour Entrée/Enter, Échap/Esc…) ;
+- `aide.rs` : le contenu de l'onglet Aide, une table par langue (un test vérifie qu'elles ont les mêmes sections et les mêmes touches) ;
+- `messages.rs` : messages généraux (scan, rescan, exclusions, journal) ;
+- `erreur.rs` : erreurs du système et des bibliothèques (`erreur.texte()`) ;
+- `preferences.rs`, `scan.rs` : fichier de préférences, sortie de `jdd scan` et messages hors de l'interface.
+
+Un test en anglais met **son** fil en anglais sans toucher aux autres :
+`let _anglais = textes::pour_ce_test(Langue::Anglais);` (la langue revient
+quand la garde disparaît). Règles :
 
 - un texte entier par méthode, avec ses paramètres (`fn fichiers_trouves(&self, n: u64) -> String`) ; jamais une phrase recollée par morceaux, l'ordre des mots change d'une langue à l'autre ;
 - tailles, nombres, dates et pluriels par `crate::format` (`format::taille`, `format::pluriel`…), qui suit la langue ;
 - même largeur dans les deux langues pour ce qui va dans une colonne (les tests le vérifient pour les âges et les dates) ;
-- les raccourcis clavier ne changent pas avec la langue.
+- les raccourcis clavier ne changent pas avec la langue (seul le nom affiché de certaines touches change : Entrée/Enter, Échap/Esc, Espace/Space) ;
+- les clés du fichier de préférences restent en français dans les deux langues.
 
 La langue : réglage « langue » (`auto`, `fr`, `en`), sinon `LC_ALL`, puis
 `LC_MESSAGES`, puis `LANG` (`fr…` : français ; tout le reste : anglais).

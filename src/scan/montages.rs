@@ -66,17 +66,7 @@ pub enum Categorie {
 impl Categorie {
     /// Description courte pour le résumé du scan.
     pub fn description(self) -> &'static str {
-        match self {
-            Categorie::DisqueLocal => "partition locale",
-            Categorie::Virtuel => "système virtuel",
-            Categorie::Image => "image en lecture seule",
-            Categorie::Conteneur => "couche de conteneur",
-            Categorie::Reseau => "montage réseau",
-            Categorie::Amovible => "support amovible",
-            Categorie::Instantane => "instantanés",
-            Categorie::Inconnu => "type inconnu",
-            Categorie::FichierMonte => "fichier monté seul",
-        }
+        crate::textes::t().categorie(self)
     }
 }
 
