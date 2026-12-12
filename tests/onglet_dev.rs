@@ -677,3 +677,33 @@ fn la_molette_deplace_la_selection_dans_la_liste() {
     molette(&mut banc.app, MouseEventKind::ScrollUp);
     assert_eq!(banc.app.dev.curseur.selection, 0);
 }
+
+#[test]
+fn un_texte_de_liste_vide_garde_sa_marge_sur_chaque_ligne() {
+    // Préparer : aucun outil installé ; à 80 colonnes, le texte du
+    // sous-onglet Outils tient sur deux lignes.
+    let Some(mut banc) = banc(|_| true) else {
+        return;
+    };
+    touche(&mut banc.app, KeyCode::BackTab);
+
+    // Agir
+    let texte = rendu_de_taille(&mut banc.app, 80, 24);
+
+    // Vérifier : chaque ligne du texte commence une colonne après le cadre
+    // (« │ A… »), la ligne repliée comme la première. Le texte s'arrête à
+    // la première ligne vide (« │  » suivi d'espaces).
+    let lignes: Vec<&str> = texte
+        .lines()
+        .skip_while(|l| !l.contains("Aucun outil trouvé"))
+        .take_while(|l| l.chars().nth(2).is_some_and(|c| c != ' '))
+        .collect();
+    assert!(lignes.len() >= 2, "texte replié attendu :\n{texte}");
+    for ligne in lignes {
+        let debut: String = ligne.chars().take(3).collect();
+        assert!(
+            debut.starts_with("│ ") && !debut.ends_with(' '),
+            "marge perdue : « {ligne} »\n{texte}"
+        );
+    }
+}

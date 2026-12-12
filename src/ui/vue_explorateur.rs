@@ -1234,6 +1234,17 @@ pub(super) fn date(secondes: i64) -> String {
 
 // --- Petits outils de mise en forme ------------------------------------------------
 
+/// Un texte grisé à la place d'une liste vide (« Aucun projet trouvé… »),
+/// avec une colonne de marge à gauche **sur chaque ligne** : une espace en
+/// tête du texte ne décalerait que la première, les suivantes repartant au
+/// bord du cadre une fois le texte replié.
+pub(super) fn texte_liste_vide(texte: &str) -> Paragraph<'_> {
+    Paragraph::new(texte)
+        .style(Style::new().dim())
+        .block(Block::new().padding(Padding::horizontal(1)))
+        .wrap(Wrap { trim: true })
+}
+
 /// Met un texte à la largeur exacte demandée : coupé avec `…` s'il est trop
 /// long, complété par des espaces sinon. Les caractères de contrôle sont neutralisés.
 pub fn ajuster(texte: &str, largeur: usize) -> String {

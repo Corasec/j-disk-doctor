@@ -11,7 +11,7 @@ use unicode_width::UnicodeWidthStr;
 use super::app::App;
 use super::colonne;
 use super::onglet_dev::{Git, LigneDev, LigneOutil, SousOnglet};
-use super::vue_explorateur::{Case, NOM_MAX, ajuster, largeur_fiche, span_case};
+use super::vue_explorateur::{Case, NOM_MAX, ajuster, largeur_fiche, span_case, texte_liste_vide};
 use super::vue_panier::abreger;
 use super::zones::{Cible, Zones};
 use crate::dev::projets::Projet;
@@ -181,12 +181,7 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
         return;
     }
     if app.dev.projets.is_empty() {
-        frame.render_widget(
-            Paragraph::new(textes::t().aucun_projet())
-                .style(Style::new().dim())
-                .wrap(Wrap { trim: false }),
-            corps,
-        );
+        frame.render_widget(texte_liste_vide(textes::t().aucun_projet()), corps);
         return;
     }
 
@@ -473,12 +468,7 @@ const LARGEUR_PROJETS: usize = 8;
 fn dessiner_outils(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones) {
     let [entete, corps] = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(zone);
     if app.dev.outils.is_empty() {
-        frame.render_widget(
-            Paragraph::new(textes::t().aucun_outil())
-                .style(Style::new().dim())
-                .wrap(Wrap { trim: false }),
-            corps,
-        );
+        frame.render_widget(texte_liste_vide(textes::t().aucun_outil()), corps);
         return;
     }
     let largeur = usize::from(corps.width);
@@ -788,12 +778,7 @@ fn lignes_besoins(app: &App, p: usize) -> Vec<Line<'static>> {
 fn dessiner_inutilises(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones) {
     let [entete, corps] = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(zone);
     if app.dev.inutilises.is_empty() {
-        frame.render_widget(
-            Paragraph::new(textes::t().rien_a_proposer())
-                .style(Style::new().dim())
-                .wrap(Wrap { trim: false }),
-            corps,
-        );
+        frame.render_widget(texte_liste_vide(textes::t().rien_a_proposer()), corps);
         return;
     }
     // La colonne Outil se réduit sur un petit écran (la version garde 16

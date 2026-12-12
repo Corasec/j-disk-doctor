@@ -10,7 +10,7 @@ use super::app::App;
 use super::colonne;
 use super::onglet_caches::{self, LigneCaches};
 use super::vue_explorateur::{
-    Case, NOM_MAX, ajuster, case_pour, largeur_fiche, lignes_regle, span_case,
+    Case, NOM_MAX, ajuster, case_pour, largeur_fiche, lignes_regle, span_case, texte_liste_vide,
 };
 use super::vue_panier::abreger;
 use super::zones::{Cible, Zones};
@@ -112,10 +112,7 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
         entete,
     );
     if onglet.caches.is_empty() {
-        frame.render_widget(
-            Paragraph::new(t.aucun_cache()).style(Style::new().dim()),
-            corps,
-        );
+        frame.render_widget(texte_liste_vide(t.aucun_cache()), corps);
         return;
     }
 
