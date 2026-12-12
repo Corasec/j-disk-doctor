@@ -36,7 +36,7 @@ impl TextesCaches for Francais {
         "Dossiers"
     }
     fn aucun_cache(&self) -> &'static str {
-        " Aucun cache reconnu dans le dernier scan."
+        "Aucun cache reconnu dans le dernier scan."
     }
     fn le_reste(&self, nom: &str) -> String {
         format!("{nom} (le reste)")
@@ -87,7 +87,7 @@ impl TextesCaches for Anglais {
         "Folders"
     }
     fn aucun_cache(&self) -> &'static str {
-        " No cache recognised in the last scan."
+        "No cache recognised in the last scan."
     }
     fn le_reste(&self, nom: &str) -> String {
         format!("{nom} (the rest)")

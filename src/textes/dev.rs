@@ -217,7 +217,7 @@ impl TextesDev for Francais {
     }
 
     fn aucun_projet(&self) -> &'static str {
-        " Aucun projet trouvé (dépôt git, package.json, Cargo.toml…). Le scan couvre-t-il vos \
+        "Aucun projet trouvé (dépôt git, package.json, Cargo.toml…). Le scan couvre-t-il vos \
          dossiers de travail ?"
     }
     fn colonnes_projets(&self) -> [&'static str; 4] {
@@ -273,7 +273,7 @@ impl TextesDev for Francais {
     }
 
     fn aucun_outil(&self) -> &'static str {
-        " Aucun outil trouvé (nvm, pyenv, SDK Android, Gradle, rustup, SDKMAN, asdf…). Le scan \
+        "Aucun outil trouvé (nvm, pyenv, SDK Android, Gradle, rustup, SDKMAN, asdf…). Le scan \
          couvre-t-il le dossier personnel, dossiers cachés compris ?"
     }
     fn colonnes_outils(&self) -> [&'static str; 4] {
@@ -333,7 +333,7 @@ impl TextesDev for Francais {
     }
 
     fn rien_a_proposer(&self) -> &'static str {
-        " Rien à proposer. Une version n'apparaît ici que si aucun projet ne peut l'utiliser, \
+        "Rien à proposer. Une version n'apparaît ici que si aucun projet ne peut l'utiliser, \
          alors que son outil est demandé par d'autres projets ; jamais la version par défaut, \
          ni celle du système. La fiche de l'onglet Outils installés dit pourquoi une version \
          est gardée."
@@ -498,7 +498,7 @@ impl TextesDev for Anglais {
     }
 
     fn aucun_projet(&self) -> &'static str {
-        " No project found (git repository, package.json, Cargo.toml…). Does the scan cover \
+        "No project found (git repository, package.json, Cargo.toml…). Does the scan cover \
          your work folders?"
     }
     fn colonnes_projets(&self) -> [&'static str; 4] {
@@ -554,7 +554,7 @@ impl TextesDev for Anglais {
     }
 
     fn aucun_outil(&self) -> &'static str {
-        " No tool found (nvm, pyenv, Android SDK, Gradle, rustup, SDKMAN, asdf…). Does the scan \
+        "No tool found (nvm, pyenv, Android SDK, Gradle, rustup, SDKMAN, asdf…). Does the scan \
          cover the home folder, hidden folders included?"
     }
     fn colonnes_outils(&self) -> [&'static str; 4] {
@@ -613,7 +613,7 @@ impl TextesDev for Anglais {
     }
 
     fn rien_a_proposer(&self) -> &'static str {
-        " Nothing to suggest. A version only shows up here if no project can use it, while its \
+        "Nothing to suggest. A version only shows up here if no project can use it, while its \
          tool is required by other projects; never the default version, nor the system one. \
          The card of the Installed tools tab says why a version is kept."
     }
