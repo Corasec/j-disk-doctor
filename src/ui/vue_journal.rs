@@ -72,7 +72,7 @@ fn date_affichee(date: i64, etroit: bool, maintenant: i64) -> String {
         return String::new();
     };
     if !etroit {
-        return d.strftime(format::FORMAT_DATE_HEURE).to_string();
+        return d.strftime(format::format_date_heure()).to_string();
     }
     let meme_annee = date::annee(maintenant) == Some(d.year());
     d.strftime(if meme_annee {

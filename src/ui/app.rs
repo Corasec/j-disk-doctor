@@ -184,6 +184,15 @@ pub struct App {
     pub repartitions: crate::repartition::Repartitions,
     /// Le thème choisi dans les Réglages (E9-1).
     pub choix_theme: prefs::ChoixTheme,
+    /// La langue choisie dans les Réglages (E9-7).
+    pub choix_langue: prefs::ChoixLangue,
+    /// La langue de l'environnement (`LC_ALL`, `LC_MESSAGES`, `LANG`), lue
+    /// au lancement : celle du choix automatique.
+    pub langue_environnement: crate::textes::Langue,
+    /// Changer de langue change celle de tout le programme (le vrai
+    /// programme), ou seulement celle du fil en cours (les tests, qui
+    /// tournent en parallèle : chacun garde la sienne).
+    pub langue_globale: bool,
     /// Le thème qui convient au fond du terminal, demandé au lancement.
     pub theme_terminal: super::theme::Theme,
     /// La variable `NO_COLOR` est posée (et non vide) : pas de couleurs en
@@ -384,6 +393,9 @@ impl Default for App {
             atime: Default::default(),
             repartitions: Default::default(),
             choix_theme: Default::default(),
+            choix_langue: Default::default(),
+            langue_environnement: crate::textes::Langue::Francais,
+            langue_globale: false,
             theme_terminal: Default::default(),
             no_color: false,
             dernier_clic: None,
@@ -418,6 +430,8 @@ impl App {
         // de couleurs.
         app.no_color = std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty());
         app.appliquer_theme();
+        app.langue_environnement = crate::textes::detecter_dans_l_environnement();
+        app.langue_globale = true;
         app.atime = crate::atime::Montages::actuels();
         // Les règles fournies, plus celles de l'utilisateur.
         if let Some(env) = Environnement::actuel() {
@@ -2861,6 +2875,21 @@ impl App {
         self.palette = self.palette.avec_theme(theme);
     }
 
+    /// La langue qui découle du réglage (E9-7).
+    pub fn langue(&self) -> crate::textes::Langue {
+        self.choix_langue.resoudre(self.langue_environnement)
+    }
+
+    /// Met l'interface dans la langue du réglage : tout le programme, ou
+    /// seulement ce fil dans les tests (voir `langue_globale`).
+    pub fn appliquer_langue(&mut self) {
+        if self.langue_globale {
+            crate::textes::choisir(self.langue());
+        } else {
+            crate::textes::pour_ce_fil(Some(self.langue()));
+        }
+    }
+
     /// Faut-il demander au terminal la couleur de son fond ? Seulement en
     /// automatique, et sans `NO_COLOR`.
     pub fn doit_interroger_le_terminal(&self) -> bool {
@@ -2872,6 +2901,7 @@ impl App {
         prefs::Preferences {
             defilement_horizontal: self.defilement_horizontal,
             theme: self.choix_theme,
+            langue: self.choix_langue,
             explorateur_detaille: self.explorateur.detaille,
             explorateur_tri: self.explorateur.tri,
             gros_type: self.gros.type_choisi,
@@ -2888,6 +2918,10 @@ impl App {
         self.defilement_horizontal = p.defilement_horizontal;
         self.choix_theme = p.theme;
         self.appliquer_theme();
+        // La langue elle-même est déjà en place (`main` la choisit avant
+        // même de lire la ligne de commande) : on retient seulement le
+        // réglage, sans toucher à la langue des autres tests.
+        self.choix_langue = p.langue;
         self.explorateur.detaille = p.explorateur_detaille;
         self.explorateur.trier_par(p.explorateur_tri);
         self.gros.type_choisi = p.gros_type;

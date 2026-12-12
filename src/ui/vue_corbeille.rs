@@ -108,7 +108,7 @@ pub fn dessiner(
                 .map(|d| {
                     // Date ISO des .trashinfo (`2026-12-08T22:00:00`), écrite
                     // comme dans le Journal ; telle quelle si elle est inattendue.
-                    date::trashinfo(d, format::FORMAT_DATE_HEURE)
+                    date::trashinfo(d, format::format_date_heure())
                         .unwrap_or_else(|| d.chars().take(LARGEUR_DATE).collect())
                 })
                 .unwrap_or_default();

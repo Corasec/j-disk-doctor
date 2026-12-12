@@ -30,5 +30,6 @@ pub mod regles;
 pub mod repartition;
 pub mod risque;
 pub mod scan;
+pub mod textes;
 pub mod types;
 pub mod ui;
