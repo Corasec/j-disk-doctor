@@ -12,11 +12,12 @@ use unicode_width::UnicodeWidthStr;
 use super::app::App;
 use super::colonne;
 use super::onglet_docker::{Lecture, LigneImage, SousOngletDocker};
-use super::vue_explorateur::{NOM_MAX, ajuster, largeur_fiche};
+use super::vue_explorateur::{NOM_MAX, ajuster, largeur_fiche, texte_liste_vide};
 use super::zones::{Cible, Zones};
-use crate::docker::{Choix, Inventaire};
+use crate::docker::{Choix, Garde, Inventaire};
 use crate::format;
 use crate::risque::Risque;
+use crate::textes::{self, Proposee, StatutDocker};
 
 const LARGEUR_TAILLE: usize = 10;
 const LARGEUR_AGE: usize = 9;
@@ -42,24 +43,24 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
     ])
     .areas(interieur);
 
+    let t = textes::t();
     let message = match &app.docker.lecture {
-        Lecture::AFaire | Lecture::EnCours(_) => Some(format!(
-            " Interrogation de {}…",
-            app.docker
-                .moteur
-                .as_ref()
-                .map_or("Docker", |m| m.nom.as_str())
-        )),
-        Lecture::SansMoteur => Some(
-            " Ni docker ni podman n'est installé (ou trouvé dans le PATH) : rien à montrer."
-                .to_string(),
+        Lecture::AFaire | Lecture::EnCours(_) => Some(
+            t.interrogation(
+                app.docker
+                    .moteur
+                    .as_ref()
+                    .map_or("Docker", |m| m.nom.as_str()),
+            ),
         ),
-        Lecture::Echec(raison) => Some(format!(" {raison}  (a : réessayer)")),
+        Lecture::SansMoteur => Some(t.sans_moteur().to_string()),
+        Lecture::Echec(raison) => Some(t.echec_reessayer(raison)),
         Lecture::Prete(_) => None,
     };
     if let Some(message) = message {
+        // La marge de chaque ligne, sans le gris : le message se lit en clair.
         frame.render_widget(
-            Paragraph::new(message).wrap(Wrap { trim: false }),
+            texte_liste_vide(&message).style(Style::new()),
             Rect::new(titres.x, titres.y, titres.width, interieur.height),
         );
         return;
@@ -78,7 +79,7 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
     }
     if fiche.width > 0 {
         let cadre = Block::bordered()
-            .title(" Fiche ")
+            .title(format!(" {} ", t.titre_fiche()))
             .padding(Padding::horizontal(1));
         frame.render_widget(
             Paragraph::new(lignes_fiche(app))
@@ -95,22 +96,13 @@ fn dessiner_sous_onglets(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Z
     };
     let volumes: u64 = inv.volumes.iter().map(|v| v.taille).sum();
     let titre = |sous_onglet: SousOngletDocker, court: bool| -> String {
-        match (sous_onglet, court) {
-            (SousOngletDocker::Images, false) => {
-                format!("Images {}", format::taille(inv.taille_images()))
-            }
-            (SousOngletDocker::Images, true) => "Images".into(),
-            (SousOngletDocker::Conteneurs, false) => {
-                format!("Conteneurs ({})", inv.conteneurs.len())
-            }
-            (SousOngletDocker::Conteneurs, true) => "Conteneurs".into(),
-            (SousOngletDocker::Volumes, false) => format!("Volumes {}", format::taille(volumes)),
-            (SousOngletDocker::Volumes, true) => "Volumes".into(),
-            (SousOngletDocker::Cache, false) => {
-                format!("Build cache {}", format::taille(inv.taille_cache()))
-            }
-            (SousOngletDocker::Cache, true) => "Cache".into(),
-        }
+        let chiffre = (!court).then(|| match sous_onglet {
+            SousOngletDocker::Images => format::taille(inv.taille_images()),
+            SousOngletDocker::Conteneurs => inv.conteneurs.len().to_string(),
+            SousOngletDocker::Volumes => format::taille(volumes),
+            SousOngletDocker::Cache => format::taille(inv.taille_cache()),
+        });
+        textes::t().sous_onglet_docker(sous_onglet, chiffre.as_deref())
     };
     let ordre = [
         SousOngletDocker::Images,
@@ -170,29 +162,25 @@ fn dessiner_sous_onglets(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Z
 
 /// La colonne Statut : gardé (★ pour le dernier tag), proposé, ou à
 /// vérifier (conteneurs et volumes, qui peuvent contenir des données).
-fn statut(app: &App, gardee: Option<&str>, a_verifier: bool) -> Span<'static> {
-    match gardee {
-        Some(r) if r.starts_with('★') => Span::styled(
-            format!("{:<LARGEUR_STATUT$}", "★ gardée"),
-            Style::new().dim(),
-        ),
+fn statut(app: &App, gardee: Option<&Garde>, a_verifier: bool) -> Span<'static> {
+    let (statut, style) = match gardee {
+        Some(g) if g.etoile() => (StatutDocker::Etoile, Style::new().dim()),
         // Une image est « gardée » ; un conteneur ou un volume, « gardé ».
-        Some(_) => Span::styled(
-            format!(
-                "{:<LARGEUR_STATUT$}",
-                if a_verifier { "gardé" } else { "gardée" }
-            ),
-            Style::new().dim(),
-        ),
-        None if a_verifier => Span::styled(
-            format!("{:<LARGEUR_STATUT$}", "▲ à vérifier"),
+        Some(_) if a_verifier => (StatutDocker::Garde, Style::new().dim()),
+        Some(_) => (StatutDocker::GardeeImage, Style::new().dim()),
+        None if a_verifier => (
+            StatutDocker::AVerifier,
             Style::new().fg(app.palette.couleur_risque(Risque::AVerifier)),
         ),
-        None => Span::styled(
-            format!("{:<LARGEUR_STATUT$}", "proposée"),
+        None => (
+            StatutDocker::Proposee,
             Style::new().fg(app.palette.accent()),
         ),
-    }
+    };
+    Span::styled(
+        format!("{:<LARGEUR_STATUT$}", textes::t().statut_docker(statut)),
+        style,
+    )
 }
 
 /// La case d'une ligne : `[x]` / `[ ]` pour ce qui est proposé, rien pour
@@ -267,15 +255,13 @@ fn dessiner_images(
         0
     };
     let place = (dispo - age).min(NOM_MAX);
-    let garder = app.docker.garder;
-    let rappel = format!(
-        "Image · ★ : {garder} plus récente{} par dépôt (g)",
-        crate::format::pluriel(garder)
-    );
+    let t = textes::t();
+    let [c_image, c_taille, c_creee, c_statut] = t.colonnes_images();
+    let rappel = t.rappel_etoile(app.docker.garder);
     let titre = if rappel.width() <= place {
         rappel.as_str()
     } else {
-        "Image"
+        c_image
     };
     entete(
         frame,
@@ -283,9 +269,9 @@ fn dessiner_images(
         format!(
             "     {}{:>LARGEUR_TAILLE$}  {}{:<LARGEUR_STATUT$}",
             ajuster(titre, place),
-            "Taille",
-            ajuster("Créée", age),
-            "Statut"
+            c_taille,
+            ajuster(c_creee, age),
+            c_statut
         ),
     );
     let maintenant = format::maintenant();
@@ -326,7 +312,7 @@ fn dessiner_images(
                         ajuster(&format::age_court(image.creee, maintenant), age),
                         Style::new().dim(),
                     ),
-                    statut(app, image.gardee.as_deref(), false),
+                    statut(app, image.gardee.as_ref(), false),
                 ])
             }
         })
@@ -353,10 +339,10 @@ fn dessiner_conteneurs(
         zone_entete,
         format!(
             "     {}{}{:>LARGEUR_TAILLE$}  {:<LARGEUR_STATUT$}",
-            ajuster("Conteneur", place),
-            ajuster("Image", largeur_image),
-            "Taille",
-            "Statut"
+            ajuster(textes::t().colonnes_conteneurs()[0], place),
+            ajuster(textes::t().colonnes_conteneurs()[1], largeur_image),
+            textes::t().colonne_taille(),
+            textes::t().colonne_statut()
         ),
     );
     let Some(inv) = app.docker.inventaire() else {
@@ -371,7 +357,7 @@ fn dessiner_conteneurs(
                 Span::raw(colonne::nom(&c.nom, place, app.decalage)),
                 Span::styled(ajuster(&c.image, largeur_image), Style::new().dim()),
                 Span::raw(format!("{:>LARGEUR_TAILLE$}  ", format::taille(c.taille))),
-                statut(app, c.gardee.as_deref(), true),
+                statut(app, c.gardee.as_ref(), true),
             ])
         })
         .collect();
@@ -384,7 +370,7 @@ fn nom_volume(nom: &str, anonyme: bool) -> String {
     if anonyme || (nom.len() >= 48 && nom.chars().all(|c| c.is_ascii_hexdigit())) {
         // 12 caractères, pas 12 octets : un nom non ASCII ne plante pas.
         let debut: String = nom.chars().take(12).collect();
-        format!("{debut}… (anonyme)")
+        textes::t().volume_anonyme(&debut)
     } else {
         nom.to_string()
     }
@@ -406,9 +392,9 @@ fn dessiner_volumes(
         zone_entete,
         format!(
             "     {}{:>LARGEUR_TAILLE$}  {:<LARGEUR_STATUT$}",
-            ajuster("Volume", place),
-            "Taille",
-            "Statut"
+            ajuster(textes::t().colonne_volume(), place),
+            textes::t().colonne_taille(),
+            textes::t().colonne_statut()
         ),
     );
     let Some(inv) = app.docker.inventaire() else {
@@ -426,7 +412,7 @@ fn dessiner_volumes(
                     app.decalage,
                 )),
                 Span::raw(format!("{:>LARGEUR_TAILLE$}  ", format::taille(v.taille))),
-                statut(app, v.gardee.as_deref(), true),
+                statut(app, v.gardee.as_ref(), true),
             ])
         })
         .collect();
@@ -447,49 +433,42 @@ fn lignes_cache(app: &App) -> Vec<Line<'static>> {
         .map(|e| e.taille)
         .sum();
     let jours = app.docker.jours_cache;
+    let t = textes::t();
+    let choisi = app
+        .docker
+        .choisis
+        .iter()
+        .any(|c| matches!(c, Choix::Cache(_)));
     let mut lignes = vec![
         Line::from(format!(
-            " {} élément{} · {} au total · {} en cours d'usage",
-            format::nombre(inv.cache.len() as u64),
-            format::pluriel(inv.cache.len()),
-            format::taille(inv.taille_cache()),
-            format::taille(en_usage)
+            " {}",
+            t.cache_bilan(
+                inv.cache.len() as u64,
+                &format::taille(inv.taille_cache()),
+                &format::taille(en_usage)
+            )
         )),
         Line::default(),
         Line::from(vec![
-            Span::raw(" Garder ce qui a servi depuis moins de "),
-            Span::styled(
-                format!("{jours} jour{}", crate::format::pluriel(jours)),
-                Style::new().bold(),
-            ),
-            Span::raw(" (j pour changer) :"),
+            Span::raw(format!(" {}", t.cache_garder_avant())),
+            Span::styled(t.jours(jours), Style::new().bold()),
+            Span::raw(t.cache_garder_apres()),
         ]),
         Line::from(Span::styled(
             format!(
-                " ≈ {} libérés",
-                format::taille(inv.cache_liberable(jours, maintenant))
+                " {}",
+                t.cache_liberes(&format::taille(inv.cache_liberable(jours, maintenant)))
             ),
             Style::new().fg(app.palette.accent()).bold(),
         )),
-        Line::from(
-            if app
-                .docker
-                .choisis
-                .iter()
-                .any(|c| matches!(c, Choix::Cache(_)))
-            {
-                " [x] sélectionné : x pour nettoyer"
-            } else {
-                " [ ] Espace pour le sélectionner"
-            },
-        ),
+        Line::from(format!(" {}", t.cache_choisi(choisi))),
         Line::default(),
     ];
     for j in super::onglet_docker::RETENTIONS {
         lignes.push(Line::from(Span::styled(
             format!(
-                "   {j:>2} j : ≈ {}",
-                format::taille(inv.cache_liberable(j, maintenant))
+                " {}",
+                t.cache_retention(j, &format::taille(inv.cache_liberable(j, maintenant)))
             ),
             Style::new().dim(),
         )));
@@ -502,6 +481,7 @@ fn lignes_fiche(app: &App) -> Vec<Line<'static>> {
         return Vec::new();
     };
     let selection = app.docker.selection();
+    let t = textes::t();
     match app.docker.sous_onglet {
         SousOngletDocker::Images => match app.docker.lignes_images().get(selection) {
             Some(LigneImage::Image(i)) => fiche_image(app, inv, *i),
@@ -509,21 +489,10 @@ fn lignes_fiche(app: &App) -> Vec<Line<'static>> {
                 let images: Vec<_> = inv.images.iter().filter(|i| i.depot == *depot).collect();
                 vec![
                     Line::from(Span::styled(depot.clone(), Style::new().bold())),
-                    Line::from(format!(
-                        "{} image{}",
-                        images.len(),
-                        crate::format::pluriel(images.len())
-                    )),
+                    Line::from(t.n_images(images.len())),
                     Line::default(),
                     Line::from(Span::styled(
-                        if app.docker.garder == 1 {
-                            "La plus récente de chaque dépôt est gardée (★).".to_string()
-                        } else {
-                            format!(
-                                "Les {} plus récentes de chaque dépôt sont gardées (★).",
-                                app.docker.garder
-                            )
-                        },
+                        t.depot_garde(app.docker.garder),
                         Style::new().dim(),
                     )),
                 ]
@@ -536,30 +505,25 @@ fn lignes_fiche(app: &App) -> Vec<Line<'static>> {
             .map(|c| {
                 let mut lignes = vec![
                     Line::from(Span::styled(c.nom.clone(), Style::new().bold())),
-                    Line::from(format!("image {}", c.image)),
+                    Line::from(t.image_du_conteneur(&c.image)),
                     Line::from(c.statut.clone()),
-                    Line::from(format!(
-                        "{} (sa couche inscriptible)",
-                        format::taille(c.taille)
-                    )),
+                    Line::from(t.couche_inscriptible(&format::taille(c.taille))),
                 ];
                 if !c.volumes.is_empty() {
-                    lignes.push(Line::from(format!(
-                        "Volumes : {}",
-                        c.volumes
-                            .iter()
-                            .map(|v| nom_volume(v, false))
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    )));
+                    lignes.push(Line::from(
+                        t.volumes_du_conteneur(
+                            &c.volumes
+                                .iter()
+                                .map(|v| nom_volume(v, false))
+                                .collect::<Vec<_>>()
+                                .join(", "),
+                        ),
+                    ));
                 }
                 lignes.push(Line::default());
                 lignes.push(Line::from(match &c.gardee {
-                    Some(r) => format!("Gardé : {r}."),
-                    None => "▲ Arrêté. Sa couche inscriptible peut contenir des fichiers écrits \
-                             dans le conteneur ; ses volumes ne sont pas touchés par sa \
-                             suppression."
-                        .to_string(),
+                    Some(r) => t.garde_phrase(&r.texte()),
+                    None => t.conteneur_arrete().to_string(),
                 }));
                 lignes
             })
@@ -576,14 +540,13 @@ fn lignes_fiche(app: &App) -> Vec<Line<'static>> {
                     Line::from(format::taille(v.taille)),
                 ];
                 if let Some(p) = &v.projet_compose {
-                    lignes.push(Line::from(format!("créé par le projet compose « {p} »")));
+                    lignes.push(Line::from(t.cree_par_compose(p)));
                 }
                 lignes.push(Line::default());
                 lignes.push(match &v.gardee {
-                    Some(r) => Line::from(format!("Gardé : {r}.")),
+                    Some(r) => Line::from(t.garde_phrase(&r.texte())),
                     None => Line::from(Span::styled(
-                        "▲ Orphelin : aucun conteneur ne le monte. Il peut contenir les données \
-                         d'une base : une fois supprimé, rien ne permet de le récupérer.",
+                        t.volume_orphelin(),
                         Style::new().fg(app.palette.couleur_risque(Risque::AVerifier)),
                     )),
                 });
@@ -591,13 +554,10 @@ fn lignes_fiche(app: &App) -> Vec<Line<'static>> {
             })
             .unwrap_or_default(),
         SousOngletDocker::Cache => vec![
-            Line::from(Span::styled("Cache de construction", Style::new().bold())),
-            Line::from("Les couches gardées par BuildKit pour accélérer les constructions."),
+            Line::from(Span::styled(t.cache_titre(), Style::new().bold())),
+            Line::from(t.cache_explication()),
             Line::default(),
-            Line::from(
-                "Ce qui n'a pas servi depuis la durée choisie est retiré ; ce qui sert encore \
-                 est gardé. Tout se reconstruit au besoin, plus lentement.",
-            ),
+            Line::from(t.cache_retention_explication()),
             Line::default(),
             Line::from(Span::styled(
                 format!(
@@ -616,46 +576,35 @@ fn lignes_fiche(app: &App) -> Vec<Line<'static>> {
 
 fn fiche_image(app: &App, inv: &Inventaire, i: usize) -> Vec<Line<'static>> {
     let image = &inv.images[i];
+    let t = textes::t();
     let mut lignes = vec![
         Line::from(Span::styled(image.nom(), Style::new().bold())),
         Line::from(format!("id {}", image.id)),
-        Line::from(format!(
-            "{} · dont {} à elle seule",
-            format::taille(image.taille),
-            format::taille(image.unique)
-        )),
-        Line::from(format!(
-            "créée {}",
-            super::vue_explorateur::date(image.creee)
-        )),
+        Line::from(
+            t.taille_dont_unique(&format::taille(image.taille), &format::taille(image.unique)),
+        ),
+        Line::from(t.image_creee(&super::vue_explorateur::date(image.creee))),
         Line::default(),
     ];
     match &image.gardee {
-        Some(r) => lignes.push(Line::from(format!(
-            "Gardée : {}.",
-            r.trim_start_matches("★ ")
-        ))),
+        Some(r) => lignes.push(Line::from(t.gardee_phrase(&r.texte()))),
         None => {
-            let pourquoi = if image.depot == "<none>" {
-                "image sans nom, reste d'une construction ou d'une mise à jour"
+            lignes.push(Line::from(t.proposee(if image.depot == "<none>" {
+                Proposee::SansNom
             } else {
-                "ancienne version du dépôt, utilisée par aucun conteneur ni projet"
-            };
-            lignes.push(Line::from(format!("Proposée : {pourquoi}.")));
+                Proposee::AncienneVersion
+            })));
             let gain = inv.gain_image(i);
             lignes.push(Line::from(Span::styled(
                 if gain == 0 {
-                    "Même image gardée sous un autre nom : on ne retirerait que ce nom.".to_string()
+                    t.meme_image().to_string()
                 } else {
-                    format!(
-                        "≈ {} libérés (couches partagées gardées).",
-                        format::taille(gain)
-                    )
+                    t.liberes_couches(&format::taille(gain))
                 },
                 Style::new().fg(app.palette.accent()),
             )));
             lignes.push(Line::from(Span::styled(
-                "Se retélécharge ou se reconstruit au besoin.",
+                t.se_retelecharge(),
                 Style::new().dim(),
             )));
         }

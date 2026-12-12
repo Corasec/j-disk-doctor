@@ -617,8 +617,7 @@ impl App {
             .or_else(|| std::env::var_os("PATH"))
             .unwrap_or_default();
         let Some(env) = self.environnement.clone() else {
-            self.message =
-                Some("Dossier personnel inconnu ($HOME) : applications non lues.".into());
+            self.message = Some(crate::textes::t().home_inconnu_applis().into());
             return;
         };
         self.applis.charger(
@@ -1858,10 +1857,10 @@ impl App {
                         self.panier.completer(
                             &trace.chemin,
                             trace.risque,
-                            &format!("{} de {}", trace.nature, appli.nom),
+                            &crate::textes::t().trace_de(trace.nature.libelle(), &appli.nom),
                         );
                     }
-                    None => self.message = Some(format!("« {affiche} » n'existe plus.")),
+                    None => self.message = Some(crate::textes::t().n_existe_plus_nom(&affiche)),
                 }
                 return;
             }
@@ -1873,22 +1872,15 @@ impl App {
         }
         let pieces = crate::applis::d_office(&appli);
         if pieces.is_empty() {
+            let t = crate::textes::t();
             self.message = Some(if appli.origine == crate::applis::Origine::Reste {
-                format!(
-                    "« {nom} » : ses dossiers se cochent un à un, après vérification (→, puis Espace)."
-                )
-            } else if self.applis.desinstalle(self.applis.sous_onglet, i) || appli.traces.is_empty()
-            {
-                if appli.traces.is_empty() {
-                    format!("« {nom} » : aucune trace à mettre au panier.")
-                } else {
-                    format!("« {nom} » : ses traces se cochent une à une (→, puis Espace).")
-                }
+                t.reste_un_a_un(&nom)
+            } else if appli.traces.is_empty() {
+                t.aucune_trace_panier(&nom)
+            } else if self.applis.desinstalle(self.applis.sous_onglet, i) {
+                t.traces_une_a_une(&nom)
             } else {
-                format!(
-                    "« {nom} » se désinstalle par x. Ses traces se cochent une à une \
-                         (→, puis Espace)."
-                )
+                t.se_desinstalle_par_x(&nom)
             });
             return;
         }
@@ -1899,7 +1891,7 @@ impl App {
             for p in &pieces {
                 self.panier.retirer(&p.chemin);
             }
-            self.message = Some(format!("« {nom} » retiré du panier."));
+            self.message = Some(crate::textes::t().retire_du_panier(&nom));
             return;
         }
         let mut ajoutes = 0;
@@ -1919,7 +1911,7 @@ impl App {
                     self.panier.completer(
                         &p.chemin,
                         p.risque,
-                        &format!("{} de {}", p.nature, appli.nom),
+                        &crate::textes::t().trace_de(p.nature.libelle(), &appli.nom),
                     );
                 }
                 Ok(_) => {}
@@ -1932,20 +1924,13 @@ impl App {
             .iter()
             .filter(|t| !crate::applis::part_d_office(t))
             .count();
-        let mut texte = format!(
-            "« {nom} » : {ajoutes} élément{} au panier ({}).",
-            format::pluriel(ajoutes),
-            format::taille(octets)
-        );
+        let t = crate::textes::t();
+        let mut texte = t.n_elements_au_panier(&nom, ajoutes, &format::taille(octets));
         if a_cocher > 0 {
-            texte.push_str(&if a_cocher > 1 {
-                format!(" {a_cocher} traces de configuration ou de données : à cocher une à une.")
-            } else {
-                " 1 trace de configuration ou de données : à cocher à part.".to_string()
-            });
+            texte.push_str(&t.traces_a_cocher(a_cocher));
         }
         if let Some(r) = refus {
-            texte.push_str(&format!(" Refusé : {r}."));
+            texte.push_str(&t.refuse(&r));
         }
         self.message = Some(texte);
     }
@@ -1955,13 +1940,10 @@ impl App {
     /// taille.
     fn taille_a_venir(&self, nom: &str) -> String {
         match self.applis.mesure_en_cours() {
-            Some((faites, total)) => format!(
-                "« {nom} » : taille en cours de mesure ({faites} sur {total}), \
-                 à mettre au panier une fois mesurée. Ses traces se cochent déjà (→, puis Espace)."
-            ),
-            None => format!(
-                "« {nom} » : taille inconnue, mesure interrompue. a : relire les applications."
-            ),
+            Some((faites, total)) => {
+                crate::textes::t().taille_en_cours_de_mesure(nom, faites, total)
+            }
+            None => crate::textes::t().taille_inconnue_mesure(nom),
         }
     }
 
@@ -1980,9 +1962,7 @@ impl App {
             return;
         }
         if self.applis.desinstalle(self.applis.sous_onglet, rang) {
-            self.message = Some(format!(
-                "« {nom} » est déjà désinstallé : ses traces se cochent une à une (Espace)."
-            ));
+            self.message = Some(crate::textes::t().deja_desinstalle(&nom));
             return;
         }
         let path = self
@@ -2008,19 +1988,15 @@ impl App {
                 }
                 Ok(crate::applis::Desinstallation::Steam(ouverture)) => {
                     crate::ouvrir::lancer(ouverture);
-                    format!(
-                        "Steam s'ouvre et demande confirmation pour « {nom} ». Ensuite, a relit \
-                         la liste : son préfixe Proton et son cache de shaders y apparaîtront."
-                    )
+                    crate::textes::t().steam_s_ouvre(&nom)
                 }
                 Ok(crate::applis::Desinstallation::Indication(texte)) => {
-                    format!("« {nom} » : rien à lancer d'ici ; {texte}.")
+                    crate::textes::t().rien_a_lancer(&nom, &texte)
                 }
-                Ok(crate::applis::Desinstallation::Panier) => format!(
-                    "« {nom} » s'enlève par le panier : Espace (dossier, lanceur et caches) ; → pour \
-                     choisir ses autres traces."
-                ),
-                Err(raison) => format!("« {nom} » : {raison}."),
+                Ok(crate::applis::Desinstallation::Panier) => {
+                    crate::textes::t().s_enleve_par_le_panier(&nom)
+                }
+                Err(raison) => crate::textes::t().nom_raison_appli(&nom, &raison),
             },
         );
     }
@@ -3849,10 +3825,7 @@ impl App {
         }
         let lot = crate::docker::commandes(&moteur.nom, &self.docker.choisis);
         if lot.is_empty() {
-            self.message = Some(
-                "Rien de sélectionné : Espace sur une ligne proposée (ou sur le build cache)."
-                    .into(),
-            );
+            self.message = Some(textes::t().rien_de_selectionne().into());
             return;
         }
         let donnees = self
@@ -3864,21 +3837,8 @@ impl App {
         let lot = lot
             .into_iter()
             .map(|arguments| {
-                let (nom, on_perd) = match arguments.get(1).map(String::as_str) {
-                    Some("container") => (
-                        "Conteneurs arrêtés",
-                        "les fichiers écrits dans ces conteneurs (pas leurs volumes)",
-                    ),
-                    Some("image") => (
-                        "Images",
-                        "rien, elles se retéléchargent ou se reconstruisent",
-                    ),
-                    Some("volume") => ("Volumes", "leurs données, définitivement"),
-                    _ => (
-                        "Cache de construction",
-                        "rien, les prochaines constructions seront plus lentes",
-                    ),
-                };
+                let (nom, on_perd) =
+                    textes::t().lot_docker(arguments.get(1).map_or("", String::as_str));
                 Demande {
                     nom: nom.into(),
                     programme: moteur.programme.clone(),
@@ -4003,21 +3963,7 @@ impl App {
             && let Some((nom, traces)) = self.applis.marquer_desinstalle(&id)
         {
             let nom = format::nom_affichable(&nom);
-            self.message = Some(if traces == 0 {
-                format!("« {nom} » désinstallé ; aucune trace personnelle trouvée.")
-            } else {
-                if traces > 1 {
-                    format!(
-                        "« {nom} » désinstallé. Ses {traces} traces restent, proposées sans être \
-                         cochées : Espace pour en mettre au panier."
-                    )
-                } else {
-                    format!(
-                        "« {nom} » désinstallé. Sa trace reste, proposée sans être cochée : \
-                         Espace pour la mettre au panier."
-                    )
-                }
-            });
+            self.message = Some(crate::textes::t().desinstalle_traces(&nom, traces));
         }
         self.fenetre = Some(Fenetre::BilanCommande(bilan));
     }

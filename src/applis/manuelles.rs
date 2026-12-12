@@ -11,6 +11,7 @@ use super::lanceurs::Lanceur;
 use super::paquets::Bases;
 use super::{Appli, Origine, Sources, Trace, taille};
 use crate::risque::Risque;
+use crate::textes::t;
 
 /// Un fichier AppImage : son nom, ou sa signature (ELF, puis « AI » et le
 /// type 1 ou 2 à l'octet 8).
@@ -167,7 +168,7 @@ pub fn lire_sans_mesure(sources: &Sources, lanceurs: &[Lanceur], bases: &Bases) 
             }
             // Un dossier n'est une appli que s'il contient un programme.
             if (p.is_dir() && contient_un_programme(&p)) || est_appimage(&p) {
-                ajouter(p, format!("rangé dans {nom}"), None);
+                ajouter(p, t().range_dans(&nom), None);
             }
         }
     }
@@ -178,7 +179,7 @@ pub fn lire_sans_mesure(sources: &Sources, lanceurs: &[Lanceur], bases: &Bases) 
         for entree in entrees.flatten() {
             let p = entree.path();
             if !p.is_symlink() && p.is_file() && est_appimage(&p) {
-                ajouter(p, "fichier AppImage".to_string(), None);
+                ajouter(p, t().fichier_appimage().to_string(), None);
             }
         }
     }
@@ -213,7 +214,7 @@ pub fn lire_sans_mesure(sources: &Sources, lanceurs: &[Lanceur], bases: &Bases) 
         if let Some(racine) = racine_de(sources, &programme) {
             ajouter(
                 racine,
-                format!("le lanceur « {} » pointe dessus", l.nom),
+                t().lanceur_pointe_dessus(&l.nom),
                 Some((l.nom.clone(), l.fichier.clone())),
             );
         }
@@ -248,7 +249,7 @@ pub fn lire_sans_mesure(sources: &Sources, lanceurs: &[Lanceur], bases: &Bases) 
                 .unwrap_or_default();
             let lanceur = c.lanceurs.first().map(|(n, _)| n.clone());
             let mut raisons = c.raisons;
-            raisons.push("n'appartient à aucun paquet".to_string());
+            raisons.push(t().aucun_paquet().to_string());
             let mut appli = Appli::nouvelle(
                 lanceur.as_deref().unwrap_or(&fichier),
                 &fichier,
@@ -258,7 +259,7 @@ pub fn lire_sans_mesure(sources: &Sources, lanceurs: &[Lanceur], bases: &Bases) 
             appli.lanceur = lanceur;
             appli.taille_a_venir = true;
             if est_appimage(&c.chemin) {
-                appli.note = Some("AppImage : un seul fichier, rien d'installé ailleurs".into());
+                appli.note = Some(t().appimage_seule().into());
             }
             appli.chemin = Some(c.chemin);
             // Les lanceurs de l'utilisateur partent avec l'appli.
@@ -270,7 +271,7 @@ pub fn lire_sans_mesure(sources: &Sources, lanceurs: &[Lanceur], bases: &Bases) 
                         taille: taille(&fichier),
                         chemin: fichier,
                         risque: Risque::AVerifier,
-                        nature: super::NATURE_LANCEUR,
+                        nature: super::Nature::Lanceur,
                     });
                 }
             }

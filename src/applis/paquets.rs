@@ -10,6 +10,7 @@ use std::path::Path;
 use super::lanceurs::Lanceur;
 use super::proprietaires::Proprietaires;
 use super::{Appli, Inventaire, Origine, Sources, lire_texte, taille};
+use crate::textes::{BasePaquets, t};
 
 /// Une base de paquets a au plus cette taille lue (garde-fou).
 const MAXIMUM_BASE: u64 = 256 * 1024 * 1024;
@@ -64,9 +65,7 @@ pub fn lire(
         inventaire.gestionnaires.push("rpm");
         match rpm_lister(&rpm) {
             Some(liste) => paquets.extend(liste),
-            None => inventaire
-                .avertissements
-                .push("rpm n'a pas répondu.".into()),
+            None => inventaire.avertissements.push(t().rpm_muet().into()),
         }
     }
     // Les lanceurs des paquets : par les bases, ou par rpm.
@@ -141,14 +140,7 @@ fn dpkg(sources: &Sources) -> Vec<Appli> {
                 nom,
                 nom,
                 Origine::Dpkg,
-                format!(
-                    "paquet de la base dpkg, installé {}",
-                    if demande {
-                        "à la demande"
-                    } else {
-                        "comme dépendance"
-                    }
-                ),
+                t().paquet_de_la_base(BasePaquets::Dpkg, demande),
             );
             appli.version = b.get("Version").map(|v| v.to_string());
             appli.taille = b
@@ -199,14 +191,7 @@ fn pacman(sources: &Sources) -> Vec<Appli> {
             nom,
             nom,
             Origine::Pacman,
-            format!(
-                "paquet de la base pacman, installé {}",
-                if demande {
-                    "explicitement"
-                } else {
-                    "comme dépendance"
-                }
-            ),
+            t().paquet_de_la_base(BasePaquets::Pacman, demande),
         );
         appli.version = s
             .get("VERSION")
@@ -259,14 +244,7 @@ fn apk(sources: &Sources) -> Vec<Appli> {
             &nom,
             &nom,
             Origine::Apk,
-            format!(
-                "paquet de la base apk, {}",
-                if demande {
-                    "demandé (/etc/apk/world)"
-                } else {
-                    "installé comme dépendance"
-                }
-            ),
+            t().paquet_de_la_base(BasePaquets::Apk, demande),
         );
         appli.version = version;
         appli.taille = taille_installee;
@@ -295,7 +273,7 @@ fn rpm_lister(rpm: &Path) -> Option<Vec<Appli>> {
                     return None;
                 }
                 let mut appli =
-                    Appli::nouvelle(nom, nom, Origine::Rpm, "paquet de la base rpm".to_string());
+                    Appli::nouvelle(nom, nom, Origine::Rpm, t().paquet_rpm().to_string());
                 appli.version = champs.next().map(str::to_string);
                 appli.taille = champs
                     .next()
@@ -322,9 +300,7 @@ fn relier_lanceurs(sources: &Sources, paquets: &mut [Appli], lanceurs: &[Lanceur
         {
             paquets[i].lanceur = Some(l.nom.clone());
             paquets[i].nom = l.nom.clone();
-            paquets[i]
-                .raison
-                .push_str(&format!(" ; fournit le lanceur « {} »", l.nom));
+            paquets[i].raison.push_str(&t().fournit_le_lanceur(&l.nom));
         }
     }
 }
@@ -375,10 +351,7 @@ fn snaps(sources: &Sources, lanceurs: &[Lanceur]) -> Vec<Appli> {
                 .unwrap_or(&nom),
             &nom,
             Origine::Snap,
-            match &courante {
-                Some(r) => format!("snap installé par snapd, révision {r} ; type {type_snap}"),
-                None => format!("snap installé par snapd ; type {type_snap}"),
-            },
+            t().snap_installe(courante.as_deref(), &type_snap),
         );
         appli.version = champ("version");
         appli.lanceur = lanceur;
@@ -389,11 +362,9 @@ fn snaps(sources: &Sources, lanceurs: &[Lanceur]) -> Vec<Appli> {
             .filter(|(r, _)| Some(r) != courante.as_ref())
             .collect();
         if !anciennes.is_empty() && courante.is_some() {
-            let s = crate::format::pluriel(anciennes.len());
-            appli.note = Some(format!(
-                "dont {} ancienne{s} révision{s} gardée{s} par snapd : {}",
+            appli.note = Some(t().snap_anciennes_revisions(
                 anciennes.len(),
-                crate::format::taille(anciennes.iter().map(|(_, t)| t).sum())
+                &crate::format::taille(anciennes.iter().map(|(_, t)| t).sum()),
             ));
         }
         appli.chemin = Some(dossier);
@@ -421,20 +392,15 @@ fn flatpaks(sources: &Sources, lanceurs: &[Lanceur]) -> Vec<Appli> {
                 lanceur.as_deref().unwrap_or(&id),
                 &id,
                 Origine::Flatpak { systeme },
-                format!(
-                    "flatpak de l'installation {} ({})",
-                    if systeme {
-                        "du système"
-                    } else {
-                        "de l'utilisateur"
-                    },
-                    sources.reel(&installation).display()
+                t().flatpak_installation(
+                    systeme,
+                    &sources.reel(&installation).display().to_string(),
                 ),
             );
             appli.lanceur = lanceur;
             appli.taille = taille(&entree.path());
             appli.chemin = Some(entree.path());
-            appli.note = Some("les environnements partagés (runtimes) ne sont pas comptés".into());
+            appli.note = Some(t().runtimes_non_comptes().into());
             applis.push(appli);
         }
     }
@@ -477,17 +443,13 @@ fn nix(sources: &Sources) -> Vec<Appli> {
                         .map(str::to_string)
                 })
                 .unwrap_or_else(|| nom_complet.clone());
-            let mut appli = Appli::nouvelle(
-                &id,
-                &id,
-                Origine::Nix,
-                "paquet du profil Nix (nix profile)".to_string(),
-            );
+            let mut appli =
+                Appli::nouvelle(&id, &id, Origine::Nix, t().paquet_nix(false).to_string());
             appli.version = nom_complet
                 .strip_prefix(&format!("{id}-"))
                 .map(str::to_string);
             appli.taille = taille(&sources.sys(chemin));
-            appli.note = Some("les dépendances partagées du magasin ne sont pas comptées".into());
+            appli.note = Some(t().magasin_nix_non_compte().into());
             applis.push(appli);
         }
         return applis;
@@ -502,7 +464,7 @@ fn nix(sources: &Sources) -> Vec<Appli> {
                 nom,
                 nom,
                 Origine::Nix,
-                "paquet du profil Nix (nix-env)".to_string(),
+                t().paquet_nix(true).to_string(),
             ));
         }
     }

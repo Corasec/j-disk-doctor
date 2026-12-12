@@ -93,7 +93,10 @@ impl OngletApplis {
     /// refusé.
     pub fn charger(&mut self, sources: Sources, regles: crate::regles::Regles) {
         let (envoi, reception) = channel();
+        // Les raisons et les notes s'écrivent pendant la lecture.
+        let langue = crate::textes::langue_du_fil();
         std::thread::spawn(move || {
+            crate::textes::pour_ce_fil(langue);
             let inventaire = applis::inventorier_sans_mesure(&sources, &regles);
             let a_mesurer: Vec<Appli> = inventaire.manuelles.clone();
             if envoi.send(MessageApplis::Inventaire(inventaire)).is_err() {
@@ -143,7 +146,7 @@ impl OngletApplis {
                 Ok(MessageApplis::Taille(..)) | Err(TryRecvError::Empty) => return,
                 Err(TryRecvError::Disconnected) => {
                     self.lecture = LectureApplis::Prete(Inventaire {
-                        avertissements: vec!["La lecture des applications s'est arrêtée.".into()],
+                        avertissements: vec![crate::textes::t().lecture_applis_arretee().into()],
                         ..Inventaire::default()
                     });
                 }

@@ -54,6 +54,8 @@ done
 
 J="$(realpath "${BINAIRE:-target/release/jdd}")"
 F="$(dirname "$J")/examples/images_factices"
+# Les données des tests (réponse enregistrée d'un moteur Docker).
+DONNEES_TESTS="$(realpath "$(dirname "${BASH_SOURCE[0]}")/../tests/donnees")"
 
 # Un serveur tmux à part, sa socket dans le dossier jetable du scénario (-S),
 # sans la configuration de l'utilisateur (-f /dev/null) : les réglages de
@@ -683,8 +685,14 @@ scenario_langue() {
     head -c 1048576 /dev/zero > "$H/go/pkg/mod/exemple.com/module-a/archive.zip"
     echo '{}' > "$H/projet-a/package.json"
     head -c 1048576 /dev/zero > "$H/projet-a/node_modules/lodash/index.js"
+    # Un faux « docker » en tête du PATH, qui répond l'inventaire des tests
+    # (jamais le moteur de la machine).
+    mkdir -p "$T/bin"
+    cp "$DONNEES_TESTS/docker-system-df.json" "$T/bin/reponse.json"
+    printf '#!/bin/sh\nif [ "$1" = system ]; then cat "%s"; fi\n' "$T/bin/reponse.json" > "$T/bin/docker"
+    chmod +x "$T/bin/docker"
     # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
-    ACCUEIL="no scan yet" ENV_JDD="LC_MESSAGES=en_US.UTF-8" lancer_jdd $taille
+    ACCUEIL="no scan yet" CHEMINS="$T/bin:/usr/bin:/bin" ENV_JDD="LC_MESSAGES=en_US.UTF-8" lancer_jdd $taille
     # Le cadre (E9-7, feat/anglais-cadre) : accueil, barres, aide, réglages.
     attendre "Start a scan";  attendre "Basket empty"; attendre "quit"
     ecran "langue 1. accueil anglais ${taille/ /×}"
@@ -715,6 +723,17 @@ scenario_langue() {
     pas_de_francais "dev outils"
     touches Tab Tab; attendre "Nothing to suggest"
     pas_de_francais "dev inutilisés"
+    # feat/anglais-docker-applis : Docker (faux moteur), puis Applis (les
+    # paquets du système, lus sans rien en garder).
+    touches 6;      attendre "★ kept";             attendre "suggested"
+    ecran "langue 3g. docker ${taille/ /×}"
+    pas_de_francais "docker"
+    touches Tab;    attendre "Containers ("
+    pas_de_francais "docker conteneurs"
+    touches 9;      attendre "Packages (";         attendre "Games"
+    attendre "Leftovers"
+    ecran "langue 3h. applis ${taille/ /×}"
+    pas_de_francais "applis"
     touches 1;      attendre "2.0 MB"
     touches ,;      attendre "automatic (English)"; attendre "Scan exclusions"
     ecran "langue 4. réglages ${taille/ /×}"

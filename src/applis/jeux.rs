@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use super::vdf::{self, Vdf};
 use super::{Appli, Origine, Sources, Trace, lire_texte, taille};
 use crate::risque::Risque;
+use crate::textes::t;
 
 /// Les jeux de tous les lanceurs trouvés.
 pub fn lire(sources: &Sources, avertissements: &mut Vec<String>) -> Vec<Appli> {
@@ -144,10 +145,9 @@ fn steam(sources: &Sources) -> Vec<Appli> {
                     &nom,
                     &id,
                     Origine::Steam,
-                    format!(
-                        "manifeste Steam {} (bibliothèque {})",
-                        manifeste.file_name().unwrap_or_default().to_string_lossy(),
-                        bibliotheque.display()
+                    t().manifeste_steam(
+                        &manifeste.file_name().unwrap_or_default().to_string_lossy(),
+                        &bibliotheque.display().to_string(),
                     ),
                 );
                 jeu.taille = champ("SizeOnDisk")
@@ -162,7 +162,7 @@ fn steam(sources: &Sources) -> Vec<Appli> {
                 installes.insert(id.clone());
                 jeu.derniere_partie = parties.get(&id).copied();
                 if outil_steam(&nom) {
-                    jeu.note = Some("outil de Steam, utilisé pour lancer des jeux".into());
+                    jeu.note = Some(t().outil_steam().into());
                 }
                 jeux.push(jeu);
             }
@@ -213,34 +213,25 @@ fn restes_steam(bibliotheques: &[PathBuf], installes: &HashSet<String>) -> Vec<A
         trouves.sort();
         for (id, prefixe, shaders) in trouves {
             let mut reste = Appli::nouvelle(
-                &format!("Restes du jeu Steam {id}"),
+                &t().restes_jeu_steam(&id),
                 &id,
                 Origine::RestesSteam,
-                format!(
-                    "dossier {} de la bibliothèque {} sans manifeste appmanifest_{id}.acf : \
-                     le jeu n'est plus installé",
-                    if prefixe.is_some() {
-                        "compatdata"
-                    } else {
-                        "shadercache"
-                    },
-                    bibliotheque.display()
+                t().restes_steam_raison(
+                    prefixe.is_some(),
+                    &bibliotheque.display().to_string(),
+                    &id,
                 ),
             );
             reste.chemin = prefixe.clone().or_else(|| shaders.clone());
             reste.taille = reste.chemin.as_deref().map(taille).unwrap_or(0);
             if prefixe.is_some() {
-                reste.note = Some(
-                    "préfixe Proton : peut contenir des sauvegardes (jeux sans sauvegarde \
-                     dans le cloud)"
-                        .into(),
-                );
+                reste.note = Some(t().prefixe_proton().into());
                 if let Some(s) = shaders {
                     reste.traces.push(Trace {
                         taille: taille(&s),
                         chemin: s,
                         risque: Risque::Regenerable,
-                        nature: "cache de shaders",
+                        nature: super::Nature::CacheShaders,
                     });
                 }
             }
@@ -290,10 +281,9 @@ fn lutris(sources: &Sources, avertissements: &mut Vec<String>) -> Vec<Appli> {
                         &nom,
                         slug.as_deref().unwrap_or(&nom),
                         Origine::Lutris,
-                        format!(
-                            "base de Lutris ({}), moteur {}",
-                            base.display(),
-                            runner.as_deref().unwrap_or("?")
+                        t().base_lutris(
+                            &base.display().to_string(),
+                            runner.as_deref().unwrap_or("?"),
                         ),
                     );
                     if let Some(d) = dossier.filter(|d| !d.is_empty()) {
@@ -305,11 +295,9 @@ fn lutris(sources: &Sources, avertissements: &mut Vec<String>) -> Vec<Appli> {
                     jeux.push(jeu);
                 }
             }
-            Err(e) => avertissements.push(format!(
-                "Base de Lutris illisible ({}) : {}",
-                base.display(),
-                crate::erreur::sqlite(&e)
-            )),
+            Err(e) => avertissements.push(
+                t().base_lutris_illisible(&base.display().to_string(), &crate::erreur::sqlite(&e)),
+            ),
         }
     }
     jeux
@@ -338,7 +326,7 @@ fn heroic(sources: &Sources) -> Vec<Appli> {
                     &nom,
                     &id,
                     Origine::Heroic,
-                    "jeu Epic installé par Heroic (legendary)".to_string(),
+                    t().jeu_heroic(false).to_string(),
                 );
                 jeu.chemin = j["install_path"].as_str().map(PathBuf::from);
                 jeu.taille = j["install_size"].as_u64().unwrap_or(0);
@@ -361,7 +349,7 @@ fn heroic(sources: &Sources) -> Vec<Appli> {
                     &nom,
                     g["appName"].as_str().unwrap_or(&nom),
                     Origine::Heroic,
-                    "jeu GOG installé par Heroic".to_string(),
+                    t().jeu_heroic(true).to_string(),
                 );
                 jeu.taille = taille(&chemin);
                 jeu.chemin = Some(chemin);
@@ -421,7 +409,7 @@ fn bottles(sources: &Sources) -> Vec<Appli> {
                 b,
                 nom,
                 Origine::Bottles,
-                "bouteille de Bottles (bottle.yml)".to_string(),
+                t().bouteille_bottles().to_string(),
             ));
         }
     }
@@ -442,14 +430,8 @@ fn wine(sources: &Sources) -> Vec<Appli> {
     prefixes
         .into_iter()
         .map(|p| {
-            let nom = format!("Préfixe Wine {}", nom_de(&p));
-            dossier_jeu(
-                p,
-                nom,
-                Origine::Wine,
-                "préfixe Wine (system.reg et drive_c) : logiciels Windows et leurs données"
-                    .to_string(),
-            )
+            let nom = t().prefixe_wine_nom(&nom_de(&p));
+            dossier_jeu(p, nom, Origine::Wine, t().prefixe_wine().to_string())
         })
         .collect()
 }
@@ -469,7 +451,7 @@ fn itch(sources: &Sources) -> Vec<Appli> {
                 j,
                 nom,
                 Origine::Itch,
-                "jeu installé par l'application itch".to_string(),
+                t().jeu_itch().to_string(),
             ));
         }
     }
@@ -484,10 +466,10 @@ fn minecraft(sources: &Sources) -> Vec<Appli> {
             officiel.clone(),
             "Minecraft".to_string(),
             Origine::Minecraft,
-            "dossier du lanceur officiel de Minecraft".to_string(),
+            t().minecraft_officiel().to_string(),
         );
         if officiel.join("saves").is_dir() {
-            jeu.note = Some("contient vos mondes (saves)".into());
+            jeu.note = Some(t().mondes_minecraft().into());
         }
         jeux.push(jeu);
     }
@@ -517,10 +499,10 @@ fn minecraft(sources: &Sources) -> Vec<Appli> {
                 i.clone(),
                 format!("Minecraft · {nom}"),
                 Origine::Minecraft,
-                format!("instance de {lanceur} (instance.cfg)"),
+                t().instance_de(lanceur),
             );
             if i.join(".minecraft/saves").is_dir() || i.join("minecraft/saves").is_dir() {
-                jeu.note = Some("contient vos mondes (saves)".into());
+                jeu.note = Some(t().mondes_minecraft().into());
             }
             jeux.push(jeu);
         }
