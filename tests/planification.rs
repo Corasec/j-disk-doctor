@@ -1,4 +1,4 @@
-//! `jdd planifier`, `jdd verifier` et `jdd scan --planifie` (E9-2), de bout
+//! `jdd schedule`, `jdd check` et `jdd scan --scheduled` (E9-2), de bout
 //! en bout : le vrai binaire, avec un faux `systemctl` et un faux
 //! `notify-send` qui notent leurs arguments. Aucune vraie minuterie n'est
 //! installée, aucune vraie notification n'apparaît : tout se passe dans des
@@ -103,7 +103,7 @@ fn erreurs(o: &Output) -> String {
     String::from_utf8_lossy(&o.stderr).into_owned()
 }
 
-// --- jdd planifier --------------------------------------------------------------
+// --- jdd schedule --------------------------------------------------------------
 
 #[test]
 fn planifier_ecrit_les_minuteries_et_les_active() {
@@ -112,7 +112,7 @@ fn planifier_ecrit_les_minuteries_et_les_active() {
     compte.avec_systemd();
 
     // Agir
-    let resultat = compte.jdd(&["planifier"]);
+    let resultat = compte.jdd(&["schedule"]);
 
     // Vérifier
     assert!(resultat.status.success(), "{}", erreurs(&resultat));
@@ -122,8 +122,8 @@ fn planifier_ecrit_les_minuteries_et_les_active() {
         sortie(&resultat)
     );
     for fichier in [
-        "jdd-verifier.service",
-        "jdd-verifier.timer",
+        "jdd-check.service",
+        "jdd-check.timer",
         "jdd-scan.service",
         "jdd-scan.timer",
     ] {
@@ -133,11 +133,11 @@ fn planifier_ecrit_les_minuteries_et_les_active() {
         );
     }
     let service = fs::read_to_string(compte.unites().join("jdd-scan.service")).unwrap();
-    assert!(service.contains("scan --planifie"), "{service}");
+    assert!(service.contains("scan --scheduled"), "{service}");
     let appels = compte.appels("systemctl");
     assert!(appels.contains("--user daemon-reload"), "{appels}");
     assert!(
-        appels.contains("--user enable --now jdd-verifier.timer jdd-scan.timer"),
+        appels.contains("--user enable --now jdd-check.timer jdd-scan.timer"),
         "{appels}"
     );
 }
@@ -149,7 +149,7 @@ fn sans_systemd_planifier_n_ecrit_rien_et_donne_les_lignes_crontab() {
     compte.faux("systemctl", "", 1);
 
     // Agir
-    let resultat = compte.jdd(&["planifier"]);
+    let resultat = compte.jdd(&["schedule"]);
 
     // Vérifier
     assert!(resultat.status.success(), "{}", erreurs(&resultat));
@@ -159,7 +159,7 @@ fn sans_systemd_planifier_n_ecrit_rien_et_donne_les_lignes_crontab() {
         "{texte}"
     );
     assert!(texte.contains("17 * * * * '"), "{texte}");
-    assert!(texte.contains("' verifier"), "{texte}");
+    assert!(texte.contains("' check"), "{texte}");
     assert!(texte.contains("nice -n 19 ionice -c 3 '"), "{texte}");
     assert!(
         !compte.unites().exists(),
@@ -172,10 +172,10 @@ fn planifier_arreter_desactive_et_retire_les_fichiers() {
     // Préparer
     let compte = Compte::nouveau();
     compte.avec_systemd();
-    assert!(compte.jdd(&["planifier"]).status.success());
+    assert!(compte.jdd(&["schedule"]).status.success());
 
     // Agir
-    let resultat = compte.jdd(&["planifier", "--arreter"]);
+    let resultat = compte.jdd(&["schedule", "--stop"]);
 
     // Vérifier
     assert!(resultat.status.success(), "{}", erreurs(&resultat));
@@ -183,7 +183,7 @@ fn planifier_arreter_desactive_et_retire_les_fichiers() {
     assert!(
         compte
             .appels("systemctl")
-            .contains("--user disable --now jdd-verifier.timer jdd-scan.timer")
+            .contains("--user disable --now jdd-check.timer jdd-scan.timer")
     );
     let restants: Vec<_> = fs::read_dir(compte.unites()).unwrap().collect();
     assert!(restants.is_empty(), "{restants:?}");
@@ -194,7 +194,7 @@ fn planifier_arreter_sans_minuterie_le_dit() {
     let compte = Compte::nouveau();
     compte.avec_systemd();
 
-    let resultat = compte.jdd(&["planifier", "--arreter"]);
+    let resultat = compte.jdd(&["schedule", "--stop"]);
 
     assert!(resultat.status.success());
     assert!(sortie(&resultat).contains("Aucune minuterie jdd en place"));
@@ -205,10 +205,10 @@ fn planifier_etat_montre_chaque_minuterie_et_le_seuil() {
     // Préparer
     let compte = Compte::nouveau();
     compte.avec_systemd();
-    assert!(compte.jdd(&["planifier"]).status.success());
+    assert!(compte.jdd(&["schedule"]).status.success());
 
     // Agir
-    let resultat = compte.jdd(&["planifier", "--etat"]);
+    let resultat = compte.jdd(&["schedule", "--status"]);
 
     // Vérifier
     let texte = sortie(&resultat);
@@ -229,15 +229,15 @@ fn planifier_etat_sans_minuterie_dit_comment_l_activer() {
     let compte = Compte::nouveau();
     compte.avec_systemd();
 
-    let texte = sortie(&compte.jdd(&["planifier", "--etat"]));
+    let texte = sortie(&compte.jdd(&["schedule", "--status"]));
 
     assert!(
-        texte.contains("non planifiée (jdd planifier pour l'activer)"),
+        texte.contains("non planifiée (jdd schedule pour l'activer)"),
         "{texte}"
     );
 }
 
-// --- jdd verifier ---------------------------------------------------------------
+// --- jdd check ---------------------------------------------------------------
 
 #[test]
 fn verifier_sous_le_seuil_envoie_une_notification_une_seule_fois() {
@@ -248,8 +248,8 @@ fn verifier_sous_le_seuil_envoie_une_notification_une_seule_fois() {
     let point = compte.chemin("a-scanner").display().to_string();
 
     // Agir : deux vérifications de suite.
-    let premiere = compte.jdd(&["verifier"]);
-    let seconde = compte.jdd(&["verifier"]);
+    let premiere = compte.jdd(&["check"]);
+    let seconde = compte.jdd(&["check"]);
 
     // Vérifier : une seule notification, la seconde fois « déjà envoyée ».
     assert!(premiere.status.success(), "{}", erreurs(&premiere));
@@ -281,7 +281,7 @@ fn verifier_au_dessus_du_seuil_ne_notifie_rien() {
     compte.faux("notify-send", "", 0);
 
     // Agir
-    let resultat = compte.jdd(&["verifier"]);
+    let resultat = compte.jdd(&["check"]);
 
     // Vérifier
     assert!(resultat.status.success(), "{}", erreurs(&resultat));
@@ -300,7 +300,7 @@ fn verifier_sans_bureau_ecrit_l_alerte_sur_la_sortie_d_erreur() {
     compte.faux("notify-send", "", 1);
 
     // Agir
-    let resultat = compte.jdd(&["verifier"]);
+    let resultat = compte.jdd(&["check"]);
 
     // Vérifier : pas une erreur, mais l'alerte se lit dans le journal.
     assert!(resultat.status.success());
@@ -312,13 +312,13 @@ fn verifier_sans_bureau_ecrit_l_alerte_sur_la_sortie_d_erreur() {
     );
 }
 
-// --- jdd scan --planifie --------------------------------------------------------
+// --- jdd scan --scheduled --------------------------------------------------------
 
 #[test]
 fn le_scan_planifie_enregistre_l_index_comme_un_scan_ordinaire() {
     let compte = Compte::nouveau();
 
-    let resultat = compte.jdd(&["scan", "--planifie"]);
+    let resultat = compte.jdd(&["scan", "--scheduled"]);
 
     assert!(resultat.status.success(), "{}", erreurs(&resultat));
     assert!(
@@ -336,7 +336,7 @@ fn le_scan_planifie_est_saute_quand_l_interface_est_ouverte() {
     let _interface = j_disk_doctor::planification::verrou_interface(&donnees).unwrap();
 
     // Agir
-    let resultat = compte.jdd(&["scan", "--planifie"]);
+    let resultat = compte.jdd(&["scan", "--scheduled"]);
 
     // Vérifier
     assert!(resultat.status.success());
@@ -358,7 +358,7 @@ fn le_scan_planifie_ne_remplace_pas_un_scan_privilegie() {
     let avant = fs::metadata(&index).unwrap().modified().unwrap();
 
     // Agir
-    let resultat = compte.jdd(&["scan", "--planifie"]);
+    let resultat = compte.jdd(&["scan", "--scheduled"]);
 
     // Vérifier
     assert!(resultat.status.success());
@@ -379,10 +379,10 @@ fn marquer_privilegie(index: &Path) {
 // --- Ligne de commande ----------------------------------------------------------
 
 #[test]
-fn les_noms_anglais_des_commandes_sont_acceptes() {
-    let check = cli::analyser(["jdd", "check"]).unwrap();
+fn les_anciens_noms_francais_restent_acceptes() {
+    let check = cli::analyser(["jdd", "verifier"]).unwrap();
     assert_eq!(check.commande, Some(Commande::Verifier));
-    let stop = cli::analyser(["jdd", "schedule", "--stop"]).unwrap();
+    let stop = cli::analyser(["jdd", "planifier", "--arreter"]).unwrap();
     assert_eq!(
         stop.commande,
         Some(Commande::Planifier {
@@ -390,7 +390,7 @@ fn les_noms_anglais_des_commandes_sont_acceptes() {
             etat: false
         })
     );
-    let status = cli::analyser(["jdd", "planifier", "--status"]).unwrap();
+    let status = cli::analyser(["jdd", "planifier", "--etat"]).unwrap();
     assert_eq!(
         status.commande,
         Some(Commande::Planifier {
@@ -398,13 +398,43 @@ fn les_noms_anglais_des_commandes_sont_acceptes() {
             etat: true
         })
     );
+    let scan = cli::analyser(["jdd", "scan", "--planifie"]).unwrap();
+    assert!(matches!(
+        scan.commande,
+        Some(Commande::Scan { planifie: true, .. })
+    ));
+}
+
+#[test]
+fn l_aide_ne_montre_que_les_noms_anglais() {
+    let mut commande = cli::commande();
+    let aide = commande.render_long_help().to_string();
+    assert!(
+        aide.contains("check") && aide.contains("schedule"),
+        "{aide}"
+    );
+    assert!(
+        !aide.contains("verifier") && !aide.contains("planifier"),
+        "{aide}"
+    );
+    let mut schedule = cli::commande();
+    let schedule = schedule.find_subcommand_mut("schedule").unwrap();
+    let aide = schedule.render_long_help().to_string();
+    assert!(
+        aide.contains("--stop") && aide.contains("--status"),
+        "{aide}"
+    );
+    assert!(
+        !aide.contains("--arreter") && !aide.contains("--etat"),
+        "{aide}"
+    );
 }
 
 #[test]
 fn le_scan_planifie_refuse_un_chemin_ou_le_mode_privilegie() {
-    assert!(cli::analyser(["jdd", "scan", "--planifie", "/tmp"]).is_err());
-    assert!(cli::analyser(["jdd", "scan", "--planifie", "--privileged"]).is_err());
-    assert!(cli::analyser(["jdd", "planifier", "--arreter", "--etat"]).is_err());
+    assert!(cli::analyser(["jdd", "scan", "--scheduled", "/tmp"]).is_err());
+    assert!(cli::analyser(["jdd", "scan", "--scheduled", "--privileged"]).is_err());
+    assert!(cli::analyser(["jdd", "schedule", "--stop", "--status"]).is_err());
 }
 
 #[test]
@@ -413,7 +443,7 @@ fn en_anglais_la_verification_et_la_notification_sont_en_anglais() {
     compte.seuil_toujours_franchi();
     compte.faux("notify-send", "", 0);
 
-    let resultat = compte.jdd_en(&["verifier"], "en_US.UTF-8");
+    let resultat = compte.jdd_en(&["check"], "en_US.UTF-8");
 
     let texte = sortie(&resultat);
     assert!(

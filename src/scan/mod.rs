@@ -326,7 +326,7 @@ pub fn lancer(chemin: Option<PathBuf>, privilegie: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// `jdd scan --planifie` (E9-2) : un scan complet ordinaire, sauf si
+/// `jdd scan --scheduled` (E9-2) : un scan complet ordinaire, sauf si
 /// l'interface est ouverte (elle a peut-être un scan en cours, et son
 /// utilisateur la main) ou si l'index vient d'un scan privilégié, qu'un
 /// scan ordinaire remplacerait en silence (E1-11). Sauter n'est pas une

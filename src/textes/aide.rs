@@ -414,11 +414,11 @@ const BON_A_SAVOIR_FR: &[&str] = &[
      NO_COLOR, si elle est posée, retire les couleurs en automatique. Sans \
      couleur, les risques se lisent à leurs symboles : ● régénérable, ▲ à vérifier, \
      ■ protégé.",
-    "Être prévenu quand le disque se remplit : jdd planifier (dans un terminal) \
+    "Être prévenu quand le disque se remplit : jdd schedule (dans un terminal) \
      vérifie l'espace libre toutes les heures et envoie une notification quand il \
      reste moins de 10 % et moins de 5 Go (seuil dans les Réglages) ; il scanne \
      aussi le disque chaque semaine, en priorité basse, jamais pendant que \
-     l'interface est ouverte. jdd planifier --arreter retire tout.",
+     l'interface est ouverte. jdd schedule --stop retire tout.",
 ];
 
 /// The shortcuts, by section: (section, [(key, description)]).

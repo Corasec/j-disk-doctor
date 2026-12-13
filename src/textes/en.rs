@@ -125,7 +125,7 @@ impl Textes for Anglais {
         "Checks the free space of each partition and warns (desktop notification) when \
          one is almost full. Reads no file: almost instant.\n\n\
          Threshold: less than 10% and less than 5 GB free, adjustable (Settings, or \
-         [alerte] in preferences.toml). Run every hour by jdd planifier."
+         [alerte] in preferences.toml). Run every hour by jdd schedule."
     }
 
     fn cli_planifier_a_propos(&self) -> &'static str {
