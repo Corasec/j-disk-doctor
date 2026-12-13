@@ -4545,14 +4545,10 @@ impl App {
 /// suivre de lien (un lien part seul, jamais ce qu'il vise) ; elle sera
 /// revérifiée avant d'agir (S-4). `None` : il n'existe plus.
 fn candidat_appli(chemin: &std::path::Path, taille: u64) -> Option<Candidat> {
-    use std::os::unix::fs::MetadataExt;
     let infos = std::fs::symlink_metadata(chemin).ok()?;
     Some(Candidat {
         chemin: chemin.to_path_buf(),
-        identite: Some(crate::panier::Identite {
-            peripherique: infos.dev(),
-            inode: infos.ino(),
-        }),
+        identite: Some(crate::panier::Identite::de(&infos)),
         taille,
         est_dossier: infos.is_dir(),
         id_dossier: None,

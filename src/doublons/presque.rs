@@ -25,7 +25,6 @@ use crate::textes::t;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::io;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -398,10 +397,7 @@ fn identite_dossier(chemin: &Path) -> io::Result<Identite> {
     if !m.is_dir() {
         return Err(io::Error::other(t().pas_un_dossier_doublon()));
     }
-    Ok(Identite {
-        peripherique: m.dev(),
-        inode: m.ino(),
-    })
+    Ok(Identite::de(&m))
 }
 
 /// Mesure le recouvrement de deux dossiers. `Ok(None)` : la paire ne compte

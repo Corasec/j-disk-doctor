@@ -87,10 +87,7 @@ pub(super) fn inventaire(racine: &Path) -> io::Result<Vec<Entree>> {
             entrees.push(Entree {
                 relatif,
                 genre,
-                identite: Identite {
-                    peripherique: infos.dev(),
-                    inode: infos.ino(),
-                },
+                identite: Identite::de(&infos),
                 disque: infos.blocks() * 512,
             });
         }
@@ -190,6 +187,7 @@ pub fn candidats(index: &Index, regles: &Regles) -> anyhow::Result<Vec<Vec<Copie
             identite: Identite {
                 peripherique: s.peripherique,
                 inode: s.inode,
+                naissance: s.naissance,
             },
             taille: s.taille_apparente,
             taille_disque: s.taille_disque,
@@ -397,10 +395,7 @@ mod tests {
         let m = fs::metadata(chemin).unwrap();
         Copie {
             chemin: chemin.to_path_buf(),
-            identite: Identite {
-                peripherique: m.dev(),
-                inode: m.ino(),
-            },
+            identite: Identite::de(&m),
             taille: 0,
             taille_disque: 0,
             modifie: 0,

@@ -55,10 +55,7 @@ fn element(chemin: &Path) -> Element {
     let meta = fs::symlink_metadata(chemin).unwrap();
     Element {
         chemin: chemin.to_path_buf(),
-        identite: Identite {
-            peripherique: meta.dev(),
-            inode: meta.ino(),
-        },
+        identite: Identite::de(&meta),
         taille: meta.len(),
         est_dossier: meta.is_dir(),
         risque: None,
@@ -158,6 +155,68 @@ fn un_element_remplace_depuis_le_scan_est_laisse_en_place() {
     // Vérifier
     assert!(matches!(resultat, Err(Blocage::Change(_))), "{resultat:?}");
     assert_eq!(fs::read_to_string(&fichier).unwrap(), "nouveau, précieux");
+}
+
+#[test]
+fn un_inode_redonne_a_un_autre_element_est_reconnu_a_sa_date_de_naissance() {
+    // Préparer : le cas que le disque et l'inode ne voient pas (E4-17).
+    // Un inode libéré redonné à un nouveau fichier ne se provoque pas à
+    // coup sûr ; on le simule : même disque, même inode, mais la date de
+    // naissance notée n'est plus celle du fichier en place.
+    let banc = Banc::nouveau();
+    let fichier = banc.chemin("rapport.pdf");
+    ecrire(&fichier, "nouveau, précieux");
+    let mut note = element(&fichier);
+    let Some(naissance) = note.identite.naissance else {
+        eprintln!("ce système de fichiers ne donne pas la date de naissance : test sans objet");
+        return;
+    };
+    note.identite.naissance = Some(naissance - 1);
+
+    // Agir
+    let resultat = corbeille::mettre(&note, &banc.ctx);
+
+    // Vérifier : refusé, le fichier reste en place
+    assert!(matches!(resultat, Err(Blocage::Change(_))), "{resultat:?}");
+    assert_eq!(fs::read_to_string(&fichier).unwrap(), "nouveau, précieux");
+}
+
+#[test]
+fn sans_date_de_naissance_le_disque_et_l_inode_suffisent() {
+    // Préparer : naissance inconnue au scan (NFS, FUSE, vieux noyau)
+    let banc = Banc::nouveau();
+    let fichier = banc.chemin("vieux.iso");
+    ecrire(&fichier, "iso");
+    let mut note = element(&fichier);
+    note.identite.naissance = None;
+
+    // Agir
+    let resultat = corbeille::mettre(&note, &banc.ctx);
+
+    // Vérifier : repli sur la vérification d'avant E4-17, l'élément part
+    assert!(resultat.is_ok(), "{resultat:?}");
+    assert!(!fichier.exists());
+}
+
+#[test]
+fn la_date_de_naissance_lue_au_scan_est_celle_que_verifie_la_corbeille() {
+    // Préparer : la date donnée par la bibliothèque standard (scan) et
+    // celle lue par `statx` (vérification) doivent s'accorder à la
+    // nanoseconde, sinon tout serait refusé.
+    let banc = Banc::nouveau();
+    let dossier = banc.chemin("projet/cache");
+    ecrire(&dossier.join("a.bin"), "a");
+    let note = element(&dossier);
+    if note.identite.naissance.is_none() {
+        eprintln!("ce système de fichiers ne donne pas la date de naissance : test sans objet");
+        return;
+    }
+
+    // Agir
+    let resultat = corbeille::mettre(&note, &banc.ctx);
+
+    // Vérifier
+    assert!(resultat.is_ok(), "{resultat:?}");
 }
 
 #[test]

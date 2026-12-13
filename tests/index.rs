@@ -114,6 +114,33 @@ fn les_gros_fichiers_sont_relus_avec_leur_dossier() {
 }
 
 #[test]
+fn la_date_de_naissance_des_dossiers_et_fichiers_est_relue_telle_quelle() {
+    // Préparer : celle du disque, lue comme le fait le panier (E4-17)
+    let (arbre, rapport) = arbre_scanne();
+    let naissance =
+        |chemin: &Path| j_disk_doctor::panier::naissance(&fs::symlink_metadata(chemin).unwrap());
+    let attendue_dossier = naissance(&arbre.path().join("Videos"));
+    let attendue_fichier = naissance(&arbre.path().join("Videos/film.mkv"));
+    let donnees = TempDir::new().unwrap();
+
+    // Agir
+    let index = Index::ouvrir(&enregistrer_rapport(&rapport, donnees.path())).unwrap();
+    let racine = &index.racines().unwrap()[0].dossier;
+    let videos = index
+        .sous_dossiers(racine.id)
+        .unwrap()
+        .into_iter()
+        .find(|d| d.nom == "Videos")
+        .unwrap();
+    let film = index.gros_fichiers(videos.id).unwrap().remove(0);
+
+    // Vérifier : à la nanoseconde (ou absente des deux côtés)
+    assert_eq!(videos.naissance, attendue_dossier);
+    assert_eq!(film.nom, "film.mkv");
+    assert_eq!(film.naissance, attendue_fichier);
+}
+
+#[test]
 fn le_chemin_complet_d_un_dossier_est_reconstitue() {
     let (arbre, rapport) = arbre_scanne();
     let donnees = TempDir::new().unwrap();

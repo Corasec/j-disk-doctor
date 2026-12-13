@@ -104,6 +104,9 @@ pub fn lister(emplacements: &[Emplacement]) -> Vec<EntreeCorbeille> {
                 identite: crate::panier::Identite {
                     peripherique: infos.st_dev,
                     inode: infos.st_ino,
+                    // Les entrées de la corbeille gardent leur propre
+                    // vérification (L1-2) ; la naissance n'y sert pas.
+                    naissance: None,
                 },
                 nom,
                 origine,

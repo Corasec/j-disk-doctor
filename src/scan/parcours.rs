@@ -181,6 +181,7 @@ fn scanner_dossier(chemin: &Path, nom: OsString, meta: &Metadata, ctx: &Contexte
         nom,
         peripherique: meta.dev(),
         inode: meta.ino(),
+        naissance: crate::panier::naissance(meta),
         plus_recent: meta.mtime(),
         // Le dossier lui-même occupe un peu de place sur le disque (comme le
         // compte `du`). Sa taille apparente, elle, n'est pas comptée : elle
@@ -242,6 +243,7 @@ fn scanner_dossier(chemin: &Path, nom: OsString, meta: &Metadata, ctx: &Contexte
                     nom: entree.file_name(),
                     peripherique: meta.dev(),
                     inode: meta.ino(),
+                    naissance: crate::panier::naissance(&meta),
                     plus_recent: meta.mtime(),
                     totaux: Totaux {
                         taille_disque: taille_sur_disque(&meta),
@@ -332,6 +334,7 @@ impl Dossier {
                 proprietaire: meta.uid(),
                 inode: meta.ino(),
                 peripherique: meta.dev(),
+                naissance: crate::panier::naissance(meta),
                 liens: meta.nlink(),
             });
         } else {

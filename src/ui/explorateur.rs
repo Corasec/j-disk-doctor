@@ -88,10 +88,12 @@ impl Ligne {
             Ligne::Partition { dossier, .. } | Ligne::Dossier(dossier) => Some(Identite {
                 peripherique: dossier.peripherique,
                 inode: dossier.inode,
+                naissance: dossier.naissance,
             }),
             Ligne::Fichier(f) => Some(Identite {
                 peripherique: f.peripherique,
                 inode: f.inode,
+                naissance: f.naissance,
             }),
             Ligne::PetitsFichiers(_) => None,
         }
@@ -643,6 +645,7 @@ mod tests {
             illisible: false,
             peripherique: 0,
             inode: 0,
+            naissance: None,
             reperes: Default::default(),
             exclu: false,
         })

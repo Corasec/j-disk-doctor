@@ -65,6 +65,7 @@ impl GrosFichier {
             identite: Some(Identite {
                 peripherique: self.fichier.peripherique,
                 inode: self.fichier.inode,
+                naissance: self.fichier.naissance,
             }),
             taille: self.fichier.taille_disque,
             est_dossier: false,

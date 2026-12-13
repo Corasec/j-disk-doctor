@@ -159,14 +159,10 @@ fn banc() -> (App, Systeme) {
 }
 
 fn candidat(chemin: &Path) -> Candidat {
-    use std::os::unix::fs::MetadataExt;
     let m = std::fs::symlink_metadata(chemin).unwrap();
     Candidat {
         chemin: chemin.to_path_buf(),
-        identite: Some(Identite {
-            peripherique: m.dev(),
-            inode: m.ino(),
-        }),
+        identite: Some(Identite::de(&m)),
         taille: 4096,
         est_dossier: m.is_dir(),
         id_dossier: None,

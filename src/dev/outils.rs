@@ -760,6 +760,7 @@ pub fn inventorier(
                     identite: Identite {
                         peripherique: ligne.peripherique,
                         inode: ligne.inode,
+                        naissance: ligne.naissance,
                     },
                     taille_disque: ligne.totaux.taille_disque,
                     plus_recent: ligne.plus_recent,
@@ -974,6 +975,7 @@ fn venvs_isoles(
             identite: Identite {
                 peripherique: ligne.peripherique,
                 inode: ligne.inode,
+                naissance: ligne.naissance,
             },
             taille_disque: ligne.totaux.taille_disque,
             plus_recent: ligne.plus_recent,

@@ -269,13 +269,13 @@ pub(super) fn inserer_arbre(
     let mut stmt_dossier = tx.prepare(
         "INSERT INTO dossiers (id, parent_id, nom, fichiers, sous_dossiers, taille_apparente,
              taille_disque, petits_fichiers, petits_taille_apparente, petits_taille_disque,
-             plus_recent, illisible, peripherique, inode, reperes, exclu)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+             plus_recent, illisible, peripherique, inode, reperes, exclu, naissance)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
     )?;
     let mut stmt_fichier = tx.prepare(
         "INSERT INTO fichiers (dossier_id, nom, taille_apparente, taille_disque, modifie, accede,
-             proprietaire, inode, liens, peripherique)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+             proprietaire, inode, liens, peripherique, naissance)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
     )?;
     let mut stmt_type =
         tx.prepare("INSERT INTO types (dossier_id, type, taille) VALUES (?1, ?2, ?3)")?;
@@ -296,7 +296,7 @@ pub(super) fn inserer_arbre(
                          taille_apparente = ?4, taille_disque = ?5, petits_fichiers = ?6,
                          petits_taille_apparente = ?7, petits_taille_disque = ?8,
                          plus_recent = ?9, illisible = ?10, peripherique = ?11,
-                         inode = ?12, reperes = ?13, exclu = ?14
+                         inode = ?12, reperes = ?13, exclu = ?14, naissance = ?15
                      WHERE id = ?1",
                     params![
                         id,
@@ -313,6 +313,7 @@ pub(super) fn inserer_arbre(
                         entier(dossier.inode),
                         entier(dossier.reperes.0),
                         dossier.exclu,
+                        dossier.naissance,
                     ],
                 )?;
                 id
@@ -337,6 +338,7 @@ pub(super) fn inserer_arbre(
                     entier(dossier.inode),
                     entier(dossier.reperes.0),
                     dossier.exclu,
+                    dossier.naissance,
                 ])?;
                 id
             }
@@ -354,6 +356,7 @@ pub(super) fn inserer_arbre(
                 entier(f.inode),
                 entier(f.liens),
                 entier(f.peripherique),
+                f.naissance,
             ])?;
         }
 

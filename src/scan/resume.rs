@@ -282,6 +282,7 @@ mod tests {
             proprietaire: 0,
             inode: 1,
             peripherique: 1,
+            naissance: None,
             liens: 1,
         });
 
