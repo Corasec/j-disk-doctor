@@ -170,10 +170,7 @@ pub fn candidats(
             avancement.petits_trouves.fetch_add(1, Ordering::Relaxed);
             par_taille.entry(infos.len()).or_default().push(Copie {
                 chemin,
-                identite: Identite {
-                    peripherique: infos.dev(),
-                    inode: infos.ino(),
-                },
+                identite: Identite::de(&infos),
                 taille: infos.len(),
                 taille_disque: occupe,
                 modifie: infos.mtime(),

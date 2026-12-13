@@ -41,12 +41,13 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 | E1-2 | Index SQLite : chemin, taille apparente et réelle, mtime, atime, inode, propriétaire, type | P0 | ✅ (D-21, D-22) |
 | E1-3 | Tailles agrégées par dossier + date du fichier le plus récent | P0 | ✅ (exact à l'octet par rapport à `du`) |
 | E1-4 | Progression en direct pendant le scan (scan dans un fil séparé, interface rafraîchie) | P0 | ✅ touche `r`, jauge, annulation avec Échap |
-| E1-5 | Gestion des zones illisibles (liste + `sudo jdd scan --privileged` en lecture seule, index rendu à l'utilisateur) | P0 | 🔄 codé et testé (hors root) ; essai réel avec `sudo` à faire par l'utilisateur |
+| E1-5 | Gestion des zones illisibles (liste + `sudo jdd scan --privileged` en lecture seule, index rendu à l'utilisateur) | P0 | ✅ essai réel avec `sudo` par l'utilisateur le 2026-12-13 (scan privilégié de 27 s, index rendu à son compte, rien laissé à root) |
 | E1-6 | Liens physiques comptés une seule fois ; liens symboliques non suivis | P0 | ✅ |
 | E1-7 | Rescan incrémental (seulement ce qui a changé) | P1 | ✅ D-47 : rescan ciblé `R` (Explorateur, Treemap) greffé dans l'index, et automatique après la corbeille ; pas de rescan global par les dates des dossiers (faux pour les fichiers qui grossissent) ; index v5 |
 | E1-8 | Historique des scans + graphique d'évolution de l'espace | P1 | ✅ D-48 : `historique.sqlite`, une mesure par scan complet (partitions et 300 plus gros dossiers), sous-onglet « Évolution » de l'onglet Journal (graphique, liste, ce qui a grossi ou diminué, espace libéré avec jdd) ; index v6 |
 | E1-9 | Exclusions configurables | P1 | ✅ D-38 : dossiers jamais parcourus (`[scan] exclusions` des préférences, chemins des règles avec `*`), `e` dans l'Explorateur et la Treemap, liste dans la fenêtre Réglages, « ⊘ exclu » sans taille, appliquées par les trois scans ; index v4 |
 | E1-10 | Avertir que `atime` est peu fiable (montage `relatime`) | P1 | ✅ D-49 : fiches selon le montage (« à un jour près », « inconnu » en noatime), lecture des fichiers avec `O_NOATIME`, section « Bon à savoir » de l'aide |
+| E1-11 | Avertir quand un scan normal (`r`) va remplacer l'index d'un scan privilégié : les zones réservées à root redeviendront illisibles (constaté à l'essai d'E1-5) | P2 | ⬜ |
 
 ## E2 · Explorateur et gros fichiers
 
@@ -74,6 +75,7 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 | E3-8 | Commandes sudo affichées à copier | P1 | ✅ affichées dans la fiche (D-13) |
 | E3-10 | Bouton « copier la commande » vers le presse-papiers : Wayland (`wl-copy`), X11 (`xclip` / `xsel`), séquence OSC 52 pour les terminaux distants (SSH) ; nécessaire pour les règles de l'utilisateur (S-15) et S-11 | P1 | ✅ D-41 : touche `C`, bouton `[Copier]` des confirmations ; règles (dont personnelles), Dev, Applis, sélection Docker ; scénario « copier » de `scripts/essai-terminal.sh` (OSC 52 vérifié par le tampon de tmux) ; essai réel avec `wl-copy` / `xclip` à faire par l'utilisateur |
 | E3-11 | Noter le texte de la commande dans le journal (aujourd'hui : dossier, résultat, espace gagné ; la commande seulement en cas d'échec) | P2 | ✅ D-51 : colonne `commande`, réussie ou non, montrée sous l'action dans le Journal |
+| E3-12 | Copie par OSC 52 : dire franchement qu'elle peut être ignorée par le terminal (GNOME Terminal / VTE l'ignore) et conseiller `wl-clipboard` ou `xclip`, au lieu de « envoyée au terminal » | P2 | ⬜ |
 | E3-9 | Onglet Caches : caches régénérables groupés par famille, total sans double compte, ajout au panier en un geste | P0 | ✅ onglet 4 ; les caches à commande officielle montrent leur commande |
 
 ## E4 · Panier, actions, sécurité

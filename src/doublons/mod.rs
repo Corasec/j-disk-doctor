@@ -493,6 +493,7 @@ impl<'a> Selection<'a> {
             identite: Identite {
                 peripherique: f.peripherique,
                 inode: f.inode,
+                naissance: f.naissance,
             },
             taille: f.taille_apparente,
             taille_disque: f.taille_disque,
@@ -877,10 +878,7 @@ mod tests {
         let m = std::fs::metadata(chemin).unwrap();
         Copie {
             chemin: chemin.to_path_buf(),
-            identite: Identite {
-                peripherique: m.dev(),
-                inode: m.ino(),
-            },
+            identite: Identite::de(&m),
             taille: m.len(),
             taille_disque: m.blocks() * 512,
             modifie: m.mtime(),

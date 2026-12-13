@@ -138,10 +138,7 @@ fn mettre_a_la_corbeille_un_dossier_qui_contient_un_montage_le_laisse_en_place()
     let meta = fs::symlink_metadata(&projet).unwrap();
     let element = Element {
         chemin: projet.clone(),
-        identite: Identite {
-            peripherique: std::os::unix::fs::MetadataExt::dev(&meta),
-            inode: std::os::unix::fs::MetadataExt::ino(&meta),
-        },
+        identite: Identite::de(&meta),
         taille: 0,
         est_dossier: true,
         risque: None,

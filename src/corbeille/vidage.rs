@@ -452,6 +452,7 @@ pub(crate) mod tests {
         let autre = Identite {
             peripherique: meta.dev(),
             inode: meta.ino() + 1,
+            naissance: None,
         };
 
         let resultat = supprimer(&corbeille, OsStr::new("x"), Some(autre));

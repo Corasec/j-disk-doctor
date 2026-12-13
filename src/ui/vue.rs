@@ -1701,6 +1701,7 @@ mod tests {
                 identite: crate::panier::Identite {
                     peripherique: 1,
                     inode: i,
+                    naissance: None,
                 },
             })
             .collect();

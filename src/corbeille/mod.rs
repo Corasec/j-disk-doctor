@@ -215,6 +215,13 @@ fn verifier(element: &Element, ctx: &Contexte) -> Result<Verifie, Blocage> {
             Blocage::Change(crate::textes::t().plus_le_meme_element().into())
         });
     }
+    // S-4 renforcé (E4-17) : un inode libéré peut avoir été redonné à un
+    // nouvel élément ; sa date de naissance, elle, serait autre.
+    if !meme_naissance(&fd_parent, nom, &element.identite) {
+        return Err(Blocage::Change(
+            crate::textes::t().plus_le_meme_element().into(),
+        ));
+    }
     if est_dossier != element.est_dossier {
         return Err(Blocage::Change(crate::textes::t().nature_changee().into()));
     }
@@ -449,6 +456,37 @@ pub(super) fn renommer(
     }
 }
 
+/// La date de naissance de l'entrée `nom` de `parent` est-elle celle de
+/// `identite` (E4-17) ? `true` aussi quand on ne peut pas le savoir (D-99,
+/// repli) : naissance inconnue au scan, système de fichiers ou noyau qui ne
+/// la donne pas maintenant, `statx` absent ; le disque et l'inode, déjà
+/// vérifiés, restent alors la garde. `false` si l'entrée a changé d'inode
+/// entre les deux lectures.
+fn meme_naissance(parent: &OwnedFd, nom: &OsStr, identite: &Identite) -> bool {
+    use rustix::fs::StatxFlags;
+    let Some(attendue) = identite.naissance else {
+        return true;
+    };
+    let Ok(infos) = rustix::fs::statx(
+        parent,
+        nom,
+        AtFlags::SYMLINK_NOFOLLOW | AtFlags::NO_AUTOMOUNT,
+        StatxFlags::INO | StatxFlags::BTIME,
+    ) else {
+        return true;
+    };
+    if infos.stx_ino != identite.inode {
+        return false;
+    }
+    if infos.stx_mask & StatxFlags::BTIME.bits() == 0 {
+        return true;
+    }
+    // Même calcul que `panier::naissance` : secondes × 10⁹ + nanosecondes.
+    let lue =
+        i128::from(infos.stx_btime.tv_sec) * 1_000_000_000 + i128::from(infos.stx_btime.tv_nsec);
+    i64::try_from(lue).ok() == Some(attendue)
+}
+
 /// L'entrée `nom` de `dossier` a-t-elle cette identité (disque, inode) ?
 fn a_l_identite(dossier: &OwnedFd, nom: &OsStr, identite: Identite) -> bool {
     rustix::fs::statat(dossier, nom, AtFlags::SYMLINK_NOFOLLOW)
@@ -610,10 +648,7 @@ mod tests {
         let chemin = racine.join("video.mkv");
         std::fs::write(&chemin, "vérifiée").unwrap();
         let meta = std::fs::metadata(&chemin).unwrap();
-        let identite = Identite {
-            peripherique: meta.dev(),
-            inode: meta.ino(),
-        };
+        let identite = Identite::de(&meta);
         let fd_parent = ouvrir_sans_lien(&racine).unwrap();
         let corbeille = emplacement::ouvrir_personnelle(&donnees.path().join("Trash")).unwrap();
         std::fs::rename(&chemin, racine.join("ailleurs.mkv")).unwrap();

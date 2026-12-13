@@ -38,7 +38,9 @@ Première version publiée.
   restes de configuration d'applications désinstallées (lecture seule).
 - **Panier, corbeille et journal** : rien n'est supprimé sans revue ; tout
   passe par la corbeille du bureau (restaurable), simulation avant de vider,
-  journal de chaque action et de la commande lancée.
+  journal de chaque action et de la commande lancée. Juste avant d'agir,
+  chaque élément est revérifié : même disque, même inode et même date de
+  naissance qu'au scan, sinon il reste en place.
 - **Français et anglais** : la langue suit le système (`LC_ALL`,
   `LC_MESSAGES`, `LANG`) ou le réglage « langue » ; les règles se traduisent
   par une sous-table `[regle.en]` ; `install.sh` parle aussi les deux

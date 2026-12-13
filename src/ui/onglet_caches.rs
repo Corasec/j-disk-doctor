@@ -112,6 +112,7 @@ pub fn candidat(emplacement: &Emplacement) -> Candidat {
         identite: Some(Identite {
             peripherique: emplacement.dossier.peripherique,
             inode: emplacement.dossier.inode,
+            naissance: emplacement.dossier.naissance,
         }),
         taille: emplacement.dossier.totaux.taille_disque,
         est_dossier: true,

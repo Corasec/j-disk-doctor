@@ -47,6 +47,9 @@ pub struct Fichier {
     pub inode: u64,
     /// Numéro du système de fichiers (avec l'inode : l'identité du fichier).
     pub peripherique: u64,
+    /// Date de naissance en nanosecondes, si le système de fichiers la
+    /// donne (E4-17, `panier::naissance`).
+    pub naissance: Option<i64>,
     /// Nombre de noms (liens physiques) de ce fichier sur le disque.
     pub liens: u64,
 }
@@ -59,6 +62,8 @@ pub struct Dossier {
     /// juste avant toute action (règle S-4).
     pub peripherique: u64,
     pub inode: u64,
+    /// Date de naissance en nanosecondes, si connue (E4-17).
+    pub naissance: Option<i64>,
     /// Totaux de tout le contenu, sous-dossiers compris, plus le dossier lui-même.
     pub totaux: Totaux,
     /// Résumé des petits fichiers situés directement dans ce dossier.

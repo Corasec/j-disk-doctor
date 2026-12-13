@@ -212,6 +212,7 @@ fn regenerables(
                     identite: Identite {
                         peripherique: sous.peripherique,
                         inode: sous.inode,
+                        naissance: sous.naissance,
                     },
                     taille_disque: sous.totaux.taille_disque,
                     sorte,

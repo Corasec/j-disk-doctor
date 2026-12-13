@@ -28,6 +28,8 @@ pub struct LigneDossier {
     /// Identité du dossier sur le disque (numéro du système de fichiers, inode).
     pub peripherique: u64,
     pub inode: u64,
+    /// Date de naissance en nanosecondes, si connue (E4-17).
+    pub naissance: Option<i64>,
     /// Fichiers repères présents dans le dossier (`dev::reperes`).
     pub reperes: crate::dev::reperes::Reperes,
     /// Exclu des scans (E1-9) : son contenu n'a pas été lu.
@@ -46,6 +48,7 @@ pub struct SignatureDossier {
     pub plus_recent: i64,
     pub peripherique: u64,
     pub inode: u64,
+    pub naissance: Option<i64>,
 }
 
 /// Une partition (ou un dossier) scannée.
@@ -76,11 +79,11 @@ pub struct Resume {
 
 /// Nombre de colonnes de `COLONNES_DOSSIER` : une requête qui lit une
 /// colonne de plus après elles la trouve à cette position.
-const NB_COLONNES_DOSSIER: usize = 15;
+const NB_COLONNES_DOSSIER: usize = 16;
 
 const COLONNES_DOSSIER: &str = "id, nom, fichiers, sous_dossiers, taille_apparente, taille_disque,
      petits_fichiers, petits_taille_apparente, petits_taille_disque, plus_recent, illisible,
-     peripherique, inode, reperes, exclu";
+     peripherique, inode, reperes, exclu, naissance";
 
 impl Index {
     /// Ouvre un index existant, en lecture seule.
@@ -205,7 +208,7 @@ impl Index {
     pub fn gros_fichiers(&self, id: i64) -> anyhow::Result<Vec<Fichier>> {
         let mut stmt = self.connexion.prepare(
             "SELECT nom, taille_apparente, taille_disque, modifie, accede, proprietaire, inode, liens,
-                    peripherique
+                    peripherique, naissance
              FROM fichiers WHERE dossier_id = ?1 ORDER BY taille_disque DESC",
         )?;
         let lignes = stmt.query_map(params![id], |r| fichier(r, 0))?;
@@ -216,7 +219,7 @@ impl Index {
     pub fn plus_gros_fichiers(&self, limite: usize) -> anyhow::Result<Vec<(i64, Fichier)>> {
         let mut stmt = self.connexion.prepare(
             "SELECT dossier_id, nom, taille_apparente, taille_disque, modifie, accede, proprietaire,
-                    inode, liens, peripherique
+                    inode, liens, peripherique, naissance
              FROM fichiers ORDER BY taille_disque DESC LIMIT ?1",
         )?;
         let limite = i64::try_from(limite).unwrap_or(i64::MAX);
@@ -229,7 +232,7 @@ impl Index {
     pub fn tous_les_fichiers(&self) -> anyhow::Result<Vec<(i64, Fichier)>> {
         let mut stmt = self.connexion.prepare(
             "SELECT dossier_id, nom, taille_apparente, taille_disque, modifie, accede, proprietaire,
-                    inode, liens, peripherique
+                    inode, liens, peripherique, naissance
              FROM fichiers",
         )?;
         let lignes = stmt.query_map([], |r| Ok((r.get(0)?, fichier(r, 1)?)))?;
@@ -245,7 +248,7 @@ impl Index {
     pub fn fichiers_de_meme_taille(&self) -> anyhow::Result<Vec<(i64, Fichier)>> {
         let mut stmt = self.connexion.prepare(
             "SELECT dossier_id, nom, taille_apparente, taille_disque, modifie, accede, proprietaire,
-                    inode, liens, peripherique
+                    inode, liens, peripherique, naissance
              FROM fichiers
              WHERE taille_apparente > 0 AND taille_apparente IN (
                  SELECT taille_apparente FROM fichiers GROUP BY taille_apparente HAVING COUNT(*) > 1
@@ -266,7 +269,7 @@ impl Index {
     ) -> anyhow::Result<Vec<SignatureDossier>> {
         let mut stmt = self.connexion.prepare(
             "SELECT d.id, d.fichiers, d.sous_dossiers, d.taille_apparente, d.taille_disque,
-                    d.plus_recent, d.peripherique, d.inode
+                    d.plus_recent, d.peripherique, d.inode, d.naissance
              FROM dossiers d
              JOIN (SELECT fichiers, sous_dossiers, taille_apparente FROM dossiers
                    WHERE taille_apparente >= ?1 AND fichiers > 0 AND illisible = 0 AND exclu = 0
@@ -289,6 +292,7 @@ impl Index {
                 plus_recent: r.get(5)?,
                 peripherique: c(6)?,
                 inode: c(7)?,
+                naissance: r.get(8)?,
             })
         })?;
         Ok(lignes.collect::<Result<_, _>>()?)
@@ -603,6 +607,7 @@ fn ligne_dossier(r: &Row, debut: usize) -> rusqlite::Result<LigneDossier> {
         inode: c(12)?,
         reperes: crate::dev::reperes::Reperes(c(13)?),
         exclu: r.get(debut + 14)?,
+        naissance: r.get(debut + 15)?,
     })
 }
 
@@ -618,6 +623,7 @@ fn fichier(r: &Row, debut: usize) -> rusqlite::Result<Fichier> {
         inode: c(6)?,
         liens: c(7)?,
         peripherique: c(8)?,
+        naissance: r.get(debut + 9)?,
     })
 }
 

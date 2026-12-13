@@ -17,11 +17,61 @@ use crate::risque::Risque;
 
 /// L'identité d'un fichier ou dossier sur le disque : numéro du système de
 /// fichiers et inode. Un autre élément mis à la même place en aurait une autre.
-// `Hash` : permet de ranger une identité dans un `HashSet` (doublons).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+///
+/// Un numéro d'inode libéré peut pourtant être redonné à un nouveau fichier
+/// (E4-17) : la **date de naissance** (`btime`), quand le système de
+/// fichiers la donne, est revérifiée elle aussi avant d'agir (S-4,
+/// `corbeille::verifier`).
+#[derive(Debug, Clone, Copy, Default)]
 pub struct Identite {
     pub peripherique: u64,
     pub inode: u64,
+    /// Date de naissance, en nanosecondes depuis le 1er janvier 1970 ;
+    /// `None` : inconnue (NFS, beaucoup de FUSE, noyau d'avant 4.11).
+    pub naissance: Option<i64>,
+}
+
+impl Identite {
+    /// L'identité lue sur le disque (métadonnées d'un `stat`, sans suivre
+    /// de lien si elles viennent de `symlink_metadata`).
+    pub fn de(meta: &std::fs::Metadata) -> Self {
+        use std::os::unix::fs::MetadataExt;
+        Identite {
+            peripherique: meta.dev(),
+            inode: meta.ino(),
+            naissance: naissance(meta),
+        }
+    }
+}
+
+// Deux identités sont égales quand elles désignent le même objet sur le
+// disque : même système de fichiers, même inode (liens physiques des
+// doublons, `HashSet`). La naissance n'en fait pas partie : elle ne sert
+// qu'à la vérification avant d'agir. `impl` écrits à la main plutôt que
+// `#[derive]`, qui compterait tous les champs ; `Hash` doit suivre `Eq`.
+impl PartialEq for Identite {
+    fn eq(&self, autre: &Self) -> bool {
+        (self.peripherique, self.inode) == (autre.peripherique, autre.inode)
+    }
+}
+impl Eq for Identite {}
+impl std::hash::Hash for Identite {
+    fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
+        (self.peripherique, self.inode).hash(h);
+    }
+}
+
+/// La date de naissance (`btime`) d'un fichier, en nanosecondes depuis le
+/// 1er janvier 1970, si le système de fichiers la donne. La bibliothèque
+/// standard la lit par `statx` (Linux 4.11 et plus) et renvoie une erreur
+/// quand elle manque : `ok()` la change en `None`.
+pub fn naissance(meta: &std::fs::Metadata) -> Option<i64> {
+    let date = meta.created().ok()?;
+    match date.duration_since(std::time::UNIX_EPOCH) {
+        Ok(d) => i64::try_from(d.as_nanos()).ok(),
+        // Avant 1970 (date fausse, mais possible) : négatif.
+        Err(e) => i64::try_from(e.duration().as_nanos()).ok().map(|n| -n),
+    }
 }
 
 /// Un élément du panier.

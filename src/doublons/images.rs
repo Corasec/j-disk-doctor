@@ -766,6 +766,7 @@ mod tests {
                 identite: Identite {
                     peripherique: 1,
                     inode,
+                    naissance: None,
                 },
                 taille,
                 taille_disque: taille,

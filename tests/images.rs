@@ -4,7 +4,6 @@
 
 use std::collections::HashSet;
 use std::fs;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -43,13 +42,7 @@ fn ecrire(chemin: &Path, octets: &[u8]) -> PathBuf {
 
 fn identite(chemin: &Path) -> (Identite, u64) {
     let m = fs::metadata(chemin).unwrap();
-    (
-        Identite {
-            peripherique: m.dev(),
-            inode: m.ino(),
-        },
-        m.len(),
-    )
+    (Identite::de(&m), m.len())
 }
 
 fn analyse(chemin: &Path) -> Result<Empreinte, Ecart> {
