@@ -722,7 +722,7 @@ impl TextesExplorateur for Anglais {
         "Uninstalled through tab 9 Apps, never by hand (S-13)."
     }
     fn part_de(&self, dossier: &str) -> String {
-        format!("of « {dossier} »")
+        format!("of \"{dossier}\"")
     }
     fn part_des_partitions(&self) -> &'static str {
         "of the scanned partitions"
@@ -768,7 +768,7 @@ impl TextesExplorateur for Anglais {
         "Space: add to the basket."
     }
     fn fait_partie_de(&self, nom: &str) -> String {
-        format!("part of « {nom} »")
+        format!("part of \"{nom}\"")
     }
     fn champ_regle(&self, champ: ChampRegle) -> &'static str {
         match champ {
@@ -804,16 +804,16 @@ impl TextesExplorateur for Anglais {
         "Files under 1 MB, counted together: the index does not keep them one by one."
     }
     fn dev_du_projet(&self, quoi: &str, projet: &str) -> String {
-        format!("{quoi} of the project « {projet} »")
+        format!("{quoi} of the project \"{projet}\"")
     }
     fn se_recree(&self, etapes: &str) -> String {
         format!("Recreated by: ↻ {etapes}")
     }
     fn dev_fait_partie(&self, parent: &str, quoi: &str, projet: &str) -> String {
-        format!("part of « {parent} » ({quoi} of the project « {projet} »)")
+        format!("part of \"{parent}\" ({quoi} of the project \"{projet}\")")
     }
     fn historique_git(&self, projet: &str) -> String {
-        format!("git history of the project « {projet} »")
+        format!("git history of the project \"{projet}\"")
     }
     fn historique_git_explication(&self) -> &'static str {
         "Without it, the folder is no longer a git repository: commits, branches and local \
@@ -821,7 +821,7 @@ impl TextesExplorateur for Anglais {
          can then be recovered with git clone."
     }
     fn fait_partie_historique_git(&self, projet: &str) -> String {
-        format!("part of the git history of the project « {projet} »")
+        format!("part of the git history of the project \"{projet}\"")
     }
     fn atime(&self, fiabilite: Fiabilite, date: &str) -> String {
         match fiabilite {
@@ -833,13 +833,13 @@ impl TextesExplorateur for Anglais {
     }
 
     fn ouverture_de(&self, nom: &str) -> String {
-        format!("Opening « {nom} »…")
+        format!("Opening \"{nom}\"…")
     }
     fn montre_dans_son_dossier(&self, nom: &str) -> String {
-        format!("« {nom} » shown in its folder…")
+        format!("\"{nom}\" shown in its folder…")
     }
     fn nom_raison(&self, nom: &str, raison: &str) -> String {
-        format!("« {nom} »: {raison}.")
+        format!("\"{nom}\": {raison}.")
     }
     fn rien_n_a_pu_etre_ouvert(&self, raison: &str) -> String {
         format!("Nothing could be opened: {raison}.")
@@ -882,7 +882,7 @@ impl TextesExplorateur for Anglais {
         "it has no parent folder"
     }
     fn pas_un_jeu_steam(&self, id: &str) -> String {
-        format!("« {id} » is not a Steam game number")
+        format!("\"{id}\" is not a Steam game number")
     }
     fn steam_sans_session(&self) -> &'static str {
         "no graphical session (SSH connection or console?): Steam cannot open"
@@ -1093,7 +1093,7 @@ impl TextesExplorateur for Anglais {
     fn repartition_explication(&self) -> &'static str {
         "What jdd recognises by its use (caches, Dev, trash, app data) first; the rest by \
          file type (from the extension). The space of the folders themselves counts in \
-         « Others »."
+         \"Others\"."
     }
     fn aide_fenetre_defilante(&self) -> &'static str {
         "↑↓ wheel · Esc close"

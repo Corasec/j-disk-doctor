@@ -325,9 +325,9 @@ impl Erreurs for Anglais {
             AvecDetail::DemandeRefusee => format!("request refused by the system ({detail})"),
             AvecDetail::ErreurSysteme => format!("system error ({detail})"),
             AvecDetail::ErreurSqlite => format!("SQLite error ({detail})"),
-            AvecDetail::TypeIncorrect => format!("wrong type of value (« {detail} »)"),
-            AvecDetail::SyntaxeToml => format!("incorrect TOML syntax (« {detail} »)"),
-            AvecDetail::CleDeuxFois => format!("key written twice (« {detail} »)"),
+            AvecDetail::TypeIncorrect => format!("wrong type of value (\"{detail}\")"),
+            AvecDetail::SyntaxeToml => format!("incorrect TOML syntax (\"{detail}\")"),
+            AvecDetail::CleDeuxFois => format!("key written twice (\"{detail}\")"),
         }
     }
     fn separateur_cause(&self) -> &'static str {
@@ -337,22 +337,22 @@ impl Erreurs for Anglais {
         format!("line {ligne}: {message}")
     }
     fn champ_manquant(&self, champ: &str) -> String {
-        format!("field « {champ} » missing")
+        format!("field \"{champ}\" missing")
     }
     fn champ_inconnu(&self, champ: &str, possibles: Option<&str>) -> String {
         match possibles {
-            Some(liste) => format!("unknown field « {champ} » (possible: {liste})"),
-            None => format!("unknown field « {champ} »"),
+            Some(liste) => format!("unknown field \"{champ}\" (possible: {liste})"),
+            None => format!("unknown field \"{champ}\""),
         }
     }
     fn valeur_inconnue(&self, valeur: &str, possibles: Option<&str>) -> String {
         match possibles {
-            Some(liste) => format!("unknown value « {valeur} » (possible: {liste})"),
-            None => format!("unknown value « {valeur} »"),
+            Some(liste) => format!("unknown value \"{valeur}\" (possible: {liste})"),
+            None => format!("unknown value \"{valeur}\""),
         }
     }
     fn ecrit_deux_fois(&self, cle: &str) -> String {
-        format!("« {cle} » written twice")
+        format!("\"{cle}\" written twice")
     }
     fn sans_dossier_parent(&self, chemin: &Path) -> String {
         format!("{}: no parent folder", chemin.display())

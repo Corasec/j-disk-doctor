@@ -1307,16 +1307,16 @@ impl TextesDoublons for Anglais {
         "This copy is in a protected location: it is kept."
     }
     fn image_retiree(&self, nom: &str) -> String {
-        format!("« {nom} » removed from the basket.")
+        format!("\"{nom}\" removed from the basket.")
     }
     fn image_ajoutee(&self, nom: &str) -> String {
         format!(
-            "« {nom} » added to the basket (to check: it looks like the ★ copy, without being \
+            "\"{nom}\" added to the basket (to check: it looks like the ★ copy, without being \
              identical)."
         )
     }
     fn copie_ajoutee(&self, nom: &str) -> String {
-        format!("« {nom} » added to the basket.")
+        format!("\"{nom}\" added to the basket.")
     }
     fn garde_dans_le_panier(&self) -> &'static str {
         "The kept copy is in the basket: remove it first."
@@ -1325,7 +1325,7 @@ impl TextesDoublons for Anglais {
         "the kept copy is in the basket"
     }
     fn deja_dans_le_panier(&self, nom: &str) -> String {
-        format!("« {nom} » is already in the basket.")
+        format!("\"{nom}\" is already in the basket.")
     }
     fn images_retirees(&self) -> &'static str {
         "Images removed from the basket."
@@ -1392,18 +1392,18 @@ impl TextesDoublons for Anglais {
     ) -> String {
         if n == 1 {
             format!(
-                "« {nom} » added to the basket: {perdus} file ({taille}) does not exist in \
-                 « {autre} » or is there in another version."
+                "\"{nom}\" added to the basket: {perdus} file ({taille}) does not exist in \
+                 \"{autre}\" or is there in another version."
             )
         } else {
             format!(
-                "« {nom} » added to the basket: {perdus} files ({taille}) do not exist in \
-                 « {autre} » or are there in another version."
+                "\"{nom}\" added to the basket: {perdus} files ({taille}) do not exist in \
+                 \"{autre}\" or are there in another version."
             )
         }
     }
     fn pas_les_deux_versions(&self, autre: &str) -> String {
-        format!("« {autre} » is in the basket: both versions are not removed.")
+        format!("\"{autre}\" is in the basket: both versions are not removed.")
     }
 
     fn copie_n_existe_plus(&self) -> &'static str {
@@ -1437,10 +1437,10 @@ impl TextesDoublons for Anglais {
         "its tree is no longer identical to that of the kept copy"
     }
     fn fichier_illisible(&self, fichier: &str, erreur: &str) -> String {
-        format!("« {fichier} » unreadable ({erreur})")
+        format!("\"{fichier}\" unreadable ({erreur})")
     }
     fn plus_identique_dans_garde(&self, fichier: &str) -> String {
-        format!("« {fichier} » is no longer identical in the kept copy")
+        format!("\"{fichier}\" is no longer identical in the kept copy")
     }
     fn image_n_existe_plus(&self) -> &'static str {
         "the image no longer exists"
@@ -1461,13 +1461,13 @@ impl TextesDoublons for Anglais {
         "the other version no longer exists or was replaced"
     }
     fn apparu_ou_change(&self, fichier: &str) -> String {
-        format!("« {fichier} » appeared or changed since the search")
+        format!("\"{fichier}\" appeared or changed since the search")
     }
     fn plus_dans_l_autre_version(&self, fichier: &str) -> String {
-        format!("« {fichier} » is no longer in the other version")
+        format!("\"{fichier}\" is no longer in the other version")
     }
     fn plus_identique_dans_l_autre(&self, fichier: &str) -> String {
-        format!("« {fichier} » is no longer identical in the other version")
+        format!("\"{fichier}\" is no longer identical in the other version")
     }
     fn fichier_special(&self) -> &'static str {
         "special file"

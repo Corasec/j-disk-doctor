@@ -439,14 +439,14 @@ impl TextesDocker for Anglais {
         }
     }
     fn moteur_non_lance(&self, moteur: &str, erreur: &str) -> String {
-        format!("« {moteur} » could not be started: {erreur}")
+        format!("\"{moteur}\" could not be started: {erreur}")
     }
     fn moteur_muet(&self, moteur: &str, secondes: u64) -> String {
-        format!("« {moteur} » does not answer (more than {secondes} s).")
+        format!("\"{moteur}\" does not answer (more than {secondes} s).")
     }
     fn demon_acces_refuse(&self, moteur: &str) -> String {
         format!(
-            "Access to the {moteur} daemon denied: your account is not in the « {moteur} » group \
+            "Access to the {moteur} daemon denied: your account is not in the \"{moteur}\" group \
              (sudo usermod -aG {moteur} $USER, then log in again). The tool never becomes root."
         )
     }
@@ -574,7 +574,7 @@ impl TextesDocker for Anglais {
          does not touch its volumes."
     }
     fn cree_par_compose(&self, projet: &str) -> String {
-        format!("created by the compose project « {projet} »")
+        format!("created by the compose project \"{projet}\"")
     }
     fn volume_orphelin(&self) -> &'static str {
         "▲ Orphan: no container mounts it. It may hold the data of a database: once removed, \
@@ -620,10 +620,10 @@ impl TextesDocker for Anglais {
         "Docker has not answered yet."
     }
     fn image_gardee(&self, nom: &str, raison: &str) -> String {
-        format!("« {nom} » is kept: {raison}.")
+        format!("\"{nom}\" is kept: {raison}.")
     }
     fn conteneur_garde(&self, nom: &str, raison: &str) -> String {
-        format!("« {nom} » is kept: {raison}.")
+        format!("\"{nom}\" is kept: {raison}.")
     }
     fn volume_garde(&self, raison: &str) -> String {
         format!("This volume is kept: {raison}.")
@@ -644,13 +644,13 @@ impl TextesDocker for Anglais {
         )
     }
     fn tout_garde_dans(&self, nom: &str) -> String {
-        format!("Nothing to suggest in « {nom} »: everything there is kept.")
+        format!("Nothing to suggest in \"{nom}\": everything there is kept.")
     }
     fn retire_de_la_selection(&self, nom: &str) -> String {
-        format!("« {nom} » removed from the selection.")
+        format!("\"{nom}\" removed from the selection.")
     }
     fn selectionne_x(&self, nom: &str) -> String {
-        format!("« {nom} » selected. x to clean.")
+        format!("\"{nom}\" selected. x to clean.")
     }
     fn rien_de_selectionne(&self) -> &'static str {
         "Nothing selected: Space on a suggested line (or on the build cache)."

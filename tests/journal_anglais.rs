@@ -225,8 +225,8 @@ fn un_echec_est_dit_en_anglais_et_note_refuse() {
     touche(&mut banc.app, KeyCode::Char('8'));
     let journal = rendu(&mut banc.app, 200, 50);
 
-    contient_tout(&bilan, &["« outil-nettoie --tout » failed (code 3)."]);
-    contient_tout(&journal, &["refused: « outil-nettoie --tout » failed"]);
+    contient_tout(&bilan, &["\"outil-nettoie --tout\" failed (code 3)."]);
+    contient_tout(&journal, &["refused: \"outil-nettoie --tout\" failed"]);
     sans_francais(&journal, &["refusé", "a échoué"]);
 }
 
@@ -240,7 +240,7 @@ fn un_programme_absent_est_signale_en_anglais() {
 
     assert_eq!(
         banc.app.message.as_deref(),
-        Some("« outil-nettoie » is not installed on this system: the command cannot be run.")
+        Some("\"outil-nettoie\" is not installed on this system: the command cannot be run.")
     );
 }
 

@@ -495,13 +495,13 @@ impl TextesJournal for Anglais {
         "The sizes shown come from the last scan: scan again to update them."
     }
     fn commande_echouee(&self, commande: &str, code: i32) -> String {
-        format!("« {commande} » failed (code {code})")
+        format!("\"{commande}\" failed (code {code})")
     }
     fn commande_interrompue(&self, commande: &str) -> String {
-        format!("« {commande} » was interrupted")
+        format!("\"{commande}\" was interrupted")
     }
     fn commande_non_demarree(&self, commande: &str, erreur: &str) -> String {
-        format!("« {commande} » could not start: {erreur}")
+        format!("\"{commande}\" could not start: {erreur}")
     }
     fn commande_vide(&self) -> &'static str {
         "empty command"
@@ -513,10 +513,10 @@ impl TextesJournal for Anglais {
         format!("Command of a personal rule: run it yourself (C to copy it): {commande}")
     }
     fn programme_absent(&self, nom: &str) -> String {
-        format!("« {nom} » is not installed on this system: the command cannot be run.")
+        format!("\"{nom}\" is not installed on this system: the command cannot be run.")
     }
     fn sudo_absent(&self) -> &'static str {
-        "« sudo » is not installed: run the command as root yourself."
+        "\"sudo\" is not installed: run the command as root yourself."
     }
     fn copie_rien(&self) -> &'static str {
         "nothing to copy"

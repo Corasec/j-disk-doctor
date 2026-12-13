@@ -151,15 +151,15 @@ impl TextesPanier for Anglais {
         "you cannot modify this folder"
     }
     fn retire_du_panier(&self, nom: &str) -> String {
-        format!("« {nom} » removed from the basket.")
+        format!("\"{nom}\" removed from the basket.")
     }
     fn ajoute_au_panier_taille(&self, nom: &str, taille: &str) -> String {
-        format!("« {nom} » added to the basket ({taille}).")
+        format!("\"{nom}\" added to the basket ({taille}).")
     }
     fn deja_couvert_par_le_panier(&self, nom: &str) -> String {
-        format!("« {nom} » is already covered by the basket.")
+        format!("\"{nom}\" is already covered by the basket.")
     }
     fn ne_peut_pas_aller_au_panier_car(&self, nom: &str, raison: &str) -> String {
-        format!("« {nom} » cannot go to the basket: {raison}.")
+        format!("\"{nom}\" cannot go to the basket: {raison}.")
     }
 }

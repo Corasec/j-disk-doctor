@@ -589,7 +589,7 @@ impl TextesApplis for Anglais {
         format!("dpkg: {liste} unreadable")
     }
     fn fournit_le_lanceur(&self, lanceur: &str) -> String {
-        format!("; provides the launcher « {lanceur} »")
+        format!("; provides the launcher \"{lanceur}\"")
     }
     fn snap_installe(&self, revision: Option<&str>, type_snap: &str) -> String {
         match revision {
@@ -680,7 +680,7 @@ impl TextesApplis for Anglais {
         "AppImage file"
     }
     fn lanceur_pointe_dessus(&self, lanceur: &str) -> String {
-        format!("the launcher « {lanceur} » points to it")
+        format!("the launcher \"{lanceur}\" points to it")
     }
     fn aucun_paquet(&self) -> &'static str {
         "belongs to no package"
@@ -852,27 +852,27 @@ impl TextesApplis for Anglais {
     }
 
     fn n_existe_plus_nom(&self, nom: &str) -> String {
-        format!("« {nom} » no longer exists.")
+        format!("\"{nom}\" no longer exists.")
     }
     fn reste_un_a_un(&self, nom: &str) -> String {
         format!(
-            "« {nom} »: its folders are checked one by one, after checking them (→, then Space)."
+            "\"{nom}\": its folders are checked one by one, after checking them (→, then Space)."
         )
     }
     fn aucune_trace_panier(&self, nom: &str) -> String {
-        format!("« {nom} »: no trace to put in the basket.")
+        format!("\"{nom}\": no trace to put in the basket.")
     }
     fn traces_une_a_une(&self, nom: &str) -> String {
-        format!("« {nom} »: its traces are checked one by one (→, then Space).")
+        format!("\"{nom}\": its traces are checked one by one (→, then Space).")
     }
     fn se_desinstalle_par_x(&self, nom: &str) -> String {
         format!(
-            "« {nom} » is uninstalled with x. Its traces are checked one by one (→, then Space)."
+            "\"{nom}\" is uninstalled with x. Its traces are checked one by one (→, then Space)."
         )
     }
     fn n_elements_au_panier(&self, nom: &str, n: usize, taille: &str) -> String {
         format!(
-            "« {nom} »: {n} item{} in the basket ({taille}).",
+            "\"{nom}\": {n} item{} in the basket ({taille}).",
             if n == 1 { "" } else { "s" }
         )
     }
@@ -885,43 +885,43 @@ impl TextesApplis for Anglais {
     }
     fn taille_en_cours_de_mesure(&self, nom: &str, faites: usize, total: usize) -> String {
         format!(
-            "« {nom} »: size being measured ({faites} of {total}), to put in the basket once \
+            "\"{nom}\": size being measured ({faites} of {total}), to put in the basket once \
              measured. Its traces can already be checked (→, then Space)."
         )
     }
     fn taille_inconnue_mesure(&self, nom: &str) -> String {
-        format!("« {nom} »: unknown size, measuring interrupted. a: read the applications again.")
+        format!("\"{nom}\": unknown size, measuring interrupted. a: read the applications again.")
     }
     fn deja_desinstalle(&self, nom: &str) -> String {
-        format!("« {nom} » is already uninstalled: its traces are checked one by one (Space).")
+        format!("\"{nom}\" is already uninstalled: its traces are checked one by one (Space).")
     }
     fn steam_s_ouvre(&self, nom: &str) -> String {
         format!(
-            "Steam opens and asks for confirmation for « {nom} ». Then, a reads the list again: \
+            "Steam opens and asks for confirmation for \"{nom}\". Then, a reads the list again: \
              its Proton prefix and its shader cache will show up."
         )
     }
     fn rien_a_lancer(&self, nom: &str, texte: &str) -> String {
-        format!("« {nom} »: nothing to run from here; {texte}.")
+        format!("\"{nom}\": nothing to run from here; {texte}.")
     }
     fn s_enleve_par_le_panier(&self, nom: &str) -> String {
         format!(
-            "« {nom} » is removed through the basket: Space (folder, launcher and caches); → to \
+            "\"{nom}\" is removed through the basket: Space (folder, launcher and caches); → to \
              choose its other traces."
         )
     }
     fn nom_raison_appli(&self, nom: &str, raison: &str) -> String {
-        format!("« {nom} »: {raison}.")
+        format!("\"{nom}\": {raison}.")
     }
     fn desinstalle_traces(&self, nom: &str, traces: usize) -> String {
         match traces {
-            0 => format!("« {nom} » uninstalled; no personal trace found."),
+            0 => format!("\"{nom}\" uninstalled; no personal trace found."),
             1 => format!(
-                "« {nom} » uninstalled. Its trace stays, offered unchecked: Space to put it in \
+                "\"{nom}\" uninstalled. Its trace stays, offered unchecked: Space to put it in \
                  the basket."
             ),
             n => format!(
-                "« {nom} » uninstalled. Its {n} traces stay, offered unchecked: Space to put \
+                "\"{nom}\" uninstalled. Its {n} traces stay, offered unchecked: Space to put \
                  some in the basket."
             ),
         }

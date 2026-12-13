@@ -141,7 +141,7 @@ fn la_fenetre_du_panier_est_en_anglais() {
     let ecran = rendu(&mut banc.app, 120, 32);
 
     // Vérifier
-    assert_eq!(ajout, "« film.mkv » added to the basket.");
+    assert_eq!(ajout, "\"film.mkv\" added to the basket.");
     contient_tout(
         &ecran,
         &[
@@ -328,7 +328,7 @@ fn la_vue_corbeille_et_la_restauration_sont_en_anglais() {
         ],
     );
     assert!(
-        restaure.starts_with("« film.mkv » restored to "),
+        restaure.starts_with("\"film.mkv\" restored to "),
         "{restaure}"
     );
     contient_tout(&apres, &["The trash is empty.", "0 items · 0 B"]);

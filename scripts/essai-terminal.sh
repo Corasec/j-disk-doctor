@@ -158,7 +158,7 @@ inverse_sur() { # le bouton $1 est-il en vidéo inverse ?
   grep -oE $'(\e\\[[0-9;]*m)+$' <<< "$avant" | grep -qE '[[;]7[;m]'
 }
 pas_de_francais() { # $1 : nom de l'écran ; des mots du cadre restés en français ?
-  if tmux capture-pane -p -t "$SESSION" | grep -qE "Panier|panier|quitter|aucun scan|Aucun scan|réglages|corbeille|Lancer un scan|Fiche|Taille|Dossier de|Couleur"; then
+  if tmux capture-pane -p -t "$SESSION" | grep -qE "Panier|panier|quitter|aucun scan|Aucun scan|réglages|corbeille|Lancer un scan|Fiche|Taille|Dossier de|Couleur|«|»"; then
     echo "!!! ÉCHEC : du français dans l'interface en anglais ($1)"; ecran "état"; exit 1
   fi
 }

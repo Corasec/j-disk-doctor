@@ -252,7 +252,7 @@ fn espace_sur_un_reste_steam_le_dit_en_anglais() {
 
     let message = app.message.clone().unwrap_or_default();
     assert!(
-        message.starts_with("« Leftovers of the Steam game 99 »: 2 items in the basket ("),
+        message.starts_with("\"Leftovers of the Steam game 99\": 2 items in the basket ("),
         "{message}"
     );
     // Le libellé du panier : la nature traduite.

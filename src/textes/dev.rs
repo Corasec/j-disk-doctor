@@ -479,8 +479,8 @@ impl TextesDev for Anglais {
                 format!("{n} modified or untracked file{}, not committed", s(*n))
             }
             TravailGit::Stash(n) => format!("{n} change{} set aside (stash)", s(*n)),
-            TravailGit::JamaisPoussee(b) => format!("branch « {b} » never pushed"),
-            TravailGit::NonPoussee(b) => format!("branch « {b} »: commits not pushed"),
+            TravailGit::JamaisPoussee(b) => format!("branch \"{b}\" never pushed"),
+            TravailGit::NonPoussee(b) => format!("branch \"{b}\": commits not pushed"),
             TravailGit::AutreProprietaire => "belongs to another user, cannot be checked".into(),
             TravailGit::Lancement(erreur) => format!("git could not be started ({erreur})"),
             TravailGit::Delai(s) => format!(
@@ -668,23 +668,23 @@ impl TextesDev for Anglais {
         "Installed tools: read only. The versions no project uses are in the Unused sub-tab."
     }
     fn aucun_regenerable_projet(&self, nom: &str) -> String {
-        format!("« {nom} » has no regenerable folder.")
+        format!("\"{nom}\" has no regenerable folder.")
     }
     fn dossiers_retires(&self, nom: &str) -> String {
-        format!("Folders of « {nom} » removed from the basket.")
+        format!("Folders of \"{nom}\" removed from the basket.")
     }
     fn suivi_par_git(&self, nom: &str) -> String {
-        format!("« {nom} » is tracked by git")
+        format!("\"{nom}\" is tracked by git")
     }
     fn n_dossiers_ajoutes(&self, n: usize, nom: &str, taille: &str) -> String {
         let s = if n == 1 { "" } else { "s" };
-        format!("{n} folder{s} of « {nom} » added to the basket ({taille}).")
+        format!("{n} folder{s} of \"{nom}\" added to the basket ({taille}).")
     }
     fn refuse(&self, raison: &str) -> String {
         format!(" Refused: {raison}.")
     }
     fn se_desinstalle_x(&self, nom: &str, commande: &str) -> String {
-        format!("« {nom} » is uninstalled with its official command: x to run « {commande} ».")
+        format!("\"{nom}\" is uninstalled with its official command: x to run \"{commande}\".")
     }
     fn pas_de_commande_officielle(&self) -> &'static str {
         "No official command."
@@ -694,7 +694,7 @@ impl TextesDev for Anglais {
     }
     fn pas_un_programme_du_path(&self, programme: &str) -> String {
         format!(
-            "« {programme} » is not a program of the PATH (shell function, or missing tool): \
+            "\"{programme}\" is not a program of the PATH (shell function, or missing tool): \
              its command is not run."
         )
     }

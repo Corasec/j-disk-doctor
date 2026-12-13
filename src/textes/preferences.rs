@@ -148,29 +148,29 @@ impl TextesPreferences for Anglais {
         )
     }
     fn version_nombre(&self) -> &'static str {
-        "« version »: a number is expected"
+        "\"version\": a number is expected"
     }
     fn cle_inconnue(&self, cle: &str) -> String {
-        format!("unknown key « {cle} » (typo?)")
+        format!("unknown key \"{cle}\" (typo?)")
     }
     fn pas_une_section(&self, section: &str) -> String {
-        format!("« {section} » must be a section [{section}]: ignored")
+        format!("\"{section}\" must be a section [{section}]: ignored")
     }
     fn liste_attendue(&self, nom: &str) -> String {
-        format!("« {nom} »: a list of paths is expected ([\"~/Archives\"]), ignored")
+        format!("\"{nom}\": a list of paths is expected ([\"~/Archives\"]), ignored")
     }
     fn pas_un_chemin(&self, nom: &str, element: &str) -> String {
-        format!("« {nom} »: {element} is not a path in quotes, ignored")
+        format!("\"{nom}\": {element} is not a path in quotes, ignored")
     }
     fn booleen_attendu(&self, nom: &str, defaut: bool) -> String {
-        format!("« {nom} »: true or false expected, default value ({defaut}) kept")
+        format!("\"{nom}\": true or false expected, default value ({defaut}) kept")
     }
     fn valeur_non_proposee(&self, nom: &str, valeur: &str, proposees: &str) -> String {
-        format!("« {nom} »: {valeur} is not one of the values offered ({proposees}), default kept")
+        format!("\"{nom}\": {valeur} is not one of the values offered ({proposees}), default kept")
     }
     fn seuil_non_propose(&self, nom: &str, valeur: &str, proposes: &str) -> String {
         format!(
-            "« {nom} »: {valeur} is not one of the values offered ({proposes}), default (0) kept"
+            "\"{nom}\": {valeur} is not one of the values offered ({proposes}), default (0) kept"
         )
     }
     fn hors_bornes(
@@ -181,7 +181,7 @@ impl TextesPreferences for Anglais {
         defaut: i64,
     ) -> String {
         format!(
-            "« {nom} »: {valeur} out of bounds ({} to {}), default value ({defaut}) kept",
+            "\"{nom}\": {valeur} out of bounds ({} to {}), default value ({defaut}) kept",
             bornes.start(),
             bornes.end()
         )
@@ -194,7 +194,7 @@ impl TextesPreferences for Anglais {
     fn entete_preferences(&self, e: &Entete) -> String {
         format!(
             "# J Disk Doctor (jdd) preferences, saved as soon as a setting changes\n\
-             # (Settings window: « , » key). This file can also be edited by hand;\n\
+             # (Settings window: \",\" key). This file can also be edited by hand;\n\
              # it is read at start-up. A refused value falls back to its default,\n\
              # with a message. Comments added here are not kept. The keys are in\n\
              # French, whatever the language of the interface.\n\

@@ -608,7 +608,7 @@ impl TextesCorbeille for Anglais {
     }
     fn dont_a_verifier(&self, n: usize) -> String {
         format!(
-            "⚠ Including {n} item{} « to check »: read them again before confirming.",
+            "⚠ Including {n} item{} \"to check\": read them again before confirming.",
             s_en(n)
         )
     }
@@ -682,7 +682,7 @@ impl TextesCorbeille for Anglais {
         "All its content, including what other programs put there."
     }
     fn confirmer_suppression(&self, nom: &str, taille: &str) -> String {
-        format!("Permanently delete « {nom} » ({taille})?")
+        format!("Permanently delete \"{nom}\" ({taille})?")
     }
     fn plus_recuperable(&self) -> &'static str {
         "It will no longer be recoverable."
@@ -723,32 +723,32 @@ impl TextesCorbeille for Anglais {
         }
     }
     fn restaure_dans(&self, nom: &str, dossier: &str) -> String {
-        format!("« {nom} » restored to {dossier}.")
+        format!("\"{nom}\" restored to {dossier}.")
     }
     fn pas_restaure(&self, nom: &str, raison: &str) -> String {
-        format!("« {nom} » was not restored: {raison}.")
+        format!("\"{nom}\" was not restored: {raison}.")
     }
     fn dossier_exclu_panier(&self) -> &'static str {
         "Folder excluded from scans: its content is unknown, it cannot go to the basket."
     }
     fn partira_deja_avec(&self, nom: &str, parent: &str) -> String {
-        format!("« {nom} » will already go with {parent} (in the basket).")
+        format!("\"{nom}\" will already go with {parent} (in the basket).")
     }
     fn ajoute_au_panier(&self, nom: &str) -> String {
-        format!("« {nom} » added to the basket.")
+        format!("\"{nom}\" added to the basket.")
     }
     fn ajoute_remplace(&self, nom: &str, remplaces: usize) -> String {
         format!(
-            "« {nom} » added to the basket; it replaces {remplaces} item{} it contains.",
+            "\"{nom}\" added to the basket; it replaces {remplaces} item{} it contains.",
             s_en(remplaces)
         )
     }
     fn deja_au_panier(&self, nom: &str) -> String {
-        format!("« {nom} » is already in the basket.")
+        format!("\"{nom}\" is already in the basket.")
     }
     fn garde_partirait(&self, nom: &str, garde: &str) -> String {
         format!(
-            "« {nom} » cannot go to the basket: the kept copy of a group of duplicates ({garde}) \
+            "\"{nom}\" cannot go to the basket: the kept copy of a group of duplicates ({garde}) \
              would go too, and one must remain."
         )
     }
@@ -836,7 +836,7 @@ impl TextesCorbeille for Anglais {
         "invalid original location"
     }
     fn origine_anormale(&self) -> &'static str {
-        "abnormal original path (« .. » or « . »): restore refused"
+        "abnormal original path (\"..\" or \".\"): restore refused"
     }
     fn dossier_origine_disparu(&self) -> &'static str {
         "the original folder no longer exists"
@@ -877,12 +877,12 @@ impl TextesCorbeille for Anglais {
         format!("deleted, but not its .trashinfo: {erreur}")
     }
     fn monte_pendant_suppression(&self, nom: &str) -> String {
-        format!("a disk or folder is mounted in « {nom} »: deletion stopped")
+        format!("a disk or folder is mounted in \"{nom}\": deletion stopped")
     }
     fn change_pendant_suppression(&self, nom: &str) -> String {
-        format!("« {nom} » changed during the deletion: stopped")
+        format!("\"{nom}\" changed during the deletion: stopped")
     }
     fn suppression_impossible(&self, nom: &str, erreur: &str) -> String {
-        format!("cannot delete « {nom} »: {erreur}")
+        format!("cannot delete \"{nom}\": {erreur}")
     }
 }
