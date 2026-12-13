@@ -39,10 +39,14 @@ Première version publiée.
 - **Panier, corbeille et journal** : rien n'est supprimé sans revue ; tout
   passe par la corbeille du bureau (restaurable), simulation avant de vider,
   journal de chaque action et de la commande lancée.
+- **Français et anglais** : la langue suit le système (`LC_ALL`,
+  `LC_MESSAGES`, `LANG`) ou le réglage « langue » ; les règles se traduisent
+  par une sous-table `[regle.en]` ; `install.sh` parle aussi les deux
+  langues. README en anglais (`README.en.md`).
 - Binaires pour Linux `x86_64` et `aarch64`, en deux variantes : `gnu`
   (glibc 2.28 ou plus récente) et `musl` (statique). `aarch64` n'est encore
   essayé qu'en émulation.
 - Script `install.sh` : installation sans `sudo` dans `~/.local/bin` (ou
   `--systeme`), choix de la variante, somme SHA-256 vérifiée, mise à jour
-  (`--mise-a-jour`) et désinstallation (`--desinstaller`) qui garde l'index
-  et les préférences sauf demande.
+  (`--mise-a-jour` ou `--update`) et désinstallation (`--desinstaller` ou
+  `--uninstall`) qui garde l'index et les préférences sauf demande.

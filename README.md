@@ -44,7 +44,7 @@ Ou en une ligne, sans relire le script : `curl -fsSL https://github.com/Corasec/
 | Installer pour tous les comptes | `sh install.sh --systeme` (dans `/usr/local/bin`, `sudo` pour la copie seulement) |
 | Une version précise, ou forcer la variante | `sh install.sh --version 0.1.0`, `--musl`, `--gnu` ; toutes les options : `sh install.sh --aide` |
 
-Le script vérifie la somme SHA-256 de ce qu'il télécharge (et l'attestation de provenance si [`gh`](https://cli.github.com/) est installé et connecté). `jdd` lui-même ne se connecte jamais au réseau : pas de mise à jour automatique, c'est vous qui lancez `--mise-a-jour`.
+Le script parle français ou anglais, comme `jdd` (d'après `LC_ALL`, `LC_MESSAGES`, `LANG`) ; ses options existent aussi en anglais (`--update`, `--uninstall`, `--system`…). Il vérifie la somme SHA-256 de ce qu'il télécharge (et l'attestation de provenance si [`gh`](https://cli.github.com/) est installé et connecté). `jdd` lui-même ne se connecte jamais au réseau : pas de mise à jour automatique, c'est vous qui lancez `--mise-a-jour`.
 
 ### Depuis les sources
 
