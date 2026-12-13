@@ -112,7 +112,7 @@ Panier global, total récupérable, revue, confirmation, exécution avec progres
 #### 8. Snapshot & Migration *(phase ultérieure)*
 Sauvegarder **uniquement l'essentiel** et rendre une nouvelle machine opérationnelle rapidement.
 
-> **Besoin exprimé par l'utilisateur (2026-12-07)** : en changeant de PC, retrouver facilement son environnement de travail et ses outils habituels avec **une simple copie de fichier ou un script**. Le but est de transporter le *setup*, pas les données : les fichiers multimédias et lourds seront copiés à part, plus tard. Les détails seront discutés au moment d'attaquer le module (D-16, D-17).
+> **Besoin exprimé par l'utilisateur (2026-12-07)** : en changeant de PC, retrouver facilement son environnement de travail et ses outils habituels avec **une simple copie de fichier ou un script**. Le but est de transporter le *setup*, pas les données : les fichiers multimédias et lourds seront copiés à part, plus tard. Conception validée le 2026-12-13 : [SNAPSHOT.md](SNAPSHOT.md) (D-16, D-17, D-102).
 
 - **Sauvegardé** : configurations (dotfiles, `~/.config` utile, clés SSH/GPG chiffrées), unités systemd/crontab personnelles, fichiers `/etc` personnalisés.
 - **Seulement listé** (re-téléchargeable) : dépôts git (URL + branche → commandes `git clone`), paquets apt installés manuellement, snaps, flatpaks, versions nvm et paquets npm globaux, outils pipx, extensions VS Code, SDK Android, images Docker.

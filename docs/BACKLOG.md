@@ -144,17 +144,17 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 
 ## E8 · Snapshot & Migration
 
-Objectif : transporter son environnement de travail d'un PC à l'autre avec une copie de fichier ou un script. Les données lourdes (multimédia) sont hors sujet. Voir le besoin détaillé dans [SCOPE.md](SCOPE.md), module 8, à discuter avant de commencer.
+Objectif : transporter son environnement de travail d'un PC à l'autre avec une copie de fichier ou un script. Les données lourdes (multimédia) sont hors sujet. Besoin dans [SCOPE.md](SCOPE.md), module 8 ; conception dans [SNAPSHOT.md](SNAPSHOT.md) (D-16, D-17, D-102). Branches, dans l'ordre : `docs/snapshot-decisions`, `feat/snapshot-inventaire` (E8-3), `feat/snapshot-configs` (E8-2 sans `/etc` ni secrets), `feat/snapshot-archive` (E8-4), `feat/snapshot-secrets`, `feat/restauration-plan` (E8-5, E8-6), `feat/restauration-execution` (E8-7), `feat/snapshot-etc` (`/etc` modifié).
 
 | ID | Tâche | Prio | Statut |
 |---|---|---|---|
-| E8-1 | Choisir stockage et chiffrement des secrets | P2 | 🟡 D-16 |
+| E8-1 | Choisir stockage et chiffrement des secrets | P2 | ✅ D-16 : archive `.tar.gz` locale, secrets exclus par défaut, `age` avec `--secrets` |
 | E8-2 | Inventaire « à sauvegarder » : dotfiles, `~/.config` utile, SSH/GPG, systemd/crontab perso, `/etc` modifié | P2 | ⬜ |
 | E8-3 | Inventaire « à lister » : dépôts git (URL/branche), apt manuel, snap, flatpak, nvm + npm globaux, pipx, extensions VS Code, SDK Android, images Docker | P2 | ⬜ |
 | E8-4 | Création du snapshot (archive des configs + manifeste) | P2 | ⬜ |
 | E8-5 | Détection du nouveau système (distribution, version, architecture) | P2 | ⬜ |
 | E8-6 | Génération du script de restauration adapté | P2 | ⬜ |
-| E8-7 | Exécution manuelle étape par étape ou automatique | P2 | 🟡 D-17 |
+| E8-7 | Exécution manuelle étape par étape ou automatique | P2 | ⬜ D-17 décidé : pas à pas par défaut, reprise après échec |
 
 ## E10 · Applications
 
