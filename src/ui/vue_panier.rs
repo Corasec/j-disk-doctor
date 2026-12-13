@@ -995,42 +995,6 @@ fn centrer(ecran: Rect, largeur_pct: u16, hauteur_pct: u16) -> Rect {
     )
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn un_pourcentage_d_un_tres_grand_ecran_ne_deborde_pas() {
-        // 700 × 100 dépasse 65 535, la limite d'un `u16`.
-        assert_eq!(pourcent(700, 100), 700);
-        assert_eq!(pourcent(1000, 90), 900);
-        assert_eq!(pourcent(80, 45), 36);
-    }
-
-    #[test]
-    fn le_dossier_personnel_est_abrege_en_tilde() {
-        let home = Path::new("/home/ana");
-        assert_eq!(
-            abreger(Path::new("/home/ana/.cache/pip"), Some(home)),
-            "~/.cache/pip"
-        );
-        assert_eq!(abreger(Path::new("/home/ana"), Some(home)), "~");
-        assert_eq!(
-            abreger(Path::new("/home/anabelle/x"), Some(home)),
-            "/home/anabelle/x"
-        );
-        assert_eq!(abreger(Path::new("/opt/x"), None), "/opt/x");
-    }
-
-    #[test]
-    fn la_fenetre_centree_tient_dans_l_ecran() {
-        let ecran = Rect::new(0, 0, 100, 24);
-        let f = centrer(ecran, 96, 80);
-        assert!(f.right() <= ecran.right() && f.bottom() <= ecran.bottom());
-        assert_eq!(f.width, 96);
-    }
-}
-
 /// « Remplacer le scan privilégié ? » (E1-11) : ce qu'on perdrait, le
 /// moyen de le garder, et les deux boutons (« Annuler » choisi au départ).
 fn dessiner_remplacer_privilegie(
@@ -1083,4 +1047,40 @@ fn dessiner_remplacer_privilegie(
         ],
         zones,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn un_pourcentage_d_un_tres_grand_ecran_ne_deborde_pas() {
+        // 700 × 100 dépasse 65 535, la limite d'un `u16`.
+        assert_eq!(pourcent(700, 100), 700);
+        assert_eq!(pourcent(1000, 90), 900);
+        assert_eq!(pourcent(80, 45), 36);
+    }
+
+    #[test]
+    fn le_dossier_personnel_est_abrege_en_tilde() {
+        let home = Path::new("/home/ana");
+        assert_eq!(
+            abreger(Path::new("/home/ana/.cache/pip"), Some(home)),
+            "~/.cache/pip"
+        );
+        assert_eq!(abreger(Path::new("/home/ana"), Some(home)), "~");
+        assert_eq!(
+            abreger(Path::new("/home/anabelle/x"), Some(home)),
+            "/home/anabelle/x"
+        );
+        assert_eq!(abreger(Path::new("/opt/x"), None), "/opt/x");
+    }
+
+    #[test]
+    fn la_fenetre_centree_tient_dans_l_ecran() {
+        let ecran = Rect::new(0, 0, 100, 24);
+        let f = centrer(ecran, 96, 80);
+        assert!(f.right() <= ecran.right() && f.bottom() <= ecran.bottom());
+        assert_eq!(f.width, 96);
+    }
 }
