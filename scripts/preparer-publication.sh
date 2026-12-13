@@ -15,8 +15,8 @@
 #                                                date « non publiée » acceptée,
 #                                                commit hors de main accepté
 # Le dossier des archives est dist/ (DIST=<dossier> pour en changer).
-# La création de la Release elle-même se fait à la main (D-98 ; à revoir,
-# branche ci/publication-locale).
+# Lancé à blanc par la CI locale complète, et pour de bon par
+# scripts/publier.sh, qui affiche la commande de création de la Release (D-98).
 set -euo pipefail
 trap 'echo "échec : ligne $LINENO : $BASH_COMMAND" >&2' ERR
 
@@ -104,7 +104,6 @@ sa somme SHA-256 et l'installe dans \`~/.local/bin\`. À la main :
 
 \`\`\`bash
 sha256sum -c --ignore-missing SHA256SUMS
-gh attestation verify jdd-$VERSION-x86_64-linux-gnu.tar.gz --repo Corasec/j-disk-doctor
 tar -xzf jdd-$VERSION-x86_64-linux-gnu.tar.gz
 install -m 755 jdd-$VERSION-x86_64-linux-gnu/jdd ~/.local/bin/jdd
 \`\`\`

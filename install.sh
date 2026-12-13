@@ -23,8 +23,7 @@
 #
 # Étapes : architecture (uname -m) et variante (glibc 2.28 ou plus : gnu ;
 # sinon musl, statique) ; téléchargement de l'archive et de SHA256SUMS ;
-# somme SHA-256 vérifiée (obligatoire) ; attestation de provenance vérifiée
-# si `gh` est installé et connecté ; copie dans ~/.local/bin (ou
+# somme SHA-256 vérifiée (obligatoire) ; copie dans ~/.local/bin (ou
 # /usr/local/bin avec --systeme) ; licences dans le dossier doc.
 # `jdd` lui-même ne se connecte jamais au réseau : ce script est la seule
 # partie qui télécharge.
@@ -310,18 +309,6 @@ installer() {
   somme_ok "$TEMP" "$ligne" \
     || erreur "$(t "la somme SHA-256 de $nom.tar.gz ne correspond pas : fichier abîmé ou modifié, rien n'a été installé" "the SHA-256 sum of $nom.tar.gz does not match: damaged or modified file, nothing was installed")"
   dire "$(t "Somme SHA-256 vérifiée." "SHA-256 sum checked.")"
-
-  case "$SOURCE" in
-    /*) ;; # copie locale (essais) : pas d'attestation
-    *)
-      if a gh && gh auth status >/dev/null 2>&1; then
-        gh attestation verify "$TEMP/$nom.tar.gz" --repo "$DEPOT" >/dev/null 2>&1 \
-          || erreur "$(t "attestation de provenance refusée pour $nom.tar.gz : rien n'a été installé" "provenance attestation refused for $nom.tar.gz: nothing was installed")"
-        dire "$(t "Attestation de provenance vérifiée (gh)." "Provenance attestation checked (gh).")"
-      else
-        dire "$(t "Attestation non vérifiée (gh absent ou non connecté). Pour le faire : gh attestation verify $nom.tar.gz --repo $DEPOT" "Attestation not checked (gh missing or not logged in). To do it: gh attestation verify $nom.tar.gz --repo $DEPOT")"
-      fi ;;
-  esac
 
   tar -xzf "$TEMP/$nom.tar.gz" -C "$TEMP"
   [ -f "$TEMP/$nom/jdd" ] || erreur "$(t "archive incomplète" "incomplete archive")"
