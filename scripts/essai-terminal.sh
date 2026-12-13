@@ -694,6 +694,10 @@ scenario_langue() {
     # Un faux « go » : la commande officielle des modules Go est proposée
     # (jamais lancée ici : la fenêtre est fermée par Échap).
     printf '#!/bin/sh\nexit 0\n' > "$T/bin/go"; chmod +x "$T/bin/go"
+    # Deux copies d'un même fichier, pour l'onglet Doublons.
+    mkdir -p "$H/Documents" "$H/Downloads"
+    python3 -c 'import sys; sys.stdout.write("copie\n" * 262144)' > "$H/Documents/rapport.pdf"
+    cp "$H/Documents/rapport.pdf" "$H/Downloads/rapport.pdf"
     # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
     ACCUEIL="no scan yet" CHEMINS="$T/bin:/usr/bin:/bin" ENV_JDD="LC_MESSAGES=en_US.UTF-8" lancer_jdd $taille
     # Le cadre (E9-7, feat/anglais-cadre) : accueil, barres, aide, réglages.
@@ -750,6 +754,17 @@ scenario_langue() {
     attendre "The history will show after the next full scan."
     ecran "langue 3j. évolution ${taille/ /×}"
     pas_de_francais "évolution"
+    # feat/anglais-doublons : accueil, recherche, fiche, petits fichiers.
+    touches 7;      attendre "Find duplicates";    attendre "Small duplicate files (f)"
+    ecran "langue 3k. doublons accueil ${taille/ /×}"
+    pas_de_francais "doublons accueil"
+    touches Enter;  attendre "Search finished";    attendre "1 group ·"
+    touches Down;   attendre "★ kept"
+    ecran "langue 3l. doublons ${taille/ /×}"
+    pas_de_francais "doublons"
+    touches f;      attendre "Also look for small duplicate files?"; attendre "[Start]"
+    ecran "langue 3m. petits fichiers ${taille/ /×}"
+    touches Escape
     touches 1;      attendre "2.0 MB"
     touches ,;      attendre "automatic (English)"; attendre "Scan exclusions"
     ecran "langue 4. réglages ${taille/ /×}"

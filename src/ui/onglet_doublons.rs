@@ -49,7 +49,7 @@ impl Recherche {
     pub fn terminer(self) -> anyhow::Result<Resultats> {
         match self.fil.join() {
             Ok(resultat) => resultat,
-            Err(_) => anyhow::bail!("la recherche s'est arrêtée brutalement"),
+            Err(_) => anyhow::bail!(crate::textes::t().recherche_arretee()),
         }
     }
 }
@@ -103,7 +103,7 @@ impl RechercheImages {
     pub fn terminer(self) -> anyhow::Result<ResultatsImages> {
         match self.fil.join() {
             Ok(resultat) => resultat,
-            Err(_) => anyhow::bail!("la recherche s'est arrêtée brutalement"),
+            Err(_) => anyhow::bail!(crate::textes::t().recherche_arretee()),
         }
     }
 }
@@ -144,7 +144,7 @@ impl RecherchePetits {
     pub fn terminer(self) -> anyhow::Result<ResultatsPetits> {
         self.fil
             .join()
-            .map_err(|_| anyhow::anyhow!("la recherche s'est arrêtée brutalement"))
+            .map_err(|_| anyhow::anyhow!(crate::textes::t().recherche_arretee()))
     }
 }
 
@@ -153,7 +153,7 @@ impl RecherchePetits {
 pub struct BilanImages {
     pub examinees: u64,
     pub non_examinees: std::collections::BTreeMap<&'static str, u64>,
-    pub ecartees: std::collections::BTreeMap<&'static str, u64>,
+    pub ecartees: std::collections::BTreeMap<crate::doublons::images::Ecart, u64>,
     pub interrompue: bool,
 }
 

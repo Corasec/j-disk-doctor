@@ -79,7 +79,7 @@ impl Empreinte {
 }
 
 /// Pourquoi une image n'a pas d'empreinte.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Ecart {
     /// Format non reconnu, fichier abîmé, ou plantage du décodeur.
     Illisible,
@@ -93,12 +93,7 @@ pub enum Ecart {
 
 impl Ecart {
     pub fn explication(self) -> &'static str {
-        match self {
-            Ecart::Illisible => "illisible ou abîmée",
-            Ecart::TropGrande => "trop grande pour être décodée sans risque",
-            Ecart::Uniforme => "trop uniforme pour être comparée",
-            Ecart::Change => "elle a changé depuis le scan",
-        }
+        crate::textes::t().ecart_image(self)
     }
 }
 
@@ -691,7 +686,7 @@ pub struct ResultatsImages {
     /// Par sorte (« HEIC », « RAW »…), les images non examinées.
     pub non_examinees: BTreeMap<&'static str, u64>,
     /// Images écartées, par raison.
-    pub ecartees: BTreeMap<&'static str, u64>,
+    pub ecartees: BTreeMap<Ecart, u64>,
 }
 
 /// Toute la recherche : candidates, analyses (mémoire ou décodage), groupes.
@@ -718,7 +713,7 @@ pub fn rechercher(
     for (copie, analyse) in analyses {
         match analyse {
             Ok(empreinte) => avec_empreinte.push(ImageSimilaire { copie, empreinte }),
-            Err(e) => *resultats.ecartees.entry(e.explication()).or_default() += 1,
+            Err(e) => *resultats.ecartees.entry(e).or_default() += 1,
         }
     }
     resultats.examinees = avec_empreinte.len() as u64;
@@ -736,21 +731,17 @@ pub fn verifier_avant_corbeille(
     garde: &ExemplaireGarde,
 ) -> Result<(), String> {
     let taille = std::fs::symlink_metadata(copie)
-        .map_err(|_| "l'image n'existe plus".to_string())?
+        .map_err(|_| crate::textes::t().image_n_existe_plus().to_string())?
         .len();
     let a = analyser(copie, identite_copie, taille)
-        .map_err(|e| format!("l'image ne peut plus être comparée ({})", e.explication()))?;
+        .map_err(|e| crate::textes::t().image_plus_comparable(e.explication()))?;
     let taille_garde = std::fs::symlink_metadata(&garde.chemin)
-        .map_err(|_| "l'exemplaire gardé n'existe plus".to_string())?
+        .map_err(|_| crate::textes::t().garde_n_existe_plus().to_string())?
         .len();
-    let b = analyser(&garde.chemin, garde.identite, taille_garde).map_err(|e| {
-        format!(
-            "l'exemplaire gardé ne peut plus être comparé ({})",
-            e.explication()
-        )
-    })?;
+    let b = analyser(&garde.chemin, garde.identite, taille_garde)
+        .map_err(|e| crate::textes::t().garde_plus_comparable(e.explication()))?;
     if !proches(&a, &b) {
-        return Err("elle ne ressemble plus assez à l'exemplaire gardé".into());
+        return Err(crate::textes::t().ne_ressemble_plus().into());
     }
     Ok(())
 }

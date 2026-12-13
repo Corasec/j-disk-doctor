@@ -104,21 +104,7 @@ pub enum Raison {
 
 impl Raison {
     pub fn explication(self) -> &'static str {
-        match self {
-            Raison::Protegee => "il est dans un emplacement protégé",
-            Raison::Reference => "il est rangé dans un dossier de référence",
-            Raison::AutresDePassage => {
-                "les autres sont dans des dossiers de passage (Téléchargements, temporaires)"
-            }
-            Raison::CheminCourt => "son chemin est le plus court",
-            Raison::PlusAncien => "c'est le plus ancien, sans doute l'original",
-            Raison::Premier => "rien ne distingue les copies",
-            Raison::Choisi => "vous l'avez choisi",
-            Raison::MeilleureResolution => "c'est la meilleure résolution (le plus de pixels)",
-            Raison::MoinsCompressee => {
-                "à résolution égale, c'est le fichier le plus lourd, donc le moins compressé"
-            }
-        }
+        crate::textes::t().raison_garde(self)
     }
 }
 
@@ -763,26 +749,22 @@ pub fn verifier_avant_corbeille(
     if let Some(verification) = &garde.presque {
         return presque::verifier_avant_corbeille(copie, identite_copie, garde, verification);
     }
-    let infos_copie = std::fs::symlink_metadata(copie).map_err(|_| "la copie n'existe plus")?;
+    let infos_copie =
+        std::fs::symlink_metadata(copie).map_err(|_| crate::textes::t().copie_n_existe_plus())?;
     if infos_copie.is_dir() {
         return dossiers::verifier_avant_corbeille(copie, identite_copie, garde);
     }
     let taille = infos_copie.len();
-    let mut a = ouvrir_verifie(copie, identite_copie, taille).map_err(|e| {
-        format!(
-            "la copie ne peut pas être relue ({})",
-            crate::erreur::io(&e)
-        )
-    })?;
+    let mut a = ouvrir_verifie(copie, identite_copie, taille)
+        .map_err(|e| crate::textes::t().copie_relecture(&crate::erreur::io(&e)))?;
     let infos_garde = std::fs::symlink_metadata(&garde.chemin)
-        .map_err(|_| "l'exemplaire gardé n'existe plus".to_string())?;
+        .map_err(|_| crate::textes::t().garde_n_existe_plus().to_string())?;
     if infos_garde.len() != taille {
-        return Err("l'exemplaire gardé n'a plus la même taille".into());
+        return Err(crate::textes::t().garde_autre_taille().into());
     }
     let mut b = ouvrir_verifie(&garde.chemin, garde.identite, taille)
-        .map_err(|e| format!("l'exemplaire gardé a changé ({})", crate::erreur::io(&e)))?;
-    comparer(&mut a, &mut b)
-        .map_err(|_| "son contenu n'est plus identique à celui de l'exemplaire gardé".to_string())
+        .map_err(|e| crate::textes::t().garde_a_change(&crate::erreur::io(&e)))?;
+    comparer(&mut a, &mut b).map_err(|_| crate::textes::t().contenu_plus_identique().to_string())
 }
 
 /// Compare deux fichiers ouverts, octet par octet. `Err` s'ils diffèrent ou

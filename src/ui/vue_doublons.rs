@@ -24,6 +24,7 @@ use crate::doublons::presque::{Cote, Etat as EtatFichier, Rapprochement};
 use crate::format;
 use crate::panier::Etat;
 use crate::regles::Environnement;
+use crate::textes::{self, Bouton};
 
 const LARGEUR_TAILLE: usize = 10;
 
@@ -33,7 +34,7 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
         Constraint::Length(largeur_fiche(zone.width)),
     ])
     .areas(zone);
-    let cadre = Block::bordered().title(" Doublons ");
+    let cadre = Block::bordered().title(format!(" {} ", textes::t().titre_doublons()));
     let interieur = cadre.inner(liste);
     frame.render_widget(cadre, liste);
 
@@ -58,33 +59,19 @@ fn dessiner_accueil(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones)
     // Des paragraphes repliés à la largeur, avec une marge d'une colonne :
     // rien n'est coupé sur un petit écran.
     let discret = Style::new().dim();
-    let mut lignes = vec![
-        Line::default(),
-        Line::from(
-            "Chercher les fichiers au contenu identique, parmi ceux de l'index (1 Mo et plus), \
-             puis les dossiers identiques ou presque identiques de 10 Mo et plus.",
-        ),
-        Line::from(Span::styled(
-            "Les fichiers sont seulement lus : rien n'est modifié. Les outils installés, les \
-             dépôts git et les caches ne sont pas examinés : leurs copies sont voulues.",
-            discret,
-        )),
-        Line::default(),
-        Line::from(
-            "Images similaires (i) : la même photo redimensionnée, recompressée ou convertie.",
-        ),
-        Line::from(Span::styled(
-            "Plus longue la première fois (chaque image est décodée), puis rapide.",
-            discret,
-        )),
-        Line::default(),
-        Line::from("Petits fichiers en double (f) : de 16 Ko à 1 Mo, hors de l'index."),
-        Line::from(Span::styled(
-            "Relit le dossier personnel : plusieurs minutes parfois. Jamais automatique.",
-            discret,
-        )),
-        Line::default(),
-    ];
+    let t = textes::t();
+    // Trois paragraphes de deux lignes (la seconde discrète), séparés.
+    let mut lignes = vec![Line::default()];
+    for (texte, est_discret) in t.accueil_doublons() {
+        lignes.push(if est_discret {
+            Line::from(Span::styled(texte, discret))
+        } else {
+            Line::from(texte)
+        });
+        if est_discret {
+            lignes.push(Line::default());
+        }
+    }
     if let Some(erreur) = &app.doublons.erreur {
         lignes.push(Line::from(erreur.clone()));
         lignes.push(Line::default());
@@ -107,12 +94,28 @@ fn dessiner_accueil(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones)
     .areas(marge);
     frame.render_widget(paragraphe, texte);
     let images = [
-        bouton(app, "Images similaires", Action::ChercherImages, false),
+        bouton(
+            app,
+            t.bouton_images_similaires(),
+            Action::ChercherImages,
+            false,
+        ),
         (Span::styled("  (i)", Style::new().dim()), None),
     ];
     let mut premiere = vec![
-        bouton(app, "Chercher les doublons", Action::ChercherDoublons, true),
-        (Span::styled("  (Entrée)", Style::new().dim()), None),
+        bouton(
+            app,
+            t.bouton_chercher_doublons(),
+            Action::ChercherDoublons,
+            true,
+        ),
+        (
+            Span::styled(
+                format!("  ({})", t.touche(textes::Touche::Entree)),
+                Style::new().dim(),
+            ),
+            None,
+        ),
     ];
     if deux_lignes {
         ligne_cliquable(frame, rect_images, images.to_vec(), zones);
@@ -142,24 +145,16 @@ pub fn dessiner_lancer_petits(
         .map(|r| format::nom_affichable(&abreger(&r, home.as_deref())))
         .unwrap_or_else(|| "~".into());
     let discret = Style::new().dim();
+    let t = textes::t();
     let lignes = vec![
         Line::from(Span::styled(
-            " Chercher aussi les petits fichiers en double ?",
+            format!(" {}", t.petits_question()),
             Style::new().bold(),
         )),
         Line::default(),
-        Line::from(format!(
-            " L'index ne garde que les fichiers de 1 Mo et plus. Pour comparer ceux de \
-             16 Ko à 1 Mo, il faut relire tout le dossier {racine} : cela peut prendre \
-             plusieurs minutes. Échap arrête la recherche."
-        )),
+        Line::from(format!(" {}", t.petits_explication(&racine))),
         Line::default(),
-        Line::from(Span::styled(
-            " Fichiers seulement lus, rien n'est modifié. Pas relus : dossiers cachés, \
-             projets et dépôts git, outils (node_modules…), caches, vos exclusions, \
-             autres disques. Résultats pour cette session seulement.",
-            discret,
-        )),
+        Line::from(Span::styled(format!(" {}", t.petits_pas_relus()), discret)),
     ];
     let [texte, boutons] =
         Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(interieur);
@@ -169,9 +164,14 @@ pub fn dessiner_lancer_petits(
         boutons,
         vec![
             (Span::raw(" "), None),
-            bouton(app, "Lancer", Action::LancerPetits, lancer_choisi),
+            bouton(app, t.bouton_lancer(), Action::LancerPetits, lancer_choisi),
             (Span::raw("  "), None),
-            bouton(app, "Annuler", Action::AnnulerPetits, !lancer_choisi),
+            bouton(
+                app,
+                t.bouton(Bouton::Annuler),
+                Action::AnnulerPetits,
+                !lancer_choisi,
+            ),
         ],
         zones,
     );
@@ -189,35 +189,34 @@ fn dessiner_recherche_petits(frame: &mut Frame, zone: Rect, app: &App, zones: &m
     let faits = a.fichiers_faits.load(Ordering::Relaxed);
     // Deux étapes : la relecture (le total à comparer n'est pas encore
     // connu), puis la comparaison des contenus.
+    let t = textes::t();
     let etape = if total == 0 {
-        format!(
-            " Relecture : {} dossier{} · {} fichier{} de 16 Ko à 1 Mo · {}",
-            format::nombre(dossiers),
-            format::pluriel(dossiers as usize),
-            format::nombre(trouves),
-            format::pluriel(trouves as usize),
-            format::duree(recherche.debut.elapsed())
+        t.relecture_petits(
+            &format::nombre(dossiers),
+            dossiers,
+            &format::nombre(trouves),
+            trouves,
+            &format::duree(recherche.debut.elapsed()),
         )
     } else {
-        format!(
-            " Comparaison : {} fichier{} sur {} · {} lus · {}",
-            format::nombre(faits),
-            format::pluriel(faits as usize),
-            format::nombre(total),
-            format::taille(a.octets_lus.load(Ordering::Relaxed)),
-            format::duree(recherche.debut.elapsed())
+        t.comparaison_petits(
+            &format::nombre(faits),
+            faits,
+            &format::nombre(total),
+            &format::taille(a.octets_lus.load(Ordering::Relaxed)),
+            &format::duree(recherche.debut.elapsed()),
         )
     };
     let lignes = vec![
         Line::default(),
         Line::from(Span::styled(
-            " Recherche des petits fichiers en double…",
+            format!(" {}", t.recherche_petits_en_cours()),
             Style::new().bold(),
         )),
         Line::default(),
-        Line::from(etape),
+        Line::from(format!(" {etape}")),
         Line::from(Span::styled(
-            " Fichiers seulement lus. Échap arrête : les groupes déjà trouvés restent.",
+            format!(" {}", t.seulement_lus_echap()),
             Style::new().dim(),
         )),
         Line::default(),
@@ -237,8 +236,19 @@ fn dessiner_recherche_petits(frame: &mut Frame, zone: Rect, app: &App, zones: &m
         rect_bouton,
         vec![
             (Span::raw(" "), None),
-            bouton(app, "Annuler", Action::AnnulerDoublons, false),
-            (Span::styled("  (Échap)", Style::new().dim()), None),
+            bouton(
+                app,
+                textes::t().bouton(Bouton::Annuler),
+                Action::AnnulerDoublons,
+                false,
+            ),
+            (
+                Span::styled(
+                    format!("  ({})", textes::t().touche(textes::Touche::Echap)),
+                    Style::new().dim(),
+                ),
+                None,
+            ),
         ],
         zones,
     );
@@ -253,24 +263,26 @@ fn dessiner_recherche_images(frame: &mut Frame, zone: Rect, app: &App, zones: &m
     let total = a.images_total.load(Ordering::Relaxed);
     let faites = a.images_faites.load(Ordering::Relaxed);
     let decodees = a.decodees.load(Ordering::Relaxed);
+    let t = textes::t();
     let lignes = vec![
         Line::default(),
         Line::from(Span::styled(
-            " Recherche des images similaires…",
+            format!(" {}", t.recherche_images_en_cours()),
             Style::new().bold(),
         )),
         Line::default(),
         Line::from(format!(
-            " Images : {} analysées sur {} · {}",
-            format::nombre(faites),
-            format::nombre(total),
-            format::duree(recherche.debut.elapsed())
+            " {}",
+            t.images_analysees(
+                &format::nombre(faites),
+                &format::nombre(total),
+                &format::duree(recherche.debut.elapsed())
+            )
         )),
         Line::from(Span::styled(
             format!(
-                " {} décodée{} ; les autres viennent de la mémoire des empreintes.",
-                format::nombre(decodees),
-                format::pluriel(decodees as usize)
+                " {}",
+                t.images_decodees(&format::nombre(decodees), decodees)
             ),
             Style::new().dim(),
         )),
@@ -287,8 +299,19 @@ fn dessiner_recherche_images(frame: &mut Frame, zone: Rect, app: &App, zones: &m
         rect_bouton,
         vec![
             (Span::raw(" "), None),
-            bouton(app, "Annuler", Action::AnnulerDoublons, false),
-            (Span::styled("  (Échap)", Style::new().dim()), None),
+            bouton(
+                app,
+                textes::t().bouton(Bouton::Annuler),
+                Action::AnnulerDoublons,
+                false,
+            ),
+            (
+                Span::styled(
+                    format!("  ({})", textes::t().touche(textes::Touche::Echap)),
+                    Style::new().dim(),
+                ),
+                None,
+            ),
         ],
         zones,
     );
@@ -316,38 +339,46 @@ fn dessiner_recherche(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zone
     let a = &recherche.avancement;
     let total = a.fichiers_total.load(Ordering::Relaxed);
     let faits = a.fichiers_faits.load(Ordering::Relaxed);
+    let t = textes::t();
     let lignes = vec![
         Line::default(),
         Line::from(Span::styled(
-            " Recherche des doublons…",
+            format!(" {}", t.recherche_doublons_en_cours()),
             Style::new().bold(),
         )),
         Line::default(),
         Line::from(format!(
-            " Fichiers : {} examinés sur {} · dossiers : {} sur {}",
-            format::nombre(faits),
-            format::nombre(total),
-            format::nombre(a.dossiers_faits.load(Ordering::Relaxed)),
-            format::nombre(a.dossiers_total.load(Ordering::Relaxed)),
+            " {}",
+            t.fichiers_examines(
+                &format::nombre(faits),
+                &format::nombre(total),
+                &format::nombre(a.dossiers_faits.load(Ordering::Relaxed)),
+                &format::nombre(a.dossiers_total.load(Ordering::Relaxed)),
+            )
         )),
         Line::from({
             let groupes = a.groupes.load(Ordering::Relaxed);
-            let s = format::pluriel(groupes);
             format!(
-                " {} lus · {} groupe{s} trouvé{s} · {}",
-                format::taille(a.octets_lus.load(Ordering::Relaxed)),
-                format::nombre(groupes),
-                format::duree(recherche.debut.elapsed())
+                " {}",
+                t.lus_groupes_trouves(
+                    &format::taille(a.octets_lus.load(Ordering::Relaxed)),
+                    &format::nombre(groupes),
+                    groupes,
+                    &format::duree(recherche.debut.elapsed())
+                )
             )
         }),
         Line::from({
             let mesurees = a.paires_mesurees.load(Ordering::Relaxed);
             let trouvees = a.paires_trouvees.load(Ordering::Relaxed);
-            let (s, t) = (format::pluriel(mesurees), format::pluriel(trouvees));
             format!(
-                " Dossiers presque identiques : {} paire{s} comparée{s}, {} retenue{t}",
-                format::nombre(mesurees),
-                format::nombre(trouvees),
+                " {}",
+                t.paires_comparees(
+                    &format::nombre(mesurees),
+                    mesurees,
+                    &format::nombre(trouvees),
+                    trouvees
+                )
             )
         }),
         Line::default(),
@@ -363,8 +394,19 @@ fn dessiner_recherche(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zone
         rect_bouton,
         vec![
             (Span::raw(" "), None),
-            bouton(app, "Annuler", Action::AnnulerDoublons, false),
-            (Span::styled("  (Échap)", Style::new().dim()), None),
+            bouton(
+                app,
+                textes::t().bouton(Bouton::Annuler),
+                Action::AnnulerDoublons,
+                false,
+            ),
+            (
+                Span::styled(
+                    format!("  ({})", textes::t().touche(textes::Touche::Echap)),
+                    Style::new().dim(),
+                ),
+                None,
+            ),
         ],
         zones,
     );
@@ -386,39 +428,29 @@ fn case_groupe(groupe: &Groupe, app: &App) -> Case {
 fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones) {
     let [resume, corps] = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(zone);
     let onglet = &app.doublons;
+    let t = textes::t();
     let nombre = onglet.groupes.len();
     let partiel = if onglet.interrompue {
-        " (recherche annulée : résultats partiels)"
+        t.resultats_partiels()
     } else {
         ""
     };
     let mut paires = match onglet.presque.len() {
         0 => String::new(),
-        n => format!(" · {n} presque identique{}", crate::format::pluriel(n)),
+        n => t.n_presque_identiques(n as u64),
     };
     if onglet.bilan_images.is_some() {
-        let n = onglet.images.len();
-        paires.push_str(&format!(
-            " · {n} image{} similaire{}",
-            format::pluriel(n),
-            format::pluriel(n)
-        ));
+        paires.push_str(&t.n_images_similaires(onglet.images.len() as u64));
     }
     let groupes = format!(
-        " {} groupe{}",
-        format::nombre(nombre as u64),
-        crate::format::pluriel(nombre)
+        " {}",
+        t.n_groupes(&format::nombre(nombre as u64), nombre as u64)
     );
-    let titre_long = format!(
-        "{groupes} · {} récupérables{paires}{partiel}",
-        format::taille(onglet.total())
-    );
+    let recuperables = t.recuperables(&format::taille(onglet.total()));
+    let titre_long = format!("{groupes} · {recuperables}{paires}{partiel}");
     // Sans le décompte des presque identiques et des images (redit dans la
     // liste) : « récupérables » reste (AUDIT C-8).
-    let titre_moyen = format!(
-        "{groupes} · {} récupérables{partiel}",
-        format::taille(onglet.total())
-    );
+    let titre_moyen = format!("{groupes} · {recuperables}{partiel}");
     let titre_court = format!("{groupes} · {}{partiel}", format::taille(onglet.total()));
     // Seulement les images cherchées : pas de « 0 groupe » qui laisserait
     // croire qu'il n'y a aucun doublon.
@@ -429,26 +461,18 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
         let mut trouve = Vec::new();
         if onglet.bilan_petits.is_some() {
             let n = onglet.groupes.iter().filter(|g| g.petit).count();
-            trouve.push(format!(
-                "{n} groupe{} de petits fichiers · {}",
-                format::pluriel(n),
-                format::taille(onglet.total())
-            ));
+            trouve.push(t.n_groupes_petits(n as u64, &format::taille(onglet.total())));
         }
         if onglet.bilan_images.is_some() {
-            let n = onglet.images.len();
-            trouve.push(format!(
-                "{n} groupe{} d'images similaires",
-                format::pluriel(n)
-            ));
+            trouve.push(t.n_groupes_images(onglet.images.len() as u64));
         }
         let titre = format!(" {}{partiel}", trouve.join(" · "));
         // Court : le nombre de groupes et ce qu'ils libèrent, pour laisser
         // la place aux boutons à 80 colonnes.
         let n = onglet.groupes.len() + onglet.images.len();
         let court = format!(
-            " {n} groupe{} · {}{partiel}",
-            format::pluriel(n),
+            " {} · {}{partiel}",
+            t.n_groupes(&n.to_string(), n as u64),
             format::taille(onglet.total())
         );
         (titre.clone(), titre, court)
@@ -461,9 +485,9 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
         });
         // (libellé, libellé court)
         if tout {
-            ("Tout retirer du panier", "Tout retirer")
+            t.bouton_tout_retirer()
         } else {
-            ("Tout au panier", "Tout au panier")
+            t.bouton_tout_au_panier()
         }
     });
     // `images` : le bouton des images similaires, le premier à disparaître
@@ -472,9 +496,9 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
         // Pas encore de recherche de doublons (seulement les images) : le
         // bouton la lance, il ne la « relance » pas.
         let relancer = match (onglet.faite, court) {
-            (true, _) => "Relancer",
-            (false, false) => "Chercher les doublons",
-            (false, true) => "Doublons",
+            (true, _) => t.bouton_relancer(),
+            (false, false) => t.bouton_chercher_doublons(),
+            (false, true) => t.bouton_doublons_court(),
         };
         let mut boutons = vec![
             (Span::raw(espace), None),
@@ -492,7 +516,7 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
             boutons.push((Span::raw(espace), None));
             boutons.push(bouton(
                 app,
-                "Images similaires",
+                t.bouton_images_similaires(),
                 Action::ChercherImages,
                 false,
             ));
@@ -533,7 +557,7 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
         && onglet.bilan_petits.is_none()
     {
         frame.render_widget(
-            Paragraph::new(" Aucun doublon trouvé dans vos fichiers.").style(Style::new().dim()),
+            Paragraph::new(format!(" {}", t.aucun_doublon())).style(Style::new().dim()),
             corps,
         );
         return;
@@ -573,7 +597,7 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
                 if groupe.est_dossier() {
                     nom.push('/');
                 }
-                let gain = format!("gain {}", format::taille(groupe.gain()));
+                let gain = textes::t().gain(&format::taille(groupe.gain()));
                 let place = largeur.saturating_sub(5 + 2 + gain.chars().count() + 7);
                 (
                     vec![
@@ -623,10 +647,7 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
             }
             LigneDoublons::Section => {
                 // AUDIT D-3 : le seuil est annoncé.
-                let titre = format!(
-                    " ── Dossiers presque identiques ({}) · 10 Mo et plus ",
-                    onglet.presque.len()
-                );
+                let titre = textes::t().section_presque(onglet.presque.len());
                 let reste = largeur.saturating_sub(titre.chars().count());
                 (
                     vec![Span::styled(
@@ -639,7 +660,7 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
             }
             LigneDoublons::SectionPetits => {
                 let n = onglet.groupes.iter().filter(|g| g.petit).count();
-                let titre = format!(" ── Petits fichiers en double ({n}) · 16 Ko à 1 Mo ");
+                let titre = textes::t().section_petits(n);
                 let reste = largeur.saturating_sub(titre.chars().count());
                 (
                     vec![Span::styled(
@@ -651,10 +672,7 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
                 )
             }
             LigneDoublons::SectionImages => {
-                let titre = format!(
-                    " ── Images similaires ({}) · à vérifier ",
-                    onglet.images.len()
-                );
+                let titre = textes::t().section_images(onglet.images.len());
                 let reste = largeur.saturating_sub(titre.chars().count());
                 (
                     vec![Span::styled(
@@ -680,7 +698,7 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
                     .file_name()
                     .map(|n| format::nom_affichable(&n.to_string_lossy()))
                     .unwrap_or_default();
-                let gain = format!("gain {}", format::taille(groupe.gain()));
+                let gain = textes::t().gain(&format::taille(groupe.gain()));
                 let place = largeur.saturating_sub(5 + 2 + gain.chars().count() + 9);
                 (
                     vec![
@@ -720,7 +738,10 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
                 let ressemblance = if i == groupe.garde {
                     "      ".to_string()
                 } else {
-                    format!(" {:>3} %", groupe.ressemblance(i))
+                    format!(
+                        " {:>5}",
+                        textes::t().pour_cent(&groupe.ressemblance(i).to_string())
+                    )
                 };
                 // Liste étroite : les dimensions restent dans la fiche, le
                 // chemin garde la place.
@@ -762,7 +783,8 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
                         .map(|n| format::nom_affichable(&n.to_string_lossy()))
                         .unwrap_or_default()
                 };
-                let commun = format!("{} % commun", r.recouvrement());
+                let commun = textes::t()
+                    .pourcent_commun(&textes::t().pour_cent(&r.recouvrement().to_string()));
                 let place = largeur.saturating_sub(5 + 2 + commun.chars().count() + 1);
                 (
                     vec![
@@ -791,9 +813,9 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
                 };
                 let chemin = format::nom_affichable(&abreger(&cote.chemin, home.as_deref()));
                 let tailles = format!(
-                    "{:>LARGEUR_TAILLE$} · perd {} ",
+                    "{:>LARGEUR_TAILLE$} · {} ",
                     format::taille(cote.total()),
-                    format::taille(cote.a_perdre().map(|f| f.taille).sum())
+                    textes::t().perd(&format::taille(cote.a_perdre().map(|f| f.taille).sum()))
                 );
                 let place = largeur.saturating_sub(8 + tailles.chars().count());
                 (
@@ -826,8 +848,9 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
 }
 
 fn dessiner_fiche(frame: &mut Frame, zone: Rect, app: &App) {
+    let t = textes::t();
     let cadre = Block::bordered()
-        .title(" Fiche ")
+        .title(format!(" {} ", t.titre_fiche()))
         .padding(Padding::horizontal(1));
     let largeur = usize::from(cadre.inner(zone).width);
     let lignes = if app.doublons.recherche.is_some() {
@@ -849,8 +872,7 @@ fn dessiner_fiche(frame: &mut Frame, zone: Rect, app: &App) {
     } else if !app.doublons.faite {
         // Avant la recherche : à quoi servira la fiche.
         vec![Line::from(Span::styled(
-            "Après la recherche, la fiche montre chaque groupe : l'exemplaire gardé (★), \
-             les copies à supprimer et le gain.",
+            t.fiche_avant_recherche(),
             Style::new().dim(),
         ))]
     } else {
@@ -889,7 +911,7 @@ fn lignes_copie(
     }
     if protegee {
         lignes.push(Line::from(Span::styled(
-            "      (protégée : gardée aussi)",
+            format!("      {}", textes::t().protegee_gardee()),
             Style::new().dim(),
         )));
     }
@@ -902,13 +924,14 @@ fn lignes_copie(
 pub(super) fn lignes_fiche(app: &App, g: usize, largeur: usize) -> Vec<Line<'static>> {
     let groupe = &app.doublons.groupes[g];
     let garde = groupe.exemplaire_garde();
+    let t = textes::t();
     let home = Environnement::actuel().map(|e| e.home);
     let chemin =
         |c: &crate::doublons::Copie| format::nom_affichable(&abreger(&c.chemin, home.as_deref()));
     let date_si_details = |c: &crate::doublons::Copie| {
         app.explorateur.detaille.then(|| {
             Line::from(Span::styled(
-                format!("    modifié {}", date(c.modifie)),
+                format!("    {}", t.modifie_le(&date(c.modifie))),
                 Style::new().dim(),
             ))
         })
@@ -919,20 +942,13 @@ pub(super) fn lignes_fiche(app: &App, g: usize, largeur: usize) -> Vec<Line<'sta
         .map(|n| format::nom_affichable(&n.to_string_lossy()))
         .unwrap_or_default();
     let quoi = match garde.dossier {
-        Some(d) => format!(
-            "{} dossiers identiques de {} ({} fichier{}, {} sous-dossier{})",
+        Some(d) => t.dossiers_identiques(
             groupe.copies.len(),
-            format::taille(groupe.taille()),
-            format::nombre(d.fichiers),
-            format::pluriel(d.fichiers),
-            format::nombre(d.sous_dossiers),
-            format::pluriel(d.sous_dossiers)
+            &format::taille(groupe.taille()),
+            d.fichiers,
+            d.sous_dossiers,
         ),
-        None => format!(
-            "{} copies de {}",
-            groupe.copies.len(),
-            format::taille(groupe.taille())
-        ),
+        None => t.copies_de(groupe.copies.len(), &format::taille(groupe.taille())),
     };
     let nom = if groupe.est_dossier() {
         format!("{nom}/")
@@ -941,10 +957,13 @@ pub(super) fn lignes_fiche(app: &App, g: usize, largeur: usize) -> Vec<Line<'sta
     };
     let mut lignes = vec![
         Line::from(Span::styled(nom, Style::new().bold())),
-        Line::from(format!("{quoi} · gain {}", format::taille(groupe.gain()))),
+        Line::from(format!(
+            "{quoi} · {}",
+            t.gain(&format::taille(groupe.gain()))
+        )),
         Line::default(),
         Line::from(vec![
-            Span::styled("★ gardé : ", Style::new().fg(app.palette.accent())),
+            Span::styled(t.garde(), Style::new().fg(app.palette.accent())),
             Span::raw(groupe.raison.explication().to_string()),
         ]),
     ];
@@ -964,7 +983,7 @@ pub(super) fn lignes_fiche(app: &App, g: usize, largeur: usize) -> Vec<Line<'sta
     let a_supprimer = autres.iter().filter(|(_, c)| c.supprimable()).count();
     lignes.push(Line::default());
     lignes.push(Line::from(Span::styled(
-        format!("À supprimer ({a_supprimer}) :"),
+        t.a_supprimer(a_supprimer),
         Style::new().bold(),
     )));
     for (_, copie) in &autres {
@@ -986,14 +1005,14 @@ pub(super) fn lignes_fiche(app: &App, g: usize, largeur: usize) -> Vec<Line<'sta
     lignes.push(Line::default());
     lignes.push(Line::from(Span::styled(
         if groupe.est_dossier() {
-            "Arborescence et contenu identiques, petits fichiers compris. Avant la corbeille, chaque fichier est encore comparé octet par octet à l'exemplaire ★."
+            t.verification_dossier()
         } else {
-            "Avant la corbeille, chaque copie est encore comparée octet par octet à l'exemplaire ★."
+            t.verification_copie()
         },
         Style::new().dim(),
     )));
     lignes.push(Line::from(Span::styled(
-        "Vérifier : o sur le groupe ouvre toutes les copies ; dépliez (→) pour en ouvrir une seule (o) ou voir son dossier (O). Entrée sur une copie : la garder à la place. Espace : panier. d : dates.",
+        t.verifier_groupe(),
         Style::new().dim(),
     )));
     lignes
@@ -1009,6 +1028,7 @@ pub(super) fn lignes_fiche_images(
 ) -> Vec<Line<'static>> {
     let home = Environnement::actuel().map(|e| e.home);
     let garde = groupe.exemplaire_garde();
+    let t = textes::t();
     let chemin =
         |c: &crate::doublons::Copie| format::nom_affichable(&abreger(&c.chemin, home.as_deref()));
     let mesures = |im: &crate::doublons::images::ImageSimilaire| {
@@ -1019,7 +1039,7 @@ pub(super) fn lignes_fiche_images(
             format::taille(im.copie.taille)
         );
         if app.explorateur.detaille {
-            texte.push_str(&format!(" · modifiée {}", date(im.copie.modifie)));
+            texte.push_str(&format!(" · {}", t.modifiee_le(&date(im.copie.modifie))));
         }
         texte
     };
@@ -1033,18 +1053,11 @@ pub(super) fn lignes_fiche_images(
         Style::new().fg(app.palette.couleur_risque(crate::risque::Risque::AVerifier));
     let mut lignes = vec![
         Line::from(Span::styled(nom, Style::new().bold())),
-        Line::from(format!(
-            "{} images similaires · gain {}",
-            groupe.images.len(),
-            format::taille(groupe.gain())
-        )),
-        Line::from(Span::styled(
-            "▲ À vérifier : elles se ressemblent, sans être identiques.",
-            avertissement,
-        )),
+        Line::from(t.images_similaires_gain(groupe.images.len(), &format::taille(groupe.gain()))),
+        Line::from(Span::styled(t.a_verifier_ressemblent(), avertissement)),
         Line::default(),
         Line::from(vec![
-            Span::styled("★ gardée : ", Style::new().fg(app.palette.accent())),
+            Span::styled(t.gardee(), Style::new().fg(app.palette.accent())),
             Span::raw(groupe.raison.explication().to_string()),
         ]),
     ];
@@ -1068,7 +1081,7 @@ pub(super) fn lignes_fiche_images(
         .filter(|&&i| groupe.images[i].copie.supprimable())
         .count();
     lignes.push(Line::from(Span::styled(
-        format!("Proposées ({a_supprimer}) :"),
+        t.proposees(a_supprimer),
         Style::new().bold(),
     )));
     for i in autres {
@@ -1088,20 +1101,22 @@ pub(super) fn lignes_fiche_images(
         ));
         lignes.push(Line::from(Span::styled(
             format!(
-                "    {} · ressemble à {} %",
-                mesures(image),
-                groupe.ressemblance(i)
+                "    {}",
+                t.ressemble_a(
+                    &mesures(image),
+                    &t.pour_cent(&groupe.ressemblance(i).to_string())
+                )
             ),
             Style::new().dim(),
         )));
     }
     lignes.push(Line::default());
     lignes.push(Line::from(Span::styled(
-        "Regardez-les avant : o sur le groupe ouvre toutes les images (★ en premier). Entrée sur une image : la garder à la place. Espace : panier.",
+        t.regardez_les_avant(),
         Style::new().dim(),
     )));
     lignes.push(Line::from(Span::styled(
-        "Avant la corbeille, chaque image est redécodée et doit encore ressembler à l'exemplaire ★ ; sinon elle reste.",
+        t.image_redecodee(),
         Style::new().dim(),
     )));
     lignes
@@ -1113,43 +1128,48 @@ fn lignes_bilan_images(app: &App) -> Vec<Line<'static>> {
     let Some(bilan) = &app.doublons.bilan_images else {
         return Vec::new();
     };
+    let t = textes::t();
+    let groupes = app.doublons.images.len() as u64;
     let mut lignes = vec![
-        Line::from(Span::styled("Images similaires", Style::new().bold())),
-        Line::from(format!(
-            "{} image{} examinée{} · {} groupe{}",
-            format::nombre(bilan.examinees),
-            format::pluriel(bilan.examinees as usize),
-            format::pluriel(bilan.examinees as usize),
-            format::nombre(app.doublons.images.len() as u64),
-            format::pluriel(app.doublons.images.len())
+        Line::from(Span::styled(t.images_similaires(), Style::new().bold())),
+        Line::from(t.images_examinees(
+            &format::nombre(bilan.examinees),
+            bilan.examinees,
+            &format::nombre(groupes),
+            groupes,
         )),
     ];
     if bilan.interrompue {
-        lignes.push(Line::from("Recherche annulée : résultats partiels."));
+        lignes.push(Line::from(t.recherche_annulee()));
     }
     if !bilan.non_examinees.is_empty() {
         lignes.push(Line::default());
         lignes.push(Line::from(Span::styled(
-            "Non examinées :",
+            t.non_examinees(),
             Style::new().bold(),
         )));
         for (sorte, n) in &bilan.non_examinees {
             lignes.push(Line::from(format!(
-                "  {} {sorte} (format non décodé)",
-                format::nombre(*n)
+                "  {}",
+                t.format_non_decode(&format::nombre(*n), sorte)
             )));
         }
     }
     if !bilan.ecartees.is_empty() {
         lignes.push(Line::default());
-        lignes.push(Line::from(Span::styled("Écartées :", Style::new().bold())));
-        for (raison, n) in &bilan.ecartees {
-            lignes.push(Line::from(format!("  {} : {raison}", format::nombre(*n))));
+        lignes.push(Line::from(Span::styled(t.ecartees(), Style::new().bold())));
+        for (ecart, n) in &bilan.ecartees {
+            lignes.push(Line::from(format!(
+                "  {}{}{}",
+                format::nombre(*n),
+                t.deux_points(),
+                ecart.explication()
+            )));
         }
     }
     lignes.push(Line::default());
     lignes.push(Line::from(Span::styled(
-        "Seulement la même photo redimensionnée, recompressée, convertie ou pivotée (seuil strict) ; ni recadrage, ni photos d'une même rafale. Images de 1 Mo et plus, hors applications et projets. Rien n'est coché d'office.",
+        t.seuil_images(),
         Style::new().dim(),
     )));
     lignes
@@ -1162,40 +1182,41 @@ fn lignes_bilan_petits(app: &App) -> Vec<Line<'static>> {
         return Vec::new();
     };
     let home = Environnement::actuel().map(|e| e.home);
-    let groupes = app.doublons.groupes.iter().filter(|g| g.petit).count();
+    let t = textes::t();
+    let groupes = app.doublons.groupes.iter().filter(|g| g.petit).count() as u64;
     let mut lignes = vec![
         Line::from(Span::styled(
-            "Petits fichiers en double",
+            t.petits_fichiers_en_double(),
             Style::new().bold(),
         )),
-        Line::from(format!(
-            "{} relu : {} dossier{}, {} fichier{} de 16 Ko à 1 Mo · {} groupe{}",
-            format::nom_affichable(&abreger(&bilan.racine, home.as_deref())),
-            format::nombre(bilan.dossiers),
-            format::pluriel(bilan.dossiers as usize),
-            format::nombre(bilan.fichiers),
-            format::pluriel(bilan.fichiers as usize),
-            format::nombre(groupes as u64),
-            format::pluriel(groupes)
+        Line::from(t.petits_relus(
+            &format::nom_affichable(&abreger(&bilan.racine, home.as_deref())),
+            bilan.dossiers,
+            bilan.fichiers,
+            groupes,
         )),
     ];
     if bilan.interrompue {
-        lignes.push(Line::from("Recherche annulée : résultats partiels."));
+        lignes.push(Line::from(t.recherche_annulee()));
     }
     if !bilan.sautes.is_empty() {
         lignes.push(Line::default());
         lignes.push(Line::from(Span::styled(
-            "Dossiers non relus :",
+            t.dossiers_non_relus(),
             Style::new().bold(),
         )));
-        for (raison, n) in &bilan.sautes {
-            lignes.push(Line::from(format!("  {} : {raison}", format::nombre(*n))));
+        for (saute, n) in &bilan.sautes {
+            lignes.push(Line::from(format!(
+                "  {}{}{}",
+                format::nombre(*n),
+                t.deux_points(),
+                saute.libelle()
+            )));
         }
     }
     lignes.push(Line::default());
     lignes.push(Line::from(Span::styled(
-        "Résultats pour cette session seulement : ils ne sont pas gardés dans l'index. \
-         Avant la corbeille, chaque copie est recomparée octet par octet à l'exemplaire ★.",
+        t.petits_session(),
         Style::new().dim(),
     )));
     lignes
@@ -1230,7 +1251,10 @@ fn ligne_perdu(f: &crate::doublons::presque::FichierCompare) -> Line<'static> {
         Span::raw(format::nom_affichable(&f.relatif.to_string_lossy())),
     ];
     if f.etat == EtatFichier::Modifie {
-        spans.push(Span::styled("  (modifié)", Style::new().dim()));
+        spans.push(Span::styled(
+            textes::t().modifie_marque(),
+            Style::new().dim(),
+        ));
     }
     Line::from(spans)
 }
@@ -1244,24 +1268,29 @@ pub(super) fn lignes_fiche_paire(
     version: Option<bool>,
 ) -> Vec<Line<'static>> {
     let home = Environnement::actuel().map(|e| e.home);
+    let t = textes::t();
     let chemin = |c: &Cote| format::nom_affichable(&abreger(&c.chemin, home.as_deref()));
-    let perte = |c: &Cote| {
-        let n = c.a_perdre().count();
-        format!(
-            "perdrait {} fichier{}, {}",
-            format::nombre(n as u64),
-            format::pluriel(n),
-            format::taille(c.a_perdre().map(|f| f.taille).sum())
+    // Le nombre de fichiers perdus et leur taille.
+    let compte = |c: &Cote| {
+        let n = c.a_perdre().count() as u64;
+        (
+            format::nombre(n),
+            n,
+            format::taille(c.a_perdre().map(|f| f.taille).sum()),
         )
+    };
+    let perte = |c: &Cote| {
+        let (nombre, n, taille) = compte(c);
+        t.perdrait(&nombre, n, &taille)
     };
     let mut lignes = vec![
         Line::from(Span::styled(
             format!("{} ↔ {}", nom_dossier(&r.a), nom_dossier(&r.b)),
             Style::new().bold(),
         )),
-        Line::from(format!("{} % du contenu en commun", r.recouvrement())),
+        Line::from(t.contenu_en_commun(&t.pour_cent(&r.recouvrement().to_string()))),
         Line::from(Span::styled(
-            "Presque identiques : à vous de choisir lequel retirer, rien n'est garanti.",
+            t.presque_a_vous_de_choisir(),
             Style::new().fg(app.palette.couleur_risque(crate::risque::Risque::AVerifier)),
         )),
         Line::default(),
@@ -1278,7 +1307,7 @@ pub(super) fn lignes_fiche_paire(
             }
             lignes.push(Line::default());
             lignes.push(Line::from(Span::styled(
-                "Dépliez (→) pour choisir le dossier à retirer. o : ouvrir les deux dossiers.",
+                t.depliez_pour_choisir(),
                 Style::new().dim(),
             )));
         }
@@ -1288,12 +1317,13 @@ pub(super) fn lignes_fiche_paire(
                 Span::styled(chemin(cote), Style::new().bold()),
                 Span::raw(format!(" · {}", format::taille(cote.total()))),
             ]));
-            for (etat, libelle) in [
-                (EtatFichier::Identique, "identiques"),
-                (EtatFichier::Deplace, "déplacés  "),
-                (EtatFichier::Modifie, "modifiés  "),
-                (EtatFichier::Propre, "propres   "),
+            for etat in [
+                EtatFichier::Identique,
+                EtatFichier::Deplace,
+                EtatFichier::Modifie,
+                EtatFichier::Propre,
             ] {
+                let libelle = t.etat_fichier(etat);
                 let (n, octets) = cote
                     .fichiers
                     .iter()
@@ -1304,18 +1334,19 @@ pub(super) fn lignes_fiche_paire(
                     continue;
                 }
                 lignes.push(Line::from(format!(
-                    "  {libelle} {:>6} f. {:>8}",
+                    "  {libelle} {:>6} {} {:>8}",
                     format::nombre(n),
+                    t.abreviation_fichiers(),
                     format::taille(octets)
                 )));
             }
             lignes.push(Line::default());
             let perdus = perdus_par_taille(cote);
             lignes.push(Line::from(Span::styled(
-                format!(
-                    "Serait perdu ({}) :",
-                    perte(cote).trim_start_matches("perdrait ")
-                ),
+                {
+                    let (nombre, n, taille) = compte(cote);
+                    t.serait_perdu(&nombre, n, &taille)
+                },
                 Style::new().bold(),
             )));
             lignes.extend(
@@ -1326,23 +1357,19 @@ pub(super) fn lignes_fiche_paire(
             );
             if perdus.len() > PERDUS_DANS_LA_FICHE {
                 lignes.push(Line::from(Span::styled(
-                    format!(
-                        "  … {} autres · d : liste complète",
-                        format::nombre((perdus.len() - PERDUS_DANS_LA_FICHE) as u64)
-                    ),
+                    t.n_autres_liste(&format::nombre(
+                        (perdus.len() - PERDUS_DANS_LA_FICHE) as u64,
+                    )),
                     Style::new().dim(),
                 )));
             }
             lignes.push(Line::default());
             lignes.push(Line::from(Span::styled(
-                format!(
-                    "Les autres fichiers se retrouvent dans {}. Avant la corbeille, chacun y est encore comparé octet par octet ; si l'un a changé, ou si un fichier est apparu ici, rien ne part.",
-                    chemin(autre)
-                ),
+                t.autres_fichiers_dans(&chemin(autre)),
                 Style::new().dim(),
             )));
             lignes.push(Line::from(Span::styled(
-                "Espace : panier · o : ouvrir · O : montrer · d : liste complète.",
+                t.raccourcis_version(),
                 Style::new().dim(),
             )));
         }
@@ -1361,6 +1388,7 @@ pub fn dessiner_perdus(
     zones: &mut Zones,
 ) {
     let home = Environnement::actuel().map(|e| e.home);
+    let t = textes::t();
     let (cote, autre) = r.cotes(part_a);
     let perdus = perdus_par_taille(cote);
     let [entete, corps, bas] = Layout::vertical([
@@ -1373,17 +1401,22 @@ pub fn dessiner_perdus(
         Paragraph::new(vec![
             Line::from(Span::styled(
                 format!(
-                    " {} : {} fichier{}, {}",
-                    format::nom_affichable(&abreger(&cote.chemin, home.as_deref())),
-                    format::nombre(perdus.len() as u64),
-                    format::pluriel(perdus.len()),
-                    format::taille(perdus.iter().map(|f| f.taille).sum())
+                    " {}",
+                    t.perdus_entete(
+                        &format::nom_affichable(&abreger(&cote.chemin, home.as_deref())),
+                        &format::nombre(perdus.len() as u64),
+                        perdus.len() as u64,
+                        &format::taille(perdus.iter().map(|f| f.taille).sum())
+                    )
                 ),
                 Style::new().bold(),
             )),
             Line::from(format!(
-                " absents de {}, ou présents dans une autre version (modifié).",
-                format::nom_affichable(&abreger(&autre.chemin, home.as_deref()))
+                " {}",
+                t.perdus_absents_de(&format::nom_affichable(&abreger(
+                    &autre.chemin,
+                    home.as_deref()
+                )))
             )),
         ]),
         entete,
@@ -1403,14 +1436,16 @@ pub fn dessiner_perdus(
         bas,
         vec![
             (Span::raw(" "), None),
-            bouton(app, "Fermer", Action::FermerPerdus, true),
+            bouton(app, t.bouton(Bouton::Fermer), Action::FermerPerdus, true),
             (
                 Span::styled(
                     format!(
-                        "  lignes {}–{} sur {} · ↑↓ Page↑↓ molette · Échap fermer",
-                        if perdus.is_empty() { 0 } else { debut + 1 },
-                        (debut + hauteur).min(perdus.len()),
-                        perdus.len()
+                        "  {}",
+                        t.perdus_lignes(
+                            if perdus.is_empty() { 0 } else { debut + 1 },
+                            (debut + hauteur).min(perdus.len()),
+                            perdus.len()
+                        )
                     ),
                     Style::new().dim(),
                 ),
