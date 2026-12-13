@@ -71,12 +71,8 @@ pub fn prevoir(chemin: &Path, peripherique: u64, personnelle: &Path) -> anyhow::
     {
         return Ok(prevue);
     }
-    prevoir_dans(&racine.join(format!(".Trash-{uid}")), false).with_context(|| {
-        format!(
-            "pas de corbeille possible sur la partition {} (droits insuffisants ?)",
-            racine.display()
-        )
-    })
+    prevoir_dans(&racine.join(format!(".Trash-{uid}")), false)
+        .with_context(|| crate::textes::t().pas_de_corbeille_sur(&racine.display().to_string()))
 }
 
 /// `dossier` existe et nous appartient (vrai dossier), ou peut être créé.
@@ -200,12 +196,8 @@ pub(super) fn ouvrir_de_partition(racine: &Path) -> anyhow::Result<Corbeille> {
 
     let nom = format!(".Trash-{uid}");
     let dossier = racine.join(&nom);
-    let fd = ouvrir_ou_creer(&fd_racine, OsStr::new(&nom), &dossier).with_context(|| {
-        format!(
-            "pas de corbeille possible sur la partition {} (droits insuffisants ?)",
-            racine.display()
-        )
-    })?;
+    let fd = ouvrir_ou_creer(&fd_racine, OsStr::new(&nom), &dossier)
+        .with_context(|| crate::textes::t().pas_de_corbeille_sur(&racine.display().to_string()))?;
     finir(fd, dossier, Some(racine.to_path_buf()))
 }
 
@@ -265,20 +257,11 @@ fn ouvrir_a_nous(parent: &impl AsFd, nom: &OsStr, affiche: &Path) -> anyhow::Res
         OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
         Mode::empty(),
     )
-    .with_context(|| {
-        format!(
-            "ouverture de {} impossible (ce doit être un vrai dossier, pas un lien)",
-            affiche.display()
-        )
-    })?;
+    .with_context(|| crate::textes::t().ouverture_vrai_dossier(&affiche.display().to_string()))?;
     let infos = rustix::fs::fstat(&fd)?;
     let moi = rustix::process::geteuid().as_raw();
     if infos.st_uid != moi {
-        bail!(
-            "{} appartient à l'utilisateur {} : corbeille refusée",
-            affiche.display(),
-            infos.st_uid
-        );
+        bail!(crate::textes::t().appartient_a(&affiche.display().to_string(), infos.st_uid));
     }
     Ok(fd)
 }

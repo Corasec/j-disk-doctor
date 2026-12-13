@@ -63,12 +63,8 @@ pub fn supprimer(
     nom: &OsStr,
     identite: Option<Identite>,
 ) -> Result<Bilan, String> {
-    let montages = montages::lire().map_err(|e| {
-        format!(
-            "table des montages illisible, rien n'a été supprimé : {}",
-            e.texte()
-        )
-    })?;
+    let montages = montages::lire()
+        .map_err(|e| crate::textes::t().montages_illisibles_rien_supprime(&e.texte()))?;
     supprimer_selon(corbeille, nom, identite, &montages)
 }
 
@@ -85,23 +81,24 @@ pub fn supprimer_selon(
     // refuse avant d'avoir rien supprimé. Le chemin de la corbeille est
     // rendu canonique, comme les points de la table (sans lien).
     let dossier = std::fs::canonicalize(&corbeille.dossier)
-        .map_err(|e| format!("corbeille introuvable : {}", e.texte()))?;
+        .map_err(|e| crate::textes::t().corbeille_introuvable_court(&e.texte()))?;
     let chemin = dossier.join("files").join(nom);
     if let Some(point) = super::verifications::montages_dedans(&chemin, montages).first() {
-        return Err(format!(
-            "un disque ou un dossier est monté à l'intérieur ({}) : démontez-le d'abord ; rien n'a été supprimé",
-            crate::format::nom_affichable(&point.display().to_string())
-        ));
+        return Err(
+            crate::textes::t().monte_dedans_rien_supprime(&crate::format::nom_affichable(
+                &point.display().to_string(),
+            )),
+        );
     }
     let infos = match rustix::fs::statat(&corbeille.fichiers, nom, AtFlags::SYMLINK_NOFOLLOW) {
         Ok(infos) => infos,
-        Err(Errno::NOENT) => return Err("il n'est plus dans la corbeille".into()),
-        Err(e) => return Err(format!("lecture impossible : {}", e.texte())),
+        Err(Errno::NOENT) => return Err(crate::textes::t().plus_dans_la_corbeille().into()),
+        Err(e) => return Err(crate::textes::t().lecture_impossible(&e.texte())),
     };
     if let Some(identite) = identite
         && (infos.st_dev, infos.st_ino) != (identite.peripherique, identite.inode)
     {
-        return Err("ce n'est plus le même élément : rien n'a été supprimé".into());
+        return Err(crate::textes::t().plus_le_meme_rien_supprime().into());
     }
 
     let mut bilan = Bilan {
@@ -114,7 +111,7 @@ pub fn supprimer_selon(
     nom_info.push(".trashinfo");
     match rustix::fs::unlinkat(&corbeille.infos, &nom_info, AtFlags::empty()) {
         Ok(()) | Err(Errno::NOENT) => Ok(bilan),
-        Err(e) => Err(format!("supprimé, mais pas son .trashinfo : {}", e.texte())),
+        Err(e) => Err(crate::textes::t().supprime_sans_trashinfo(&e.texte())),
     }
 }
 
@@ -193,17 +190,16 @@ impl Niveau {
         // S-5, ensuite en chemin (un montage apparu pendant la suppression) :
         // autre numéro de disque, ou racine d'un montage selon le noyau.
         if infos.st_dev != peripherique || est_point_de_montage(parent, nom) == Some(true) {
-            return Err(format!(
-                "un disque ou un dossier est monté dans « {} » : suppression arrêtée",
-                crate::format::nom_affichable(&nom.to_string_lossy())
+            return Err(crate::textes::t().monte_pendant_suppression(
+                &crate::format::nom_affichable(&nom.to_string_lossy()),
             ));
         }
         let fd = ouvrir_pour_vider(parent, nom, infos)?;
         let mut restants = Vec::new();
         for entree in
-            Dir::read_from(&fd).map_err(|e| format!("lecture impossible : {}", e.texte()))?
+            Dir::read_from(&fd).map_err(|e| crate::textes::t().lecture_impossible(&e.texte()))?
         {
-            let entree = entree.map_err(|e| format!("lecture impossible : {}", e.texte()))?;
+            let entree = entree.map_err(|e| crate::textes::t().lecture_impossible(&e.texte()))?;
             let sous = entree.file_name();
             if sous != c"." && sous != c".." {
                 restants.push(sous.to_owned());
@@ -244,10 +240,8 @@ fn ouvrir_pour_vider(parent: &OwnedFd, nom: &OsStr, infos: &Stat) -> Result<Owne
     };
     let ouvert = rustix::fs::fstat(&fd).map_err(|e| erreur(nom, e))?;
     if (ouvert.st_dev, ouvert.st_ino) != (infos.st_dev, infos.st_ino) {
-        return Err(format!(
-            "« {} » a changé pendant la suppression : arrêtée",
-            crate::format::nom_affichable(&nom.to_string_lossy())
-        ));
+        return Err(crate::textes::t()
+            .change_pendant_suppression(&crate::format::nom_affichable(&nom.to_string_lossy())));
     }
     let moi = rustix::process::geteuid().as_raw();
     if ouvert.st_uid != moi || ouvert.st_mode & 0o700 == 0o700 {
@@ -317,10 +311,9 @@ fn compter(infos: &Stat, bilan: &mut Bilan) {
 }
 
 fn erreur(nom: &OsStr, e: Errno) -> String {
-    format!(
-        "suppression de « {} » impossible : {}",
-        crate::format::nom_affichable(&nom.to_string_lossy()),
-        crate::erreur::errno(e)
+    crate::textes::t().suppression_impossible(
+        &crate::format::nom_affichable(&nom.to_string_lossy()),
+        &crate::erreur::errno(e),
     )
 }
 

@@ -122,9 +122,9 @@ pub fn restaurer(entree: &EntreeCorbeille) -> Result<PathBuf, String> {
     let origine = entree
         .origine
         .clone()
-        .ok_or("emplacement d'origine inconnu (pas de .trashinfo lisible)")?;
+        .ok_or(crate::textes::t().origine_inconnue_trashinfo())?;
     let (Some(parent), Some(nom_origine)) = (origine.parent(), origine.file_name()) else {
-        return Err("emplacement d'origine invalide".into());
+        return Err(crate::textes::t().origine_invalide().into());
     };
     // `.` ou `..` dans un `.trashinfo` : écrit à la main ou par un autre
     // programme ; on ne restaure pas ailleurs que là où il est dit.
@@ -132,23 +132,23 @@ pub fn restaurer(entree: &EntreeCorbeille) -> Result<PathBuf, String> {
         .components()
         .any(|c| matches!(c, Component::ParentDir | Component::CurDir))
     {
-        return Err("chemin d'origine anormal (« .. » ou « . ») : restauration refusée".into());
+        return Err(crate::textes::t().origine_anormale().into());
     }
     // Comme pour la mise à la corbeille : aucun lien dans le chemin, ouvert
     // dossier par dossier.
     let fd_parent = super::ouvrir_sans_lien(parent).map_err(|e| match e {
-        Errno::NOENT => "le dossier d'origine n'existe plus".to_string(),
-        Errno::NOTDIR | Errno::LOOP => "un dossier du chemin d'origine est devenu un lien".into(),
-        e => format!("ouverture du dossier d'origine impossible : {}", e.texte()),
+        Errno::NOENT => crate::textes::t().dossier_origine_disparu().to_string(),
+        Errno::NOTDIR | Errno::LOOP => crate::textes::t().dossier_origine_lien().into(),
+        e => crate::textes::t().ouverture_origine_impossible(&e.texte()),
     })?;
     let corbeille = emplacement::ouvrir_existante(&entree.corbeille, None)
         .map_err(|e| crate::erreur::chaine(&e))?;
 
     renommer(&corbeille.fichiers, &entree.nom, &fd_parent, nom_origine).map_err(|e| match e {
-        Errno::EXIST | Errno::NOTEMPTY => "un élément porte déjà ce nom à l'origine".to_string(),
-        Errno::XDEV => "l'origine est sur un autre disque que la corbeille".to_string(),
-        Errno::NOENT => "il n'est plus dans la corbeille".to_string(),
-        e => format!("restauration impossible : {}", e.texte()),
+        Errno::EXIST | Errno::NOTEMPTY => crate::textes::t().nom_deja_pris().to_string(),
+        Errno::XDEV => crate::textes::t().origine_autre_disque().to_string(),
+        Errno::NOENT => crate::textes::t().plus_dans_la_corbeille().to_string(),
+        e => crate::textes::t().restauration_impossible(&e.texte()),
     })?;
     let mut nom_info = entree.nom.clone();
     nom_info.push(".trashinfo");

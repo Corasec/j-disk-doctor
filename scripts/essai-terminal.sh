@@ -765,6 +765,23 @@ scenario_langue() {
     touches f;      attendre "Also look for small duplicate files?"; attendre "[Start]"
     ecran "langue 3m. petits fichiers ${taille/ /×}"
     touches Escape
+    # feat/anglais-panier : panier, simulation, confirmation (Échap : rien
+    # ne part), vue Corbeille.
+    touches Space;  attendre "1 copy added"
+    touches p;      attendre "[Empty the basket]"; attendre "1 item ·"
+    ecran "langue 3n. panier ${taille/ /×}"
+    pas_de_francais "panier"
+    touches s;      attendre "would go to the trash"; attendre "[Back to the basket]"
+    ecran "langue 3o. simulation ${taille/ /×}"
+    touches Escape; attendre "[Empty the basket]"
+    touches Enter;  attendre "to the trash?";      attendre "[Move to the trash]"
+    ecran "langue 3p. confirmation ${taille/ /×}"
+    touches Escape; attendre "[Empty the basket]"
+    touches Escape
+    touches c;      attendre "The trash is empty."; attendre "[Restore]"
+    ecran "langue 3q. corbeille ${taille/ /×}"
+    pas_de_francais "corbeille"
+    touches Escape
     touches 1;      attendre "2.0 MB"
     touches ,;      attendre "automatic (English)"; attendre "Scan exclusions"
     ecran "langue 4. réglages ${taille/ /×}"

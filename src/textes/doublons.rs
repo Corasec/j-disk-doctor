@@ -171,6 +171,10 @@ pub trait TextesDoublons {
     fn copies_ajoutees(&self, n: usize, refus: Option<&str>) -> String;
     fn copies_ajoutees_tout(&self, n: usize, taille: &str, refusees: usize) -> String;
     fn exemplaire_change(&self) -> &'static str;
+    /// `o` : ce qui a été ouvert, après le nombre.
+    fn images_ouvertes(&self) -> &'static str;
+    fn dossiers_ouverts(&self) -> &'static str;
+    fn copies_ouvertes(&self) -> &'static str;
     fn presque_depliez(&self) -> &'static str;
     fn version_ajoutee(
         &self,
@@ -725,6 +729,15 @@ impl TextesDoublons for Francais {
     }
     fn exemplaire_change(&self) -> &'static str {
         "Exemplaire gardé changé (★)."
+    }
+    fn images_ouvertes(&self) -> &'static str {
+        "images ouvertes pour les comparer (★ en premier)"
+    }
+    fn dossiers_ouverts(&self) -> &'static str {
+        "dossiers ouverts pour les comparer"
+    }
+    fn copies_ouvertes(&self) -> &'static str {
+        "copies ouvertes pour les comparer (★ en premier)"
     }
     fn presque_depliez(&self) -> &'static str {
         "Presque identiques : dépliez la paire (→), puis Espace sur le dossier à retirer."
@@ -1330,6 +1343,15 @@ impl TextesDoublons for Anglais {
     }
     fn exemplaire_change(&self) -> &'static str {
         "Kept copy changed (★)."
+    }
+    fn images_ouvertes(&self) -> &'static str {
+        "images opened to compare them (★ first)"
+    }
+    fn dossiers_ouverts(&self) -> &'static str {
+        "folders opened to compare them"
+    }
+    fn copies_ouvertes(&self) -> &'static str {
+        "copies opened to compare them (★ first)"
     }
     fn presque_depliez(&self) -> &'static str {
         "Near-identical: unfold the pair (→), then Space on the folder to remove."

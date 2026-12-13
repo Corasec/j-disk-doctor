@@ -2417,10 +2417,7 @@ impl App {
             return;
         };
         if ligne.est_exclu() {
-            self.message = Some(
-                "Dossier exclu des scans : son contenu est inconnu, il ne peut pas aller au panier."
-                    .into(),
-            );
+            self.message = Some(textes::t().dossier_exclu_panier().into());
             return;
         }
         let Some(candidat) = ex.candidat(ligne) else {
@@ -2490,38 +2487,34 @@ impl App {
         match self.panier.etat(&candidat.chemin) {
             Etat::Coche => {
                 self.panier.retirer(&candidat.chemin);
-                self.message = Some(format!("« {nom} » retiré du panier."));
+                self.message = Some(textes::t().retire_du_panier(nom));
             }
             Etat::Couvert(parent) => {
-                self.message = Some(format!(
-                    "« {nom} » partira déjà avec {} (dans le panier).",
-                    format::nom_affichable(&parent.display().to_string())
+                self.message = Some(textes::t().partira_deja_avec(
+                    nom,
+                    &format::nom_affichable(&parent.display().to_string()),
                 ));
             }
             Etat::Absent => {
                 let chemin = candidat.chemin.clone();
+                let t = textes::t();
                 self.message = Some(match self.ajouter_candidat(candidat) {
                     Ok(Ajout::Ajoute { remplaces: 0 }) => format!(
-                        "« {nom} » ajouté au panier.{}",
+                        "{}{}",
+                        t.ajoute_au_panier(nom),
                         self.avertissement_ajout(&chemin)
                     ),
                     Ok(Ajout::Ajoute { remplaces }) => format!(
-                        "« {nom} » ajouté au panier ; il remplace {remplaces} élément{} qu'il contient.{}",
-                        format::pluriel(remplaces),
+                        "{}{}",
+                        t.ajoute_remplace(nom, remplaces),
                         self.avertissement_ajout(&chemin)
                     ),
-                    Ok(Ajout::DejaPresent | Ajout::DejaCouvert(_)) => {
-                        format!("« {nom} » est déjà dans le panier.")
-                    }
-                    Ok(Ajout::GardeMenace(garde)) => format!(
-                        "« {nom} » ne peut pas aller au panier : l'exemplaire gardé d'un groupe de \
-                         doublons ({}) partirait aussi, et il doit en rester un.",
-                        format::nom_affichable(&garde.display().to_string())
+                    Ok(Ajout::DejaPresent | Ajout::DejaCouvert(_)) => t.deja_au_panier(nom),
+                    Ok(Ajout::GardeMenace(garde)) => t.garde_partirait(
+                        nom,
+                        &format::nom_affichable(&garde.display().to_string()),
                     ),
-                    Err(refus) => format!(
-                        "« {nom} » ne peut pas aller au panier : {}.",
-                        refus.explication()
-                    ),
+                    Err(refus) => t.ne_peut_pas_aller_au_panier_car(nom, &refus.explication()),
                 });
             }
         }
@@ -2962,13 +2955,13 @@ impl App {
         let reel = self.chemin_systeme(chemin)?;
         self.lancer_lecture_paquets();
         let LecturePaquets::Prete(liste) = &self.paquets else {
-            return Some("Paquets : lecture des bases…".into());
+            return Some(textes::t().paquets_lecture().into());
         };
         let possession = liste.possession(&reel)?;
         Some(if est_dossier {
-            format!("Contient des fichiers de : {}", possession.texte())
+            textes::t().contient_fichiers_de(&possession.texte())
         } else {
-            format!("Paquet : {}", possession.texte())
+            textes::t().paquet_de(&possession.texte())
         })
     }
 
@@ -3054,21 +3047,15 @@ impl App {
         let ctx = match self.contexte() {
             Ok(ctx) => ctx,
             Err(erreur) => {
-                self.message = Some(format!(
-                    "Corbeille introuvable : {}",
-                    crate::erreur::chaine(&erreur)
-                ));
+                self.message =
+                    Some(textes::t().corbeille_introuvable(&crate::erreur::chaine(&erreur)));
                 return;
             }
         };
         let simulation = execution::simuler(self.panier.elements(), &ctx);
         let partiraient = simulation.partiraient().count();
         let bloques = simulation.nombre_bloques();
-        self.message = Some(format!(
-            "Simulation : {partiraient} partirai{}, {bloques} resterai{} en place. Rien n'a été touché.",
-            if partiraient > 1 { "ent" } else { "t" },
-            if bloques > 1 { "ent" } else { "t" },
-        ));
+        self.message = Some(textes::t().simulation_message(partiraient, bloques));
         self.fenetre = Some(Fenetre::Simulation(simulation));
     }
 
@@ -3098,10 +3085,9 @@ impl App {
             Ok(ctx) => ctx,
             Err(erreur) => {
                 self.fenetre = Some(Fenetre::Panier);
-                self.message = Some(format!(
-                    "Corbeille introuvable, rien n'a été fait : {}",
-                    crate::erreur::chaine(&erreur)
-                ));
+                self.message = Some(
+                    textes::t().corbeille_introuvable_rien_fait(&crate::erreur::chaine(&erreur)),
+                );
                 return;
             }
         };
@@ -3134,19 +3120,20 @@ impl App {
                 parent.into_iter().chain(corbeille)
             })
             .collect();
+        let t = textes::t();
         let suite = if self.rescanner_apres(changes) {
-            "Tailles en cours de mise à jour."
+            t.tailles_en_cours()
         } else {
-            "Tailles à jour au prochain scan."
+            t.tailles_au_prochain_scan()
         };
         let reussis = compte_rendu.reussis().count();
         self.message = Some(if reussis == 0 {
-            "Rien n'a été mis à la corbeille : les raisons sont dans le compte rendu.".to_string()
+            t.rien_mis_a_la_corbeille().to_string()
         } else {
-            format!(
-                "{reussis} élément{} mis à la corbeille ({}). {suite}",
-                format::pluriel(reussis),
-                format::taille(compte_rendu.taille_deplacee())
+            t.mis_a_la_corbeille(
+                reussis,
+                &format::taille(compte_rendu.taille_deplacee()),
+                suite,
             )
         });
         self.fenetre = Some(Fenetre::CompteRendu(compte_rendu));
@@ -3203,10 +3190,7 @@ impl App {
             })
             .collect();
         self.rescanner_apres(corbeilles);
-        self.message = Some(format!(
-            "Espace libéré : {}.",
-            format::taille(liberation.total().liberes)
-        ));
+        self.message = Some(textes::t().espace_libere(&format::taille(liberation.total().liberes)));
         self.fenetre = Some(Fenetre::Liberation(liberation));
         self.relire_journal();
     }
@@ -3230,10 +3214,8 @@ impl App {
         let ctx = match self.contexte() {
             Ok(ctx) => ctx,
             Err(erreur) => {
-                self.message = Some(format!(
-                    "Corbeille introuvable : {}",
-                    crate::erreur::chaine(&erreur)
-                ));
+                self.message =
+                    Some(textes::t().corbeille_introuvable(&crate::erreur::chaine(&erreur)));
                 return;
             }
         };
@@ -3269,15 +3251,16 @@ impl App {
         };
         let resultat = contenu::restaurer(&entree);
         let nom = format::nom_affichable(&entree.nom.to_string_lossy());
+        let t = textes::t();
         self.message = Some(match &resultat {
-            Ok(origine) => format!(
-                "« {nom} » restauré dans {}.",
-                format::nom_affichable(&super::vue_panier::abreger(
+            Ok(origine) => t.restaure_dans(
+                &nom,
+                &format::nom_affichable(&super::vue_panier::abreger(
                     origine,
-                    self.environnement.as_ref().map(|e| e.home.as_path())
-                ))
+                    self.environnement.as_ref().map(|e| e.home.as_path()),
+                )),
             ),
-            Err(raison) => format!("« {nom} » n'a pas été restauré : {raison}."),
+            Err(raison) => t.pas_restaure(&nom, raison),
         });
         if let Ok(origine) = &resultat {
             self.explorateur.demasquer(origine);
@@ -3383,25 +3366,16 @@ impl App {
             );
         }
         self.rescanner_apres(choisies.iter().map(|e| e.corbeille.clone()).collect());
-        let mut message = format!(
-            "Espace rendu au disque : {}.",
-            format::taille(total.liberes)
-        );
+        let t = textes::t();
+        let mut message = format!("{}.", t.espace_rendu(&format::taille(total.liberes)));
         if total.partages > 0 {
-            message.push_str(&format!(
-                " {} non libérés (fichiers à plusieurs noms).",
-                format::taille(total.partages)
-            ));
+            message.push_str(&t.non_liberes_court(&format::taille(total.partages)));
         }
         if total.instantanes_possibles {
-            message.push_str(" btrfs/ZFS : un instantané peut encore garder ces données.");
+            message.push_str(t.instantanes_court());
         }
         if echecs > 0 {
-            message.push_str(&if echecs > 1 {
-                format!(" {echecs} éléments n'ont pas pu être supprimés.")
-            } else {
-                " 1 élément n'a pas pu être supprimé.".to_string()
-            });
+            message.push_str(&t.non_supprimes(echecs));
         }
         self.message = Some(message);
         self.fenetre = Some(Fenetre::Corbeille(vue));
@@ -3609,7 +3583,7 @@ impl App {
                 .chain((0..groupe.images.len()).filter(|&i| i != groupe.garde))
                 .map(|i| groupe.images[i].copie.chemin.clone())
                 .collect();
-            self.ouvrir_plusieurs(&chemins, "images ouvertes pour les comparer (★ en premier)");
+            self.ouvrir_plusieurs(&chemins, textes::t().images_ouvertes());
             return;
         }
         if mode == crate::ouvrir::Mode::Ouvrir
@@ -3618,7 +3592,7 @@ impl App {
         {
             let r = &self.doublons.presque[p];
             let chemins = vec![r.a.chemin.clone(), r.b.chemin.clone()];
-            self.ouvrir_plusieurs(&chemins, "dossiers ouverts pour les comparer");
+            self.ouvrir_plusieurs(&chemins, textes::t().dossiers_ouverts());
             return;
         }
         let Some(chemin) = self.chemin_a_ouvrir() else {
@@ -3661,7 +3635,7 @@ impl App {
             .chain((0..groupe.copies.len()).filter(|&c| c != groupe.garde))
             .map(|c| groupe.copies[c].chemin.clone())
             .collect();
-        self.ouvrir_plusieurs(&chemins, "copies ouvertes pour les comparer (★ en premier)");
+        self.ouvrir_plusieurs(&chemins, textes::t().copies_ouvertes());
     }
 
     /// Ouvre plusieurs éléments d'un coup (au plus [`OUVERTES_MAX`]), avec

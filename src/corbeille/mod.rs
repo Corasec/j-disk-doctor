@@ -90,44 +90,33 @@ pub enum Blocage {
     Erreur(String),
 }
 
-/// Le geste qui débloque un élément qu'on ne reconnaît plus. Le panier
-/// garde l'identité vue à l'ajout, même après un rescan : il ne suit jamais
-/// en silence un autre fichier (S-4). C'est à l'utilisateur de le remettre,
-/// après avoir vu ce qu'est devenu le fichier.
-const POUR_REPRENDRE: &str = "retirez-le du panier, rescannez son dossier (R dans l'Explorateur), \
-     puis remettez-le au panier si c'est toujours lui que vous voulez enlever";
-
 impl Blocage {
+    /// Pourquoi l'élément reste en place, dans la langue de l'interface.
+    /// Pour `Change`, le message dit aussi le geste qui débloque : le panier
+    /// garde l'identité vue à l'ajout, même après un rescan, et ne suit
+    /// jamais en silence un autre fichier (S-4).
     pub fn explication(&self) -> String {
+        let t = crate::textes::t();
         match self {
-            Blocage::Disparu => "il n'existe plus".into(),
-            Blocage::Change(detail) => format!("il a changé depuis le scan ({detail}) : {POUR_REPRENDRE}"),
-            Blocage::Remonte => format!(
-                "sur une clé USB ou une carte mémoire (vfat, exFAT), jdd ne reconnaît plus \
-                 un fichier après un débranchement ou un redémarrage : {POUR_REPRENDRE}"
-            ),
-            Blocage::Montage(point) => format!(
-                "un disque est monté à l'intérieur ({}) : démontez-le d'abord",
-                crate::format::nom_affichable(&point.display().to_string())
-            ),
+            Blocage::Disparu => t.il_n_existe_plus().into(),
+            Blocage::Change(detail) => t.il_a_change(detail),
+            Blocage::Remonte => t.cle_usb_remontee(),
+            Blocage::Montage(point) => {
+                t.disque_monte_dedans(&crate::format::nom_affichable(&point.display().to_string()))
+            }
             Blocage::FichiersOuverts(programmes) => {
                 let noms: Vec<String> = programmes
                     .iter()
                     .map(|p| format!("{} ({})", p.nom, p.pid))
                     .collect();
-                format!("des programmes l'utilisent : {}", noms.join(", "))
+                t.programmes_l_utilisent(&noms.join(", "))
             }
-            Blocage::ProgrammesLances(noms) => {
-                format!("fermez d'abord : {}", noms.join(", "))
-            }
+            Blocage::ProgrammesLances(noms) => t.fermez_d_abord(&noms.join(", ")),
             Blocage::Panier(refus) => refus.explication(),
-            Blocage::DansLaCorbeille => "il contient la corbeille ou il est dedans".into(),
-            Blocage::Doublon(detail) => format!("laissé en place par sécurité : {detail}"),
-            Blocage::AutrePartition => {
-                "pas de corbeille sur sa partition : il faudrait le copier, ce que l'outil ne fait jamais"
-                    .into()
-            }
-            Blocage::Corbeille(detail) => format!("corbeille inutilisable : {detail}"),
+            Blocage::DansLaCorbeille => t.dans_la_corbeille().into(),
+            Blocage::Doublon(detail) => t.laisse_par_securite(detail),
+            Blocage::AutrePartition => t.autre_partition().into(),
+            Blocage::Corbeille(detail) => t.corbeille_inutilisable(detail),
             Blocage::Erreur(detail) => detail.clone(),
         }
     }
@@ -188,7 +177,9 @@ fn numeros_instables(type_fs: u32) -> bool {
 fn verifier(element: &Element, ctx: &Contexte) -> Result<Verifie, Blocage> {
     let chemin = &element.chemin;
     let (Some(parent), Some(nom)) = (chemin.parent(), chemin.file_name()) else {
-        return Err(Blocage::Erreur("chemin sans dossier parent".into()));
+        return Err(Blocage::Erreur(
+            crate::textes::t().chemin_sans_parent().into(),
+        ));
     };
 
     // S-4, chemin : aucun dossier au-dessus ne doit être devenu un lien
@@ -197,9 +188,9 @@ fn verifier(element: &Element, ctx: &Contexte) -> Result<Verifie, Blocage> {
     let fd_parent = ouvrir_sans_lien(parent).map_err(|e| match e {
         Errno::NOENT => Blocage::Disparu,
         Errno::NOTDIR | Errno::LOOP => {
-            Blocage::Change("un dossier du chemin est devenu un lien".into())
+            Blocage::Change(crate::textes::t().dossier_du_chemin_lien().into())
         }
-        e => Blocage::Erreur(format!("ouverture du dossier impossible : {}", e.texte())),
+        e => Blocage::Erreur(crate::textes::t().ouverture_dossier_impossible(&e.texte())),
     })?;
 
     // S-4, élément : même système de fichiers, même inode, même nature.
@@ -207,10 +198,9 @@ fn verifier(element: &Element, ctx: &Contexte) -> Result<Verifie, Blocage> {
         Ok(infos) => infos,
         Err(Errno::NOENT) => return Err(Blocage::Disparu),
         Err(e) => {
-            return Err(Blocage::Erreur(format!(
-                "lecture impossible : {}",
-                e.texte()
-            )));
+            return Err(Blocage::Erreur(
+                crate::textes::t().lecture_impossible(&e.texte()),
+            ));
         }
     };
     let est_dossier = FileType::from_raw_mode(infos.st_mode) == FileType::Directory;
@@ -222,11 +212,11 @@ fn verifier(element: &Element, ctx: &Contexte) -> Result<Verifie, Blocage> {
         return Err(if instable {
             Blocage::Remonte
         } else {
-            Blocage::Change("ce n'est plus le même élément".into())
+            Blocage::Change(crate::textes::t().plus_le_meme_element().into())
         });
     }
     if est_dossier != element.est_dossier {
-        return Err(Blocage::Change("sa nature a changé".into()));
+        return Err(Blocage::Change(crate::textes::t().nature_changee().into()));
     }
 
     // S-6 : un élément protégé apparu dedans depuis l'ajout (Firefox
@@ -347,7 +337,7 @@ fn deplacer(
     identite: Identite,
     corbeille: &Corbeille,
 ) -> Result<PathBuf, Blocage> {
-    let remplace = || Blocage::Change("il a été remplacé pendant les vérifications".into());
+    let remplace = || Blocage::Change(crate::textes::t().remplace_pendant_verifications().into());
     let info = contenu_trashinfo(
         chemin,
         corbeille.racine.as_deref(),
@@ -369,10 +359,9 @@ fn deplacer(
             Ok(fd) => fd,
             Err(Errno::EXIST) => continue,
             Err(e) => {
-                return Err(Blocage::Corbeille(format!(
-                    "écriture de l'info impossible : {}",
-                    e.texte()
-                )));
+                return Err(Blocage::Corbeille(
+                    crate::textes::t().ecriture_info_impossible(&e.texte()),
+                ));
             }
         };
         let mut fichier_info = std::fs::File::from(fd_info);
@@ -384,10 +373,9 @@ fn deplacer(
         };
         if let Err(e) = ecrit {
             annuler_info();
-            return Err(Blocage::Corbeille(format!(
-                "écriture de l'info impossible : {}",
-                e.texte()
-            )));
+            return Err(Blocage::Corbeille(
+                crate::textes::t().ecriture_info_impossible(&e.texte()),
+            ));
         }
 
         if !a_l_identite(fd_parent, nom, identite) {
@@ -422,21 +410,20 @@ fn deplacer(
                         Blocage::Panier(
                             crate::panier::admissibilite::verifier_droits(chemin, est_dossier)
                                 .unwrap_or_else(|| Refus::PasLesDroits {
-                                    raison: format!(
-                                        "le système refuse de le déplacer (droits du dossier {} ?)",
-                                        chemin.parent().unwrap_or(chemin).display()
+                                    raison: crate::textes::t().systeme_refuse_deplacer(
+                                        &chemin.parent().unwrap_or(chemin).display().to_string(),
                                     ),
                                 }),
                         )
                     }
-                    Errno::BUSY => Blocage::Erreur("élément occupé (point de montage ?)".into()),
-                    e => Blocage::Erreur(format!("déplacement impossible : {}", e.texte())),
+                    Errno::BUSY => Blocage::Erreur(crate::textes::t().element_occupe().into()),
+                    e => Blocage::Erreur(crate::textes::t().deplacement_impossible(&e.texte())),
                 });
             }
         }
     }
     Err(Blocage::Corbeille(
-        "aucun nom libre dans la corbeille".into(),
+        crate::textes::t().aucun_nom_libre().into(),
     ))
 }
 
