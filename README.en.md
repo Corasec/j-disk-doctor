@@ -62,7 +62,7 @@ git clone https://github.com/Corasec/j-disk-doctor.git && cd j-disk-doctor
 cargo install --path .
 ```
 
-Optional: to copy commands with `C`, install `wl-clipboard` (Wayland) or `xclip` (X11). Without them, `jdd` asks the terminal to copy (OSC 52), which many terminals accept.
+Optional: to copy commands with `C`, install `wl-clipboard` (Wayland) or `xclip` (X11). Without them, `jdd` asks the terminal to copy (OSC 52), which many terminals accept, but not GNOME Terminal and other VTE terminals (`jdd` says so). Then paste with Ctrl+Shift+V in a terminal, Ctrl+V in an editor.
 
 ## Usage
 

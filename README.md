@@ -68,7 +68,7 @@ Prérequis détaillés, compilation, tests et workflow git : voir **[CONTRIBUTIN
 
 ### Facultatif : copier les commandes (touche `C`)
 
-`C` copie dans le presse-papiers la commande de l'élément choisi. Sans outil installé, `jdd` passe par la séquence OSC 52 du terminal (acceptée par beaucoup de terminaux, pas tous). Pour une copie sûre, installez l'outil de votre session : `wl-clipboard` (Wayland) ou `xclip` (X11).
+`C` copie dans le presse-papiers la commande de l'élément choisi. Sans outil installé, `jdd` passe par la séquence OSC 52 du terminal (acceptée par beaucoup de terminaux, pas tous : GNOME Terminal et les autres terminaux VTE l'ignorent, et `jdd` le dit). Pour une copie sûre, installez l'outil de votre session : `wl-clipboard` (Wayland) ou `xclip` (X11). On colle ensuite avec Ctrl+Maj+V dans un terminal, Ctrl+V dans un éditeur.
 
 ```bash
 sudo apt install wl-clipboard xclip            # Debian, Ubuntu
