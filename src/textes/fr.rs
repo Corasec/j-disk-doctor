@@ -111,6 +111,37 @@ impl Textes for Francais {
          `sudo` ; l'interface, elle, ne doit jamais tourner en root"
     }
 
+    fn cli_verifier_a_propos(&self) -> &'static str {
+        "Vérifie l'espace libre et prévient si un disque est presque plein"
+    }
+
+    fn cli_verifier_a_propos_long(&self) -> &'static str {
+        "Vérifie l'espace libre de chaque partition et prévient (notification de \
+         bureau) si l'une est presque pleine. Ne lit aucun fichier : quasi instantané.\n\n\
+         Seuil : moins de 10 % et moins de 5 Go libres, réglable (Réglages, ou [alerte] \
+         dans preferences.toml). Lancé toutes les heures par jdd planifier."
+    }
+
+    fn cli_planifier_a_propos(&self) -> &'static str {
+        "Planifie la vérification de l'espace libre et un scan hebdomadaire"
+    }
+
+    fn cli_planifier_a_propos_long(&self) -> &'static str {
+        "Planifie la vérification de l'espace libre (toutes les heures) et un scan du \
+         disque (chaque semaine, priorité basse, sur secteur), par deux minuteries \
+         systemd de votre compte, sans sudo ni service permanent. Sans systemd : affiche \
+         les lignes à ajouter à votre crontab.\n\n\
+         Rien n'est planifié tant que vous ne lancez pas cette commande."
+    }
+
+    fn cli_planifier_arreter(&self) -> &'static str {
+        "Retire les minuteries"
+    }
+
+    fn cli_planifier_etat(&self) -> &'static str {
+        "Montre ce qui est planifié"
+    }
+
     fn cli_argument_inconnu(&self, argument: &str) -> String {
         format!("argument inconnu : {argument}")
     }

@@ -147,6 +147,11 @@ pub struct App {
     pub depassement: usize,
     /// Le défilement horizontal est-il permis (réglage, E9-9) ?
     pub defilement_horizontal: bool,
+    /// Seuil de l'alerte « disque presque plein » (E9-2, réglage) : moins
+    /// de ce pourcentage libre…
+    pub alerte_pourcent: u64,
+    /// … et moins de ces Go libres.
+    pub alerte_go: u64,
     /// Le défilement vertical du texte de la fenêtre ouverte : sa première
     /// ligne montrée. Revient à zéro quand une autre fenêtre s'ouvre.
     pub defilement_fenetre: usize,
@@ -383,6 +388,8 @@ impl Default for App {
             decalage: 0,
             decalage_vue: 0,
             defilement_horizontal: true,
+            alerte_pourcent: 10,
+            alerte_go: 5,
             defilement_fenetre: 0,
             mesure_fenetre: super::defilement::Mesure::default(),
             fenetre_vue: None,
@@ -2782,6 +2789,8 @@ impl App {
             docker_tags_gardes: self.docker.garder,
             docker_retention_jours: self.docker.jours_cache,
             exclusions: self.exclusions.clone(),
+            alerte_pourcent: self.alerte_pourcent,
+            alerte_go: self.alerte_go,
         }
     }
 
@@ -2803,6 +2812,8 @@ impl App {
         self.docker.garder = p.docker_tags_gardes;
         self.docker.jours_cache = p.docker_retention_jours;
         self.regler_exclusions(p.exclusions.clone());
+        self.alerte_pourcent = p.alerte_pourcent;
+        self.alerte_go = p.alerte_go;
     }
 
     /// Remplace la liste des exclusions, et sa version résolue.

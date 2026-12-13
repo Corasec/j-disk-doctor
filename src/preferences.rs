@@ -34,6 +34,10 @@ pub const VERSION: i64 = 1;
 pub const BORNES_TAGS: RangeInclusive<i64> = 1..=20;
 /// Rétention du cache de construction Docker, en jours.
 pub const BORNES_RETENTION: RangeInclusive<i64> = 1..=365;
+/// Seuil de l'alerte « disque presque plein » (E9-2) : pourcentage libre.
+pub const BORNES_ALERTE_POURCENT: RangeInclusive<i64> = 1..=100;
+/// Et espace libre, en Go.
+pub const BORNES_ALERTE_GO: RangeInclusive<i64> = 1..=100_000;
 
 const MO: u64 = 1024 * 1024;
 const JOUR: i64 = 24 * 3600;
@@ -125,6 +129,11 @@ pub struct Preferences {
     /// Dossiers jamais parcourus par le scan (E1-9), tels qu'écrits
     /// (`~/Archives`) ; vérifiés par `scan::exclusions`.
     pub exclusions: Vec<String>,
+    /// Alerte « disque presque plein » (E9-2) : moins de ce pourcentage
+    /// libre…
+    pub alerte_pourcent: u64,
+    /// … et moins de ces Go libres.
+    pub alerte_go: u64,
 }
 
 impl Default for Preferences {
@@ -142,6 +151,8 @@ impl Default for Preferences {
             docker_tags_gardes: 1,
             docker_retention_jours: 7,
             exclusions: Vec::new(),
+            alerte_pourcent: 10,
+            alerte_go: 5,
         }
     }
 }
@@ -197,7 +208,7 @@ fn ages_jours() -> Vec<i64> {
 }
 
 /// Les sections et leurs clés connues.
-const CLES: [(&str, &[&str]); 5] = [
+const CLES: [(&str, &[&str]); 6] = [
     ("affichage", &["defilement_horizontal", "theme", "langue"]),
     ("explorateur", &["detaille", "tri"]),
     (
@@ -206,6 +217,7 @@ const CLES: [(&str, &[&str]); 5] = [
     ),
     ("docker", &["tags_gardes", "retention_cache_jours"]),
     ("scan", &["exclusions"]),
+    ("alerte", &["pourcent_libre", "go_libres"]),
 ];
 
 /// Le fichier de préférences tel qu'il a été lu, pour le réécrire.
@@ -366,6 +378,24 @@ fn interpreter(table: &Table) -> (Preferences, Vec<String>) {
     if let Some((nom, v)) = lire("scan", "exclusions") {
         p.exclusions = liste_de_textes(&nom, v, &mut avertissements);
     }
+    if let Some((nom, v)) = lire("alerte", "pourcent_libre") {
+        p.alerte_pourcent = entier(
+            &nom,
+            v,
+            BORNES_ALERTE_POURCENT,
+            defaut.alerte_pourcent as i64,
+            &mut avertissements,
+        ) as u64;
+    }
+    if let Some((nom, v)) = lire("alerte", "go_libres") {
+        p.alerte_go = entier(
+            &nom,
+            v,
+            BORNES_ALERTE_GO,
+            defaut.alerte_go as i64,
+            &mut avertissements,
+        ) as u64;
+    }
     (p, avertissements)
 }
 
@@ -456,7 +486,7 @@ impl Fichier {
         }
         let mut table = self.table.clone();
         table.insert("version".into(), Value::Integer(VERSION));
-        let valeurs: [(&str, &str, Value); 12] = [
+        let valeurs: [(&str, &str, Value); 14] = [
             (
                 "affichage",
                 "defilement_horizontal",
@@ -501,6 +531,12 @@ impl Fichier {
                 "exclusions",
                 Value::Array(p.exclusions.iter().cloned().map(Value::String).collect()),
             ),
+            (
+                "alerte",
+                "pourcent_libre",
+                Value::Integer(p.alerte_pourcent as i64),
+            ),
+            ("alerte", "go_libres", Value::Integer(p.alerte_go as i64)),
         ];
         for (section, cle, valeur) in valeurs {
             let entree = table

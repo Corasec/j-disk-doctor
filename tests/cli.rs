@@ -23,7 +23,8 @@ fn jdd_scan_lance_un_scan_utilisateur() {
         cli.commande,
         Some(Commande::Scan {
             chemin: None,
-            privilegie: false
+            privilegie: false,
+            planifie: false
         })
     );
 }
@@ -37,7 +38,8 @@ fn l_option_privileged_active_le_scan_privilegie() {
         cli.commande,
         Some(Commande::Scan {
             chemin: None,
-            privilegie: true
+            privilegie: true,
+            planifie: false
         })
     );
 }
@@ -51,7 +53,8 @@ fn jdd_scan_accepte_un_chemin() {
         cli.commande,
         Some(Commande::Scan {
             chemin: Some("/home/moi/Downloads".into()),
-            privilegie: false
+            privilegie: false,
+            planifie: false
         })
     );
 }
@@ -122,7 +125,8 @@ fn la_version_francisee_lit_les_memes_commandes() {
         cli.commande,
         Some(Commande::Scan {
             chemin: None,
-            privilegie: true
+            privilegie: true,
+            planifie: false
         })
     );
 }

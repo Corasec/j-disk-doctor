@@ -457,6 +457,8 @@ impl Cadre for Francais {
             Reglage::GrosTri => ("Gros fichiers", "tri"),
             Reglage::DockerTags => ("Docker", "tags gardés par dépôt"),
             Reglage::DockerRetention => ("Docker", "cache de construction gardé"),
+            Reglage::AlertePourcent => ("Alerte disque plein", "espace libre sous"),
+            Reglage::AlerteGo => ("Alerte disque plein", "et sous"),
         }
     }
     fn theme(&self, theme: Theme) -> &'static str {
@@ -791,6 +793,8 @@ impl Cadre for Anglais {
             Reglage::GrosTri => ("Large files", "sort"),
             Reglage::DockerTags => ("Docker", "tags kept per repository"),
             Reglage::DockerRetention => ("Docker", "build cache kept"),
+            Reglage::AlertePourcent => ("Disk full alert", "free space below"),
+            Reglage::AlerteGo => ("Disk full alert", "and below"),
         }
     }
     fn theme(&self, theme: Theme) -> &'static str {

@@ -32,11 +32,30 @@ pub enum Reglage {
     GrosTri,
     DockerTags,
     DockerRetention,
+    /// Alerte « disque presque plein » (E9-2) : pourcentage libre.
+    AlertePourcent,
+    /// Et espace libre, en Go.
+    AlerteGo,
+}
+
+/// Les valeurs proposées par la fenêtre ; le fichier en accepte d'autres
+/// (voir `crate::preferences`).
+pub const POURCENTS_ALERTE: [u64; 5] = [5, 10, 15, 20, 25];
+pub const GO_ALERTE: [u64; 7] = [1, 2, 5, 10, 20, 50, 100];
+
+/// La valeur suivante d'un cycle : la première plus grande, sinon la
+/// première (une valeur écrite à la main hors de la liste y rentre).
+fn suivante(cycle: &[u64], actuelle: u64) -> u64 {
+    cycle
+        .iter()
+        .copied()
+        .find(|v| *v > actuelle)
+        .unwrap_or(cycle[0])
 }
 
 impl Reglage {
     /// Tous les réglages, dans l'ordre de la fenêtre.
-    pub const TOUS: [Reglage; 11] = [
+    pub const TOUS: [Reglage; 13] = [
         Reglage::Theme,
         Reglage::Langue,
         Reglage::Defilement,
@@ -48,6 +67,8 @@ impl Reglage {
         Reglage::GrosTri,
         Reglage::DockerTags,
         Reglage::DockerRetention,
+        Reglage::AlertePourcent,
+        Reglage::AlerteGo,
     ];
 
     /// Le groupe (onglet) et le nom du réglage, dans la langue de
@@ -96,6 +117,10 @@ impl Reglage {
             Reglage::GrosTri => app.gros.tri.libelle().into(),
             Reglage::DockerTags => app.docker.garder.to_string(),
             Reglage::DockerRetention => t.jours(app.docker.jours_cache),
+            Reglage::AlertePourcent => t.pour_cent(&app.alerte_pourcent.to_string()),
+            Reglage::AlerteGo => {
+                crate::format::taille(app.alerte_go.saturating_mul(1024 * 1024 * 1024))
+            }
         }
     }
 }
@@ -135,6 +160,10 @@ impl App {
             Reglage::GrosTri => self.gros.tri_suivant(),
             Reglage::DockerTags => self.docker.tags_suivants(),
             Reglage::DockerRetention => self.docker.retention_suivante(),
+            Reglage::AlertePourcent => {
+                self.alerte_pourcent = suivante(&POURCENTS_ALERTE, self.alerte_pourcent);
+            }
+            Reglage::AlerteGo => self.alerte_go = suivante(&GO_ALERTE, self.alerte_go),
         }
     }
 }

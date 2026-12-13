@@ -5,7 +5,7 @@ use std::process::ExitCode;
 use clap::error::ErrorKind;
 use j_disk_doctor::cli::{self, Commande};
 use j_disk_doctor::regles::motif::Environnement;
-use j_disk_doctor::{erreur, preferences, scan, textes, ui};
+use j_disk_doctor::{erreur, planification, preferences, scan, surveillance, textes, ui};
 
 // `ExitCode` : le code de sortie rendu au shell (0 : réussi ; 1 : erreur ;
 // 2 : ligne de commande incorrecte, comme le veut l'usage).
@@ -39,7 +39,25 @@ fn main() -> ExitCode {
     // à l'`enum Commande` sans la gérer ici, le programme ne compile plus.
     let resultat = match cli.commande {
         None => ui::lancer(),
-        Some(Commande::Scan { chemin, privilegie }) => scan::lancer(chemin, privilegie),
+        Some(Commande::Scan {
+            chemin,
+            privilegie,
+            planifie,
+        }) => {
+            if planifie {
+                scan::lancer_planifie()
+            } else {
+                scan::lancer(chemin, privilegie)
+            }
+        }
+        Some(Commande::Verifier) => surveillance::verifier(),
+        Some(Commande::Planifier { arreter, etat }) => planification::lancer(if arreter {
+            planification::Demande::Arreter
+        } else if etat {
+            planification::Demande::Etat
+        } else {
+            planification::Demande::Activer
+        }),
     };
     match resultat {
         Ok(()) => ExitCode::SUCCESS,

@@ -376,6 +376,18 @@ desinstaller() {
   case "$BINAIRE" in */jdd) ;; *) erreur "$(t "fichier d'installation abîmé" "damaged installation file") (binaire=$BINAIRE)" ;; esac
   case "$DOC" in */doc/j-disk-doctor) ;; *) erreur "$(t "fichier d'installation abîmé" "damaged installation file") (doc=$DOC)" ;; esac
 
+  # Les minuteries de `jdd planifier` (E9-2) : retirées par jdd lui-même,
+  # avant le binaire qu'elles lancent. Sinon, on dit où elles restent.
+  minuteries="$CONFIG/systemd/user"
+  if [ -f "$minuteries/jdd-verifier.timer" ] || [ -f "$minuteries/jdd-scan.timer" ]; then
+    "$BINAIRE" planifier --arreter >/dev/null 2>&1 || true
+    if [ -f "$minuteries/jdd-verifier.timer" ] || [ -f "$minuteries/jdd-scan.timer" ]; then
+      dire "$(t "Attention : des minuteries de jdd restent dans $minuteries (jdd-verifier, jdd-scan) ; retirez-les : systemctl --user disable --now jdd-verifier.timer jdd-scan.timer, puis supprimez leurs fichiers." "Warning: jdd timers remain in $minuteries (jdd-verifier, jdd-scan); remove them: systemctl --user disable --now jdd-verifier.timer jdd-scan.timer, then delete their files.")"
+    else
+      dire "$(t "Minuteries de jdd retirées (jdd planifier --arreter)." "jdd timers removed (jdd planifier --arreter).")"
+    fi
+  fi
+
   preparer_sudo
   $SUDO rm -f "$BINAIRE"
   for f in LICENSE-MIT LICENSE-APACHE LICENCES-TIERCES.md README.md; do

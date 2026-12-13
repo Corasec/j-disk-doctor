@@ -47,7 +47,15 @@ fabriquer_version() { # version
     for libc in gnu musl; do
       local nom="jdd-$v-$arch-linux-$libc"
       mkdir -p "$BROUILLON/$nom"
-      printf '#!/bin/sh\necho "jdd %s"\n' "$v" > "$BROUILLON/$nom/jdd"
+      # Un faux jdd : sa version, et `planifier --arreter` qui retire les
+      # minuteries comme le vrai (E9-2).
+      {
+        echo '#!/bin/sh'
+        echo 'if [ "${1:-}" = planifier ]; then'
+        echo '  rm -f "${XDG_CONFIG_HOME:-$HOME/.config}"/systemd/user/jdd-*; exit 0'
+        echo 'fi'
+        echo "echo \"jdd $v\""
+      } > "$BROUILLON/$nom/jdd"
       chmod 755 "$BROUILLON/$nom/jdd"
       for f in LICENSE-MIT LICENSE-APACHE README.md; do cp "$RACINE/$f" "$BROUILLON/$nom/"; done
       echo "factice" > "$BROUILLON/$nom/LICENCES-TIERCES.md"
@@ -127,8 +135,12 @@ etape "désinstallation : index et préférences gardés"
 mkdir -p "$HOME/.local/share/j-disk-doctor" "$HOME/.config/j-disk-doctor"
 echo index > "$HOME/.local/share/j-disk-doctor/index.sqlite"
 echo prefs > "$HOME/.config/j-disk-doctor/preferences.toml"
+mkdir -p "$HOME/.config/systemd/user"
+touch "$HOME/.config/systemd/user/jdd-verifier.timer" "$HOME/.config/systemd/user/jdd-scan.timer"
 sortie=$(sh "$S" --desinstaller --garder-donnees)
 echo "$sortie" | grep -q "Gardés" || echec "message gardés"
+echo "$sortie" | grep -q "Minuteries de jdd retirées" || { echo "$sortie"; echec "minuteries"; }
+[ ! -e "$HOME/.config/systemd/user/jdd-scan.timer" ] || echec "minuterie encore là"
 [ ! -e "$BIN/jdd" ] || echec "binaire encore là"
 [ ! -e "$HOME/.local/share/doc/j-disk-doctor" ] || echec "doc encore là"
 [ ! -e "$INST" ] || echec "fichier d installation encore là"

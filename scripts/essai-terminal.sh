@@ -716,6 +716,50 @@ scenario_theme() {
   done
 }
 
+# --- Scénario : alerte « disque presque plein » (E9-2)
+# Un seuil que tout disque franchit (préférences) : la barre du bas le dit
+# dès l'ouverture, M le montre en entier ; les Réglages montrent le seuil et
+# le changent. Interface ouverte, `jdd scan --planifie` se retire.
+scenario_alerte() {
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    mkdir -p "$T/config/j-disk-doctor"
+    printf '[alerte]\npourcent_libre = 100\ngo_libres = 100000\n' \
+      > "$T/config/j-disk-doctor/preferences.toml"
+    # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
+    ACCUEIL="presque plein" lancer_jdd $taille
+    ecran "alerte 1. lancement ${taille/ /×}"
+    touches M;      attendre "plus que";        ecran "alerte 2. message ${taille/ /×}"
+    touches Escape
+    # Le scan planifié voit l'interface ouverte (même dossier de données).
+    planifie="$(env -i HOME="$H" PATH=/usr/bin:/bin LC_MESSAGES=fr_FR.UTF-8 \
+      XDG_CONFIG_HOME="$T/config" XDG_DATA_HOME="$T/donnees" JDD_RACINE_SCAN="$H" \
+      "$J" scan --planifie)"
+    case "$planifie" in
+      *"l'interface de jdd est ouverte"*) ;;
+      *) echo "!!! ÉCHEC : scan planifié pas sauté : $planifie"; exit 1 ;;
+    esac
+    [ ! -e "$T/donnees/j-disk-doctor/index.sqlite" ] \
+      || { echo "!!! ÉCHEC : le scan planifié a écrit l'index"; exit 1; }
+    touches ,;      attendre "Alerte disque plein"
+    attendre "‹ 100 % ›";                       ecran "alerte 3. Réglages ${taille/ /×}"
+    # Sans exclusion, la dernière ligne est celle des Go ; juste au-dessus,
+    # le pourcentage (100 %, hors de la liste : la suivante est 5 %).
+    touches End;    touches Up
+    touches Enter;  attendre "‹ 5 % ›";         ecran "alerte 4. seuil changé ${taille/ /×}"
+    arreter_jdd
+    grep -q 'pourcent_libre = 5' "$T/config/j-disk-doctor/preferences.toml" \
+      || { echo "!!! ÉCHEC : seuil non enregistré"; exit 1; }
+    # Fermée, l'interface ne retient plus le scan planifié.
+    env -i HOME="$H" PATH=/usr/bin:/bin LC_MESSAGES=fr_FR.UTF-8 \
+      XDG_CONFIG_HOME="$T/config" XDG_DATA_HOME="$T/donnees" JDD_RACINE_SCAN="$H" \
+      "$J" scan --planifie > /dev/null
+    [ -e "$T/donnees/j-disk-doctor/index.sqlite" ] \
+      || { echo "!!! ÉCHEC : scan planifié non fait, interface fermée"; exit 1; }
+    echo "----- alerte ${taille/ /×} : OK"
+  done
+}
+
 # --- Scénario : langue de l'interface (E9-7, socle)
 # Environnement en anglais (LC_MESSAGES) : tailles en « MB », réglage
 # « automatic (English) » ; passer au français dans les Réglages change les

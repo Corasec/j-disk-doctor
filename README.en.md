@@ -70,7 +70,13 @@ Optional: to copy commands with `C`, install `wl-clipboard` (Wayland) or `xclip`
 jdd                         # the interface; press r for the first scan
 jdd scan                    # scan without the interface
 sudo jdd scan --privileged  # also read the areas your account cannot, read-only
+jdd check                   # free space of each partition, right now
+jdd schedule                # check every hour, scan every week
+jdd schedule --status       # what is scheduled
+jdd schedule --stop         # remove it all
 ```
+
+`jdd schedule` (or `jdd planifier`) installs two systemd timers of your account (no `sudo`, no permanent service): a desktop notification warns when both less than 10% and less than 5 GB are free (adjustable in Settings), and the weekly scan runs at low priority, on AC power only, never while the interface is open. Nothing is scheduled until you ask. Without systemd, `jdd schedule` shows the lines to add to your crontab. Notifications go through `notify-send` (package `libnotify-bin` or `libnotify`), present on most desktops.
 
 ## Language
 

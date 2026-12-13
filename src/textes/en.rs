@@ -117,6 +117,36 @@ impl Textes for Anglais {
          interface itself must never run as root"
     }
 
+    fn cli_verifier_a_propos(&self) -> &'static str {
+        "Checks free space and warns when a disk is almost full"
+    }
+
+    fn cli_verifier_a_propos_long(&self) -> &'static str {
+        "Checks the free space of each partition and warns (desktop notification) when \
+         one is almost full. Reads no file: almost instant.\n\n\
+         Threshold: less than 10% and less than 5 GB free, adjustable (Settings, or \
+         [alerte] in preferences.toml). Run every hour by jdd planifier."
+    }
+
+    fn cli_planifier_a_propos(&self) -> &'static str {
+        "Schedules the free space check and a weekly scan"
+    }
+
+    fn cli_planifier_a_propos_long(&self) -> &'static str {
+        "Schedules the free space check (every hour) and a disk scan (every week, low \
+         priority, on AC power), with two systemd timers of your account, without sudo or \
+         a permanent service. Without systemd: shows the lines to add to your crontab.\n\n\
+         Nothing is scheduled until you run this command."
+    }
+
+    fn cli_planifier_arreter(&self) -> &'static str {
+        "Removes the timers"
+    }
+
+    fn cli_planifier_etat(&self) -> &'static str {
+        "Shows what is scheduled"
+    }
+
     fn cli_argument_inconnu(&self, argument: &str) -> String {
         format!("unknown argument: {argument}")
     }

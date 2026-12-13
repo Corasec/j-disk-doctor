@@ -45,6 +45,13 @@ Première version publiée.
   `LC_MESSAGES`, `LANG`) ou le réglage « langue » ; les règles se traduisent
   par une sous-table `[regle.en]` ; `install.sh` parle aussi les deux
   langues. README en anglais (`README.en.md`).
+- **Alerte « disque presque plein » et scans planifiés** (facultatifs) :
+  `jdd verifier` lit l'espace libre sans lire aucun fichier et prévient par
+  une notification de bureau, sans se répéter ; `jdd planifier` l'installe
+  toutes les heures, avec un scan hebdomadaire en priorité basse, par des
+  minuteries systemd de l'utilisateur (sans `sudo`, sans service
+  permanent ; lignes `crontab` sans systemd) ; seuil réglable ; l'interface
+  le dit aussi à son ouverture.
 - Binaires pour Linux `x86_64` et `aarch64`, en deux variantes : `gnu`
   (glibc 2.28 ou plus récente) et `musl` (statique). `aarch64` n'est encore
   essayé qu'en émulation.

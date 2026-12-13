@@ -326,6 +326,20 @@ pub fn lancer(chemin: Option<PathBuf>, privilegie: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// `jdd scan --planifie` (E9-2) : un scan complet ordinaire, sauf si
+/// l'interface est ouverte (elle a peut-être un scan en cours, et son
+/// utilisateur la main) ou si l'index vient d'un scan privilégié, qu'un
+/// scan ordinaire remplacerait en silence (E1-11). Sauter n'est pas une
+/// erreur : la minuterie réessaiera la semaine suivante.
+pub fn lancer_planifie() -> anyhow::Result<()> {
+    let dossier = emplacement::destination_utilisateur()?.dossier;
+    if let Some(raison) = crate::planification::raison_de_sauter(&dossier) {
+        println!("{raison}");
+        return Ok(());
+    }
+    lancer(None, false)
+}
+
 /// Le dossier imposé par `JDD_RACINE_SCAN` (vide : ignorée), seulement si
 /// aucun dossier n'est demandé sur la ligne de commande.
 fn racine_d_essai(demande: Option<&Path>, variable: Option<std::ffi::OsString>) -> Option<PathBuf> {

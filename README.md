@@ -66,6 +66,17 @@ jdd
 
 Prérequis détaillés, compilation, tests et workflow git : voir **[CONTRIBUTING.md](CONTRIBUTING.md)**.
 
+### Facultatif : être prévenu quand le disque se remplit
+
+```bash
+jdd verifier            # l'espace libre de chaque partition, tout de suite
+jdd planifier           # vérification toutes les heures, scan chaque semaine
+jdd planifier --etat    # ce qui est planifié
+jdd planifier --arreter # tout retirer
+```
+
+`jdd planifier` installe deux minuteries systemd de votre compte (sans `sudo`, sans service permanent) : une notification de bureau prévient quand il reste à la fois moins de 10 % et moins de 5 Go libres (réglable dans les Réglages), et le scan hebdomadaire tourne en priorité basse, sur secteur seulement, jamais pendant que l'interface est ouverte. Rien n'est planifié tant que vous ne le demandez pas. Sans systemd, `jdd planifier` affiche les lignes à ajouter à votre crontab. La notification passe par `notify-send` (paquet `libnotify-bin` ou `libnotify`), présent sur la plupart des bureaux.
+
 ### Facultatif : copier les commandes (touche `C`)
 
 `C` copie dans le presse-papiers la commande de l'élément choisi. Sans outil installé, `jdd` passe par la séquence OSC 52 du terminal (acceptée par beaucoup de terminaux, pas tous : GNOME Terminal et les autres terminaux VTE l'ignorent, et `jdd` le dit). Pour une copie sûre, installez l'outil de votre session : `wl-clipboard` (Wayland) ou `xclip` (X11). On colle ensuite avec Ctrl+Maj+V dans un terminal, Ctrl+V dans un éditeur.
