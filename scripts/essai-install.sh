@@ -47,11 +47,11 @@ fabriquer_version() { # version
     for libc in gnu musl; do
       local nom="jdd-$v-$arch-linux-$libc"
       mkdir -p "$BROUILLON/$nom"
-      # Un faux jdd : sa version, et `planifier --arreter` qui retire les
+      # Un faux jdd : sa version, et `schedule --stop` qui retire les
       # minuteries comme le vrai (E9-2).
       {
         echo '#!/bin/sh'
-        echo 'if [ "${1:-}" = planifier ]; then'
+        echo 'if [ "${1:-}" = schedule ]; then'
         echo '  rm -f "${XDG_CONFIG_HOME:-$HOME/.config}"/systemd/user/jdd-*; exit 0'
         echo 'fi'
         echo "echo \"jdd $v\""
@@ -136,7 +136,7 @@ mkdir -p "$HOME/.local/share/j-disk-doctor" "$HOME/.config/j-disk-doctor"
 echo index > "$HOME/.local/share/j-disk-doctor/index.sqlite"
 echo prefs > "$HOME/.config/j-disk-doctor/preferences.toml"
 mkdir -p "$HOME/.config/systemd/user"
-touch "$HOME/.config/systemd/user/jdd-verifier.timer" "$HOME/.config/systemd/user/jdd-scan.timer"
+touch "$HOME/.config/systemd/user/jdd-check.timer" "$HOME/.config/systemd/user/jdd-scan.timer"
 sortie=$(sh "$S" --desinstaller --garder-donnees)
 echo "$sortie" | grep -q "Gardés" || echec "message gardés"
 echo "$sortie" | grep -q "Minuteries de jdd retirées" || { echo "$sortie"; echec "minuteries"; }

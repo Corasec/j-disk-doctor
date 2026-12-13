@@ -119,7 +119,7 @@ impl Textes for Francais {
         "Vérifie l'espace libre de chaque partition et prévient (notification de \
          bureau) si l'une est presque pleine. Ne lit aucun fichier : quasi instantané.\n\n\
          Seuil : moins de 10 % et moins de 5 Go libres, réglable (Réglages, ou [alerte] \
-         dans preferences.toml). Lancé toutes les heures par jdd planifier."
+         dans preferences.toml). Lancé toutes les heures par jdd schedule."
     }
 
     fn cli_planifier_a_propos(&self) -> &'static str {

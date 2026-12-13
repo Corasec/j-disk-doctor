@@ -1,17 +1,17 @@
-//! Les vérifications et scans planifiés (E9-2, D-100) : `jdd planifier`.
+//! Les vérifications et scans planifiés (E9-2, D-100) : `jdd schedule`.
 //!
 //! Aucun service de `jdd` ne tourne en permanence. On confie l'horloge au
 //! système, par deux **minuteries systemd de l'utilisateur** (pas de
 //! `sudo`), écrites dans `~/.config/systemd/user/` :
 //!
-//! - `jdd-verifier.timer` : `jdd verifier` toutes les heures (l'espace
+//! - `jdd-check.timer` : `jdd check` toutes les heures (l'espace
 //!   libre seulement, quasi instantané ; voir `crate::surveillance`) ;
-//! - `jdd-scan.timer` : `jdd scan --planifie` chaque semaine, en priorité
+//! - `jdd-scan.timer` : `jdd scan --scheduled` chaque semaine, en priorité
 //!   minimale (processeur et disque), sur secteur seulement.
 //!
 //! `Persistent=true` : une échéance manquée (PC éteint) est rattrapée au
 //! démarrage suivant. Sans systemd (Alpine, Void, Gentoo avec OpenRC…),
-//! `jdd planifier` affiche les lignes `crontab` à ajouter soi-même : `jdd`
+//! `jdd schedule` affiche les lignes `crontab` à ajouter soi-même : `jdd`
 //! ne modifie jamais la crontab.
 //!
 //! Rien n'est activé tant que l'utilisateur ne le demande pas.
@@ -39,15 +39,15 @@ impl Minuterie {
     /// Le nom des fichiers, sans extension.
     pub fn nom(self) -> &'static str {
         match self {
-            Minuterie::Verifier => "jdd-verifier",
+            Minuterie::Verifier => "jdd-check",
             Minuterie::Scan => "jdd-scan",
         }
     }
 
     fn arguments(self) -> &'static str {
         match self {
-            Minuterie::Verifier => "verifier",
-            Minuterie::Scan => "scan --planifie",
+            Minuterie::Verifier => "check",
+            Minuterie::Scan => "scan --scheduled",
         }
     }
 
@@ -112,9 +112,9 @@ impl Minuterie {
     /// La ligne `crontab` équivalente, pour les systèmes sans systemd.
     pub fn ligne_crontab(self, binaire_shell: &str) -> String {
         match self {
-            Minuterie::Verifier => format!("17 * * * * {binaire_shell} verifier"),
+            Minuterie::Verifier => format!("17 * * * * {binaire_shell} check"),
             Minuterie::Scan => {
-                format!("30 3 * * 0 nice -n 19 ionice -c 3 {binaire_shell} scan --planifie")
+                format!("30 3 * * 0 nice -n 19 ionice -c 3 {binaire_shell} scan --scheduled")
             }
         }
     }
@@ -175,7 +175,7 @@ fn binaire_actuel() -> anyhow::Result<PathBuf> {
     Ok(std::fs::canonicalize(&binaire).unwrap_or(binaire))
 }
 
-/// Ce que demande `jdd planifier`.
+/// Ce que demande `jdd schedule`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Demande {
     Activer,
@@ -183,7 +183,7 @@ pub enum Demande {
     Etat,
 }
 
-/// `jdd planifier` : active, retire ou décrit les minuteries.
+/// `jdd schedule` : active, retire ou décrit les minuteries.
 pub fn lancer(demande: Demande) -> anyhow::Result<()> {
     if rustix::process::geteuid().is_root() {
         bail!("{}", t().planifier_en_root());
@@ -369,7 +369,7 @@ pub fn interface_ouverte(dossier_donnees: &Path) -> bool {
     .is_err()
 }
 
-/// `jdd scan --planifie` : `None` s'il peut tourner, sinon pourquoi il
+/// `jdd scan --scheduled` : `None` s'il peut tourner, sinon pourquoi il
 /// est sauté.
 pub fn raison_de_sauter(dossier_donnees: &Path) -> Option<&'static str> {
     if interface_ouverte(dossier_donnees) {
@@ -395,7 +395,7 @@ mod tests {
     fn le_service_du_scan_tourne_en_priorite_minimale_et_sur_secteur() {
         let _fr = textes::pour_ce_test(Langue::Francais);
         let service = Minuterie::Scan.service("\"/home/ana/.local/bin/jdd\"");
-        assert!(service.contains("ExecStart=\"/home/ana/.local/bin/jdd\" scan --planifie\n"));
+        assert!(service.contains("ExecStart=\"/home/ana/.local/bin/jdd\" scan --scheduled\n"));
         assert!(service.contains("Nice=19\n"));
         assert!(service.contains("IOSchedulingClass=idle\n"));
         assert!(service.contains("ConditionACPower=true\n"));
@@ -405,7 +405,7 @@ mod tests {
     #[test]
     fn la_verification_tourne_meme_sur_batterie() {
         let service = Minuterie::Verifier.service("\"/usr/local/bin/jdd\"");
-        assert!(service.contains("ExecStart=\"/usr/local/bin/jdd\" verifier\n"));
+        assert!(service.contains("ExecStart=\"/usr/local/bin/jdd\" check\n"));
         assert!(!service.contains("ConditionACPower"));
     }
 
@@ -446,11 +446,11 @@ mod tests {
         let ligne = Minuterie::Scan.ligne_crontab("'/usr/bin/jdd'");
         assert_eq!(
             ligne,
-            "30 3 * * 0 nice -n 19 ionice -c 3 '/usr/bin/jdd' scan --planifie"
+            "30 3 * * 0 nice -n 19 ionice -c 3 '/usr/bin/jdd' scan --scheduled"
         );
         assert_eq!(
             Minuterie::Verifier.ligne_crontab("'/usr/bin/jdd'"),
-            "17 * * * * '/usr/bin/jdd' verifier"
+            "17 * * * * '/usr/bin/jdd' check"
         );
     }
 

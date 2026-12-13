@@ -719,7 +719,7 @@ scenario_theme() {
 # --- Scénario : alerte « disque presque plein » (E9-2)
 # Un seuil que tout disque franchit (préférences) : la barre du bas le dit
 # dès l'ouverture, M le montre en entier ; les Réglages montrent le seuil et
-# le changent. Interface ouverte, `jdd scan --planifie` se retire.
+# le changent. Interface ouverte, `jdd scan --scheduled` se retire.
 scenario_alerte() {
   for taille in "80 24" "120 32" "200 50"; do
     preparer
@@ -734,7 +734,7 @@ scenario_alerte() {
     # Le scan planifié voit l'interface ouverte (même dossier de données).
     planifie="$(env -i HOME="$H" PATH=/usr/bin:/bin LC_MESSAGES=fr_FR.UTF-8 \
       XDG_CONFIG_HOME="$T/config" XDG_DATA_HOME="$T/donnees" JDD_RACINE_SCAN="$H" \
-      "$J" scan --planifie)"
+      "$J" scan --scheduled)"
     case "$planifie" in
       *"l'interface de jdd est ouverte"*) ;;
       *) echo "!!! ÉCHEC : scan planifié pas sauté : $planifie"; exit 1 ;;
@@ -753,7 +753,7 @@ scenario_alerte() {
     # Fermée, l'interface ne retient plus le scan planifié.
     env -i HOME="$H" PATH=/usr/bin:/bin LC_MESSAGES=fr_FR.UTF-8 \
       XDG_CONFIG_HOME="$T/config" XDG_DATA_HOME="$T/donnees" JDD_RACINE_SCAN="$H" \
-      "$J" scan --planifie > /dev/null
+      "$J" scan --scheduled > /dev/null
     [ -e "$T/donnees/j-disk-doctor/index.sqlite" ] \
       || { echo "!!! ÉCHEC : scan planifié non fait, interface fermée"; exit 1; }
     echo "----- alerte ${taille/ /×} : OK"

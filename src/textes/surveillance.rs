@@ -1,5 +1,5 @@
 //! Les textes de l'alerte « disque presque plein » et des minuteries
-//! (E9-2) : `jdd verifier`, `jdd planifier`, `jdd scan --planifie`.
+//! (E9-2) : `jdd check`, `jdd schedule`, `jdd scan --scheduled`.
 
 use super::{Anglais, Francais};
 
@@ -89,13 +89,13 @@ impl TextesSurveillance for Francais {
     }
 
     fn minuterie_verifier(&self) -> &'static str {
-        "Vérification de l'espace libre (jdd verifier, toutes les heures)"
+        "Vérification de l'espace libre (jdd check, toutes les heures)"
     }
     fn minuterie_scan(&self) -> &'static str {
         "Scan du disque (jdd scan, chaque semaine, priorité basse, sur secteur)"
     }
     fn fichier_ecrit_par_jdd(&self) -> &'static str {
-        "Écrit par jdd planifier ; retiré par jdd planifier --arreter."
+        "Écrit par jdd schedule ; retiré par jdd schedule --stop."
     }
     fn systemctl_sans_reponse(&self) -> &'static str {
         "systemctl n'a pas répondu en 30 s"
@@ -107,7 +107,7 @@ impl TextesSurveillance for Francais {
         "impossible de trouver le chemin de jdd lui-même"
     }
     fn planifier_en_root(&self) -> &'static str {
-        "jdd planifier se lance sans sudo : les minuteries sont celles de votre compte"
+        "jdd schedule se lance sans sudo : les minuteries sont celles de votre compte"
     }
     fn dossier_personnel_inconnu(&self) -> &'static str {
         "dossier personnel inconnu (variable HOME absente)"
@@ -115,7 +115,7 @@ impl TextesSurveillance for Francais {
     fn binaire_de_compilation(&self, chemin: &str) -> String {
         format!(
             "Attention : {chemin} est dans un dossier de compilation et peut disparaître. \
-             Installez jdd (install.sh), puis relancez jdd planifier depuis la version \
+             Installez jdd (install.sh), puis relancez jdd schedule depuis la version \
              installée."
         )
     }
@@ -151,8 +151,8 @@ impl TextesSurveillance for Francais {
             "Minuteries activées : espace libre vérifié toutes les heures, disque scanné \
              chaque semaine (priorité basse, sur secteur seulement). Une échéance manquée \
              est rattrapée au démarrage suivant.\n\
-             Fichiers : {dossier} (jdd-verifier, jdd-scan). Binaire lancé : {binaire}.\n\
-             État : jdd planifier --etat. Pour tout retirer : jdd planifier --arreter."
+             Fichiers : {dossier} (jdd-check, jdd-scan). Binaire lancé : {binaire}.\n\
+             État : jdd schedule --status. Pour tout retirer : jdd schedule --stop."
         )
     }
     fn aucune_minuterie(&self) -> &'static str {
@@ -162,7 +162,7 @@ impl TextesSurveillance for Francais {
         "Minuteries retirées : plus de vérification ni de scan planifiés."
     }
     fn minuterie_absente(&self) -> &'static str {
-        "non planifiée (jdd planifier pour l'activer)"
+        "non planifiée (jdd schedule pour l'activer)"
     }
     fn minuterie_sans_systemd(&self) -> &'static str {
         "fichiers présents, mais systemd ne gère pas cette session"
@@ -225,13 +225,13 @@ impl TextesSurveillance for Anglais {
     }
 
     fn minuterie_verifier(&self) -> &'static str {
-        "Free space check (jdd verifier, every hour)"
+        "Free space check (jdd check, every hour)"
     }
     fn minuterie_scan(&self) -> &'static str {
         "Disk scan (jdd scan, every week, low priority, on AC power)"
     }
     fn fichier_ecrit_par_jdd(&self) -> &'static str {
-        "Written by jdd planifier; removed by jdd planifier --arreter."
+        "Written by jdd schedule; removed by jdd schedule --stop."
     }
     fn systemctl_sans_reponse(&self) -> &'static str {
         "systemctl did not answer within 30 s"
@@ -243,7 +243,7 @@ impl TextesSurveillance for Anglais {
         "cannot find the path of jdd itself"
     }
     fn planifier_en_root(&self) -> &'static str {
-        "run jdd planifier without sudo: the timers belong to your account"
+        "run jdd schedule without sudo: the timers belong to your account"
     }
     fn dossier_personnel_inconnu(&self) -> &'static str {
         "home folder unknown (HOME variable missing)"
@@ -251,7 +251,7 @@ impl TextesSurveillance for Anglais {
     fn binaire_de_compilation(&self, chemin: &str) -> String {
         format!(
             "Warning: {chemin} is in a build folder and may disappear. Install jdd \
-             (install.sh), then run jdd planifier again from the installed version."
+             (install.sh), then run jdd schedule again from the installed version."
         )
     }
     fn chemin_inutilisable(&self, chemin: &str) -> String {
@@ -284,8 +284,8 @@ impl TextesSurveillance for Anglais {
         format!(
             "Timers enabled: free space checked every hour, disk scanned every week (low \
              priority, on AC power only). A missed run is caught up at the next boot.\n\
-             Files: {dossier} (jdd-verifier, jdd-scan). Program run: {binaire}.\n\
-             Status: jdd planifier --etat. To remove everything: jdd planifier --arreter."
+             Files: {dossier} (jdd-check, jdd-scan). Program run: {binaire}.\n\
+             Status: jdd schedule --status. To remove everything: jdd schedule --stop."
         )
     }
     fn aucune_minuterie(&self) -> &'static str {
@@ -295,7 +295,7 @@ impl TextesSurveillance for Anglais {
         "Timers removed: no more scheduled checks or scans."
     }
     fn minuterie_absente(&self) -> &'static str {
-        "not scheduled (jdd planifier to enable it)"
+        "not scheduled (jdd schedule to enable it)"
     }
     fn minuterie_sans_systemd(&self) -> &'static str {
         "files present, but systemd does not manage this session"

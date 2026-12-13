@@ -23,6 +23,11 @@ pub struct Cli {
 }
 
 /// Les sous-commandes disponibles.
+///
+/// Noms des commandes et des options en anglais, quelle que soit la langue
+/// de l'interface (D-101) : on les tape dans des scripts et des minuteries,
+/// ils ne doivent pas dépendre de la langue. Les noms français d'avant
+/// restent acceptés (`alias`, cachés dans l'aide).
 #[derive(Debug, PartialEq, Eq, Subcommand)]
 pub enum Commande {
     /// Scanne le disque et met à jour l'index, sans interface.
@@ -42,8 +47,8 @@ pub enum Commande {
         /// est ouverte ou si l'index vient d'un scan privilégié. Caché dans
         /// l'aide : on ne le tape pas soi-même.
         #[arg(
-            long = "planifie",
-            alias = "scheduled",
+            long = "scheduled",
+            alias = "planifie",
             hide = true,
             conflicts_with_all = ["chemin", "privilegie"]
         )]
@@ -52,19 +57,19 @@ pub enum Commande {
 
     /// Vérifie l'espace libre des partitions et prévient si l'une est
     /// presque pleine (E9-2). Ne lit aucun fichier.
-    #[command(visible_alias = "check")]
+    #[command(name = "check", alias = "verifier")]
     Verifier,
 
     /// Active les vérifications et scans planifiés (minuteries systemd de
     /// l'utilisateur), ou les retire.
-    #[command(visible_alias = "schedule")]
+    #[command(name = "schedule", alias = "planifier")]
     Planifier {
         /// Retire les minuteries.
-        #[arg(long = "arreter", visible_alias = "stop", conflicts_with = "etat")]
+        #[arg(long = "stop", alias = "arreter", conflicts_with = "etat")]
         arreter: bool,
 
         /// Montre ce qui est planifié.
-        #[arg(long = "etat", visible_alias = "status")]
+        #[arg(long = "status", alias = "etat")]
         etat: bool,
     },
 }
@@ -90,12 +95,12 @@ pub fn commande() -> Command {
                         .long_help(t.cli_scan_privilegie_long())
                 })
         })
-        .mut_subcommand("verifier", |verifier| {
+        .mut_subcommand("check", |verifier| {
             verifier
                 .about(t.cli_verifier_a_propos())
                 .long_about(t.cli_verifier_a_propos_long())
         })
-        .mut_subcommand("planifier", |planifier| {
+        .mut_subcommand("schedule", |planifier| {
             planifier
                 .about(t.cli_planifier_a_propos())
                 .long_about(t.cli_planifier_a_propos_long())

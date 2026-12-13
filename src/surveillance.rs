@@ -1,6 +1,6 @@
 //! L'alerte « disque presque plein » (E9-2, D-100).
 //!
-//! `jdd verifier` lit l'espace libre de chaque partition locale (comme
+//! `jdd check` lit l'espace libre de chaque partition locale (comme
 //! `df` : un appel `statvfs` par partition, **aucun fichier lu**) et prévient
 //! quand l'une d'elles passe sous le seuil :
 //!
@@ -253,7 +253,7 @@ pub fn notifier(titre: &str, corps: &str) -> bool {
     )
 }
 
-/// `jdd verifier` : l'espace de chaque partition, et l'alerte s'il le faut.
+/// `jdd check` : l'espace de chaque partition, et l'alerte s'il le faut.
 pub fn verifier() -> anyhow::Result<()> {
     let seuil = seuil_des_preferences();
     let espaces = mesurer(&points_a_surveiller());
