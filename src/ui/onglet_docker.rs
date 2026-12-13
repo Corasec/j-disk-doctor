@@ -115,7 +115,9 @@ impl OngletDocker {
             return;
         };
         let (envoi, reception) = channel();
+        let langue = crate::textes::langue_du_fil();
         std::thread::spawn(move || {
+            crate::textes::pour_ce_fil(langue);
             let _ = envoi.send(docker::lire(&moteur));
         });
         self.lecture = Lecture::EnCours(reception);
@@ -129,7 +131,9 @@ impl OngletDocker {
         let resultat = match reception.try_recv() {
             Ok(resultat) => resultat,
             Err(TryRecvError::Empty) => return,
-            Err(TryRecvError::Disconnected) => Err("la lecture du moteur s'est arrêtée".into()),
+            Err(TryRecvError::Disconnected) => {
+                Err(crate::textes::t().lecture_moteur_arretee().into())
+            }
         };
         self.lecture = match resultat {
             Ok(mut inventaire) => {
@@ -286,8 +290,9 @@ impl OngletDocker {
     /// `Espace` : ajoute ou retire la ligne choisie de la sélection (un
     /// dépôt : toutes ses images proposées). Renvoie le message à afficher.
     pub fn basculer(&mut self) -> String {
+        let t = crate::textes::t();
         let Some(inv) = self.inventaire() else {
-            return "Docker n'a pas encore répondu.".into();
+            return t.pas_encore_repondu().into();
         };
         let selection = self.selection();
         let (choix, nom): (Vec<Choix>, String) = match self.sous_onglet {
@@ -295,11 +300,7 @@ impl OngletDocker {
                 Some(LigneImage::Image(i)) => {
                     let image = &inv.images[*i];
                     if let Some(r) = &image.gardee {
-                        return format!(
-                            "« {} » est gardée : {}.",
-                            image.nom(),
-                            r.trim_start_matches("★ ")
-                        );
+                        return t.image_gardee(&image.nom(), &r.texte());
                     }
                     (vec![Choix::Image(image.reference())], image.nom())
                 }
@@ -314,56 +315,49 @@ impl OngletDocker {
                 None => return String::new(),
             },
             SousOngletDocker::Conteneurs => match inv.conteneurs.get(selection) {
-                Some(c) if c.gardee.is_some() => {
-                    return format!(
-                        "« {} » est gardé : {}.",
-                        c.nom,
-                        c.gardee.as_deref().unwrap_or_default()
-                    );
+                Some(c) => {
+                    if let Some(r) = &c.gardee {
+                        return t.conteneur_garde(&c.nom, &r.texte());
+                    }
+                    (vec![Choix::Conteneur(c.id.clone())], c.nom.clone())
                 }
-                Some(c) => (vec![Choix::Conteneur(c.id.clone())], c.nom.clone()),
                 None => return String::new(),
             },
             SousOngletDocker::Volumes => match inv.volumes.get(selection) {
-                Some(v) if v.gardee.is_some() => {
-                    return format!(
-                        "Ce volume est gardé : {}.",
-                        v.gardee.as_deref().unwrap_or_default()
-                    );
+                Some(v) => {
+                    if let Some(r) = &v.gardee {
+                        return t.volume_garde(&r.texte());
+                    }
+                    (vec![Choix::Volume(v.nom.clone())], t.le_volume().into())
                 }
-                Some(v) => (vec![Choix::Volume(v.nom.clone())], "le volume".into()),
                 None => return String::new(),
             },
             SousOngletDocker::Cache => {
                 if self.moteur.as_ref().is_some_and(|m| m.nom != "docker") {
-                    return "Ce moteur n'a pas de cache de construction BuildKit.".into();
+                    return t.sans_buildkit().into();
                 }
                 let deja = self.choisis.iter().any(|c| matches!(c, Choix::Cache(_)));
                 self.choisis.retain(|c| !matches!(c, Choix::Cache(_)));
                 if deja {
-                    return "Cache de construction retiré de la sélection.".into();
+                    return t.cache_retire().into();
                 }
                 self.choisis.push(Choix::Cache(self.jours_cache));
-                return format!(
-                    "Cache de construction sélectionné (garder {} jour{}). x pour nettoyer.",
-                    self.jours_cache,
-                    crate::format::pluriel(self.jours_cache)
-                );
+                return t.cache_selectionne(self.jours_cache);
             }
         };
         if choix.is_empty() {
-            return format!("Rien à proposer dans « {nom} » : tout y est gardé.");
+            return t.tout_garde_dans(&nom);
         }
         if choix.iter().all(|c| self.choisis.contains(c)) {
             self.choisis.retain(|c| !choix.contains(c));
-            format!("« {nom} » retiré de la sélection.")
+            t.retire_de_la_selection(&nom)
         } else {
             for c in choix {
                 if !self.choisis.contains(&c) {
                     self.choisis.push(c);
                 }
             }
-            format!("« {nom} » sélectionné. x pour nettoyer.")
+            t.selectionne_x(&nom)
         }
     }
 

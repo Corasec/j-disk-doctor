@@ -79,7 +79,7 @@ impl Possession<'_> {
             .collect::<Vec<_>>()
             .join(", ");
         if self.autres {
-            texte.push_str(" et d'autres");
+            texte.push_str(crate::textes::t().et_d_autres());
         }
         texte
     }
@@ -272,7 +272,7 @@ fn dpkg(sources: &Sources, c: &mut Proprietaires) {
         let nom = nom.split(':').next().unwrap_or_default().to_string();
         let Some(octets) = lire_octets(&liste) else {
             c.avertissements
-                .push(format!("dpkg : {} illisible", liste.display()));
+                .push(crate::textes::t().dpkg_illisible(&liste.display().to_string()));
             continue;
         };
         let p = c.paquet(&nom, "dpkg");
@@ -531,7 +531,7 @@ fn rpm(sources: &Sources, c: &mut Proprietaires) {
     let Some(sortie) = super::executer(&programme, &["-qa", "--qf", "[%{NAME}\\t%{FILENAMES}\\n]"])
     else {
         c.avertissements
-            .push("rpm n'a pas répondu : fichiers des paquets rpm inconnus.".into());
+            .push(crate::textes::t().rpm_muet_fichiers().into());
         return;
     };
     for ligne in sortie.lines() {

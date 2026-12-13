@@ -194,7 +194,7 @@ pub fn trouver(
     let mut restes: Vec<Appli> = Vec::new();
     for (chemin, nom, profondeur, _, nature) in &repertoire.entrees {
         if *profondeur != 1
-            || *nature == "dossier caché"
+            || *nature == super::Nature::DossierCache
             || !chemin.is_dir()
             || chemin.is_symlink()
             || du_bureau(nom)
@@ -211,7 +211,7 @@ pub fn trouver(
             chemin: chemin.clone(),
             taille,
             risque: Risque::AVerifier,
-            nature,
+            nature: *nature,
         };
         let cle = reduit(nom);
         match restes.iter_mut().find(|r| reduit(&r.id) == cle) {
@@ -225,7 +225,7 @@ pub fn trouver(
                     nom,
                     nom,
                     Origine::Reste,
-                    "aucune appli installée ne porte ce nom (paquets, lanceurs, programmes)".into(),
+                    crate::textes::t().reste_sans_appli().into(),
                 );
                 reste.taille = taille;
                 reste.modifie = Some(modifie);

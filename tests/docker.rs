@@ -5,7 +5,7 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 
-use j_disk_doctor::docker::{self, Inventaire, Reference};
+use j_disk_doctor::docker::{self, Garde, Inventaire, Reference};
 use tempfile::TempDir;
 
 /// Une réponse de `docker system df -v --format '{{json .}}'`, au format
@@ -74,8 +74,8 @@ fn on_garde_le_dernier_tag_du_depot_et_les_images_utilisees() {
             .clone()
             .unwrap()
     };
-    assert!(raison("postgres:16").contains("★"));
-    assert!(raison("postgres:15").contains("conteneur"));
+    assert_eq!(raison("postgres:16"), Garde::PlusRecentes(1), "★");
+    assert_eq!(raison("postgres:15"), Garde::ParConteneur);
 }
 
 #[test]
@@ -96,10 +96,15 @@ fn une_image_citee_par_un_projet_est_gardee() {
         .iter()
         .find(|i| i.nom() == "nginx:1.20")
         .unwrap();
+    let garde = nginx.gardee.as_ref().unwrap();
     assert_eq!(
-        nginx.gardee.as_deref(),
-        Some("citée par le projet vitrine (Dockerfile)")
+        *garde,
+        Garde::CiteeParProjet {
+            projet: "vitrine".into(),
+            source: "Dockerfile".into()
+        }
     );
+    assert_eq!(garde.texte(), "citée par le projet vitrine (Dockerfile)");
 }
 
 #[test]
@@ -111,13 +116,12 @@ fn un_conteneur_en_marche_et_un_volume_monte_sont_gardes() {
     let base = &inventaire.conteneurs[0];
     let cache = &inventaire.conteneurs[1];
     assert!(base.gardee.is_none(), "arrêté : proposé (à vérifier)");
-    assert!(cache.gardee.as_deref().unwrap().contains("en marche"));
-    assert!(
-        inventaire.volumes[0]
-            .gardee
-            .as_deref()
-            .unwrap()
-            .contains("monté")
+    assert!(matches!(cache.gardee, Some(Garde::EnMarche(_))));
+    assert_eq!(inventaire.volumes[0].gardee, Some(Garde::MontePar(1)));
+    assert_eq!(
+        Garde::MontePar(1).texte(),
+        "monté par 1 conteneur",
+        "en français par défaut dans les tests"
     );
     assert!(
         inventaire.volumes[1].gardee.is_none(),

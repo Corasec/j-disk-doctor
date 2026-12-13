@@ -21,6 +21,7 @@ use std::path::{Path, PathBuf};
 
 use crate::regles::Environnement;
 use crate::risque::Risque;
+use crate::textes::{LanceurJeux, t};
 
 /// D'où vient une appli : décide de la méthode pour l'enlever.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,8 +55,12 @@ pub enum Origine {
 }
 
 impl Origine {
-    /// Le nom court affiché dans la colonne « Origine ».
+    /// Le nom court affiché dans la colonne « Origine » : le nom du
+    /// gestionnaire ou du lanceur, ou un mot traduit (« à la main »).
     pub fn nom(self) -> &'static str {
+        if let Some(mot) = crate::textes::t().origine(self) {
+            return mot;
+        }
         match self {
             Origine::Dpkg => "apt",
             Origine::Rpm => "rpm",
@@ -71,9 +76,7 @@ impl Origine {
             Origine::Wine => "Wine",
             Origine::Itch => "itch",
             Origine::Minecraft => "Minecraft",
-            Origine::Manuelle => "à la main",
-            Origine::RestesSteam => "reste Steam",
-            Origine::Reste => "reste",
+            Origine::Manuelle | Origine::RestesSteam | Origine::Reste => "?",
         }
     }
 
@@ -90,6 +93,29 @@ impl Origine {
     }
 }
 
+/// Ce qu'est une trace : se compare comme une clé, s'affiche traduite.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Nature {
+    Configuration,
+    Cache,
+    Donnees,
+    /// Un dossier caché du dossier personnel (`~/.gimp`).
+    DossierCache,
+    DonneesSnap,
+    DonneesFlatpak,
+    /// Le fichier `.desktop` de l'utilisateur qui lance l'appli.
+    Lanceur,
+    CacheShaders,
+    /// Le dossier (ou fichier) de l'appli elle-même, au panier.
+    DossierAppli,
+}
+
+impl Nature {
+    pub fn libelle(self) -> &'static str {
+        crate::textes::t().nature(self)
+    }
+}
+
 /// Un fichier ou dossier lié à une appli, hors de son dossier : sa
 /// configuration, son cache, ses données, son lanceur (E10-4).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -97,8 +123,8 @@ pub struct Trace {
     pub chemin: PathBuf,
     pub taille: u64,
     pub risque: Risque,
-    /// Ce que c'est, en clair : « configuration », « cache »…
-    pub nature: &'static str,
+    /// Ce que c'est : configuration, cache…
+    pub nature: Nature,
 }
 
 /// Une application, un jeu ou un logiciel installé.
@@ -300,7 +326,7 @@ impl Methode {
         match self {
             Methode::Commande(arguments) => crate::commande::texte_shell(arguments),
             Methode::Lanceur(texte) => texte.clone(),
-            Methode::Corbeille => "à la corbeille par le panier, avec les traces choisies".into(),
+            Methode::Corbeille => crate::textes::t().par_le_panier().into(),
         }
     }
 }
@@ -333,14 +359,11 @@ pub fn methode(appli: &Appli, path: &std::ffi::OsStr) -> Methode {
         Origine::Flatpak { systeme: false } => commande(&["flatpak", "uninstall", "--user"]),
         Origine::Nix if appli.raison.contains("nix-env") => commande(&["nix-env", "--uninstall"]),
         Origine::Nix => commande(&["nix", "profile", "remove"]),
-        Origine::Steam => Methode::Lanceur(format!(
-            "dans Steam : Gérer › Désinstaller (ou steam://uninstall/{})",
-            appli.id
-        )),
-        Origine::Lutris => Methode::Lanceur("dans Lutris : clic droit › Désinstaller".into()),
-        Origine::Heroic => Methode::Lanceur("dans Heroic : page du jeu › Désinstaller".into()),
-        Origine::Bottles => Methode::Lanceur("dans Bottles : la bouteille › Supprimer".into()),
-        Origine::Itch => Methode::Lanceur("dans itch : le jeu › Gérer › Désinstaller".into()),
+        Origine::Steam => Methode::Lanceur(t().dans_steam(&appli.id)),
+        Origine::Lutris => Methode::Lanceur(t().dans_le_lanceur(LanceurJeux::Lutris).into()),
+        Origine::Heroic => Methode::Lanceur(t().dans_le_lanceur(LanceurJeux::Heroic).into()),
+        Origine::Bottles => Methode::Lanceur(t().dans_le_lanceur(LanceurJeux::Bottles).into()),
+        Origine::Itch => Methode::Lanceur(t().dans_le_lanceur(LanceurJeux::Itch).into()),
         Origine::Wine
         | Origine::Minecraft
         | Origine::Manuelle
@@ -384,9 +407,7 @@ pub fn desinstallation(
                 .map(Desinstallation::Steam)
         }
         Methode::Lanceur(texte) => Ok(Desinstallation::Indication(texte)),
-        Methode::Commande(_) if inhabituel => {
-            Err("identifiant inhabituel : la commande n'est pas lancée".into())
-        }
+        Methode::Commande(_) if inhabituel => Err(t().identifiant_inhabituel().into()),
         Methode::Commande(arguments) => {
             let programme = crate::commande::verifier_programme(&arguments, Some(path))?;
             // Où mesurer l'espace rendu : la partition du gestionnaire.
@@ -396,15 +417,9 @@ pub fn desinstallation(
                 _ => PathBuf::from("/"),
             };
             Ok(Desinstallation::Commande(crate::commande::Demande {
-                nom: format!("Désinstaller {}", appli.nom),
+                nom: t().desinstaller_appli(&appli.nom),
                 programme,
-                on_perd: format!(
-                    "L'application {} ({}), réinstallable par {}. Ses traces personnelles \
-                     restent : elles seront proposées au panier, non cochées.",
-                    appli.nom,
-                    appli.id,
-                    appli.origine.nom()
-                ),
+                on_perd: t().on_perd_appli(&appli.nom, &appli.id, appli.origine.nom()),
                 arguments,
                 chemin: lieu,
                 taille_estimee: appli.taille,
@@ -414,15 +429,11 @@ pub fn desinstallation(
     }
 }
 
-/// La nature d'une trace « lanceur du menu » (fichier `.desktop` de
-/// l'utilisateur qui lance l'appli).
-pub const NATURE_LANCEUR: &str = "lanceur du menu";
-
 /// Une trace part-elle d'office avec le dossier de l'appli (D-35) ? Oui
 /// pour un cache ● et pour le lanceur du menu (inutile sans l'appli) ;
 /// jamais pour la configuration ni les données ▲.
 pub fn part_d_office(trace: &Trace) -> bool {
-    trace.risque == Risque::Regenerable || trace.nature == NATURE_LANCEUR
+    trace.risque == Risque::Regenerable || trace.nature == Nature::Lanceur
 }
 
 /// Ce qui part au panier quand on choisit une appli qui s'enlève par la
@@ -450,9 +461,9 @@ pub fn d_office(appli: &Appli) -> Vec<Trace> {
                 Risque::AVerifier
             },
             nature: if shaders {
-                "cache de shaders"
+                Nature::CacheShaders
             } else {
-                "dossier de l'appli"
+                Nature::DossierAppli
             },
         });
     }
@@ -515,7 +526,7 @@ fn correspond(dossier: &str, noms: &[String]) -> bool {
 #[derive(Debug, Default)]
 pub struct Repertoire {
     /// (chemin, nom, profondeur, risque, nature)
-    entrees: Vec<(PathBuf, String, usize, Risque, &'static str)>,
+    entrees: Vec<(PathBuf, String, usize, Risque, Nature)>,
 }
 
 impl Repertoire {
@@ -530,9 +541,9 @@ impl Repertoire {
                 .collect()
         };
         for (base, risque, nature) in [
-            (&env.config, Risque::AVerifier, "configuration"),
-            (&env.cache, Risque::Regenerable, "cache"),
-            (&env.donnees, Risque::AVerifier, "données"),
+            (&env.config, Risque::AVerifier, Nature::Configuration),
+            (&env.cache, Risque::Regenerable, Nature::Cache),
+            (&env.donnees, Risque::AVerifier, Nature::Donnees),
         ] {
             for (chemin, nom) in noms(base) {
                 // Un niveau plus bas : seulement dans un vrai dossier.
@@ -551,7 +562,7 @@ impl Repertoire {
                     cache.to_string(),
                     1,
                     Risque::AVerifier,
-                    "dossier caché",
+                    Nature::DossierCache,
                 ));
             }
         }
@@ -565,7 +576,7 @@ impl Repertoire {
 pub fn traces(sources: &Sources, repertoire: &Repertoire, appli: &Appli) -> Vec<Trace> {
     let env = &sources.env;
     let mut traces: Vec<Trace> = Vec::new();
-    let mut ajouter = |chemin: PathBuf, risque: Risque, nature: &'static str| {
+    let mut ajouter = |chemin: PathBuf, risque: Risque, nature: Nature| {
         let deja = traces.iter().any(|t| t.chemin == chemin);
         let dans_l_appli = appli.chemin.as_ref().is_some_and(|c| chemin.starts_with(c));
         if !deja && !dans_l_appli && chemin.symlink_metadata().is_ok() {
@@ -581,12 +592,12 @@ pub fn traces(sources: &Sources, repertoire: &Repertoire, appli: &Appli) -> Vec<
         Origine::Snap => ajouter(
             env.home.join("snap").join(&appli.id),
             Risque::AVerifier,
-            "données du snap",
+            Nature::DonneesSnap,
         ),
         Origine::Flatpak { .. } => ajouter(
             env.home.join(".var/app").join(&appli.id),
             Risque::AVerifier,
-            "données du flatpak",
+            Nature::DonneesFlatpak,
         ),
         _ => {}
     }
@@ -614,7 +625,7 @@ pub fn traces(sources: &Sources, repertoire: &Repertoire, appli: &Appli) -> Vec<
         for (chemin, nom, profondeur, risque, nature) in &repertoire.entrees {
             let candidats = if *profondeur == 1 { &noms } else { &longs };
             if correspond(nom, candidats) {
-                ajouter(chemin.clone(), *risque, nature);
+                ajouter(chemin.clone(), *risque, *nature);
             }
         }
     }

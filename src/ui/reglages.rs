@@ -112,6 +112,14 @@ impl App {
             Reglage::Langue => {
                 self.choix_langue = self.choix_langue.suivant();
                 self.appliquer_langue();
+                // Les raisons et les notes des applis s'écrivent à la
+                // lecture : relues dans la nouvelle langue.
+                if !matches!(
+                    self.applis.lecture,
+                    super::onglet_applis::LectureApplis::AFaire
+                ) {
+                    self.charger_applis();
+                }
             }
             Reglage::Defilement => {
                 self.defilement_horizontal = !self.defilement_horizontal;

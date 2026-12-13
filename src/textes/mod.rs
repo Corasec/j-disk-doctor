@@ -19,9 +19,11 @@
 //! ```
 
 mod aide;
+mod applis;
 mod caches;
 mod cadre;
 mod dev;
+mod docker;
 mod en;
 mod erreur;
 mod explorateur;
@@ -35,9 +37,11 @@ use std::cell::Cell;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 pub use aide::{Aide, Raccourcis};
+pub use applis::{BasePaquets, LanceurJeux, TextesApplis};
 pub use caches::TextesCaches;
 pub use cadre::{Cadre, Mot, Titre, Touche};
 pub use dev::{ColonneGit, TextesDev};
+pub use docker::{Proposee, StatutDocker, TextesDocker};
 pub use en::Anglais;
 pub use erreur::{AvecDetail, Erreurs, Panne};
 pub use explorateur::{Champ, ChampRegle, Exclusion, TextesExplorateur};
@@ -110,6 +114,13 @@ pub fn choisir(langue: Langue) {
 /// langue de tout le programme). Pour les tests.
 pub fn pour_ce_fil(langue: Option<Langue>) {
     LANGUE_DU_FIL.with(|l| l.set(langue));
+}
+
+/// La langue imposée au fil en cours, s'il y en a une : à passer à un
+/// fil lancé d'ici ([`pour_ce_fil`]), pour qu'il écrive ses textes dans la
+/// même langue. Toujours `None` hors des tests.
+pub fn langue_du_fil() -> Option<Langue> {
+    LANGUE_DU_FIL.with(Cell::get)
 }
 
 /// [`pour_ce_fil`], rétabli tout seul à la fin : la langue reste celle
@@ -197,11 +208,13 @@ pub enum Ecoule {
 /// recollée par morceaux (l'ordre des mots diffère d'une langue à l'autre).
 pub trait Textes:
     Aide
+    + TextesApplis
     + Cadre
     + Erreurs
     + Messages
     + TextesCaches
     + TextesDev
+    + TextesDocker
     + TextesExplorateur
     + TextesPanier
     + TextesPreferences

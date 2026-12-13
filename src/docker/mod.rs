@@ -63,7 +63,7 @@ pub struct Image {
     pub unique: u64,
     pub conteneurs: u32,
     /// Pourquoi elle est gardée ; `None` : proposée.
-    pub gardee: Option<String>,
+    pub gardee: Option<Garde>,
 }
 
 impl Image {
@@ -101,7 +101,7 @@ pub struct Conteneur {
     pub taille: u64,
     /// Les volumes qu'il monte (noms).
     pub volumes: Vec<String>,
-    pub gardee: Option<String>,
+    pub gardee: Option<Garde>,
 }
 
 impl Conteneur {
@@ -120,7 +120,7 @@ pub struct Volume {
     pub anonyme: bool,
     /// Le projet docker compose qui l'a créé, s'il est noté.
     pub projet_compose: Option<String>,
-    pub gardee: Option<String>,
+    pub gardee: Option<Garde>,
 }
 
 /// Un élément du cache de construction (BuildKit).
@@ -281,7 +281,7 @@ fn id_court(id: &str) -> String {
 /// Lit la réponse de `system df -v --format '{{json .}}'`.
 pub fn analyser(json: &str) -> Result<Inventaire, String> {
     let racine: Value = serde_json::from_str(json.trim())
-        .map_err(|e| format!("réponse du moteur illisible ({e})"))?;
+        .map_err(|e| crate::textes::t().reponse_moteur_illisible(&e.to_string()))?;
     let liste = |nom: &str| -> Vec<Value> {
         racine
             .get(nom)
@@ -290,7 +290,7 @@ pub fn analyser(json: &str) -> Result<Inventaire, String> {
             .unwrap_or_default()
     };
     if racine.get("Images").is_none() && racine.get("images").is_none() {
-        return Err("réponse du moteur inattendue (pas de liste d'images)".into());
+        return Err(crate::textes::t().reponse_moteur_inattendue().into());
     }
     let images = liste("Images")
         .iter()
@@ -369,18 +369,10 @@ pub fn lire(moteur: &Moteur) -> Result<Inventaire, String> {
     let s = match interroger(&mut commande, DELAI) {
         Ok(s) => s,
         Err(Echec::Lancement(e)) => {
-            return Err(format!(
-                "« {} » n'a pas pu être lancé : {}",
-                moteur.nom,
-                crate::erreur::io(&e)
-            ));
+            return Err(crate::textes::t().moteur_non_lance(&moteur.nom, &crate::erreur::io(&e)));
         }
         Err(Echec::Delai) => {
-            return Err(format!(
-                "« {} » ne répond pas (plus de {} s).",
-                moteur.nom,
-                DELAI.as_secs()
-            ));
+            return Err(crate::textes::t().moteur_muet(&moteur.nom, DELAI.as_secs()));
         }
     };
     if !s.statut.success() {
@@ -394,20 +386,19 @@ pub fn lire(moteur: &Moteur) -> Result<Inventaire, String> {
 
 /// Une erreur du moteur, dite simplement.
 pub fn expliquer_echec(nom: &str, erreurs: &str) -> String {
+    let t = crate::textes::t();
     let bas = erreurs.to_lowercase();
     if bas.contains("permission denied") {
-        format!(
-            "Accès refusé au démon {nom} : votre compte n'est pas dans le groupe « {nom} » \
-             (sudo usermod -aG {nom} $USER, puis se reconnecter). L'outil ne passe jamais root."
-        )
+        t.demon_acces_refuse(nom)
     } else if bas.contains("cannot connect") || bas.contains("is the docker daemon running") {
-        format!("Le démon {nom} ne répond pas : est-il démarré ?")
+        t.demon_muet(nom)
     } else {
-        let ligne = erreurs
-            .lines()
-            .find(|l| !l.trim().is_empty())
-            .unwrap_or("erreur inconnue");
-        format!("{nom} a échoué : {}", ligne.trim())
+        // La ligne du moteur reste telle quelle (D-97 : messages des outils
+        // non traduits).
+        match erreurs.lines().find(|l| !l.trim().is_empty()) {
+            Some(ligne) => t.moteur_echec(nom, ligne.trim()),
+            None => t.moteur_echec_inconnu(nom),
+        }
     }
 }
 
@@ -559,30 +550,23 @@ pub fn evaluer(
             .then(|| references.iter().find(|r| r.image == normaliser(&nom)))
             .flatten();
         let raison = if par_conteneur > 0 {
-            Some("utilisée par un conteneur".to_string())
+            Some(Garde::ParConteneur)
         } else if let Some(r) = citee {
-            Some(format!(
-                "citée par le projet {} ({})",
-                projets.get(r.projet).map(String::as_str).unwrap_or("?"),
-                r.source
-            ))
+            Some(Garde::CiteeParProjet {
+                projet: projets.get(r.projet).cloned().unwrap_or_else(|| "?".into()),
+                source: r.source.clone(),
+            })
         } else if image.depot != "<none>" {
             let rang = rangs.entry(image.depot.clone()).or_insert(0);
             *rang += 1;
-            (*rang <= garder).then(|| {
-                if garder == 1 {
-                    "★ la plus récente du dépôt".to_string()
-                } else {
-                    format!("★ parmi les {garder} plus récentes du dépôt")
-                }
-            })
+            (*rang <= garder).then_some(Garde::PlusRecentes(garder))
         } else {
             None
         };
         inventaire.images[i].gardee = raison;
     }
     for c in &mut inventaire.conteneurs {
-        c.gardee = c.en_marche().then(|| format!("en marche ({})", c.statut));
+        c.gardee = c.en_marche().then(|| Garde::EnMarche(c.statut.clone()));
     }
     let montes: Vec<&String> = inventaire
         .conteneurs
@@ -593,12 +577,37 @@ pub fn evaluer(
         let liens = v
             .liens
             .max(u32::try_from(montes.iter().filter(|m| ***m == v.nom).count()).unwrap_or(0));
-        v.gardee = (liens > 0).then(|| {
-            format!(
-                "monté par {liens} conteneur{}",
-                crate::format::pluriel(liens)
-            )
-        });
+        v.gardee = (liens > 0).then_some(Garde::MontePar(liens));
+    }
+}
+
+/// Pourquoi une image, un conteneur ou un volume est gardé (D-33). Une
+/// énumération et non une phrase : la phrase s'écrit à l'affichage, dans la
+/// langue du moment ([`Garde::texte`]), et la colonne Statut sait sans la
+/// lire si c'est l'étoile des dernières versions.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Garde {
+    /// Image utilisée par un conteneur.
+    ParConteneur,
+    /// Image citée par un projet (`FROM`, `image:`).
+    CiteeParProjet { projet: String, source: String },
+    /// Image parmi les `n` plus récentes de son dépôt (★).
+    PlusRecentes(usize),
+    /// Conteneur en marche, avec le statut donné par le moteur.
+    EnMarche(String),
+    /// Volume monté par `n` conteneurs.
+    MontePar(u32),
+}
+
+impl Garde {
+    /// L'étoile des dernières versions d'un dépôt ?
+    pub fn etoile(&self) -> bool {
+        matches!(self, Garde::PlusRecentes(_))
+    }
+
+    /// La raison, dans la langue de l'interface (sans l'étoile).
+    pub fn texte(&self) -> String {
+        crate::textes::t().garde_docker(self)
     }
 }
 
