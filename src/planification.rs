@@ -477,6 +477,16 @@ mod tests {
         drop(verrou);
         assert!(interface_ouverte(dossier.path()));
         drop(deuxieme);
-        assert!(!interface_ouverte(dossier.path()));
+        // Un autre test du même binaire qui lance un programme peut, entre
+        // `fork` et `exec`, garder un instant une copie du descripteur, donc
+        // le verrou : on laisse une seconde au plus pour qu'il soit relâché.
+        let debut = std::time::Instant::now();
+        while interface_ouverte(dossier.path()) {
+            assert!(
+                debut.elapsed() < std::time::Duration::from_secs(1),
+                "verrou toujours pris après la fermeture des deux interfaces"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
     }
 }
