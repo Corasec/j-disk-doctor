@@ -14,6 +14,7 @@ use super::vue_panier::{abreger, bouton};
 use super::zones::{Action, Cible, Zones};
 use crate::regles::Environnement;
 use crate::risque::Risque;
+use crate::textes::{self, Bouton, BoutonCorbeille as B};
 use crate::{date, format};
 
 const LARGEUR_DATE: usize = 16;
@@ -54,13 +55,12 @@ pub fn dessiner(
         );
     }
 
+    let t = textes::t();
     frame.render_widget(
         Line::from(Span::styled(
             format!(
-                " {} élément{} · {}",
-                vue.entrees.len(),
-                crate::format::pluriel(vue.entrees.len()),
-                format::taille(vue.taille())
+                " {}",
+                t.elements_taille(vue.entrees.len(), &format::taille(vue.taille()))
             ),
             Style::new().bold(),
         )),
@@ -71,13 +71,12 @@ pub fn dessiner(
         // Une colonne de marge après la taille (AUDIT C-11).
         .saturating_sub(2 + LARGEUR_DATE + 2 + LARGEUR_TAILLE + 1)
         .max(10);
+    let [element, date_, taille] = t.colonnes_corbeille();
     frame.render_widget(
         Line::from(Span::styled(
             format!(
-                "  {}{:<LARGEUR_DATE$}  {:>LARGEUR_TAILLE$}",
-                ajuster("Élément (origine)", largeur_nom),
-                "Date",
-                "Taille"
+                "  {}{date_:<LARGEUR_DATE$}  {taille:>LARGEUR_TAILLE$}",
+                ajuster(element, largeur_nom),
             ),
             Style::new().dim(),
         )),
@@ -86,7 +85,7 @@ pub fn dessiner(
 
     if vue.entrees.is_empty() {
         frame.render_widget(
-            Paragraph::new("  La corbeille est vide.").style(Style::new().dim()),
+            Paragraph::new(format!("  {}", t.la_corbeille_est_vide())).style(Style::new().dim()),
             liste,
         );
     } else {
@@ -100,7 +99,7 @@ pub fn dessiner(
             // L'origine si on la connaît, sinon le nom dans la corbeille.
             let nom = match &entree.origine {
                 Some(origine) => abreger(origine, home.as_deref()),
-                None => format!("{} (origine inconnue)", entree.nom.to_string_lossy()),
+                None => t.origine_inconnue(&entree.nom.to_string_lossy()),
             };
             let date = entree
                 .date
@@ -134,13 +133,28 @@ pub fn dessiner(
         boutons,
         vec![
             (Span::raw(" "), None),
-            bouton(app, "Restaurer", Action::RestaurerCorbeille, false),
+            bouton(
+                app,
+                t.bouton_corbeille(B::Restaurer),
+                Action::RestaurerCorbeille,
+                false,
+            ),
             (Span::raw("  "), None),
-            bouton(app, "Supprimer…", Action::SupprimerCorbeille, false),
+            bouton(
+                app,
+                t.bouton_corbeille(B::Supprimer),
+                Action::SupprimerCorbeille,
+                false,
+            ),
             (Span::raw("  "), None),
-            bouton(app, "Vider la corbeille…", Action::ViderCorbeille, false),
+            bouton(app, t.vider_la_corbeille(), Action::ViderCorbeille, false),
             (Span::raw("  "), None),
-            bouton(app, "Fermer", Action::FermerCorbeille, false),
+            bouton(
+                app,
+                t.bouton(Bouton::Fermer),
+                Action::FermerCorbeille,
+                false,
+            ),
         ],
         zones,
     );
@@ -157,21 +171,18 @@ pub fn dessiner_confirmation(
     zones: &mut Zones,
 ) {
     let attention = Style::new().fg(app.palette.couleur_risque(Risque::AVerifier));
+    let t = textes::t();
     let mut lignes = Vec::new();
     if tout {
         lignes.push(Line::from(Span::styled(
             format!(
-                " Vider la corbeille : {} élément{} ({}) ?",
-                vue.entrees.len(),
-                crate::format::pluriel(vue.entrees.len()),
-                format::taille(vue.taille())
+                " {}",
+                t.confirmer_vidage(vue.entrees.len(), &format::taille(vue.taille()))
             ),
             Style::new().bold(),
         )));
         lignes.push(Line::default());
-        lignes.push(Line::from(
-            " Tout son contenu, y compris ce que d'autres programmes y ont mis.",
-        ));
+        lignes.push(Line::from(format!(" {}", t.tout_son_contenu())));
     } else if let Some(entree) = vue.entrees.get(vue.selection) {
         let home = Environnement::actuel().map(|e| e.home);
         let nom = match &entree.origine {
@@ -180,33 +191,40 @@ pub fn dessiner_confirmation(
         };
         lignes.push(Line::from(Span::styled(
             format!(
-                " Supprimer définitivement « {} » ({}) ?",
-                format::nom_affichable(&nom),
-                format::taille(entree.taille)
+                " {}",
+                t.confirmer_suppression(
+                    &format::nom_affichable(&nom),
+                    &format::taille(entree.taille)
+                )
             ),
             Style::new().bold(),
         )));
         lignes.push(Line::default());
     }
     lignes.push(Line::from(Span::styled(
-        " Ce ne sera plus récupérable.",
+        format!(" {}", t.plus_recuperable()),
         attention,
     )));
 
     let [texte, boutons] =
         Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(interieur);
     super::defilement::texte(frame, texte, lignes, app.defilement_fenetre);
-    let libelle = if tout {
-        "Vider la corbeille"
+    let libelle = t.bouton_corbeille(if tout {
+        B::ViderLaCorbeille
     } else {
-        "Supprimer définitivement"
-    };
+        B::SupprimerDefinitivement
+    });
     ligne_cliquable(
         frame,
         boutons,
         vec![
             (Span::raw(" "), None),
-            bouton(app, "Annuler", Action::AnnulerCorbeille, !confirmer_choisi),
+            bouton(
+                app,
+                t.bouton(Bouton::Annuler),
+                Action::AnnulerCorbeille,
+                !confirmer_choisi,
+            ),
             (Span::raw("  "), None),
             bouton(app, libelle, Action::ConfirmerCorbeille, confirmer_choisi),
         ],

@@ -103,6 +103,10 @@ pub trait TextesExplorateur {
     fn nom_raison(&self, nom: &str, raison: &str) -> String;
     fn rien_n_a_pu_etre_ouvert(&self, raison: &str) -> String;
     fn n_ouverts(&self, n: usize, quoi: &str) -> String;
+    /// La ligne « paquet » de la fiche : lecture en cours, dossier, fichier.
+    fn paquets_lecture(&self) -> &'static str;
+    fn contient_fichiers_de(&self, paquets: &str) -> String;
+    fn paquet_de(&self, paquets: &str) -> String;
     fn autres_a_ouvrir(&self, reste: usize) -> String;
     fn certains_non(&self, raison: &str) -> String;
     fn pas_de_session_graphique(&self) -> &'static str;
@@ -372,6 +376,15 @@ impl TextesExplorateur for Francais {
     }
     fn n_ouverts(&self, n: usize, quoi: &str) -> String {
         format!("{n} {quoi}.")
+    }
+    fn paquets_lecture(&self) -> &'static str {
+        "Paquets : lecture des bases…"
+    }
+    fn contient_fichiers_de(&self, paquets: &str) -> String {
+        format!("Contient des fichiers de : {paquets}")
+    }
+    fn paquet_de(&self, paquets: &str) -> String {
+        format!("Paquet : {paquets}")
     }
     fn autres_a_ouvrir(&self, reste: usize) -> String {
         format!(" {reste} autres : dépliez le groupe (→) et ouvrez-les une à une.")
@@ -833,6 +846,15 @@ impl TextesExplorateur for Anglais {
     }
     fn n_ouverts(&self, n: usize, quoi: &str) -> String {
         format!("{n} {quoi}.")
+    }
+    fn paquets_lecture(&self) -> &'static str {
+        "Packages: reading the databases…"
+    }
+    fn contient_fichiers_de(&self, paquets: &str) -> String {
+        format!("Contains files of: {paquets}")
+    }
+    fn paquet_de(&self, paquets: &str) -> String {
+        format!("Package: {paquets}")
     }
     fn autres_a_ouvrir(&self, reste: usize) -> String {
         format!(" {reste} others: expand the group (→) and open them one by one.")

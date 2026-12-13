@@ -22,6 +22,7 @@ mod aide;
 mod applis;
 mod caches;
 mod cadre;
+mod corbeille;
 mod dev;
 mod docker;
 mod doublons;
@@ -42,6 +43,7 @@ pub use aide::{Aide, Raccourcis};
 pub use applis::{BasePaquets, LanceurJeux, TextesApplis};
 pub use caches::TextesCaches;
 pub use cadre::{Bouton, Cadre, Mot, Titre, Touche};
+pub use corbeille::{BoutonCorbeille, TextesCorbeille};
 pub use dev::{ColonneGit, TextesDev};
 pub use docker::{Proposee, StatutDocker, TextesDocker};
 pub use doublons::TextesDoublons;
@@ -217,6 +219,7 @@ pub trait Textes:
     + Erreurs
     + Messages
     + TextesCaches
+    + TextesCorbeille
     + TextesDev
     + TextesDocker
     + TextesDoublons

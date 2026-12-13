@@ -21,7 +21,7 @@ use crate::corbeille::execution::{CompteRendu, Liberation};
 use crate::format;
 use crate::panier::Element;
 use crate::regles::Environnement;
-use crate::textes::{self, Titre};
+use crate::textes::{self, Bouton, BoutonCorbeille as B, Titre};
 
 const LARGEUR_TAILLE: usize = 10;
 const LARGEUR_RISQUE: usize = 10;
@@ -313,17 +313,13 @@ fn dessiner_panier(frame: &mut Frame, interieur: Rect, app: &App, zones: &mut Zo
         .get(app.selection_panier)
         .and_then(|e| e.avertissement.as_deref())
         .map(|a| {
-            Line::from(format!(
-                "⚠ {} : {a}.",
-                format::nom_affichable(&nom_court(app))
-            ))
+            Line::from(
+                textes::t().avertissement_element(&format::nom_affichable(&nom_court(app)), a),
+            )
         })
         .into_iter()
         .collect();
-    avertissements.push(Line::from(
-        "⚠ La corbeille est sur le même disque : l'espace n'est libéré qu'une fois \
-         la corbeille vidée. Vous pourrez le faire juste après l'exécution.",
-    ));
+    avertissements.push(Line::from(textes::t().corbeille_meme_disque()));
     let avertissement_texte = Paragraph::new(avertissements)
         .wrap(Wrap { trim: true })
         .style(Style::new().fg(app.palette.couleur_risque(crate::risque::Risque::AVerifier)));
@@ -343,13 +339,12 @@ fn dessiner_panier(frame: &mut Frame, interieur: Rect, app: &App, zones: &mut Zo
     .areas(interieur);
 
     let panier = &app.panier;
+    let t = textes::t();
     frame.render_widget(
         Line::from(Span::styled(
             format!(
-                " {} élément{} · {}",
-                panier.len(),
-                crate::format::pluriel(panier.len()),
-                format::taille(panier.total())
+                " {}",
+                t.elements_taille(panier.len(), &format::taille(panier.total()))
             ),
             Style::new().bold(),
         )),
@@ -360,14 +355,12 @@ fn dessiner_panier(frame: &mut Frame, interieur: Rect, app: &App, zones: &mut Zo
     let largeur_nom = largeur
         .saturating_sub(3 + LARGEUR_TAILLE + 2 + LARGEUR_RISQUE + 2 + LARGEUR_ACTION)
         .max(10);
+    let [element, taille, risque, action] = t.colonnes_panier();
     frame.render_widget(
         Line::from(Span::styled(
             format!(
-                "   {}{:>LARGEUR_TAILLE$}  {:<LARGEUR_RISQUE$}  {:<LARGEUR_ACTION$}",
-                ajuster("Élément", largeur_nom),
-                "Taille",
-                "Risque",
-                "Action"
+                "   {}{taille:>LARGEUR_TAILLE$}  {risque:<LARGEUR_RISQUE$}  {action:<LARGEUR_ACTION$}",
+                ajuster(element, largeur_nom),
             ),
             Style::new().dim(),
         )),
@@ -377,13 +370,9 @@ fn dessiner_panier(frame: &mut Frame, interieur: Rect, app: &App, zones: &mut Zo
     if panier.is_empty() {
         // Tous les onglets à cases savent remplir le panier (AUDIT C-10).
         frame.render_widget(
-            Paragraph::new(
-                "Le panier est vide. Dans chaque onglet qui montre des cases [ ] \
-                 (Explorateur, Gros fichiers, Caches, Dev, Doublons…) : Espace, \
-                 ou clic sur la case, ajoute l'élément choisi.",
-            )
-            .wrap(Wrap { trim: true })
-            .style(Style::new().dim()),
+            Paragraph::new(t.panier_vide_explication())
+                .wrap(Wrap { trim: true })
+                .style(Style::new().dim()),
             avec_marge(liste),
         );
     } else {
@@ -434,19 +423,19 @@ fn dessiner_panier(frame: &mut Frame, interieur: Rect, app: &App, zones: &mut Zo
         boutons,
         vec![
             (Span::raw(" "), None),
-            bouton("Retirer", Action::RetirerDuPanier),
+            bouton(t.bouton_corbeille(B::Retirer), Action::RetirerDuPanier),
             espace(),
-            bouton("Vider le panier", Action::ViderPanier),
+            bouton(t.bouton_corbeille(B::ViderLePanier), Action::ViderPanier),
             espace(),
-            bouton("Simuler", Action::Simuler),
+            bouton(t.bouton_corbeille(B::Simuler), Action::Simuler),
             espace(),
-            bouton("Exécuter…", Action::Executer),
+            bouton(t.bouton_corbeille(B::Executer), Action::Executer),
             espace(),
-            bouton("Fermer", Action::FermerPanier),
+            bouton(t.bouton(Bouton::Fermer), Action::FermerPanier),
             // Redite de la barre du bas : seulement si elle tient (63
             // colonnes de boutons, 49 d'aide).
             aide(if boutons.width >= 63 + 49 {
-                "   ↑↓ · Espace retirer · s simuler · Échap fermer"
+                t.aide_panier()
             } else {
                 ""
             }),
@@ -471,19 +460,17 @@ fn dessiner_simulation(
         .palette
         .couleur_risque(crate::risque::Risque::Regenerable));
     let refus = Style::new().fg(app.palette.couleur_risque(crate::risque::Risque::AVerifier));
+    let t = textes::t();
     let mut lignes = vec![
         Line::from(Span::styled(
             format!(
-                " {partiraient} partirai{} à la corbeille ({}) · {bloques} resterai{} en place",
-                if partiraient > 1 { "ent" } else { "t" },
-                format::taille(simulation.taille()),
-                if bloques > 1 { "ent" } else { "t" },
+                " {}",
+                t.simulation_resume(partiraient, &format::taille(simulation.taille()), bloques)
             ),
             Style::new().bold(),
         )),
         Line::from(Span::styled(
-            " Les vérifications de l'exécution, faites maintenant ; rien n'a été déplacé, créé \
-             ni noté au journal.",
+            format!(" {}", t.simulation_rien_touche()),
             Style::new().dim(),
         )),
         Line::default(),
@@ -498,11 +485,7 @@ fn dessiner_simulation(
                     Span::raw(format!(
                         "{chemin} ({}) → {corbeille}{}",
                         format::taille(element.taille),
-                        if prevue.a_creer {
-                            " (serait créée)"
-                        } else {
-                            ""
-                        }
+                        if prevue.a_creer { t.serait_creee() } else { "" }
                     )),
                 ]));
                 if let Some(commande) = &element.reinstaller {
@@ -511,14 +494,17 @@ fn dessiner_simulation(
             }
             Err(blocage) => lignes.push(Line::from(vec![
                 Span::styled(" ✗ ", refus),
-                Span::raw(format!("{chemin} : {}", blocage.explication())),
+                Span::raw(format!(
+                    "{chemin}{}{}",
+                    t.deux_points(),
+                    blocage.explication()
+                )),
             ])),
         }
     }
     lignes.push(Line::default());
     lignes.push(Line::from(Span::styled(
-        " L'espace ne serait rendu qu'une fois la corbeille vidée. La situation peut changer \
-         d'ici l'exécution : tout est revérifié à ce moment-là.",
+        format!(" {}", t.simulation_fin()),
         Style::new().dim(),
     )));
     let [texte, boutons] =
@@ -529,9 +515,19 @@ fn dessiner_simulation(
         boutons,
         vec![
             (Span::raw(" "), None),
-            bouton(app, "Exécuter…", Action::Executer, false),
+            bouton(
+                app,
+                t.bouton_corbeille(B::Executer),
+                Action::Executer,
+                false,
+            ),
             (Span::raw("  "), None),
-            bouton(app, "Retour au panier", Action::AnnulerConfirmation, true),
+            bouton(
+                app,
+                t.bouton_corbeille(B::RetourAuPanier),
+                Action::AnnulerConfirmation,
+                true,
+            ),
         ],
         zones,
     );
@@ -551,29 +547,25 @@ fn dessiner_confirmation(
     zones: &mut Zones,
 ) {
     let panier = &app.panier;
+    let t = textes::t();
     let mut lignes = vec![
         Line::from(Span::styled(
             format!(
-                " Mettre à la corbeille {} élément{} ({}) ?",
-                panier.len(),
-                crate::format::pluriel(panier.len()),
-                format::taille(panier.total())
+                " {}",
+                t.confirmer_mise_a_la_corbeille(panier.len(), &format::taille(panier.total()))
             ),
             Style::new().bold(),
         )),
         Line::default(),
-        Line::from(" Récupérables depuis la corbeille du gestionnaire de fichiers."),
-        Line::from(" L'espace ne sera libéré qu'une fois la corbeille vidée."),
+        Line::from(format!(" {}", t.recuperables_depuis_la_corbeille())),
+        Line::from(format!(" {}", t.libere_une_fois_videe())),
     ];
     lignes.extend(avertissements_presque(app));
     let a_verifier = panier.a_verifier();
     if a_verifier > 0 {
         lignes.push(Line::default());
         lignes.push(Line::from(Span::styled(
-            format!(
-                " ⚠ Dont {a_verifier} élément{} « à vérifier » : relisez-les avant de confirmer.",
-                crate::format::pluriel(a_verifier)
-            ),
+            format!(" {}", t.dont_a_verifier(a_verifier)),
             Style::new().fg(app.palette.couleur_risque(crate::risque::Risque::AVerifier)),
         )));
     }
@@ -587,19 +579,19 @@ fn dessiner_confirmation(
             (Span::raw(" "), None),
             bouton(
                 app,
-                "Annuler",
+                t.bouton(Bouton::Annuler),
                 Action::AnnulerConfirmation,
                 !confirmer_choisi,
             ),
             (Span::raw("  "), None),
             bouton(
                 app,
-                "Mettre à la corbeille",
+                t.bouton_corbeille(B::MettreALaCorbeille),
                 Action::Confirmer,
                 confirmer_choisi,
             ),
             (
-                Span::styled("   Tab changer · Entrée valider", Style::new().dim()),
+                Span::styled(t.aide_confirmation(), Style::new().dim()),
                 None,
             ),
         ],
@@ -612,6 +604,7 @@ fn dessiner_confirmation(
 fn avertissements_presque(app: &App) -> Vec<Line<'static>> {
     let home = Environnement::actuel().map(|e| e.home);
     let attention = Style::new().fg(app.palette.couleur_risque(crate::risque::Risque::AVerifier));
+    let t = textes::t();
     let mut lignes = Vec::new();
     let presque: Vec<_> = app
         .panier
@@ -632,20 +625,21 @@ fn avertissements_presque(app: &App) -> Vec<Line<'static>> {
         let (n, octets) = verification.perdus();
         // Trois lignes courtes plutôt qu'une phrase coupée par le renvoi à
         // la ligne au milieu d'un chemin.
-        let pluriel = crate::format::pluriel(n);
         for texte in [
             format!(
-                " ⚠ {} fichier{pluriel} ({}) perdu{pluriel} en retirant",
-                format::nombre(n as u64),
-                format::taille(octets),
+                " {}",
+                t.perdus_en_retirant(&format::nombre(n as u64), n, &format::taille(octets))
             ),
             format!(
                 "   {}",
                 format::nom_affichable(&abreger(&element.chemin, home.as_deref()))
             ),
             format!(
-                "   absents de {}, ou dans une autre version.",
-                format::nom_affichable(&abreger(&garde.chemin, home.as_deref()))
+                "   {}",
+                t.absents_de_l_autre(&format::nom_affichable(&abreger(
+                    &garde.chemin,
+                    home.as_deref()
+                )))
             ),
         ] {
             lignes.push(Line::from(Span::styled(texte, attention)));
@@ -653,11 +647,7 @@ fn avertissements_presque(app: &App) -> Vec<Line<'static>> {
     }
     if presque.len() > 3 {
         lignes.push(Line::from(Span::styled(
-            {
-                let n = presque.len() - 3;
-                let s = format::pluriel(n);
-                format!(" ⚠ … et {n} autre{s} dossier{s} presque identique{s}.")
-            },
+            format!(" {}", t.autres_presque_identiques(presque.len() - 3)),
             attention,
         )));
     }
@@ -675,12 +665,16 @@ fn dessiner_compte_rendu(
     let home = Environnement::actuel().map(|e| e.home);
     let reussis = compte_rendu.reussis().count();
     let bloques = compte_rendu.nombre_bloques();
+    let t = textes::t();
     let mut lignes = vec![
         Line::from(Span::styled(
             format!(
-                " {reussis} mis à la corbeille ({}) · {bloques} laissé{} en place",
-                format::taille(compte_rendu.taille_deplacee()),
-                crate::format::pluriel(bloques)
+                " {}",
+                t.compte_rendu_resume(
+                    reussis,
+                    &format::taille(compte_rendu.taille_deplacee()),
+                    bloques
+                )
             ),
             Style::new().bold(),
         )),
@@ -703,7 +697,11 @@ fn dessiner_compte_rendu(
             ]),
             Err(blocage) => Line::from(vec![
                 Span::styled(" ✗ ", refus),
-                Span::raw(format!("{chemin} : {}", blocage.explication())),
+                Span::raw(format!(
+                    "{chemin}{}{}",
+                    t.deux_points(),
+                    blocage.explication()
+                )),
             ]),
         });
         if issue.resultat.is_ok()
@@ -716,21 +714,21 @@ fn dessiner_compte_rendu(
     if let Some(erreur) = &compte_rendu.erreur_journal {
         lignes.push(Line::default());
         lignes.push(Line::from(Span::styled(
-            format!(" ⚠ Journal incomplet : {erreur}"),
+            format!(" {}", t.journal_incomplet(erreur)),
             refus,
         )));
     }
     lignes.push(Line::default());
     if recreables > 0 {
         lignes.push(Line::from(Span::styled(
-            " ↻ : la commande qui recrée le dossier (C les copie ; gardée aussi dans le Journal).",
+            format!(" {}", t.recette_note()),
             Style::new().dim(),
         )));
     }
     // Rien n'est parti : rien à rescanner (AUDIT L3-6).
     if reussis > 0 {
         lignes.push(Line::from(Span::styled(
-            " Les dossiers concernés sont rescannés : les tailles se mettent à jour d'elles-mêmes.",
+            format!(" {}", t.rescannes_note()),
             Style::new().dim(),
         )));
     }
@@ -742,7 +740,7 @@ fn dessiner_compte_rendu(
     if reussis > 0 {
         morceaux.push(bouton(
             app,
-            "Libérer l'espace maintenant…",
+            t.bouton_corbeille(B::LibererMaintenant),
             Action::Liberer,
             false,
         ));
@@ -750,7 +748,7 @@ fn dessiner_compte_rendu(
     }
     morceaux.push(bouton(
         app,
-        "Fermer",
+        t.bouton(Bouton::Fermer),
         Action::FermerCompteRendu,
         reussis == 0,
     ));
@@ -767,19 +765,19 @@ fn dessiner_confirmer_liberation(
     zones: &mut Zones,
 ) {
     let nombre = compte_rendu.reussis().count();
+    let t = textes::t();
     let lignes = vec![
         Line::from(Span::styled(
             format!(
-                " Supprimer définitivement {nombre} élément{} ({}) de la corbeille ?",
-                crate::format::pluriel(nombre),
-                format::taille(compte_rendu.taille_deplacee())
+                " {}",
+                t.confirmer_liberation(nombre, &format::taille(compte_rendu.taille_deplacee()))
             ),
             Style::new().bold(),
         )),
         Line::default(),
-        Line::from(" Seulement ce que vous venez d'y mettre : le reste n'est pas touché."),
+        Line::from(format!(" {}", t.seulement_ce_que_vous_venez())),
         Line::from(Span::styled(
-            " Ils ne seront plus récupérables.",
+            format!(" {}", t.ils_ne_seront_plus_recuperables()),
             Style::new().fg(app.palette.couleur_risque(crate::risque::Risque::AVerifier)),
         )),
     ];
@@ -791,11 +789,16 @@ fn dessiner_confirmer_liberation(
         boutons,
         vec![
             (Span::raw(" "), None),
-            bouton(app, "Annuler", Action::AnnulerLiberation, !confirmer_choisi),
+            bouton(
+                app,
+                t.bouton(Bouton::Annuler),
+                Action::AnnulerLiberation,
+                !confirmer_choisi,
+            ),
             (Span::raw("  "), None),
             bouton(
                 app,
-                "Supprimer définitivement",
+                t.bouton_corbeille(B::SupprimerDefinitivement),
                 Action::ConfirmerLiberation,
                 confirmer_choisi,
             ),
@@ -814,27 +817,22 @@ fn dessiner_liberation(
 ) {
     let total = liberation.total();
     let attention = Style::new().fg(app.palette.couleur_risque(crate::risque::Risque::AVerifier));
+    let t = textes::t();
     let mut lignes = vec![
         Line::from(Span::styled(
-            format!(
-                " Espace rendu au disque : {}",
-                format::taille(total.liberes)
-            ),
+            format!(" {}", t.espace_rendu(&format::taille(total.liberes))),
             Style::new().bold(),
         )),
         Line::default(),
     ];
     if total.partages > 0 {
         lignes.push(Line::from(format!(
-            " {} non libérés : ces fichiers ont d'autres noms ailleurs (liens physiques).",
-            format::taille(total.partages)
+            " {}",
+            t.non_liberes_liens(&format::taille(total.partages))
         )));
     }
     if total.instantanes_possibles {
-        lignes.push(Line::from(
-            " Disque btrfs ou ZFS : si un instantané contient ces fichiers, l'espace ne \
-             reviendra qu'une fois l'instantané supprimé.",
-        ));
+        lignes.push(Line::from(format!(" {}", t.instantanes_note())));
     }
     let home = Environnement::actuel().map(|e| e.home);
     let recettes: Vec<&String> = liberation
@@ -844,9 +842,7 @@ fn dessiner_liberation(
         .filter_map(|(e, _)| e.reinstaller.as_ref())
         .collect();
     if !recettes.is_empty() {
-        lignes.push(Line::from(
-            " Pour recréer ces dossiers plus tard (C les copie) :",
-        ));
+        lignes.push(Line::from(format!(" {}", t.pour_recreer())));
         lignes.extend(recettes.into_iter().map(|c| ligne_recette(c)));
         lignes.push(Line::default());
     }
@@ -855,13 +851,13 @@ fn dessiner_liberation(
             let chemin = format::nom_affichable(&abreger(&element.chemin, home.as_deref()));
             lignes.push(Line::from(vec![
                 Span::styled(" ✗ ", attention),
-                Span::raw(format!("{chemin} : {raison} (resté dans la corbeille)")),
+                Span::raw(t.reste_dans_la_corbeille(&chemin, raison)),
             ]));
         }
     }
     if let Some(erreur) = &liberation.erreur_journal {
         lignes.push(Line::from(Span::styled(
-            format!(" ⚠ Journal incomplet : {erreur}"),
+            format!(" {}", t.journal_incomplet(erreur)),
             attention,
         )));
     }
@@ -873,7 +869,12 @@ fn dessiner_liberation(
         boutons,
         vec![
             (Span::raw(" "), None),
-            bouton(app, "Fermer", Action::FermerCompteRendu, true),
+            bouton(
+                app,
+                t.bouton(Bouton::Fermer),
+                Action::FermerCompteRendu,
+                true,
+            ),
         ],
         zones,
     );
@@ -891,7 +892,12 @@ fn dessiner_message(frame: &mut Frame, interieur: Rect, app: &App, texte: &str, 
         boutons,
         vec![
             (Span::raw(" "), None),
-            bouton(app, "Fermer", Action::FermerMessage, true),
+            bouton(
+                app,
+                textes::t().bouton(Bouton::Fermer),
+                Action::FermerMessage,
+                true,
+            ),
         ],
         zones,
     );
@@ -918,7 +924,7 @@ fn ligne_element(
         )),
         risque,
         Span::raw(" ".repeat(LARGEUR_RISQUE.saturating_sub(largeur_risque) + 2)),
-        Span::styled("corbeille", Style::new().dim()),
+        Span::styled(textes::t().action_corbeille(), Style::new().dim()),
     ]
 }
 
