@@ -109,7 +109,9 @@ impl Journal {
             .mode(0o600)
             .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32)
             .open(&chemin)
-            .with_context(|| format!("ouverture du journal {} impossible", chemin.display()))?;
+            .with_context(|| {
+                crate::textes::t().ouverture_journal_impossible(&chemin.display().to_string())
+            })?;
         let connexion = Connection::open(&chemin)?;
         connexion.execute_batch(SCHEMA)?;
         mettre_a_jour(&connexion)?;

@@ -89,6 +89,17 @@ pub enum Mot {
     VoirLePanier,
 }
 
+/// Le libellé d'un bouton de fenêtre, avec sa majuscule : « [Annuler] »
+/// (les mots de `Mot` sont ceux de la barre du bas, en minuscules).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Bouton {
+    Annuler,
+    Copier,
+    Fermer,
+    LancerLaCommande,
+    Rescanner,
+}
+
 /// Le titre d'une fenêtre superposée.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Titre {
@@ -113,6 +124,7 @@ pub enum Titre {
 pub trait Cadre {
     fn touche(&self, touche: Touche) -> &'static str;
     fn mot(&self, mot: Mot) -> &'static str;
+    fn bouton(&self, bouton: Bouton) -> &'static str;
     /// Entre une étiquette et sa valeur : « Méthode : … », « Method: … ».
     fn deux_points(&self) -> &'static str;
     /// Un pourcentage : « 66 % » (espace insécable fine en typographie
@@ -261,6 +273,15 @@ impl Cadre for Francais {
         }
     }
 
+    fn bouton(&self, bouton: Bouton) -> &'static str {
+        match bouton {
+            Bouton::Annuler => "Annuler",
+            Bouton::Copier => "Copier",
+            Bouton::Fermer => "Fermer",
+            Bouton::LancerLaCommande => "Lancer la commande",
+            Bouton::Rescanner => "Rescanner",
+        }
+    }
     fn mot(&self, mot: Mot) -> &'static str {
         match mot {
             Mot::Actualiser => "actualiser",
@@ -576,6 +597,15 @@ impl Cadre for Anglais {
         }
     }
 
+    fn bouton(&self, bouton: Bouton) -> &'static str {
+        match bouton {
+            Bouton::Annuler => "Cancel",
+            Bouton::Copier => "Copy",
+            Bouton::Fermer => "Close",
+            Bouton::LancerLaCommande => "Run the command",
+            Bouton::Rescanner => "Rescan",
+        }
+    }
     fn mot(&self, mot: Mot) -> &'static str {
         match mot {
             Mot::Actualiser => "refresh",

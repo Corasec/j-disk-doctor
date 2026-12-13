@@ -16,6 +16,7 @@ use super::zones::{Action, Cible, Zones};
 use crate::journal::{Entree, Resultat};
 use crate::regles::Environnement;
 use crate::risque::Risque;
+use crate::textes;
 use crate::{date, format};
 
 const LARGEUR_DATE: usize = 16;
@@ -75,10 +76,11 @@ fn date_affichee(date: i64, etroit: bool, maintenant: i64) -> String {
         return d.strftime(format::format_date_heure()).to_string();
     }
     let meme_annee = date::annee(maintenant) == Some(d.year());
+    let formats = textes::t().formats_dates();
     d.strftime(if meme_annee {
-        "%d/%m %H:%M"
+        formats.jour_heure
     } else {
-        "%d/%m/%y"
+        formats.jour_annee
     })
     .to_string()
 }
@@ -93,7 +95,8 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
     };
     let [gauche, fiche] =
         Layout::horizontal([Constraint::Min(0), Constraint::Length(largeur_fiche)]).areas(zone);
-    let cadre = Block::bordered().title(" Journal ");
+    let t = textes::t();
+    let cadre = Block::bordered().title(format!(" {} ", t.onglet(super::Onglet::Journal)));
     let interieur = cadre.inner(gauche);
     frame.render_widget(cadre, gauche);
     let [titres, reste] =
@@ -113,14 +116,15 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
     let largeur = usize::from(liste.width);
     let cols = Colonnes::pour(largeur);
     let (largeur_date, largeur_nom) = (cols.date, cols.nom);
+    let [col_date, col_action, col_element, col_taille, col_resultat] = t.colonnes_journal();
     frame.render_widget(
         Line::from(Span::styled(
             format!(
-                " {:<largeur_date$}  {:<LARGEUR_ACTION$}  {}  {:>LARGEUR_TAILLE$}  Résultat",
-                "Date",
-                "Action",
-                ajuster("Élément", largeur_nom),
-                "Taille"
+                " {:<largeur_date$}  {:<LARGEUR_ACTION$}  {}  {:>LARGEUR_TAILLE$}  {col_resultat}",
+                col_date,
+                col_action,
+                ajuster(col_element, largeur_nom),
+                col_taille
             ),
             Style::new().dim(),
         )),
@@ -129,7 +133,7 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
 
     let lignes: Vec<Line> = if app.journal.is_empty() {
         vec![Line::from(Span::styled(
-            " Aucune action pour l'instant.",
+            format!(" {}", t.aucune_action()),
             Style::new().dim(),
         ))]
     } else {
@@ -182,10 +186,16 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
         barre,
         vec![
             (Span::raw(" "), None),
-            bouton(app, "Voir la corbeille", Action::OuvrirCorbeille, false),
+            bouton(app, t.voir_la_corbeille(), Action::OuvrirCorbeille, false),
             (Span::raw("  "), None),
-            bouton(app, "Vider la corbeille…", Action::ViderLaCorbeille, false),
-            (Span::styled("   c corbeille", Style::new().dim()), None),
+            bouton(app, t.vider_la_corbeille(), Action::ViderLaCorbeille, false),
+            (
+                Span::styled(
+                    format!("   {}", t.raccourci_corbeille()),
+                    Style::new().dim(),
+                ),
+                None,
+            ),
         ],
         zones,
     );
@@ -193,15 +203,15 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
 
 /// « [Actions (n)]  Évolution (n scans) », cliquables.
 fn dessiner_sous_onglets(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
-    let scans = app.evolution.scans.len();
+    let t = textes::t();
     let titres = [
         (
             SousOngletJournal::Actions,
-            format!("Actions ({})", app.journal.len()),
+            t.sous_onglet_actions(app.journal.len()),
         ),
         (
             SousOngletJournal::Evolution,
-            format!("Évolution ({scans} scan{})", format::pluriel(scans)),
+            t.sous_onglet_evolution(app.evolution.scans.len()),
         ),
     ];
     let mut spans = vec![Span::raw(" ")];
@@ -242,20 +252,25 @@ fn ligne(
     let largeur_date = cols.date;
     let debut = format!(
         " {date:<largeur_date$}  {:<LARGEUR_ACTION$}  {}  {:>LARGEUR_TAILLE$}  ",
-        ajuster(&entree.action, LARGEUR_ACTION),
+        ajuster(
+            textes::t()
+                .action_journal(&entree.action)
+                .unwrap_or(&entree.action),
+            LARGEUR_ACTION
+        ),
         colonne::chemin(&abreger(&entree.chemin, home), cols.nom, app.decalage),
         format::taille(entree.taille)
     );
     let resultat = match &entree.resultat {
         Resultat::Fait { .. } => Span::styled(
-            "fait",
+            textes::t().resultat_fait(),
             Style::new().fg(app.palette.couleur_risque(Risque::Regenerable)),
         ),
         // Coupé avec « … » à la largeur de la colonne : le motif complet est
         // dans le compte rendu.
         Resultat::Refuse { raison } => Span::styled(
             ajuster(
-                &format!("refusé : {}", format::nom_affichable(raison)),
+                &textes::t().resultat_refuse(&format::nom_affichable(raison)),
                 cols.resultat,
             ),
             Style::new().fg(app.palette.couleur_risque(Risque::AVerifier)),
@@ -308,5 +323,21 @@ mod tests {
         assert_eq!(cette_annee.chars().count(), LARGEUR_DATE_COURTE);
         assert_eq!(avant, "15/06/25");
         assert!(large.starts_with("15/06/2026 "), "{large}");
+    }
+
+    #[test]
+    fn en_anglais_la_date_courte_tient_aussi_dans_sa_colonne() {
+        let _anglais = textes::pour_ce_test(textes::Langue::Anglais);
+        let juin_2026 = 1_781_524_800;
+        let decembre_2026 = 1_796_817_600;
+        let juin_2025 = 1_749_988_800;
+
+        let cette_annee = date_affichee(juin_2026, true, decembre_2026);
+        let avant = date_affichee(juin_2025, true, decembre_2026);
+
+        assert!(cette_annee.starts_with("06-15 "), "{cette_annee}");
+        assert_eq!(cette_annee.chars().count(), LARGEUR_DATE_COURTE);
+        assert_eq!(avant, "2025-06-15");
+        assert!(avant.chars().count() <= LARGEUR_DATE_COURTE);
     }
 }

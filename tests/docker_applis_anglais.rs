@@ -306,3 +306,30 @@ fn changer_de_langue_dans_les_reglages_relit_les_applications() {
     contient_tout(&ecran, &["Recognised: package of the dpkg database"]);
     sans_francais(&ecran, &["paquet de la base"]);
 }
+
+#[test]
+fn les_boutons_du_nettoyage_docker_ont_leur_majuscule_dans_les_deux_langues() {
+    for (langue, attendus) in [
+        (
+            Langue::Francais,
+            ["[Annuler]", "[Lancer le nettoyage]", "[Copier]"],
+        ),
+        (
+            Langue::Anglais,
+            ["[Cancel]", "[Run the cleaning]", "[Copy]"],
+        ),
+    ] {
+        let _langue = textes::pour_ce_test(langue);
+        let (mut app, _bin) = banc_docker();
+        // postgres:14, une ancienne version proposée : Espace, puis x.
+        for _ in 0..3 {
+            touche(&mut app, KeyCode::Down);
+        }
+        touche(&mut app, KeyCode::Char(' '));
+        touche(&mut app, KeyCode::Char('x'));
+
+        let ecran = rendu(&mut app, 120, 32);
+
+        contient_tout(&ecran, &attendus);
+    }
+}

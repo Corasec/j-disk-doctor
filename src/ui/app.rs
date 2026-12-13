@@ -3146,9 +3146,8 @@ impl App {
             Ok(journal) => journal,
             Err(erreur) => {
                 self.fenetre = Some(Fenetre::Panier);
-                self.message = Some(format!(
-                    "Journal inaccessible, rien n'a été fait : {}",
-                    self.decrire_base(&erreur, crate::journal::NOM_JOURNAL)
+                self.message = Some(textes::t().journal_inaccessible_rien_fait(
+                    &self.decrire_base(&erreur, crate::journal::NOM_JOURNAL),
                 ));
                 return;
             }
@@ -3243,9 +3242,8 @@ impl App {
             Ok(journal) => journal,
             Err(erreur) => {
                 self.fenetre = Some(Fenetre::CompteRendu(compte_rendu));
-                self.message = Some(format!(
-                    "Journal inaccessible, rien n'a été fait : {}",
-                    self.decrire_base(&erreur, crate::journal::NOM_JOURNAL)
+                self.message = Some(textes::t().journal_inaccessible_rien_fait(
+                    &self.decrire_base(&erreur, crate::journal::NOM_JOURNAL),
                 ));
                 return;
             }
@@ -3321,9 +3319,8 @@ impl App {
         let journal = match self.ouvrir_journal() {
             Ok(journal) => journal,
             Err(erreur) => {
-                self.message = Some(format!(
-                    "Journal inaccessible, rien n'a été fait : {}",
-                    self.decrire_base(&erreur, crate::journal::NOM_JOURNAL)
+                self.message = Some(textes::t().journal_inaccessible_rien_fait(
+                    &self.decrire_base(&erreur, crate::journal::NOM_JOURNAL),
                 ));
                 return;
             }
@@ -3403,9 +3400,8 @@ impl App {
             Ok(journal) => journal,
             Err(erreur) => {
                 self.fenetre = Some(Fenetre::Corbeille(vue));
-                self.message = Some(format!(
-                    "Journal inaccessible, rien n'a été fait : {}",
-                    self.decrire_base(&erreur, crate::journal::NOM_JOURNAL)
+                self.message = Some(textes::t().journal_inaccessible_rien_fait(
+                    &self.decrire_base(&erreur, crate::journal::NOM_JOURNAL),
                 ));
                 return;
             }
@@ -3902,10 +3898,10 @@ impl App {
                 self.relire_journal();
             }
             Err(erreur) => {
-                self.message = Some(format!(
-                    "Journal inaccessible : {}",
-                    self.decrire_base(&erreur, crate::journal::NOM_JOURNAL)
-                ))
+                self.message =
+                    Some(textes::t().journal_inaccessible(
+                        &self.decrire_base(&erreur, crate::journal::NOM_JOURNAL),
+                    ))
             }
         }
         self.docker.choisis.clear();
@@ -3946,9 +3942,8 @@ impl App {
                 self.relire_journal();
             }
             Err(erreur) => {
-                self.message = Some(format!(
-                    "Journal inaccessible : {}",
-                    self.decrire_base(&erreur, crate::journal::NOM_JOURNAL)
+                self.message = Some(textes::t().journal_inaccessible(
+                    &self.decrire_base(&erreur, crate::journal::NOM_JOURNAL),
                 ));
             }
         }

@@ -133,7 +133,7 @@ impl Historique {
             .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32)
             .open(&chemin)
             .with_context(|| {
-                format!("ouverture de l'historique {} impossible", chemin.display())
+                crate::textes::t().ouverture_historique_impossible(&chemin.display().to_string())
             })?;
         let connexion = Connection::open(&chemin)?;
         connexion.execute_batch(SCHEMA)?;

@@ -15,6 +15,7 @@ use super::vue_panier::abreger;
 use super::zones::{Cible, Zones};
 use crate::historique::{Ecart, ScanPasse};
 use crate::regles::Environnement;
+use crate::textes;
 use crate::{date, format};
 
 const LARGEUR_DATE: usize = 16;
@@ -27,7 +28,7 @@ const LARGEUR_SCAN: usize = 11;
 pub fn dessiner(frame: &mut Frame, corps: Rect, fiche: Rect, app: &mut App, zones: &mut Zones) {
     if let Some(erreur) = &app.evolution.erreur {
         frame.render_widget(
-            Paragraph::new(format!("Historique illisible : {erreur}"))
+            Paragraph::new(textes::t().historique_illisible(erreur))
                 .block(Block::new().padding(Padding::horizontal(1)))
                 .wrap(Wrap { trim: true }),
             corps,
@@ -38,7 +39,7 @@ pub fn dessiner(frame: &mut Frame, corps: Rect, fiche: Rect, app: &mut App, zone
     if nombre == 0 {
         frame.render_widget(
             Paragraph::new(Span::styled(
-                " Aucun scan complet noté pour l'instant : lancez un scan (r).",
+                format!(" {}", textes::t().aucun_scan_note()),
                 Style::new().dim(),
             )),
             corps,
@@ -72,13 +73,11 @@ fn dessiner_graphique(frame: &mut Frame, zone: Rect, app: &App) {
     };
     let plusieurs = evolution.points().len() > 1;
     let titre = format!(
-        " Espace occupé · {}{} ",
-        format::nom_affichable(&point.display().to_string()),
-        if plusieurs {
-            "  (←→ partition)"
-        } else {
-            ""
-        }
+        " {} ",
+        textes::t().espace_occupe(
+            &format::nom_affichable(&point.display().to_string()),
+            plusieurs
+        )
     );
     let lignes = evolution.lignes();
     if lignes.len() < 2 {
@@ -87,7 +86,7 @@ fn dessiner_graphique(frame: &mut Frame, zone: Rect, app: &App) {
                 Line::from(titre.bold()),
                 Line::default(),
                 Line::from(Span::styled(
-                    " L'évolution apparaîtra après le prochain scan complet.",
+                    format!(" {}", textes::t().evolution_apres_prochain_scan()),
                     Style::new().dim(),
                 )),
             ]),
@@ -115,10 +114,11 @@ fn dessiner_graphique(frame: &mut Frame, zone: Rect, app: &App) {
     let marge = ((haut - bas) * 0.1).max(haut * 0.01).max(1.0);
     let (bas, haut) = ((bas - marge).max(0.0), haut + marge);
     // Des scans tous du même jour ou presque : l'heure départage les bornes.
+    let formats = textes::t().formats_dates();
     let format_axe = if fin - debut < 2.0 * 86_400.0 {
-        "%d/%m %H:%M"
+        formats.jour_heure
     } else {
-        "%d/%m/%y"
+        formats.jour_annee
     };
     let date = |secondes: f64| date::ecrire(secondes as i64, format_axe);
     let accent = app.palette.accent();
@@ -162,15 +162,16 @@ fn dessiner_liste(frame: &mut Frame, entete: Rect, corps: Rect, app: &mut App, z
     let base = 1 + LARGEUR_DATE + 2 * (2 + LARGEUR_TAILLE);
     let avec_scan = largeur >= base + 2 + LARGEUR_SCAN;
     let avec_indexe = largeur >= base + 2 + LARGEUR_SCAN + 2 + LARGEUR_TAILLE;
+    let t = textes::t();
+    let [col_date, col_occupe, col_ecart, col_compte, col_scan] = t.colonnes_evolution();
     let mut titre = format!(
-        " {:<LARGEUR_DATE$}  {:>LARGEUR_TAILLE$}  {:>LARGEUR_TAILLE$}",
-        "Date", "Occupé", "Écart"
+        " {col_date:<LARGEUR_DATE$}  {col_occupe:>LARGEUR_TAILLE$}  {col_ecart:>LARGEUR_TAILLE$}"
     );
     if avec_indexe {
-        titre.push_str(&format!("  {:>LARGEUR_TAILLE$}", "Compté"));
+        titre.push_str(&format!("  {col_compte:>LARGEUR_TAILLE$}"));
     }
     if avec_scan {
-        titre.push_str(&format!("  {:<LARGEUR_SCAN$}", "Scan"));
+        titre.push_str(&format!("  {col_scan:<LARGEUR_SCAN$}"));
     }
     frame.render_widget(Line::from(Span::styled(titre, Style::new().dim())), entete);
 
@@ -202,9 +203,9 @@ fn dessiner_liste(frame: &mut Frame, entete: Rect, corps: Rect, app: &mut App, z
                 }
                 if avec_scan {
                     let genre = if s.privilegie {
-                        "sudo ⚠"
+                        t.scan_sudo()
                     } else {
-                        "utilisateur"
+                        t.scan_utilisateur()
                     };
                     texte.push_str(&format!("  {genre}"));
                 } else if s.privilegie {
@@ -247,8 +248,9 @@ fn dessiner_liste(frame: &mut Frame, entete: Rect, corps: Rect, app: &mut App, z
 /// précédent. Chaque élément tient sur une ligne, et la liste s'arrête à la
 /// hauteur disponible.
 fn dessiner_fiche(frame: &mut Frame, zone: Rect, app: &App) {
+    let t = textes::t();
     let cadre = Block::bordered()
-        .title(" Fiche ")
+        .title(format!(" {} ", t.titre_fiche()))
         .padding(Padding::horizontal(1));
     let interieur = cadre.inner(zone);
     frame.render_widget(cadre, zone);
@@ -274,29 +276,23 @@ fn dessiner_fiche(frame: &mut Frame, zone: Rect, app: &App) {
     ))];
     if let Some(p) = choisi.partition(&point) {
         if p.capacite > 0 {
-            lignes.push(ligne(format!(
-                "Occupé : {} ({} %)",
-                format::taille(p.occupe),
-                format::pourcentage(p.occupe, p.capacite)
+            lignes.push(ligne(t.occupe_pourcentage(
+                &format::taille(p.occupe),
+                &t.pour_cent(&format::pourcentage(p.occupe, p.capacite)),
             )));
-            lignes.push(ligne(format!("Capacité : {}", format::taille(p.capacite))));
+            lignes.push(ligne(t.capacite(&format::taille(p.capacite))));
         }
-        lignes.push(ligne(format!("Compté : {}", format::taille(p.indexe))));
+        lignes.push(ligne(t.compte(&format::taille(p.indexe))));
     }
     lignes.push(Line::default());
 
     let Some(precedent) = precedent else {
-        lignes.push(ligne("Premier scan noté :".into()));
-        lignes.push(ligne("la comparaison viendra".into()));
-        lignes.push(ligne("avec le suivant.".into()));
+        lignes.extend(t.premier_scan_note().map(|l| ligne(l.into())));
         frame.render_widget(Paragraph::new(lignes), interieur);
         return;
     };
     let valeur = |s: &ScanPasse| s.partition(&point).map_or(0, |p| p.valeur());
-    lignes.push(ligne(format!(
-        "Depuis le {} :",
-        date_courte(precedent.date)
-    )));
+    lignes.push(ligne(t.depuis_le(&date_courte(precedent.date))));
     lignes.push(Line::from(Span::styled(
         ajuster(
             &format!(
@@ -309,10 +305,10 @@ fn dessiner_fiche(frame: &mut Frame, zone: Rect, app: &App) {
     )));
     if precedent.privilegie != choisi.privilegie {
         lignes.push(Line::from(Span::styled(
-            ajuster("⚠ sudo et utilisateur :", largeur),
+            ajuster(t.sudo_et_utilisateur(), largeur),
             Style::new().fg(app.palette.couleur_risque(crate::risque::Risque::AVerifier)),
         )));
-        lignes.push(ligne("  peu comparables".into()));
+        lignes.push(ligne(t.peu_comparables().into()));
     }
     let libere = evolution.libere.filter(|&l| l > 0);
 
@@ -336,23 +332,20 @@ fn dessiner_fiche(frame: &mut Frame, zone: Rect, app: &App) {
             .min(par_liste.max(place.saturating_sub(diminue.len().min(par_liste))));
         let n_diminue = diminue.len().min(place.saturating_sub(n_grossi));
         if n_grossi > 0 {
-            lignes.push(ligne("A grossi :".into()));
+            lignes.push(ligne(t.a_grossi().into()));
             lignes.extend(grossi.iter().take(n_grossi).map(entree));
         }
         if n_diminue > 0 {
-            lignes.push(ligne("A diminué :".into()));
+            lignes.push(ligne(t.a_diminue().into()));
             lignes.extend(diminue.iter().take(n_diminue).map(entree));
         }
         if grossi.is_empty() && diminue.is_empty() {
-            lignes.push(ligne("Aucun dossier n'a changé de plus de 10 Mo.".into()));
+            lignes.push(ligne(t.aucun_dossier_change().into()));
         }
     }
     if let Some(libere) = libere {
         lignes.push(Line::default());
-        lignes.push(ligne(format!(
-            "Libéré avec jdd : {}",
-            format::taille(libere)
-        )));
+        lignes.push(ligne(t.libere_avec_jdd(&format::taille(libere))));
     }
     frame.render_widget(Paragraph::new(lignes), interieur);
 }
@@ -386,7 +379,7 @@ fn date_heure(secondes: i64) -> String {
 }
 
 fn date_courte(secondes: i64) -> String {
-    date::ecrire(secondes, "%d/%m/%Y")
+    date::ecrire(secondes, textes::t().formats_dates().date)
 }
 
 #[cfg(test)]
