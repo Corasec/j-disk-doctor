@@ -2,6 +2,8 @@
 
 [![CI](https://github.com/Corasec/j-disk-doctor/actions/workflows/ci.yml/badge.svg)](https://github.com/Corasec/j-disk-doctor/actions/workflows/ci.yml)
 
+*[English version](README.en.md)*
+
 Application terminal (Rust + Ratatui, pilotable à la souris) pour **comprendre, nettoyer et sauvegarder intelligemment** une machine Linux de développeur.
 
 > Libérer de l'espace sans rien perdre d'important.

@@ -1,0 +1,104 @@
+# J Disk Doctor
+
+[![CI](https://github.com/Corasec/j-disk-doctor/actions/workflows/ci.yml/badge.svg)](https://github.com/Corasec/j-disk-doctor/actions/workflows/ci.yml)
+
+*[Version française](README.md)*
+
+A terminal application (Rust + Ratatui, mouse-friendly) to **understand, clean up and wisely back up** a Linux developer machine.
+
+> Free up disk space without losing anything that matters.
+
+The interface is available in **English and French**. The detailed documentation (`docs/`, `CONTRIBUTING.md`) is written in French.
+
+## What it does
+
+| Tab | Role |
+|---|---|
+| **1 Explorer** | Browse the whole disk folder by folder: sizes, dates, and the risk of each known folder (cache, data to check, protected) |
+| **2 Treemap** | See at a glance where the space goes |
+| **3 Large files** | The largest files, filtered by type, size and age |
+| **4 Caches** | Known caches (browsers, npm, pip, Gradle, Android…), with what you lose by removing them |
+| **5 Dev** | Projects and their regenerable folders (`node_modules`, `target`…), installed tool versions (nvm, pyenv, Android SDK…) and those no project uses any more |
+| **6 Docker** | Images, containers, volumes and build cache, cleaned with the engine's own commands |
+| **7 Duplicates** | Identical files and folders, near-identical folders, similar images (`i`), small duplicate files (`f`) |
+| **8 Log** | Everything that was moved to the trash or deleted, and how the disk usage evolves |
+| **9 Apps** | Installed applications (packages, Flatpak, Snap, games…) and leftovers of uninstalled ones |
+
+**Nothing is deleted without review.** You put items in the **basket** (`Space`), check them (`p`, then `s` to simulate), and they go to the **trash** by default: you can restore them (`c`). Protected items (SSH keys, password stores, system files…) never go to the basket. `jdd` never runs its interface as root, and never connects to the network.
+
+Press `?` in the application for every key; the mouse works everywhere.
+
+## Installation
+
+Binaries for Linux `x86_64` and `aarch64`, any distribution (glibc 2.28 or newer, or the static musl variant), installed without `sudo` into `~/.local/bin`:
+
+```bash
+curl -fsSLO https://github.com/Corasec/j-disk-doctor/releases/latest/download/install.sh
+less install.sh              # optional but recommended: read what you run
+sh install.sh
+```
+
+The install script checks the SHA-256 sum of what it downloads. Its messages and options are in French for now:
+
+| To | Command |
+|---|---|
+| Update | fetch the latest `install.sh` (first line above), then `sh install.sh --mise-a-jour` |
+| Uninstall | `sh install.sh --desinstaller` (the index and settings are kept unless you answer "o", for yes) |
+| Install for all accounts | `sh install.sh --systeme` (into `/usr/local/bin`, `sudo` only for the copy) |
+| A given version, or force the variant | `sh install.sh --version 0.1.0`, `--musl`, `--gnu`; all options: `sh install.sh --help` |
+
+From the sources, with [Rust](https://rustup.rs/) installed:
+
+```bash
+git clone https://github.com/Corasec/j-disk-doctor.git && cd j-disk-doctor
+cargo install --path .
+```
+
+Optional: to copy commands with `C`, install `wl-clipboard` (Wayland) or `xclip` (X11). Without them, `jdd` asks the terminal to copy (OSC 52), which many terminals accept.
+
+## Usage
+
+```bash
+jdd                         # the interface; press r for the first scan
+jdd scan                    # scan without the interface
+sudo jdd scan --privileged  # also read the areas your account cannot, read-only
+```
+
+## Language
+
+`jdd` follows your system language (`LC_ALL`, then `LC_MESSAGES`, then `LANG`): French for `fr…`, English for anything else. To choose it yourself, open the settings (`,`) and change **Display · language**, or write in `~/.config/j-disk-doctor/preferences.toml`:
+
+```toml
+[affichage]
+langue = "en"   # "auto", "fr" or "en"
+```
+
+Keyboard shortcuts are the same in both languages. The keys of the settings file stay in French.
+
+## Your own rules
+
+A rule tells `jdd` what a known folder is: a regenerable cache, data to check, or something never to touch. Add yours in `~/.config/j-disk-doctor/regles/*.toml` (`regles` means rules); they are read at start-up. The field names are in French; the texts are shown as you write them. To show a rule in both languages, add an `[regle.en]` table right after it:
+
+```toml
+[[regle]]
+id         = "gradle-caches"
+nom        = "Caches de Gradle"                   # name
+famille    = "Dev"                                # group
+chemins    = ["~/.gradle/caches"]                 # paths
+risque     = "regenerable"                        # regenerable, a-verifier or protege
+c_est_quoi = "Bibliothèques téléchargées."        # what it is
+on_perd    = "Rien, sauf du temps."               # what you lose
+
+[regle.en]
+nom        = "Gradle caches"
+c_est_quoi = "Downloaded libraries."
+on_perd    = "Nothing but time."
+```
+
+If you write your rules in English only, put the English text directly in the base fields. The full format (paths, `*` and `**` patterns, official commands, security) is described in [docs/REGLES.md](docs/REGLES.md), in French.
+
+## Licence
+
+J Disk Doctor is released under **MIT OR Apache-2.0**, at your option: see [LICENSE-MIT](LICENSE-MIT) and [LICENSE-APACHE](LICENSE-APACHE). Unless stated otherwise, any contribution submitted for inclusion in the project is accepted under both licences, without any additional condition.
+
+The licences of the libraries included in `jdd` come with the published binaries (`LICENCES-TIERCES.md`, produced by `cargo about`).
