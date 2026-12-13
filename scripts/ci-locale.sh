@@ -20,8 +20,9 @@
 # sensible au temps n'est pas ralenti par une compilation voisine.
 #
 # Trace : <dépôt>/.git/ci-locale/<commit>/ : un journal par tâche, `bilan`
-# (tâche, résultat, durée) et `resultat` (« ok rapide », « ok complete » ou
-# « echec … »). Le crochet .githooks/pre-push refuse de pousser `main` ou une
+# (tâche, résultat, durée), `resultat` (« ok rapide », « ok complete » ou
+# « echec … ») et, au niveau complet, `publication/` : les quatre archives
+# essayées, que scripts/publier.sh publie telles quelles. Le crochet .githooks/pre-push refuse de pousser `main` ou une
 # étiquette `v*` sans « ok complete » pour le commit poussé.
 #
 # Usage : scripts/ci-locale.sh [--rapide | --complete] [--commit <réf>]
@@ -170,7 +171,13 @@ t_tests() { cargo test --locked; }
 t_root() { scripts/essai-root.sh; }
 t_essai_binaires() { ESSAI_ARM=obligatoire scripts/essai-binaires.sh dist/*.tar.gz; }
 t_terminal() { scripts/essai-terminal.sh -j 4; }
-t_publication() { scripts/preparer-publication.sh --a-blanc; }
+# Les archives essayées sont gardées dans la trace : scripts/publier.sh
+# publie celles-là, sans recompiler.
+t_publication() {
+  scripts/preparer-publication.sh --a-blanc \
+    && rm -rf "$TRACE/publication" && mkdir -p "$TRACE/publication" \
+    && cp dist/*.tar.gz "$TRACE/publication/"
+}
 
 declare -A RESULTAT DUREE
 lancer() { # nom : la fonction t_<nom>, journal et durée

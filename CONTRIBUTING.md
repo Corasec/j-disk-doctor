@@ -213,22 +213,24 @@ dans son arbre propre.
 
 ### Publier une version
 
-> **À revoir** (branche `ci/publication-locale`, D-98) : la procédure
-> ci-dessous date de la CI GitHub, retirée ; la publication passera par un
-> script local et une commande `gh release create` lancée par le mainteneur,
-> sans attestation de provenance.
-
-Une version se publie en posant une étiquette `v<version>` sur un commit de
-`main` ; la CI fait le reste et laisse une **Release en brouillon**, que
-l'on relit avant de la publier. Pas de « pré-version », même en `0.x` :
-GitHub ne compte jamais une pré-version comme la dernière (*latest*), et
-`install.sh` passe par `…/releases/latest/download/`.
+Pas de CI distante (D-98) : une version se publie depuis la machine du
+mainteneur, avec les archives **essayées** par la CI locale complète du
+commit étiqueté (elles sont gardées dans `.git/ci-locale/<commit>/publication/`),
+sans les recompiler. La Release est créée **en brouillon**, relue, puis
+publiée. Pas de « pré-version », même en `0.x` : GitHub ne compte jamais
+une pré-version comme la dernière (*latest*), et `install.sh` passe par
+`…/releases/latest/download/`. Pas d'attestation de provenance (elle
+n'existe qu'avec GitHub Actions) : `install.sh` vérifie la somme SHA-256,
+qui protège d'un fichier abîmé, et la compilation reproductible permet à
+chacun de recompiler une version et de comparer.
 
 1. Branche `docs/version-<version>` : monter `version` dans `Cargo.toml`
    (puis `cargo build` pour mettre `Cargo.lock` à jour), et dans
    `CHANGELOG.md` remplacer `non publiée` par la date du jour
-   (`## [0.1.0] - 2027-01-15`). Fusionner dans `main` une fois la CI verte.
-2. Étiquette sur ce commit de `main` :
+   (`## [0.1.0] - 2027-01-15`). Fusionner dans `main` comme d'habitude :
+   CI locale complète sur le commit de fusion, puis push de `main`.
+2. Étiquette annotée sur ce commit de `main` (le crochet `pre-push` exige
+   la même CI complète verte) :
 
    ```bash
    git switch main && git pull
@@ -236,23 +238,23 @@ GitHub ne compte jamais une pré-version comme la dernière (*latest*), et
    git push origin v0.1.0
    ```
 
-3. La CI repasse tout (tests, binaires, essais dans les conteneurs), puis :
-   - « Préparation de la publication » (`scripts/preparer-publication.sh`)
-     vérifie que l'étiquette vaut la version de `Cargo.toml`, que le commit
-     est sur `main`, que la section du CHANGELOG est datée et non vide, que
-     les quatre archives sont là ; joint `install.sh` ; écrit `SHA256SUMS` et le texte de la
-     Release (la section du CHANGELOG, plus la façon d'installer et de
-     vérifier) ;
-   - « Publication (brouillon) » fait les attestations de provenance (dépôt
-     public seulement) et crée la Release en brouillon avec les quatre
-     archives, `install.sh` et `SHA256SUMS`.
-4. Sur GitHub, onglet *Releases* : relire le brouillon, puis *Publish*.
-5. Vérifier depuis une autre machine ou un dossier vide :
+3. `scripts/publier.sh v0.1.0` vérifie l'étiquette (annotée, poussée,
+   égale à la version de `Cargo.toml`, commit sur `origin/main`), la CI
+   locale complète du commit et ses archives, puis lance
+   `scripts/preparer-publication.sh` sur ce commit : section du CHANGELOG
+   datée et non vide, quatre archives, `install.sh` joint, `SHA256SUMS` et
+   texte de la Release. Tout est rangé dans `.git/publication/v0.1.0/`, et
+   le script affiche la commande à lancer.
+4. Relire `NOTES.md`, puis créer le brouillon : la commande
+   `gh release create … --draft --verify-tag` affichée (jeton `gh` avec le
+   droit *Contents: write* sur le dépôt), ou à la main sur GitHub, onglet
+   *Releases*, avec les mêmes fichiers.
+5. Sur GitHub : relire le brouillon, puis *Publish*.
+6. Vérifier depuis une autre machine ou un dossier vide :
 
    ```bash
-   gh release download v0.1.0 --repo Corasec/j-disk-doctor
-   sha256sum -c SHA256SUMS
-   gh attestation verify jdd-0.1.0-x86_64-linux-gnu.tar.gz --repo Corasec/j-disk-doctor
+   curl -fsSLO https://github.com/Corasec/j-disk-doctor/releases/latest/download/install.sh
+   sh install.sh
    ```
 
 En cas d'erreur avant la publication du brouillon : supprimer le brouillon
@@ -260,11 +262,9 @@ et l'étiquette (`git push --delete origin v0.1.0 && git tag -d v0.1.0`),
 corriger par une branche, recommencer. Une version publiée ne se republie
 pas : on passe à la suivante.
 
-Sans étiquette (sur `main`, les branches `ci/…` ou à la main), la
-préparation tourne **à blanc** (`--a-blanc`) : mêmes vérifications, date
-« non publiée » acceptée, rien n'est publié ; `SHA256SUMS` et le texte sont
-gardés comme artefact « publication ». En local, après
-`scripts/compiler-binaires.sh` : `scripts/preparer-publication.sh --a-blanc`.
+À chaque CI locale complète, la préparation tourne **à blanc**
+(`preparer-publication.sh --a-blanc`) : mêmes vérifications, date
+« non publiée » acceptée, rien n'est publié.
 
 ## Organisation du code
 
