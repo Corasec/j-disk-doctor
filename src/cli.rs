@@ -72,6 +72,14 @@ pub enum Commande {
         #[arg(long = "status", alias = "etat")]
         etat: bool,
     },
+
+    /// Prépare la migration vers une autre machine (module 8, M5) : pour
+    /// l'instant, la liste de ce qui est à réinstaller.
+    Snapshot {
+        /// Montre ce que le snapshot noterait, sans rien écrire.
+        #[arg(long = "list")]
+        liste: bool,
+    },
 }
 
 /// La ligne de commande, avec son aide dans la langue de l'interface
@@ -106,6 +114,12 @@ pub fn commande() -> Command {
                 .long_about(t.cli_planifier_a_propos_long())
                 .mut_arg("arreter", |a| a.help(t.cli_planifier_arreter()))
                 .mut_arg("etat", |a| a.help(t.cli_planifier_etat()))
+        })
+        .mut_subcommand("snapshot", |snapshot| {
+            snapshot
+                .about(t.cli_snapshot_a_propos())
+                .long_about(t.cli_snapshot_a_propos_long())
+                .mut_arg("liste", |a| a.help(t.cli_snapshot_liste()))
         });
     traduire(commande).disable_version_flag(true).arg(
         Arg::new("version")

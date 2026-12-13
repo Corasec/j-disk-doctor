@@ -150,7 +150,7 @@ Objectif : transporter son environnement de travail d'un PC à l'autre avec une 
 |---|---|---|---|
 | E8-1 | Choisir stockage et chiffrement des secrets | P2 | ✅ D-16 : archive `.tar.gz` locale, secrets exclus par défaut, `age` avec `--secrets` |
 | E8-2 | Inventaire « à sauvegarder » : dotfiles, `~/.config` utile, SSH/GPG, systemd/crontab perso, `/etc` modifié | P2 | ⬜ |
-| E8-3 | Inventaire « à lister » : dépôts git (URL/branche), apt manuel, snap, flatpak, nvm + npm globaux, pipx, extensions VS Code, SDK Android, images Docker | P2 | ⬜ |
+| E8-3 | Inventaire « à lister » : dépôts git (URL/branche), apt manuel, snap, flatpak, nvm + npm globaux, pipx, extensions VS Code, SDK Android, images Docker | P2 | ✅ D-102 : `jdd snapshot --list`, `src/snapshot/` (manifeste TOML, paquets à la main, dnf/zypper pour rpm, dépôts git par parcours parallèle et sans identifiants, outils de l'index, cargo, extensions, images d'un registre), `tests/snapshot_inventaire.rs` |
 | E8-4 | Création du snapshot (archive des configs + manifeste) | P2 | ⬜ |
 | E8-5 | Détection du nouveau système (distribution, version, architecture) | P2 | ⬜ |
 | E8-6 | Génération du script de restauration adapté | P2 | ⬜ |

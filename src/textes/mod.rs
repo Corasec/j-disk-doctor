@@ -36,6 +36,7 @@ mod panier;
 mod preferences;
 mod regles;
 mod scan;
+mod snapshot;
 mod surveillance;
 
 use std::cell::Cell;
@@ -59,6 +60,7 @@ pub use panier::TextesPanier;
 pub use preferences::{Entete, TextesPreferences};
 pub use regles::TextesRegles;
 pub use scan::TextesScan;
+pub use snapshot::{Partie, TextesSnapshot};
 pub use surveillance::TextesSurveillance;
 
 /// Les langues de l'interface.
@@ -233,6 +235,7 @@ pub trait Textes:
     + TextesPreferences
     + TextesRegles
     + TextesScan
+    + TextesSnapshot
     + TextesSurveillance
     + Sync
 {
