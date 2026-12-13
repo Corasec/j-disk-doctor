@@ -167,7 +167,9 @@ Outils, sans `sudo` (versions et empreintes dans `scripts/outils-binaires.txt`) 
 ```bash
 python3 -m venv ~/.local/share/jdd-zig     # paquet python3-venv sur Debian/Ubuntu
 ~/.local/share/jdd-zig/bin/pip install --require-hashes -r scripts/outils-binaires.txt
-rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-gnu aarch64-unknown-linux-musl
+# Rust des binaires et ses cibles, à côté du Rust par défaut (qui n'en a pas besoin) :
+rustup toolchain install "$(grep -v '^#' scripts/rust-binaires.txt)" --profile minimal \
+  --target x86_64-unknown-linux-musl,aarch64-unknown-linux-gnu,aarch64-unknown-linux-musl
 cargo install cargo-about --locked --features cli
 ```
 
