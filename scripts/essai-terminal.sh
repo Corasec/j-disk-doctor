@@ -321,11 +321,19 @@ scenario_copier_commande() {
     tmux set-option -s set-clipboard on
     touches r;  attendre "Scan terminé"
     touches 4;  attendre "Modules Go"
-    touches C;  attendre "Envoyée au terminal";              ecran "copier ${taille/ /×}"
+    touches C;  attendre "Copie demandée";              ecran "copier ${taille/ /×}"
     copie="$(tmux show-buffer)"
     [ "$copie" = "go clean -modcache" ] \
       || { echo "!!! ÉCHEC : copié « $copie »"; exit 1; }
     touches 8;  touches C; attendre "Rien à copier"
+    arreter_jdd
+    # Terminal VTE (GNOME Terminal…), qui ignore OSC 52 (E3-12) : le
+    # message le dit franchement ; M le montre en entier.
+    # shellcheck disable=SC2086
+    ACCUEIL="dernier scan" ENV_JDD="VTE_VERSION=7600" lancer_jdd $taille
+    touches 4;  attendre "Modules Go"
+    touches C;  attendre "Copie sans doute ignorée"
+    touches M;  attendre "GNOME Terminal";  ecran "copier VTE ${taille/ /×}"
     arreter_jdd
     echo "----- copier ${taille/ /×} : OK"
   done
@@ -349,7 +357,7 @@ scenario_recreation() {
     touches Right; touches Down
     attendre "node_modules"
     attendre "npm ci";                          ecran "recréer 1. fiche ${taille/ /×}"
-    touches C;  attendre "Envoyée au terminal"
+    touches C;  attendre "Copie demandée"
     copie="$(tmux show-buffer)"
     [ "$copie" = "cd $H/projet-a && npm ci" ] \
       || { echo "!!! ÉCHEC : copié « $copie »"; exit 1; }
@@ -759,8 +767,8 @@ scenario_langue() {
     ecran "langue 3d. caches ${taille/ /×}"
     pas_de_francais "caches"
     # fix/audit-anglais : le message de la copie (C), lu en entier (M).
-    touches C;      attendre "Sent to"
-    touches M;      attendre "Sent to the terminal (OSC 52)"
+    touches C;      attendre "Copy requested"
+    touches M;      attendre "Copy requested (OSC 52)"
     ecran "langue 3d1. copie ${taille/ /×}"
     if tmux capture-pane -p -t "$SESSION" | grep -qE "Envoyée|collage"; then
       echo "!!! ÉCHEC : message de copie en français"; ecran "état"; exit 1

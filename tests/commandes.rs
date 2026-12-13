@@ -376,6 +376,7 @@ fn la_copie_passe_par_le_presse_papiers_et_le_message_le_dit() {
         wayland: true,
         x11: false,
         ssh: false,
+        vte: false,
         path: bin.as_os_str().to_owned(),
     };
     let issue = presse_papiers::copier(&lignes, &env, &mut Vec::new());

@@ -8,7 +8,9 @@
 //! 2. X11 (`DISPLAY`) : `xclip`, sinon `xsel` ;
 //! 3. la séquence **OSC 52**, envoyée au terminal, qui la range dans le
 //!    presse-papiers de la machine où se trouve l'écran (à travers SSH
-//!    aussi). On ne peut pas savoir si le terminal l'a acceptée.
+//!    aussi). On ne peut pas savoir si le terminal l'a acceptée ; les
+//!    terminaux VTE (GNOME Terminal, Tilix, Terminator…), reconnus à
+//!    `VTE_VERSION`, l'ignorent : le message le dit franchement (E3-12).
 //!
 //! En session SSH, OSC 52 passe en premier : le presse-papiers de la machine
 //! distante ne servirait à rien.
@@ -36,6 +38,8 @@ pub struct Environnement {
     pub wayland: bool,
     pub x11: bool,
     pub ssh: bool,
+    /// Terminal VTE (GNOME Terminal, Tilix…) : il ignore OSC 52 (E3-12).
+    pub vte: bool,
     /// Les dossiers où chercher les programmes (la variable `PATH`).
     pub path: OsString,
 }
@@ -48,6 +52,7 @@ impl Environnement {
             wayland: defini("WAYLAND_DISPLAY"),
             x11: defini("DISPLAY"),
             ssh: defini("SSH_CONNECTION") || defini("SSH_TTY"),
+            vte: defini("VTE_VERSION"),
             path: std::env::var_os("PATH").unwrap_or_default(),
         }
     }
@@ -108,7 +113,8 @@ pub enum Issue {
     Copiee(&'static str),
     /// Séquence OSC 52 envoyée au terminal : à lui de l'accepter.
     /// `outil_absent` : session graphique sans `wl-copy`, `xclip` ni `xsel`.
-    EnvoyeeAuTerminal { outil_absent: bool },
+    /// `ignoree` : terminal connu pour ignorer OSC 52 (VTE, hors SSH).
+    EnvoyeeAuTerminal { outil_absent: bool, ignoree: bool },
 }
 
 /// Copie des lignes (des commandes déjà échappées, S-11), séparées par un
@@ -152,6 +158,8 @@ pub fn copier(
                     .map_err(|e| t().copie_terminal_impossible(&e.texte()))?;
                 return Ok(Issue::EnvoyeeAuTerminal {
                     outil_absent: (env.wayland || env.x11) && programmes == 0,
+                    // Sous SSH, `VTE_VERSION` viendrait de la machine distante.
+                    ignoree: env.vte && !env.ssh,
                 });
             }
         }
@@ -237,9 +245,14 @@ pub fn message(issue: &Result<Issue, String>, lignes: &[String]) -> String {
     };
     match issue {
         Ok(Issue::Copiee(nom)) => t().copiee(lignes.len(), nom, &apercu),
-        Ok(Issue::EnvoyeeAuTerminal { outil_absent }) => {
-            t().envoyee_au_terminal(&apercu, *outil_absent)
-        }
+        Ok(Issue::EnvoyeeAuTerminal {
+            outil_absent,
+            ignoree: true,
+        }) => t().copie_ignoree(&apercu, *outil_absent),
+        Ok(Issue::EnvoyeeAuTerminal {
+            outil_absent,
+            ignoree: false,
+        }) => t().envoyee_au_terminal(&apercu, *outil_absent),
         Err(raison) => t().copie_impossible(raison),
     }
 }
@@ -263,6 +276,7 @@ mod tests {
             wayland,
             x11,
             ssh,
+            vte: false,
             path: dossier.path().as_os_str().to_owned(),
         }
     }
@@ -390,10 +404,72 @@ mod tests {
             &mut terminal,
         );
 
-        assert_eq!(issue, Ok(Issue::EnvoyeeAuTerminal { outil_absent: true }));
+        assert_eq!(
+            issue,
+            Ok(Issue::EnvoyeeAuTerminal {
+                outil_absent: true,
+                ignoree: false,
+            })
+        );
         assert_eq!(
             String::from_utf8(terminal).unwrap(),
             format!("\x1b]52;c;{}\x07", base64(b"pnpm store prune"))
+        );
+    }
+
+    #[test]
+    fn dans_un_terminal_vte_le_message_dit_que_la_copie_est_sans_doute_ignoree() {
+        // Préparer : GNOME Terminal (VTE) sous Wayland, sans wl-copy
+        let dossier = TempDir::new().unwrap();
+        let mut vte = env(true, false, false, &dossier);
+        vte.vte = true;
+        let lignes = ["pnpm store prune".to_string()];
+
+        // Agir
+        let issue = copier(&lignes, &vte, &mut Vec::new());
+
+        // Vérifier : la séquence part quand même, mais le message est franc
+        assert_eq!(
+            issue,
+            Ok(Issue::EnvoyeeAuTerminal {
+                outil_absent: true,
+                ignoree: true,
+            })
+        );
+        let texte = message(&issue, &lignes);
+        assert!(texte.starts_with("Copie sans doute ignorée"), "{texte}");
+        assert!(texte.contains("GNOME Terminal"), "{texte}");
+        assert!(texte.contains("Installez wl-clipboard"), "{texte}");
+        assert!(texte.ends_with(": pnpm store prune"), "{texte}");
+    }
+
+    #[test]
+    fn sous_ssh_vte_ne_compte_pas_le_terminal_est_ailleurs() {
+        let dossier = TempDir::new().unwrap();
+        let mut distant = env(false, false, true, &dossier);
+        distant.vte = true;
+
+        let issue = copier(&["ls".into()], &distant, &mut Vec::new());
+
+        assert_eq!(
+            issue,
+            Ok(Issue::EnvoyeeAuTerminal {
+                outil_absent: false,
+                ignoree: false,
+            })
+        );
+    }
+
+    #[test]
+    fn le_message_vte_sans_outil_absent_commence_par_une_majuscule() {
+        let issue = Ok(Issue::EnvoyeeAuTerminal {
+            outil_absent: false,
+            ignoree: true,
+        });
+        let texte = message(&issue, &["ls".to_string()]);
+        assert!(
+            texte.contains("(OSC 52). Sélectionnez la commande"),
+            "{texte}"
         );
     }
 
@@ -413,7 +489,8 @@ mod tests {
         assert_eq!(
             issue,
             Ok(Issue::EnvoyeeAuTerminal {
-                outil_absent: false
+                outil_absent: false,
+                ignoree: false,
             })
         );
         assert!(debut.elapsed() < Duration::from_secs(10));
@@ -446,7 +523,13 @@ mod tests {
             message(&Ok(Issue::Copiee("xclip")), &trois),
             "3 commandes copiées (xclip) : a …"
         );
-        let osc = message(&Ok(Issue::EnvoyeeAuTerminal { outil_absent: true }), &une);
+        let osc = message(
+            &Ok(Issue::EnvoyeeAuTerminal {
+                outil_absent: true,
+                ignoree: false,
+            }),
+            &une,
+        );
         assert!(
             osc.contains("OSC 52") && osc.contains("wl-clipboard"),
             "{osc}"
@@ -466,9 +549,27 @@ mod tests {
             message(&Ok(Issue::Copiee("xclip")), &trois),
             "3 commands copied (xclip): a …"
         );
-        let osc = message(&Ok(Issue::EnvoyeeAuTerminal { outil_absent: true }), &une);
-        assert!(osc.starts_with("Sent to the terminal (OSC 52)"), "{osc}");
+        let osc = message(
+            &Ok(Issue::EnvoyeeAuTerminal {
+                outil_absent: true,
+                ignoree: false,
+            }),
+            &une,
+        );
+        assert!(
+            osc.starts_with("Copy requested (OSC 52), not guaranteed"),
+            "{osc}"
+        );
         assert!(osc.contains("install wl-clipboard"), "{osc}");
+        let vte = message(
+            &Ok(Issue::EnvoyeeAuTerminal {
+                outil_absent: true,
+                ignoree: true,
+            }),
+            &une,
+        );
+        assert!(vte.starts_with("Copy most likely ignored"), "{vte}");
+        assert!(vte.contains("Install wl-clipboard"), "{vte}");
         assert_eq!(
             message(&Err("nothing to copy".into()), &une),
             "Cannot copy: nothing to copy."

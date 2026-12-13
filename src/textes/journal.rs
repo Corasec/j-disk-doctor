@@ -94,6 +94,8 @@ pub trait TextesJournal {
     fn copiee(&self, n: usize, programme: &str, apercu: &str) -> String;
     /// Copie confiée au terminal (OSC 52).
     fn envoyee_au_terminal(&self, apercu: &str, outil_absent: bool) -> String;
+    /// Terminal connu pour ignorer OSC 52 (VTE, E3-12).
+    fn copie_ignoree(&self, apercu: &str, outil_absent: bool) -> String;
     fn copie_impossible(&self, raison: &str) -> String;
 }
 
@@ -327,8 +329,21 @@ impl TextesJournal for Francais {
             ""
         };
         format!(
-            "Envoyée au terminal (OSC 52) : {apercu}. Si le collage ne donne rien, votre \
-             terminal ne l'accepte pas : sélectionnez-la avec Maj + glisser.{conseil}"
+            "Copie demandée (OSC 52), sans garantie : {apercu}. Si le collage (Ctrl+Maj+V) \
+             ne donne rien, votre terminal l'a ignorée : sélectionnez la commande avec \
+             Maj + glisser.{conseil}"
+        )
+    }
+    fn copie_ignoree(&self, apercu: &str, outil_absent: bool) -> String {
+        let selection = if outil_absent {
+            "Installez wl-clipboard (Wayland) ou xclip (X11) ; en attendant, sélectionnez"
+        } else {
+            "Sélectionnez"
+        };
+        format!(
+            "Copie sans doute ignorée : ce terminal (GNOME Terminal ou un autre terminal \
+             VTE) n'accepte pas la demande de copie (OSC 52). {selection} la commande avec \
+             Maj + glisser : {apercu}"
         )
     }
     fn copie_impossible(&self, raison: &str) -> String {
@@ -562,8 +577,21 @@ impl TextesJournal for Anglais {
             ""
         };
         format!(
-            "Sent to the terminal (OSC 52): {apercu}. If pasting gives nothing, your \
-             terminal does not accept it: select it with Shift + drag.{conseil}"
+            "Copy requested (OSC 52), not guaranteed: {apercu}. If pasting (Ctrl+Shift+V) \
+             gives nothing, your terminal ignored it: select the command with Shift + \
+             drag.{conseil}"
+        )
+    }
+    fn copie_ignoree(&self, apercu: &str, outil_absent: bool) -> String {
+        let selection = if outil_absent {
+            "Install wl-clipboard (Wayland) or xclip (X11); meanwhile, select"
+        } else {
+            "Select"
+        };
+        format!(
+            "Copy most likely ignored: this terminal (GNOME Terminal or another VTE \
+             terminal) does not accept copy requests (OSC 52). {selection} the command \
+             with Shift + drag: {apercu}"
         )
     }
     fn copie_impossible(&self, raison: &str) -> String {
