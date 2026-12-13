@@ -37,6 +37,35 @@ pub enum Commande {
         /// À lancer avec `sudo` ; l'interface, elle, ne doit jamais tourner en root.
         #[arg(long = "privileged")]
         privilegie: bool,
+
+        /// Lancé par la minuterie hebdomadaire (E9-2) : sauté si l'interface
+        /// est ouverte ou si l'index vient d'un scan privilégié. Caché dans
+        /// l'aide : on ne le tape pas soi-même.
+        #[arg(
+            long = "planifie",
+            alias = "scheduled",
+            hide = true,
+            conflicts_with_all = ["chemin", "privilegie"]
+        )]
+        planifie: bool,
+    },
+
+    /// Vérifie l'espace libre des partitions et prévient si l'une est
+    /// presque pleine (E9-2). Ne lit aucun fichier.
+    #[command(visible_alias = "check")]
+    Verifier,
+
+    /// Active les vérifications et scans planifiés (minuteries systemd de
+    /// l'utilisateur), ou les retire.
+    #[command(visible_alias = "schedule")]
+    Planifier {
+        /// Retire les minuteries.
+        #[arg(long = "arreter", visible_alias = "stop", conflicts_with = "etat")]
+        arreter: bool,
+
+        /// Montre ce qui est planifié.
+        #[arg(long = "etat", visible_alias = "status")]
+        etat: bool,
     },
 }
 
@@ -60,6 +89,18 @@ pub fn commande() -> Command {
                     a.help(t.cli_scan_privilegie())
                         .long_help(t.cli_scan_privilegie_long())
                 })
+        })
+        .mut_subcommand("verifier", |verifier| {
+            verifier
+                .about(t.cli_verifier_a_propos())
+                .long_about(t.cli_verifier_a_propos_long())
+        })
+        .mut_subcommand("planifier", |planifier| {
+            planifier
+                .about(t.cli_planifier_a_propos())
+                .long_about(t.cli_planifier_a_propos_long())
+                .mut_arg("arreter", |a| a.help(t.cli_planifier_arreter()))
+                .mut_arg("etat", |a| a.help(t.cli_planifier_etat()))
         });
     traduire(commande).disable_version_flag(true).arg(
         Arg::new("version")

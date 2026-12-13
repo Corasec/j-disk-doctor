@@ -36,6 +36,7 @@ mod panier;
 mod preferences;
 mod regles;
 mod scan;
+mod surveillance;
 
 use std::cell::Cell;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -58,6 +59,7 @@ pub use panier::TextesPanier;
 pub use preferences::{Entete, TextesPreferences};
 pub use regles::TextesRegles;
 pub use scan::TextesScan;
+pub use surveillance::TextesSurveillance;
 
 /// Les langues de l'interface.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -231,6 +233,7 @@ pub trait Textes:
     + TextesPreferences
     + TextesRegles
     + TextesScan
+    + TextesSurveillance
     + Sync
 {
     // --- Nombres, tailles, dates ------------------------------------------------
@@ -270,6 +273,12 @@ pub trait Textes:
     fn cli_scan_chemin(&self) -> &'static str;
     fn cli_scan_privilegie(&self) -> &'static str;
     fn cli_scan_privilegie_long(&self) -> &'static str;
+    fn cli_verifier_a_propos(&self) -> &'static str;
+    fn cli_verifier_a_propos_long(&self) -> &'static str;
+    fn cli_planifier_a_propos(&self) -> &'static str;
+    fn cli_planifier_a_propos_long(&self) -> &'static str;
+    fn cli_planifier_arreter(&self) -> &'static str;
+    fn cli_planifier_etat(&self) -> &'static str;
     fn cli_argument_inconnu(&self, argument: &str) -> String;
     fn cli_sous_commande_inconnue(&self, nom: &str) -> String;
     fn cli_valeur_refusee(&self, argument: &str, valeur: &str) -> String;

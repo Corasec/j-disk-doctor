@@ -87,6 +87,27 @@ pub fn lancer() -> anyhow::Result<()> {
         eprintln!("jdd : {avertissement}");
     }
     let mut app = App::nouvelle()?;
+    // Tant que l'interface est ouverte, le scan planifié ne tourne pas
+    // (E9-2) : le verrou tombe avec le processus, même s'il plante.
+    let _verrou = app
+        .config
+        .as_ref()
+        .and_then(|c| crate::planification::verrou_interface(&c.destination.dossier));
+    // Un disque presque plein se dit dès l'ouverture (E9-2), avant le
+    // message de bienvenue : quasi instantané (statvfs, aucun fichier lu).
+    let seuil = crate::surveillance::Seuil {
+        pourcent: app.alerte_pourcent,
+        go: app.alerte_go,
+    };
+    let espaces = crate::surveillance::mesurer(&crate::surveillance::points_a_surveiller());
+    if let Some(alerte) = crate::surveillance::message_au_lancement(
+        &crate::surveillance::presque_pleines(&espaces, seuil),
+    ) {
+        app.message = Some(match app.message.take() {
+            Some(bienvenue) => format!("{alerte} — {bienvenue}"),
+            None => alerte,
+        });
+    }
     if let Some(avertissement) = avertissement_langue {
         // Message de bienvenue éventuel gardé : les deux se lisent avec M.
         app.message = Some(match app.message.take() {

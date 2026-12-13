@@ -247,8 +247,14 @@ fn une_valeur_hors_du_cycle_mais_dans_les_bornes_est_acceptee() {
     // Agir : fenêtre Réglages, ligne des tags.
     touche(&mut app, KeyCode::Char(','));
     let avant = app.docker.garder;
-    touche(&mut app, KeyCode::End);
-    touche(&mut app, KeyCode::Up);
+    let ligne = j_disk_doctor::ui::reglages::Reglage::TOUS
+        .iter()
+        .position(|r| *r == j_disk_doctor::ui::reglages::Reglage::DockerTags)
+        .unwrap();
+    touche(&mut app, KeyCode::Home);
+    for _ in 0..ligne {
+        touche(&mut app, KeyCode::Down);
+    }
     touche(&mut app, KeyCode::Enter);
 
     // Vérifier
@@ -558,4 +564,93 @@ fn une_langue_inconnue_dans_le_fichier_reprend_automatique_avec_un_message() {
     assert_eq!(app.choix_langue, preferences::ChoixLangue::Automatique);
     let message = app.message.unwrap_or_default();
     assert!(message.contains("langue"), "{message}");
+}
+
+/// Va à la ligne `reglage` de la fenêtre Réglages (ouverte) et la change.
+fn changer_dans_les_reglages(app: &mut App, reglage: j_disk_doctor::ui::reglages::Reglage) {
+    let ligne = j_disk_doctor::ui::reglages::Reglage::TOUS
+        .iter()
+        .position(|r| *r == reglage)
+        .unwrap();
+    touche(app, KeyCode::Home);
+    for _ in 0..ligne {
+        touche(app, KeyCode::Down);
+    }
+    touche(app, KeyCode::Enter);
+}
+
+#[test]
+fn le_seuil_d_alerte_se_lit_se_change_et_s_enregistre() {
+    use j_disk_doctor::ui::reglages::Reglage;
+    // Préparer : un seuil écrit à la main.
+    let config = tempfile::tempdir().unwrap();
+    ecrire(
+        config.path(),
+        "[alerte]\npourcent_libre = 15\ngo_libres = 7\n",
+    );
+    let mut app = session(config.path());
+    assert_eq!((app.alerte_pourcent, app.alerte_go), (15, 7));
+
+    // Agir : Réglages, chaque ligne de l'alerte une fois.
+    touche(&mut app, KeyCode::Char(','));
+    changer_dans_les_reglages(&mut app, Reglage::AlertePourcent);
+    changer_dans_les_reglages(&mut app, Reglage::AlerteGo);
+
+    // Vérifier : la valeur proposée suivante (7 Go, écrit à la main, passe
+    // à 10), enregistrée aussitôt.
+    assert_eq!((app.alerte_pourcent, app.alerte_go), (20, 10));
+    let texte = lire(config.path());
+    assert!(texte.contains("pourcent_libre = 20"), "{texte}");
+    assert!(texte.contains("go_libres = 10"), "{texte}");
+}
+
+#[test]
+fn le_seuil_d_alerte_tourne_en_boucle_dans_les_reglages() {
+    use j_disk_doctor::ui::reglages::Reglage;
+    let config = tempfile::tempdir().unwrap();
+    let mut app = session(config.path());
+    touche(&mut app, KeyCode::Char(','));
+
+    // 10 → 15 → 20 → 25 → 5 → 10
+    let mut vus = Vec::new();
+    for _ in 0..5 {
+        changer_dans_les_reglages(&mut app, Reglage::AlertePourcent);
+        vus.push(app.alerte_pourcent);
+    }
+
+    assert_eq!(vus, [15, 20, 25, 5, 10]);
+}
+
+#[test]
+fn un_seuil_d_alerte_hors_bornes_reprend_sa_valeur_par_defaut() {
+    let config = tempfile::tempdir().unwrap();
+    ecrire(
+        config.path(),
+        "[alerte]\npourcent_libre = 0\ngo_libres = 5\n",
+    );
+
+    let chargement = preferences::charger(&fichier(config.path()));
+
+    assert_eq!(chargement.preferences.alerte_pourcent, 10);
+    assert_eq!(chargement.preferences.alerte_go, 5);
+    assert_eq!(chargement.avertissements.len(), 1);
+    assert!(
+        chargement.avertissements[0].contains("alerte.pourcent_libre"),
+        "{:?}",
+        chargement.avertissements
+    );
+}
+
+#[test]
+fn les_reglages_montrent_le_seuil_d_alerte() {
+    let config = tempfile::tempdir().unwrap();
+    let mut app = session(config.path());
+    touche(&mut app, KeyCode::Char(','));
+
+    let ecran = rendu_de_taille(&mut app, 110, 40);
+
+    assert!(ecran.contains("Alerte disque plein"), "{ecran}");
+    assert!(ecran.contains("espace libre sous"), "{ecran}");
+    assert!(ecran.contains("‹ 10 % ›"), "{ecran}");
+    assert!(ecran.contains("‹ 5,0 Go ›"), "{ecran}");
 }

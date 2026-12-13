@@ -121,7 +121,9 @@ impl TextesPreferences for Francais {
              #                  retention_cache_jours : {} à {}\n\
              # [scan]           exclusions : dossiers jamais parcourus, écrits comme dans les\n\
              #                  règles : [\"~/Archives\", \"/mnt/sauvegardes\", \"~/VMs/*/disques\"]\n\
-             #                  (refusés : /, le dossier personnel entier, un chemin relatif)\n",
+             #                  (refusés : /, le dossier personnel entier, un chemin relatif)\n\
+             # [alerte]         « disque presque plein » quand il reste à la fois moins de\n\
+             #                  pourcent_libre % (1 à 100) et moins de go_libres Go (1 à 100000)\n",
             e.themes,
             e.langues,
             e.tris_explorateur,
@@ -212,7 +214,9 @@ impl TextesPreferences for Anglais {
              #                  retention_cache_jours (build cache, days): {} to {}\n\
              # [scan]           exclusions: folders never read, written as in the\n\
              #                  rules: [\"~/Archives\", \"/mnt/backups\", \"~/VMs/*/disks\"]\n\
-             #                  (refused: /, the whole home folder, a relative path)\n",
+             #                  (refused: /, the whole home folder, a relative path)\n\
+             # [alerte]         \"disk almost full\" when both less than pourcent_libre %\n\
+             #                  (1 to 100) and less than go_libres GB (1 to 100000) are free\n",
             e.themes,
             e.langues,
             e.tris_explorateur,

@@ -414,6 +414,11 @@ const BON_A_SAVOIR_FR: &[&str] = &[
      NO_COLOR, si elle est posée, retire les couleurs en automatique. Sans \
      couleur, les risques se lisent à leurs symboles : ● régénérable, ▲ à vérifier, \
      ■ protégé.",
+    "Être prévenu quand le disque se remplit : jdd planifier (dans un terminal) \
+     vérifie l'espace libre toutes les heures et envoie une notification quand il \
+     reste moins de 10 % et moins de 5 Go (seuil dans les Réglages) ; il scanne \
+     aussi le disque chaque semaine, en priorité basse, jamais pendant que \
+     l'interface est ouverte. jdd planifier --arreter retire tout.",
 ];
 
 /// The shortcuts, by section: (section, [(key, description)]).
@@ -714,6 +719,11 @@ const BON_A_SAVOIR_EN: &[&str] = &[
      the Settings (,) fix it, or turn colours off. The NO_COLOR variable, if \
      set, removes colours in automatic mode. Without colour, risks are read \
      from their symbols: ● regenerable, ▲ to check, ■ protected.",
+    "Be warned when the disk fills up: jdd schedule (in a terminal) checks free \
+     space every hour and sends a notification when less than 10% and less than \
+     5 GB are free (threshold in the Settings); it also scans the disk every \
+     week, at low priority, never while the interface is open. jdd schedule \
+     --stop removes it all.",
 ];
 
 #[cfg(test)]
