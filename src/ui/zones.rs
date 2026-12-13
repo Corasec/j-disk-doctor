@@ -106,6 +106,9 @@ pub enum Action {
     DemanderPetits,
     LancerPetits,
     AnnulerPetits,
+    /// E1-11 : lancer quand même le scan qui remplace un index privilégié.
+    RemplacerPrivilegie,
+    AnnulerRemplacer,
     /// Garder la copie choisie à la place de l'exemplaire actuel.
     GarderCopie,
     /// Toutes les copies supprimables de tous les groupes au panier.

@@ -552,7 +552,9 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
             Fenetre::ConfirmerCorbeille { .. } => {
                 vec![bouton, valider, (echap, t.mot(Mot::RevenirALaCorbeille))]
             }
-            Fenetre::LancerPetits { .. } => vec![bouton, valider, (echap, t.mot(Mot::Annuler))],
+            Fenetre::LancerPetits { .. } | Fenetre::RemplacerPrivilegie { .. } => {
+                vec![bouton, valider, (echap, t.mot(Mot::Annuler))]
+            }
             Fenetre::ConfirmerCommande { .. } | Fenetre::ConfirmerDocker { .. } => vec![
                 bouton,
                 valider,

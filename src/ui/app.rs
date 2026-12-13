@@ -287,6 +287,12 @@ pub enum Fenetre {
     LancerPetits {
         lancer_choisi: bool,
     },
+    /// « Remplacer le scan privilégié ? » (E1-11) : `r` alors que l'index
+    /// vient de `sudo jdd scan --privileged` ; un scan d'ici ne lirait plus
+    /// les zones réservées à root. `lancer_choisi` : « Annuler » au départ.
+    RemplacerPrivilegie {
+        lancer_choisi: bool,
+    },
     /// La répartition complète d'un dossier par catégorie (E2-7). La
     /// première ligne montrée est `App::defilement_fenetre`.
     Repartition {
@@ -1305,6 +1311,25 @@ impl App {
             && self.explorateur.est_charge()
     }
 
+    /// `r` : lance le scan, ou demande d'abord confirmation si l'index
+    /// actuel vient d'un scan privilégié (E1-11).
+    pub fn demander_scan(&mut self) {
+        let privilegie = self.resume.as_ref().is_some_and(|r| r.privilegie);
+        if privilegie && self.scan.is_none() && self.rescan.is_none() && self.config.is_some() {
+            self.fenetre = Some(Fenetre::RemplacerPrivilegie {
+                lancer_choisi: false,
+            });
+        } else {
+            self.lancer_scan();
+        }
+    }
+
+    /// « Scanner quand même » : ferme la fenêtre et lance le scan.
+    fn remplacer_privilegie(&mut self) {
+        self.fenetre = None;
+        self.lancer_scan();
+    }
+
     /// Lance un scan en arrière-plan, s'il n'y en a pas déjà un.
     pub fn lancer_scan(&mut self) {
         if self.scan.is_some() {
@@ -1592,7 +1617,7 @@ impl App {
             KeyCode::Char('q') => self.doit_quitter = true,
             KeyCode::Char('c') if ctrl => self.doit_quitter = true,
             KeyCode::Char('z') if ctrl => self.suspendre = true,
-            KeyCode::Char('r') => self.lancer_scan(),
+            KeyCode::Char('r') => self.demander_scan(),
             KeyCode::Char('C') => self.copier_commande(),
             KeyCode::Char('p') => self.ouvrir_panier(),
             KeyCode::Char(',') => self.ouvrir_reglages(),
@@ -2280,6 +2305,14 @@ impl App {
                 KeyCode::Enter | KeyCode::Esc | KeyCode::Char('q') => self.fenetre = None,
                 _ => {}
             },
+            Some(Fenetre::RemplacerPrivilegie { lancer_choisi }) => match code {
+                KeyCode::Tab | KeyCode::BackTab | KeyCode::Left | KeyCode::Right => {
+                    *lancer_choisi = !*lancer_choisi;
+                }
+                KeyCode::Enter if *lancer_choisi => self.remplacer_privilegie(),
+                KeyCode::Enter | KeyCode::Esc | KeyCode::Char('q') => self.fenetre = None,
+                _ => {}
+            },
             Some(Fenetre::ConfirmerCommande {
                 confirmer_choisi, ..
             }) => match code {
@@ -2349,7 +2382,7 @@ impl App {
                 KeyCode::Char('C') => self.copier_commande(),
                 KeyCode::Char('r') => {
                     self.fenetre = None;
-                    self.lancer_scan();
+                    self.demander_scan();
                 }
                 KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q') => self.fenetre = None,
                 _ => {}
@@ -4225,6 +4258,10 @@ impl App {
                 cible,
                 Cible::Action(Action::LancerPetits | Action::AnnulerPetits)
             ),
+            Some(Fenetre::RemplacerPrivilegie { .. }) => matches!(
+                cible,
+                Cible::Action(Action::RemplacerPrivilegie | Action::AnnulerRemplacer)
+            ),
             Some(Fenetre::BilanCommande(_)) => matches!(
                 cible,
                 Cible::Action(Action::FermerCompteRendu | Action::LancerScan)
@@ -4315,7 +4352,7 @@ impl App {
             Cible::Action(Action::LancerScan) => {
                 // Depuis le bilan d'une commande : on le ferme d'abord.
                 self.fenetre = None;
-                self.lancer_scan();
+                self.demander_scan();
             }
             Cible::Action(Action::LancerCommande)
                 if self.dev_actif() && self.dev.sous_onglet == SousOnglet::Inutilises =>
@@ -4449,6 +4486,8 @@ impl App {
             Cible::Action(Action::DemanderPetits) => self.demander_petits(),
             Cible::Action(Action::LancerPetits) => self.chercher_petits(),
             Cible::Action(Action::AnnulerPetits) => self.fenetre = None,
+            Cible::Action(Action::RemplacerPrivilegie) => self.remplacer_privilegie(),
+            Cible::Action(Action::AnnulerRemplacer) => self.fenetre = None,
             Cible::Action(Action::GarderCopie) => self.garder_copie(),
             Cible::Action(Action::ToutAuPanier) => self.tout_au_panier(),
             Cible::Action(Action::OuvrirAppli) => self.ouvrir_element(crate::ouvrir::Mode::Ouvrir),
