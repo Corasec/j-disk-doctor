@@ -146,7 +146,7 @@ impl Historique {
         let date: i64 = index
             .meta("date_scan")?
             .and_then(|v| v.parse().ok())
-            .context("index sans date de scan")?;
+            .context(crate::textes::t().index_sans_date())?;
         let deja: bool = self
             .connexion
             .prepare_cached("SELECT 1 FROM scans WHERE date = ?1")?

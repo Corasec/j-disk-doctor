@@ -568,7 +568,7 @@ fn ecrire_atomiquement(chemin: &Path, texte: &str) -> std::io::Result<()> {
     };
     let dossier = cible
         .parent()
-        .ok_or_else(|| std::io::Error::other("chemin sans dossier"))?;
+        .ok_or_else(|| std::io::Error::other(crate::textes::t().sans_dossier_parent(&cible)))?;
     fs::create_dir_all(dossier)?;
     let provisoire = dossier.join(format!(".{NOM_FICHIER}.{}.tmp", std::process::id()));
     // Un reste d'une écriture interrompue.

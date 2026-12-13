@@ -116,9 +116,8 @@ pub fn dossier_personnel_d_origine() -> anyhow::Result<PathBuf> {
 /// Le compte de l'utilisateur d'origine, et le groupe à qui rendre les
 /// fichiers créés.
 fn compte_d_origine() -> anyhow::Result<(User, Gid)> {
-    let origine = origine(|cle| std::env::var(cle).ok()).context(
-        "utilisateur d'origine introuvable : lancez le scan privilégié avec sudo, doas ou pkexec",
-    )?;
+    let origine =
+        origine(|cle| std::env::var(cle).ok()).context(crate::textes::t().origine_introuvable())?;
 
     // `User::from_uid` interroge le système (NSS) : fonctionne aussi avec les
     // comptes réseau (LDAP…), pas seulement /etc/passwd.
@@ -126,11 +125,11 @@ fn compte_d_origine() -> anyhow::Result<(User, Gid)> {
         Origine::Identifiants { uid, .. } => User::from_uid(Uid::from_raw(*uid)),
         Origine::Nom(nom) => User::from_name(nom),
     }
-    .context("lecture du compte utilisateur impossible")?
-    .context("compte de l'utilisateur d'origine introuvable")?;
+    .context(crate::textes::t().lecture_compte_impossible())?
+    .context(crate::textes::t().compte_origine_introuvable())?;
 
     if utilisateur.uid.is_root() {
-        bail!("l'utilisateur d'origine est root : rien à rendre, lancez sans sudo");
+        bail!("{}", crate::textes::t().origine_root());
     }
     let gid = match origine {
         Origine::Identifiants { gid: Some(gid), .. } => Gid::from_raw(gid),
@@ -162,16 +161,12 @@ pub fn creer_dossier(dossier: &Path, proprietaire: Option<Proprietaire>) -> anyh
         std::fs::DirBuilder::new()
             .mode(MODE_DOSSIER)
             .create(chemin)
-            .with_context(|| format!("création de {} impossible", chemin.display()))?;
+            .with_context(|| crate::textes::t().creation_impossible(chemin))?;
         if let Some(p) = proprietaire {
             // `lchown` et non `chown` : si le chemin était remplacé entre-temps
             // par un lien, on changerait le lien lui-même, jamais sa cible.
-            lchown(chemin, Some(p.uid), Some(p.gid)).with_context(|| {
-                format!(
-                    "impossible de rendre {} à son propriétaire",
-                    chemin.display()
-                )
-            })?;
+            lchown(chemin, Some(p.uid), Some(p.gid))
+                .with_context(|| crate::textes::t().rendre_impossible(chemin))?;
         }
     }
     Ok(())
@@ -197,25 +192,19 @@ pub fn ouvrir_dossier_prive(
         OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
         Mode::empty(),
     )
-    .with_context(|| {
-        format!(
-            "ouverture de {} impossible (ce doit être un vrai dossier, pas un lien)",
-            dossier.display()
-        )
-    })?;
+    .with_context(|| crate::textes::t().ouverture_vrai_dossier_impossible(dossier))?;
 
     let infos = rustix::fs::fstat(&fd)?;
     let attendu = proprietaire.map_or_else(|| rustix::process::geteuid().as_raw(), |p| p.uid);
     if infos.st_uid != attendu {
         bail!(
-            "{} appartient à l'utilisateur {} au lieu de {attendu} : index non écrit",
-            dossier.display(),
-            infos.st_uid
+            "{}",
+            crate::textes::t().appartient_a_un_autre(dossier, infos.st_uid, attendu)
         );
     }
     if infos.st_mode & 0o077 != 0 {
         rustix::fs::fchmod(&fd, Mode::from_raw_mode(MODE_DOSSIER))
-            .with_context(|| format!("impossible de rendre {} privé", dossier.display()))?;
+            .with_context(|| crate::textes::t().rendre_prive_impossible(dossier))?;
     }
     Ok(fd)
 }

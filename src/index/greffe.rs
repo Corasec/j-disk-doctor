@@ -68,15 +68,19 @@ pub fn greffer(
     rapports: &[Rapport],
     proprietaire: Option<Proprietaire>,
 ) -> anyhow::Result<Greffe> {
-    let dossier = index.parent().context("index sans dossier parent")?;
-    let nom = index.file_name().context("index sans nom de fichier")?;
+    let dossier = index
+        .parent()
+        .with_context(|| crate::textes::t().sans_dossier_parent(index))?;
+    let nom = index
+        .file_name()
+        .with_context(|| crate::textes::t().sans_nom(index))?;
     let dossier_fd = emplacement::ouvrir_dossier_prive(dossier, proprietaire)?;
 
     // 1. Copier l'index actuel dans un brouillon privé. Il est ouvert par
     //    rapport au dossier vérifié, sans suivre de lien.
     let temporaires = ecriture::dossier_brouillon(proprietaire.is_some());
     super::restes::retirer(&dossier_fd, nom, &temporaires);
-    let dans_temporaires = || format!("dossier temporaire {}", temporaires.display());
+    let dans_temporaires = || crate::textes::t().dossier_temporaire(&temporaires);
     let brouillon = tempfile::Builder::new()
         .prefix(&super::restes::prefixe_brouillon())
         .tempdir_in(&temporaires)
@@ -88,10 +92,10 @@ pub fn greffer(
         OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
         Mode::empty(),
     )
-    .context("aucun index à mettre à jour : lancez d'abord un scan complet")?;
+    .context(crate::textes::t().aucun_index_a_mettre_a_jour())?;
     File::create(&base)
         .and_then(|mut copie| std::io::copy(&mut File::from(source), &mut copie))
-        .context("copie de l'index impossible")
+        .context(crate::textes::t().copie_index_impossible())
         .with_context(dans_temporaires)?;
 
     // 2. Greffer dans la copie, en une seule transaction : tout ou rien.
@@ -103,7 +107,7 @@ pub fn greffer(
         ecriture::copier_puis_remplacer(&dossier_fd, &base, &temporaire, nom, proprietaire)
     {
         let _ = rustix::fs::unlinkat(&dossier_fd, &temporaire, AtFlags::empty());
-        return Err(erreur.context(format!("dossier de l'index {}", dossier.display())));
+        return Err(erreur.context(crate::textes::t().dossier_de_l_index(dossier)));
     }
     Ok(greffe)
 }
@@ -119,7 +123,7 @@ fn greffer_dans(base: &Path, rapports: &[Rapport]) -> anyhow::Result<Greffe> {
         )
         .ok();
     if version.and_then(|v| v.parse().ok()) != Some(VERSION_SCHEMA) {
-        bail!("index d'une autre version de jdd : relancez un scan complet");
+        bail!("{}", crate::textes::t().index_autre_version_complet());
     }
 
     let maintenant = SystemTime::now()

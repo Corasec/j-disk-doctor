@@ -79,8 +79,12 @@ pub fn prevoir(chemin: &Path, peripherique: u64, personnelle: &Path) -> anyhow::
 /// `parents` : ses dossiers parents peuvent manquer aussi (corbeille
 /// personnelle, `create_dir_all`).
 fn prevoir_dans(dossier: &Path, parents: bool) -> anyhow::Result<Prevue> {
-    let parent = dossier.parent().context("corbeille sans dossier parent")?;
-    let nom = dossier.file_name().context("corbeille sans nom")?;
+    let parent = dossier
+        .parent()
+        .with_context(|| crate::textes::t().sans_dossier_parent(dossier))?;
+    let nom = dossier
+        .file_name()
+        .with_context(|| crate::textes::t().sans_nom(dossier))?;
     match ouvrir_dossier(parent) {
         Ok(fd_parent) => match rustix::fs::statat(&fd_parent, nom, AtFlags::SYMLINK_NOFOLLOW) {
             Ok(_) => {
@@ -97,13 +101,13 @@ fn prevoir_dans(dossier: &Path, parents: bool) -> anyhow::Result<Prevue> {
                     rustix::fs::Access::WRITE_OK,
                     AtFlags::EACCESS,
                 )
-                .with_context(|| format!("création de {} impossible", dossier.display()))?;
+                .with_context(|| crate::textes::t().creation_impossible(dossier))?;
                 Ok(Prevue {
                     dossier: dossier.to_path_buf(),
                     a_creer: true,
                 })
             }
-            Err(e) => Err(e).with_context(|| format!("lecture de {}", dossier.display())),
+            Err(e) => Err(e).with_context(|| crate::textes::t().lecture_de(dossier)),
         },
         // Les parents manquent : on vérifie qu'ils pourraient être créés
         // depuis le plus proche qui existe.
@@ -111,9 +115,9 @@ fn prevoir_dans(dossier: &Path, parents: bool) -> anyhow::Result<Prevue> {
             let existant = parent
                 .ancestors()
                 .find(|p| p.is_dir())
-                .context("aucun dossier parent existant")?;
+                .with_context(|| crate::textes::t().aucun_parent_existant(dossier))?;
             rustix::fs::access(existant, rustix::fs::Access::WRITE_OK)
-                .with_context(|| format!("création de {} impossible", dossier.display()))?;
+                .with_context(|| crate::textes::t().creation_impossible(dossier))?;
             Ok(Prevue {
                 dossier: dossier.to_path_buf(),
                 a_creer: true,
@@ -132,7 +136,7 @@ fn peripherique_de(chemin: &Path) -> anyhow::Result<u64> {
             Ok(meta) => return Ok(meta.dev()),
             Err(_) => match courant.parent() {
                 Some(parent) => courant = parent,
-                None => bail!("aucun parent existant pour {}", chemin.display()),
+                None => bail!("{}", crate::textes::t().aucun_parent_existant(chemin)),
             },
         }
     }
@@ -147,7 +151,7 @@ fn racine_du_systeme(chemin: &Path, peripherique: u64) -> anyhow::Result<PathBuf
     let mut racine = chemin;
     while let Some(parent) = racine.parent() {
         let meta = std::fs::symlink_metadata(parent)
-            .with_context(|| format!("lecture de {} impossible", parent.display()))?;
+            .with_context(|| crate::textes::t().lecture_de_impossible(parent))?;
         if meta.dev() != peripherique {
             break;
         }
@@ -159,13 +163,13 @@ fn racine_du_systeme(chemin: &Path, peripherique: u64) -> anyhow::Result<PathBuf
 pub(super) fn ouvrir_personnelle(dossier: &Path) -> anyhow::Result<Corbeille> {
     let parent = dossier
         .parent()
-        .context("chemin de corbeille sans dossier parent")?;
+        .with_context(|| crate::textes::t().sans_dossier_parent(dossier))?;
     let nom = dossier
         .file_name()
-        .context("chemin de corbeille sans nom")?;
+        .with_context(|| crate::textes::t().sans_nom(dossier))?;
     // `$XDG_DATA_HOME` est un dossier ordinaire de l'utilisateur.
     std::fs::create_dir_all(parent)
-        .with_context(|| format!("création de {} impossible", parent.display()))?;
+        .with_context(|| crate::textes::t().creation_impossible(parent))?;
     let fd_parent = ouvrir_dossier(parent)?;
     let fd = ouvrir_ou_creer(&fd_parent, nom, dossier)?;
     finir(fd, dossier.to_path_buf(), None)
@@ -204,8 +208,12 @@ pub(super) fn ouvrir_de_partition(racine: &Path) -> anyhow::Result<Corbeille> {
 /// Ouvre une corbeille qui existe déjà, sans rien créer (pour la vider ou la
 /// lister). Mêmes garanties : pas de lien, et elle doit nous appartenir.
 pub fn ouvrir_existante(dossier: &Path, racine: Option<PathBuf>) -> anyhow::Result<Corbeille> {
-    let parent = dossier.parent().context("corbeille sans dossier parent")?;
-    let nom = dossier.file_name().context("corbeille sans nom")?;
+    let parent = dossier
+        .parent()
+        .with_context(|| crate::textes::t().sans_dossier_parent(dossier))?;
+    let nom = dossier
+        .file_name()
+        .with_context(|| crate::textes::t().sans_nom(dossier))?;
     let fd = ouvrir_a_nous(&ouvrir_dossier(parent)?, nom, dossier)?;
     Ok(Corbeille {
         fichiers: ouvrir_a_nous(&fd, OsStr::new("files"), &dossier.join("files"))?,
@@ -233,7 +241,7 @@ fn ouvrir_dossier(chemin: &Path) -> anyhow::Result<OwnedFd> {
         OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
         Mode::empty(),
     )
-    .with_context(|| format!("ouverture de {} impossible", chemin.display()))
+    .with_context(|| crate::textes::t().ouverture_impossible(chemin))
 }
 
 /// Ouvre le sous-dossier `nom` de `parent`, en le créant en `0700` s'il
@@ -242,7 +250,7 @@ fn ouvrir_ou_creer(parent: &impl AsFd, nom: &OsStr, affiche: &Path) -> anyhow::R
     match rustix::fs::mkdirat(parent, nom, Mode::from_raw_mode(0o700)) {
         Ok(()) | Err(Errno::EXIST) => {}
         Err(e) => {
-            return Err(e).with_context(|| format!("création de {} impossible", affiche.display()));
+            return Err(e).with_context(|| crate::textes::t().creation_impossible(affiche));
         }
     }
     ouvrir_a_nous(parent, nom, affiche)
