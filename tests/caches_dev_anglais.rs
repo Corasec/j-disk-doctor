@@ -196,7 +196,7 @@ fn l_onglet_caches_et_sa_fiche_sont_en_anglais() {
     sans_francais(&ecran, &["récupérables", "Dossiers", "Fiche", "Espace"]);
     assert_eq!(
         banc.app.message.as_deref(),
-        Some("« Application caches » added to the basket.")
+        Some("\"Application caches\" added to the basket.")
     );
 }
 
@@ -226,7 +226,7 @@ fn les_projets_et_leur_fiche_sont_en_anglais() {
             "in total",
             "Last commit",
             "git repository",
-            "branch « main »",
+            "branch \"main\"",
             "never pushed",
             "Required tools:",
             "v16.20.2 (nvm)",

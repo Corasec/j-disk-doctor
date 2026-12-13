@@ -58,6 +58,11 @@ pub trait TextesScan {
     fn cause_inconnue(&self) -> &'static str;
     fn calcul_arrete(&self, cause: &str) -> String;
     fn scan_arrete(&self) -> &'static str;
+    /// Pourquoi une zone n'a pas été lue.
+    fn acces_refuse(&self) -> &'static str;
+    fn pas_un_dossier(&self, chemin: &str) -> String;
+    fn exclusion_refusee(&self, raison: &str) -> String;
+    fn exclusion_du_dossier_personnel(&self, texte: &str) -> String;
 }
 
 impl TextesScan for Francais {
@@ -232,6 +237,18 @@ impl TextesScan for Francais {
     fn scan_arrete(&self) -> &'static str {
         "le scan s'est arrêté brutalement"
     }
+    fn acces_refuse(&self) -> &'static str {
+        "accès refusé"
+    }
+    fn pas_un_dossier(&self, chemin: &str) -> String {
+        format!("{chemin} n'est pas un dossier")
+    }
+    fn exclusion_refusee(&self, raison: &str) -> String {
+        format!("exclusion refusée : {raison}")
+    }
+    fn exclusion_du_dossier_personnel(&self, texte: &str) -> String {
+        format!("exclusion refusée : « {texte} » est le dossier personnel entier")
+    }
 }
 
 impl TextesScan for Anglais {
@@ -354,20 +371,20 @@ impl TextesScan for Anglais {
 
     fn pas_de_clavier(&self) -> &'static str {
         "no terminal (scheduled task, service?): the jdd interface needs a terminal; \
-         without the interface: « jdd scan »"
+         without the interface: \"jdd scan\""
     }
     fn sortie_pas_terminal(&self) -> &'static str {
         "the output is not a terminal (redirected to a file or a pipe?): the jdd \
-         interface needs a terminal; without the interface: « jdd scan »"
+         interface needs a terminal; without the interface: \"jdd scan\""
     }
     fn terminal_dumb(&self) -> &'static str {
         "this terminal cannot draw (TERM=dumb: Emacs shell, editor window?): run jdd \
-         in a real terminal; without the interface: « jdd scan »"
+         in a real terminal; without the interface: \"jdd scan\""
     }
     fn langue_non_utf8(&self, nom: &str, valeur: &str) -> String {
         format!(
             "system language {nom}={valeur}, not UTF-8: if frames or accents look wrong, \
-             run « LC_ALL=C.UTF-8 jdd » or switch the terminal to UTF-8"
+             run \"LC_ALL=C.UTF-8 jdd\" or switch the terminal to UTF-8"
         )
     }
     fn ctrl_z_sans_effet(&self) -> &'static str {
@@ -405,5 +422,17 @@ impl TextesScan for Anglais {
     }
     fn scan_arrete(&self) -> &'static str {
         "the scan stopped abruptly"
+    }
+    fn acces_refuse(&self) -> &'static str {
+        "access denied"
+    }
+    fn pas_un_dossier(&self, chemin: &str) -> String {
+        format!("{chemin} is not a folder")
+    }
+    fn exclusion_refusee(&self, raison: &str) -> String {
+        format!("exclusion refused: {raison}")
+    }
+    fn exclusion_du_dossier_personnel(&self, texte: &str) -> String {
+        format!("exclusion refused: \"{texte}\" is the whole home folder")
     }
 }

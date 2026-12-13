@@ -157,7 +157,7 @@ fn la_confirmation_de_la_commande_officielle_est_en_anglais() {
         &[
             "Run the official command? · Tool cache",
             "$ outil-nettoie --tout",
-            "Folder concerned: 2.0 MB at the last scan.",
+            "Folder size at the last scan: 2.0 MB.",
             "You lose: Nothing.",
             "This is final: nothing goes through the trash.",
             "The interface pauses during the command, then comes back.",
@@ -225,8 +225,8 @@ fn un_echec_est_dit_en_anglais_et_note_refuse() {
     touche(&mut banc.app, KeyCode::Char('8'));
     let journal = rendu(&mut banc.app, 200, 50);
 
-    contient_tout(&bilan, &["« outil-nettoie --tout » failed (code 3)."]);
-    contient_tout(&journal, &["refused: « outil-nettoie --tout » failed"]);
+    contient_tout(&bilan, &["\"outil-nettoie --tout\" failed (code 3)."]);
+    contient_tout(&journal, &["refused: \"outil-nettoie --tout\" failed"]);
     sans_francais(&journal, &["refusé", "a échoué"]);
 }
 
@@ -240,7 +240,7 @@ fn un_programme_absent_est_signale_en_anglais() {
 
     assert_eq!(
         banc.app.message.as_deref(),
-        Some("« outil-nettoie » is not installed on this system: the command cannot be run.")
+        Some("\"outil-nettoie\" is not installed on this system: the command cannot be run.")
     );
 }
 

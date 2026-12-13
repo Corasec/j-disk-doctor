@@ -111,6 +111,14 @@ pub trait TextesDev {
     fn pas_un_programme_du_path(&self, programme: &str) -> String;
     fn on_perd_version(&self, outil: &str, gestionnaire: &str) -> String;
     fn espace_dossier_au_panier(&self, raison: &str) -> String;
+    /// --- Pourquoi une version d'outil est gardée (Inutilisés) ---
+    fn garde_distribution(&self) -> &'static str;
+    fn garde_pas_une_version(&self) -> &'static str;
+    fn garde_par_defaut(&self) -> &'static str;
+    fn garde_emulateur(&self, emulateurs: &str) -> String;
+    fn garde_projets(&self, n: usize) -> String;
+    fn garde_sans_demande(&self) -> &'static str;
+    fn garde_orpheline(&self, outil: &str, version: &str) -> String;
 }
 
 impl TextesDev for Francais {
@@ -397,6 +405,29 @@ impl TextesDev for Francais {
     fn espace_dossier_au_panier(&self, raison: &str) -> String {
         format!("{raison} Espace : le dossier au panier.")
     }
+    fn garde_distribution(&self) -> &'static str {
+        "installée par la distribution"
+    }
+    fn garde_pas_une_version(&self) -> &'static str {
+        "pas une version d'outil"
+    }
+    fn garde_par_defaut(&self) -> &'static str {
+        "version par défaut : celle des projets qui ne précisent rien"
+    }
+    fn garde_emulateur(&self, emulateurs: &str) -> String {
+        format!("utilisée par l'émulateur {emulateurs}")
+    }
+    fn garde_projets(&self, n: usize) -> String {
+        format!("utilisée par {n} projet{}", if n > 1 { "s" } else { "" })
+    }
+    fn garde_sans_demande(&self) -> &'static str {
+        "aucun projet ne dit quelle version il utilise"
+    }
+    fn garde_orpheline(&self, outil: &str, version: &str) -> String {
+        format!(
+            "un projet demande {outil} {version}, pas installée : il utilise peut-être celle-ci"
+        )
+    }
 }
 
 impl TextesDev for Anglais {
@@ -448,8 +479,8 @@ impl TextesDev for Anglais {
                 format!("{n} modified or untracked file{}, not committed", s(*n))
             }
             TravailGit::Stash(n) => format!("{n} change{} set aside (stash)", s(*n)),
-            TravailGit::JamaisPoussee(b) => format!("branch « {b} » never pushed"),
-            TravailGit::NonPoussee(b) => format!("branch « {b} »: commits not pushed"),
+            TravailGit::JamaisPoussee(b) => format!("branch \"{b}\" never pushed"),
+            TravailGit::NonPoussee(b) => format!("branch \"{b}\": commits not pushed"),
             TravailGit::AutreProprietaire => "belongs to another user, cannot be checked".into(),
             TravailGit::Lancement(erreur) => format!("git could not be started ({erreur})"),
             TravailGit::Delai(s) => format!(
@@ -637,23 +668,23 @@ impl TextesDev for Anglais {
         "Installed tools: read only. The versions no project uses are in the Unused sub-tab."
     }
     fn aucun_regenerable_projet(&self, nom: &str) -> String {
-        format!("« {nom} » has no regenerable folder.")
+        format!("\"{nom}\" has no regenerable folder.")
     }
     fn dossiers_retires(&self, nom: &str) -> String {
-        format!("Folders of « {nom} » removed from the basket.")
+        format!("Folders of \"{nom}\" removed from the basket.")
     }
     fn suivi_par_git(&self, nom: &str) -> String {
-        format!("« {nom} » is tracked by git")
+        format!("\"{nom}\" is tracked by git")
     }
     fn n_dossiers_ajoutes(&self, n: usize, nom: &str, taille: &str) -> String {
         let s = if n == 1 { "" } else { "s" };
-        format!("{n} folder{s} of « {nom} » added to the basket ({taille}).")
+        format!("{n} folder{s} of \"{nom}\" added to the basket ({taille}).")
     }
     fn refuse(&self, raison: &str) -> String {
         format!(" Refused: {raison}.")
     }
     fn se_desinstalle_x(&self, nom: &str, commande: &str) -> String {
-        format!("« {nom} » is uninstalled with its official command: x to run « {commande} ».")
+        format!("\"{nom}\" is uninstalled with its official command: x to run \"{commande}\".")
     }
     fn pas_de_commande_officielle(&self) -> &'static str {
         "No official command."
@@ -663,7 +694,7 @@ impl TextesDev for Anglais {
     }
     fn pas_un_programme_du_path(&self, programme: &str) -> String {
         format!(
-            "« {programme} » is not a program of the PATH (shell function, or missing tool): \
+            "\"{programme}\" is not a program of the PATH (shell function, or missing tool): \
              its command is not run."
         )
     }
@@ -672,5 +703,26 @@ impl TextesDev for Anglais {
     }
     fn espace_dossier_au_panier(&self, raison: &str) -> String {
         format!("{raison} Space: the folder to the basket.")
+    }
+    fn garde_distribution(&self) -> &'static str {
+        "installed by the distribution"
+    }
+    fn garde_pas_une_version(&self) -> &'static str {
+        "not a tool version"
+    }
+    fn garde_par_defaut(&self) -> &'static str {
+        "default version: the one used by projects that do not specify any"
+    }
+    fn garde_emulateur(&self, emulateurs: &str) -> String {
+        format!("used by the emulator {emulateurs}")
+    }
+    fn garde_projets(&self, n: usize) -> String {
+        format!("used by {n} project{}", if n == 1 { "" } else { "s" })
+    }
+    fn garde_sans_demande(&self) -> &'static str {
+        "no project says which version it uses"
+    }
+    fn garde_orpheline(&self, outil: &str, version: &str) -> String {
+        format!("a project asks for {outil} {version}, not installed: it may be using this one")
     }
 }

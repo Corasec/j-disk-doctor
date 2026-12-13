@@ -230,7 +230,7 @@ impl Messages for Anglais {
         "A full scan is running."
     }
     fn exclu_rien_a_relire(&self, nom: &str) -> String {
-        format!("« {nom} » is excluded from scans (Settings): nothing to read.")
+        format!("\"{nom}\" is excluded from scans (Settings): nothing to read.")
     }
     fn rescanne_apres(&self, chemin: &str) -> String {
         format!("{chemin} will be rescanned after the current rescan.")
@@ -269,7 +269,7 @@ impl Messages for Anglais {
         "Rescan finished: these folders are no longer in the index (r for a full scan)."
     }
     fn rescanne(&self, nom: &str) -> String {
-        format!("« {nom} » rescanned")
+        format!("\"{nom}\" rescanned")
     }
     fn n_dossiers_rescannes(&self, n: usize) -> String {
         format!("{n} folders rescanned")
@@ -286,7 +286,7 @@ impl Messages for Anglais {
         "Del (or click ✕) to remove this exclusion."
     }
     fn defilement_desactive(&self) -> &'static str {
-        "Horizontal scrolling is off: turn it back on in the Settings (« , » key)."
+        "Horizontal scrolling is off: turn it back on in the Settings (\",\" key)."
     }
     fn preferences_illisibles_ui(&self, raison: &str) -> String {
         format!(
@@ -298,7 +298,7 @@ impl Messages for Anglais {
         "Only a folder can be excluded from scans."
     }
     fn exclu_par_motif(&self, motif: &str) -> String {
-        format!("Excluded by the pattern « {motif} »: remove it in the Settings (« , » key).")
+        format!("Excluded by the pattern \"{motif}\": remove it in the Settings (\",\" key).")
     }
     fn ni_racine_ni_home(&self) -> &'static str {
         "Neither the root nor the whole home folder can be excluded: the scan would be empty."

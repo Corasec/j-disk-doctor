@@ -46,7 +46,7 @@ impl Contexte {
     /// Le contexte de l'utilisateur courant.
     pub fn actuel() -> anyhow::Result<Self> {
         let env = crate::regles::Environnement::actuel()
-            .ok_or_else(|| anyhow::anyhow!("dossier personnel introuvable (HOME)"))?;
+            .ok_or_else(|| anyhow::anyhow!(crate::textes::t().home_introuvable()))?;
         Ok(Self {
             personnelle: env.donnees.join("Trash"),
             montages: crate::scan::montages::lire()?,

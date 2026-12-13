@@ -115,13 +115,13 @@ impl TextesCaches for Anglais {
     }
     fn cache_ajoute(&self, nom: &str, dossiers: usize) -> String {
         if dossiers > 1 {
-            format!("« {nom} » added to the basket ({dossiers} folders).")
+            format!("\"{nom}\" added to the basket ({dossiers} folders).")
         } else {
-            format!("« {nom} » added to the basket.")
+            format!("\"{nom}\" added to the basket.")
         }
     }
     fn cache_en_partie(&self, nom: &str, ajoutes: usize, nombre: usize, raison: &str) -> String {
         let s = if ajoutes == 1 { "" } else { "s" };
-        format!("« {nom} »: {ajoutes} folder{s} out of {nombre} added; the others: {raison}.")
+        format!("\"{nom}\": {ajoutes} folder{s} out of {nombre} added; the others: {raison}.")
     }
 }

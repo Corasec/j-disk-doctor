@@ -64,7 +64,7 @@ impl Empreintes {
             .mode(0o600)
             .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32)
             .open(&chemin)
-            .with_context(|| format!("ouverture de {} impossible", chemin.display()))?;
+            .with_context(|| crate::textes::t().ouverture_impossible(&chemin))?;
         Self::avec(Connection::open(&chemin)?)
     }
 

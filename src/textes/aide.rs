@@ -425,7 +425,7 @@ const RACCOURCIS_EN: Raccourcis = &[
             ("?", "open this help"),
             (
                 "M",
-                "read the last message in full, if it is cut (« … M read in full », or click it)",
+                "read the last message in full, if it is cut (\"… M read in full\", or click it)",
             ),
             ("Tab / Shift+Tab", "next / previous tab"),
             ("↑ ↓", "scroll one line (or mouse wheel)"),
@@ -437,7 +437,7 @@ const RACCOURCIS_EN: Raccourcis = &[
             ),
             (
                 ",",
-                "settings: kept from one session to the next (or click « settings »)",
+                "settings: kept from one session to the next (or click \"settings\")",
             ),
             ("q, Ctrl+C", "quit"),
             ("Ctrl+Z", "suspend (back to the shell; fg to return)"),
@@ -465,7 +465,7 @@ const RACCOURCIS_EN: Raccourcis = &[
             (
                 "e",
                 "exclude the folder from the next scans, or stop excluding it (also: Treemap); \
-                 an excluded folder is never read: « ⊘ excluded », no size",
+                 an excluded folder is never read: \"⊘ excluded\", no size",
             ),
         ],
     ),
@@ -661,7 +661,7 @@ const RACCOURCIS_EN: Raccourcis = &[
                 "Space",
                 "add the item to the basket or remove it (or click [ ])",
             ),
-            ("p", "open the basket (or click « Basket » in the title)"),
+            ("p", "open the basket (or click \"Basket\" in the title)"),
             ("Esc", "close the basket"),
             (
                 "s",
@@ -669,7 +669,7 @@ const RACCOURCIS_EN: Raccourcis = &[
             ),
             (
                 "Enter",
-                "in the basket: run (confirmation, « Cancel » selected)",
+                "in the basket: run (confirmation, \"Cancel\" selected)",
             ),
             ("l", "after running: free the space now"),
             (
@@ -705,9 +705,9 @@ const SECURITE_EN: &[&str] = &[
 
 /// What to know to read the cards well (one paragraph each).
 const BON_A_SAVOIR_EN: &[&str] = &[
-    "Date a file was opened (« Opened »): Linux records it at most once a day \
-     on most partitions (« within a day »), never on a partition mounted with \
-     noatime (« unknown »). A backup, an antivirus or desktop indexing that \
+    "Date a file was opened (\"Opened\"): Linux records it at most once a day \
+     on most partitions (\"within a day\"), never on a partition mounted with \
+     noatime (\"unknown\"). A backup, an antivirus or desktop indexing that \
      reads a file also counts as an opening. jdd itself reads your files \
      without changing this date.",
     "Colours: jdd picks its theme from the terminal background (light or dark); \
@@ -747,7 +747,7 @@ mod tests {
         for ((section_fr, touches_fr), (section_en, touches_en)) in fr.iter().zip(en) {
             let fr: Vec<&str> = touches_fr.iter().map(|(t, _)| *t).collect();
             let en: Vec<String> = touches_en.iter().map(|(t, _)| en_francais(t)).collect();
-            assert_eq!(fr, en, "touches de « {section_fr} » / « {section_en} »");
+            assert_eq!(fr, en, "touches de \"{section_fr}\" / \"{section_en}\"");
         }
         assert_eq!(Francais.securite().len(), Anglais.securite().len());
         assert_eq!(Francais.bon_a_savoir().len(), Anglais.bon_a_savoir().len());
@@ -758,7 +758,7 @@ mod tests {
         use unicode_width::UnicodeWidthStr;
         for risque in Risque::TOUS {
             for mot in [Francais.risque(risque), Anglais.risque(risque)] {
-                assert!(mot.width() <= 7, "« {mot} » trop long");
+                assert!(mot.width() <= 7, "\"{mot}\" trop long");
             }
         }
     }

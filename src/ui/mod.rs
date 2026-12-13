@@ -125,10 +125,7 @@ pub fn lancer() -> anyhow::Result<()> {
 /// L'interface (qui pourra supprimer des fichiers) ne tourne jamais en root (D-11).
 fn verifier_pas_root(est_root: bool) -> anyhow::Result<()> {
     if est_root {
-        anyhow::bail!(
-            "l'interface ne se lance pas en root. Lancez « jdd » sans sudo ; \
-             seul « sudo jdd scan --privileged » utilise les droits root, en lecture seule."
-        );
+        anyhow::bail!("{}", crate::textes::t().interface_en_root());
     }
     Ok(())
 }
@@ -374,6 +371,16 @@ mod tests {
     #[test]
     fn l_interface_refuse_de_se_lancer_en_root() {
         assert!(verifier_pas_root(true).is_err());
+    }
+
+    #[test]
+    fn le_refus_en_root_est_en_anglais() {
+        let _anglais = crate::textes::pour_ce_test(crate::textes::Langue::Anglais);
+        let erreur = verifier_pas_root(true).unwrap_err().to_string();
+        assert!(
+            erreur.starts_with("the interface does not run as root. Run \"jdd\" without sudo"),
+            "{erreur}"
+        );
     }
 
     #[test]

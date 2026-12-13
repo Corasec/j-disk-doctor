@@ -196,6 +196,11 @@ pub trait Cadre {
     fn aucune_exclusion(&self) -> &'static str;
     fn titre_exclusions(&self) -> &'static str;
     fn detail_exclusions(&self) -> &'static str;
+    /// Défilement d'un texte de fenêtre : « ▴ 3 lignes au-dessus ».
+    fn lignes_au_dessus(&self, n: usize) -> String;
+    /// « ▾ 12 lignes de plus ».
+    fn lignes_de_plus(&self, n: usize) -> String;
+    fn fleches_ou_molette(&self) -> &'static str;
 }
 
 impl Cadre for Francais {
@@ -522,6 +527,15 @@ impl Cadre for Francais {
     fn detail_exclusions(&self) -> &'static str {
         "dossiers jamais parcourus (e dans l'Explorateur)"
     }
+    fn lignes_au_dessus(&self, n: usize) -> String {
+        format!("▴ {n} ligne{} au-dessus", if n > 1 { "s" } else { "" })
+    }
+    fn lignes_de_plus(&self, n: usize) -> String {
+        format!("▾ {n} ligne{} de plus", if n > 1 { "s" } else { "" })
+    }
+    fn fleches_ou_molette(&self) -> &'static str {
+        "↑↓ ou molette"
+    }
 }
 
 impl Cadre for Anglais {
@@ -843,5 +857,14 @@ impl Cadre for Anglais {
     }
     fn detail_exclusions(&self) -> &'static str {
         "folders never read (e in the Explorer)"
+    }
+    fn lignes_au_dessus(&self, n: usize) -> String {
+        format!("▴ {n} line{} above", if n == 1 { "" } else { "s" })
+    }
+    fn lignes_de_plus(&self, n: usize) -> String {
+        format!("▾ {n} more line{}", if n == 1 { "" } else { "s" })
+    }
+    fn fleches_ou_molette(&self) -> &'static str {
+        "↑↓ or wheel"
     }
 }

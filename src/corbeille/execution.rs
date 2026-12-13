@@ -169,7 +169,7 @@ fn supprimer_de_la_corbeille(
         destination.file_name(),
         destination.parent().and_then(std::path::Path::parent),
     ) else {
-        return Err("emplacement dans la corbeille inconnu".into());
+        return Err(crate::textes::t().emplacement_corbeille_inconnu().into());
     };
     let corbeille =
         emplacement::ouvrir_existante(dossier, None).map_err(|e| crate::erreur::chaine(&e))?;

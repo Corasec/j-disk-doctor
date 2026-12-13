@@ -86,18 +86,18 @@ impl Index {
     /// Ouvre un index existant, en lecture seule.
     pub fn ouvrir(chemin: &Path) -> anyhow::Result<Self> {
         if !chemin.exists() {
-            bail!("aucun index : lancez d'abord un scan (jdd scan)");
+            bail!("{}", crate::textes::t().aucun_index());
         }
         let connexion = Connection::open_with_flags(
             chemin,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )
-        .with_context(|| format!("ouverture de {} impossible", chemin.display()))?;
+        .with_context(|| crate::textes::t().ouverture_impossible(chemin))?;
         let index = Self { connexion };
 
         let version: Option<i64> = index.meta("version_schema")?.and_then(|v| v.parse().ok());
         if version != Some(VERSION_SCHEMA) {
-            bail!("index d'une autre version de jdd : relancez un scan pour le recréer");
+            bail!("{}", crate::textes::t().index_autre_version());
         }
         Ok(index)
     }
@@ -507,7 +507,7 @@ impl Index {
         while let Some(id) = courant {
             let (nom, parent): (Vec<u8>, Option<i64>) = stmt
                 .query_row(params![id], |r| Ok((r.get(0)?, r.get(1)?)))
-                .with_context(|| format!("dossier {id} absent de l'index"))?;
+                .with_context(|| crate::textes::t().dossier_absent_de_l_index(id))?;
             noms.push(octets_vers_os(nom));
             courant = parent;
         }

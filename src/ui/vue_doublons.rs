@@ -60,32 +60,46 @@ fn dessiner_accueil(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones)
     // rien n'est coupé sur un petit écran.
     let discret = Style::new().dim();
     let t = textes::t();
-    // Trois paragraphes de deux lignes (la seconde discrète), séparés.
-    let mut lignes = vec![Line::default()];
-    for (texte, est_discret) in t.accueil_doublons() {
-        lignes.push(if est_discret {
-            Line::from(Span::styled(texte, discret))
-        } else {
-            Line::from(texte)
-        });
-        if est_discret {
+    // Trois paragraphes de deux lignes (la seconde discrète), séparés par
+    // une ligne vide ; `serre` : sans ces lignes vides, pour un petit écran.
+    let construire = |serre: bool| {
+        let mut lignes = Vec::new();
+        if !serre {
             lignes.push(Line::default());
         }
-    }
-    if let Some(erreur) = &app.doublons.erreur {
-        lignes.push(Line::from(erreur.clone()));
-        lignes.push(Line::default());
-    }
+        for (texte, est_discret) in t.accueil_doublons() {
+            lignes.push(if est_discret {
+                Line::from(Span::styled(texte, discret))
+            } else {
+                Line::from(texte)
+            });
+            if est_discret && !serre {
+                lignes.push(Line::default());
+            }
+        }
+        if let Some(erreur) = &app.doublons.erreur {
+            lignes.push(Line::from(erreur.clone()));
+            lignes.push(Line::default());
+        }
+        Paragraph::new(lignes).wrap(Wrap { trim: true })
+    };
     let marge = Rect {
         x: zone.x + 1,
         width: zone.width.saturating_sub(2),
         ..zone
     };
-    let paragraphe = Paragraph::new(lignes).wrap(Wrap { trim: true });
-    let hauteur = u16::try_from(paragraphe.line_count(marge.width)).unwrap_or(u16::MAX);
     // Les deux boutons tiennent-ils sur une ligne (60 colonnes) ? Sinon,
     // « Images similaires » passe dessous.
     let deux_lignes = marge.width < 60;
+    let hauteur_de = |p: &Paragraph| u16::try_from(p.line_count(marge.width)).unwrap_or(u16::MAX);
+    // Le texte entier et les boutons ne tiennent pas (80×24) : le texte se
+    // serre, plutôt que de perdre sa fin sous les boutons.
+    let place = marge.height.saturating_sub(1 + u16::from(deux_lignes));
+    let mut paragraphe = construire(false);
+    if hauteur_de(&paragraphe) > place {
+        paragraphe = construire(true);
+    }
+    let hauteur = hauteur_de(&paragraphe);
     let [texte, rect_bouton, rect_images] = Layout::vertical([
         Constraint::Length(hauteur),
         Constraint::Length(1),

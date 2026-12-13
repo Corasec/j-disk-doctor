@@ -37,7 +37,7 @@ impl Exclusions {
                 Err(raison) => {
                     exclusions
                         .refusees
-                        .push(format!("exclusion refusée : {raison}"));
+                        .push(crate::textes::t().exclusion_refusee(&raison));
                     continue;
                 }
             };
@@ -52,9 +52,9 @@ impl Exclusions {
             }
             let chemin: PathBuf = Path::new("/").join(composants.iter().collect::<PathBuf>());
             if chemin == env.home {
-                exclusions.refusees.push(format!(
-                    "exclusion refusée : « {texte} » est le dossier personnel entier"
-                ));
+                exclusions
+                    .refusees
+                    .push(crate::textes::t().exclusion_du_dossier_personnel(texte));
                 continue;
             }
             exclusions.exactes.insert(chemin);
@@ -174,5 +174,18 @@ mod tests {
         assert!(e.couvre(Path::new("/mnt/disque")));
         assert!(e.couvre(Path::new("/mnt")));
         assert!(!e.couvre(Path::new("/")));
+    }
+
+    #[test]
+    fn une_exclusion_refusee_le_dit_en_anglais() {
+        let _anglais = crate::textes::pour_ce_test(crate::textes::Langue::Anglais);
+        let e = exclusions(&["~", "~/../x"]);
+        assert_eq!(
+            e.refusees,
+            [
+                "exclusion refused: \"~\" is the whole home folder",
+                "exclusion refused: \"~/../x\": \"..\" is not allowed in a path",
+            ]
+        );
     }
 }

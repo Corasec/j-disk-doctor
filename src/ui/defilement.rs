@@ -15,8 +15,6 @@ use ratatui::style::Style;
 use ratatui::text::Line;
 use ratatui::widgets::{Paragraph, Wrap};
 
-use crate::format;
-
 /// Ce que la fenêtre dessinée permet : la première ligne la plus basse
 /// qu'on puisse montrer (`maximum`, 0 si tout tient) et la hauteur visible.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -109,20 +107,15 @@ fn sans_espace_de_tete(mut ligne: Line<'_>) -> Line<'_> {
 
 /// « ▴ 3 lignes au-dessus · ▾ 12 lignes de plus · ↑↓ ou molette ».
 pub fn indication(au_dessus: usize, en_dessous: usize) -> String {
+    let t = crate::textes::t();
     let mut morceaux = Vec::new();
     if au_dessus > 0 {
-        morceaux.push(format!(
-            "▴ {au_dessus} ligne{} au-dessus",
-            format::pluriel(au_dessus)
-        ));
+        morceaux.push(t.lignes_au_dessus(au_dessus));
     }
     if en_dessous > 0 {
-        morceaux.push(format!(
-            "▾ {en_dessous} ligne{} de plus",
-            format::pluriel(en_dessous)
-        ));
+        morceaux.push(t.lignes_de_plus(en_dessous));
     }
-    morceaux.push("↑↓ ou molette".into());
+    morceaux.push(t.fleches_ou_molette().into());
     format!(" {}", morceaux.join(" · "))
 }
 
@@ -181,5 +174,19 @@ mod tests {
             " ▴ 1 ligne au-dessus · ▾ 1 ligne de plus · ↑↓ ou molette"
         );
         assert_eq!(indication(3, 0), " ▴ 3 lignes au-dessus · ↑↓ ou molette");
+    }
+
+    #[test]
+    fn l_indication_de_defilement_est_en_anglais() {
+        let _anglais = crate::textes::pour_ce_test(crate::textes::Langue::Anglais);
+        assert_eq!(
+            indication(1, 12),
+            " ▴ 1 line above · ▾ 12 more lines · ↑↓ or wheel"
+        );
+        let _francais = crate::textes::pour_ce_test(crate::textes::Langue::Francais);
+        assert_eq!(
+            indication(3, 1),
+            " ▴ 3 lignes au-dessus · ▾ 1 ligne de plus · ↑↓ ou molette"
+        );
     }
 }

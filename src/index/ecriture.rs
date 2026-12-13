@@ -48,8 +48,12 @@ pub fn enregistrer(
     scan: &Scan,
     proprietaire: Option<Proprietaire>,
 ) -> anyhow::Result<u64> {
-    let dossier = index.parent().context("index sans dossier parent")?;
-    let nom = index.file_name().context("index sans nom de fichier")?;
+    let dossier = index
+        .parent()
+        .with_context(|| crate::textes::t().sans_dossier_parent(index))?;
+    let nom = index
+        .file_name()
+        .with_context(|| crate::textes::t().sans_nom(index))?;
     let dossier_fd = emplacement::ouvrir_dossier_prive(dossier, proprietaire)?;
     let temporaires = dossier_brouillon(proprietaire.is_some());
     // Les restes d'une écriture interrompue par un `kill -9` (AUDIT L8-4).
@@ -61,7 +65,7 @@ pub fn enregistrer(
     //    permet de retirer celui d'un processus disparu.
     // Le dossier en cause est nommé (AUDIT L8-8) : le dossier temporaire
     // (souvent `/tmp`, un petit disque en mémoire) n'est pas celui de l'index.
-    let dans_temporaires = || format!("dossier temporaire {}", temporaires.display());
+    let dans_temporaires = || crate::textes::t().dossier_temporaire(&temporaires);
     let brouillon = tempfile::Builder::new()
         .prefix(&super::restes::prefixe_brouillon())
         .tempdir_in(&temporaires)
@@ -76,7 +80,7 @@ pub fn enregistrer(
         Err(erreur) => {
             // On ne laisse pas de déchet. `unlinkat` ne suit pas les liens.
             let _ = rustix::fs::unlinkat(&dossier_fd, &temporaire, AtFlags::empty());
-            Err(erreur.context(format!("dossier de l'index {}", dossier.display())))
+            Err(erreur.context(crate::textes::t().dossier_de_l_index(dossier)))
         }
     }
 }
@@ -109,8 +113,8 @@ pub fn chemin_temporaire(index: &Path) -> PathBuf {
 
 /// Construit la base SQLite complète dans `base`.
 fn construire(base: &Path, scan: &Scan) -> anyhow::Result<()> {
-    let mut connexion = Connection::open(base)
-        .with_context(|| format!("création de {} impossible", base.display()))?;
+    let mut connexion =
+        Connection::open(base).with_context(|| crate::textes::t().creation_impossible(base))?;
     // Fichier neuf et temporaire : pas besoin de journal ni d'attendre le
     // disque à chaque écriture. En cas de panne, on jette simplement le
     // brouillon. C'est beaucoup plus rapide.
@@ -144,7 +148,7 @@ pub(super) fn copier_puis_remplacer(
         OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
         Mode::from_raw_mode(MODE_FICHIER),
     )
-    .context("création du fichier temporaire de l'index impossible")?;
+    .context(crate::textes::t().temporaire_index_impossible())?;
     let mut destination = File::from(fd);
     std::io::copy(&mut File::open(base)?, &mut destination)?;
     // On s'assure que le contenu est bien sur le disque avant de remplacer.
@@ -156,12 +160,12 @@ pub(super) fn copier_puis_remplacer(
             Some(Uid::from_raw(p.uid)),
             Some(Gid::from_raw(p.gid)),
         )
-        .context("impossible de rendre l'index à son propriétaire")?;
+        .context(crate::textes::t().rendre_index_impossible())?;
     }
     let taille = destination.metadata()?.len();
 
     rustix::fs::renameat(dossier, temporaire, dossier, nom)
-        .context("remplacement de l'index impossible")?;
+        .context(crate::textes::t().remplacement_index_impossible())?;
     // Le renommage lui-même est mis sur le disque.
     let _ = rustix::fs::fsync(dossier);
     Ok(taille)

@@ -158,7 +158,7 @@ inverse_sur() { # le bouton $1 est-il en vidéo inverse ?
   grep -oE $'(\e\\[[0-9;]*m)+$' <<< "$avant" | grep -qE '[[;]7[;m]'
 }
 pas_de_francais() { # $1 : nom de l'écran ; des mots du cadre restés en français ?
-  if tmux capture-pane -p -t "$SESSION" | grep -qE "Panier|panier|quitter|aucun scan|Aucun scan|réglages|corbeille|Lancer un scan|Fiche|Taille|Dossier de|Couleur"; then
+  if tmux capture-pane -p -t "$SESSION" | grep -qE "Panier|panier|quitter|aucun scan|Aucun scan|réglages|corbeille|Lancer un scan|Fiche|Taille|Dossier de|Couleur|«|»"; then
     echo "!!! ÉCHEC : du français dans l'interface en anglais ($1)"; ecran "état"; exit 1
   fi
 }
@@ -723,6 +723,14 @@ scenario_langue() {
     attendre "Go modules"
     ecran "langue 3d. caches ${taille/ /×}"
     pas_de_francais "caches"
+    # fix/audit-anglais : le message de la copie (C), lu en entier (M).
+    touches C;      attendre "Sent to"
+    touches M;      attendre "Sent to the terminal (OSC 52)"
+    ecran "langue 3d1. copie ${taille/ /×}"
+    if tmux capture-pane -p -t "$SESSION" | grep -qE "Envoyée|collage"; then
+      echo "!!! ÉCHEC : message de copie en français"; ecran "état"; exit 1
+    fi
+    touches Escape
     # feat/anglais-journal : la confirmation de la commande officielle.
     touches x;      attendre "Run the official command?"; attendre "[Run the command]"
     attendre "You lose: Nothing"
@@ -762,6 +770,7 @@ scenario_langue() {
     pas_de_francais "évolution"
     # feat/anglais-doublons : accueil, recherche, fiche, petits fichiers.
     touches 7;      attendre "Find duplicates";    attendre "Small duplicate files (f)"
+    attendre "Never automatic."
     ecran "langue 3k. doublons accueil ${taille/ /×}"
     pas_de_francais "doublons accueil"
     touches Enter;  attendre "Search finished";    attendre "1 group ·"

@@ -14,6 +14,7 @@
 //! octet** ([`verifier_avant_corbeille`], S-14).
 
 use crate::erreur::Traduite;
+use crate::textes::t;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::io::{self, Read};
@@ -81,7 +82,7 @@ pub(super) fn inventaire(racine: &Path) -> io::Result<Vec<Entree>> {
                     taille: infos.len(),
                 }
             } else {
-                return Err(io::Error::other("fichier spécial"));
+                return Err(io::Error::other(t().fichier_special()));
             };
             entrees.push(Entree {
                 relatif,
@@ -142,7 +143,7 @@ fn empreinte_contenu(
             let mut fichier = ouvrir_verifie(&racine.join(&e.relatif), e.identite, taille)?;
             loop {
                 if avancement.est_annule() {
-                    return Err(io::Error::other("recherche annulée"));
+                    return Err(io::Error::other(t().lecture_annulee()));
                 }
                 let lus = fichier.read(&mut tampon)?;
                 if lus == 0 {

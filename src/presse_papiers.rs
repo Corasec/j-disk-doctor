@@ -20,6 +20,7 @@
 //! intact) et il est arrêté s'il ne rend pas la main.
 
 use crate::erreur::Traduite;
+use crate::textes::t;
 use std::ffi::OsString;
 use std::io::Write;
 use std::path::PathBuf;
@@ -119,13 +120,13 @@ pub fn copier(
     terminal: &mut impl Write,
 ) -> Result<Issue, String> {
     if lignes.is_empty() {
-        return Err("rien à copier".into());
+        return Err(t().copie_rien().into());
     }
     if lignes
         .iter()
         .any(|l| crate::commande::caractere_interdit(l).is_some())
     {
-        return Err("caractère de contrôle dans la commande : elle n'est pas copiée".into());
+        return Err(t().copie_controle().into());
     }
     let texte = lignes.join("\n");
     let liste = moyens(env);
@@ -142,13 +143,13 @@ pub fn copier(
                 arguments,
             } => match par_programme(&chemin, arguments, &texte) {
                 Ok(()) => return Ok(Issue::Copiee(nom)),
-                Err(raison) => echecs.push(format!("{nom} : {raison}")),
+                Err(raison) => echecs.push(t().copie_echec_de(nom, &raison)),
             },
             Moyen::Osc52 => {
                 terminal
                     .write_all(sequence_osc52(&texte).as_bytes())
                     .and_then(|()| terminal.flush())
-                    .map_err(|e| format!("écriture vers le terminal impossible : {}", e.texte()))?;
+                    .map_err(|e| t().copie_terminal_impossible(&e.texte()))?;
                 return Ok(Issue::EnvoyeeAuTerminal {
                     outil_absent: (env.wayland || env.x11) && programmes == 0,
                 });
@@ -156,7 +157,7 @@ pub fn copier(
         }
     }
     // OSC 52 est toujours dans la liste : on n'arrive pas ici.
-    Err(echecs.join(" ; "))
+    Err(echecs.join(t().copie_echecs_separateur()))
 }
 
 /// Donne le texte à un programme par son entrée standard et attend qu'il
@@ -170,26 +171,26 @@ fn par_programme(chemin: &PathBuf, arguments: &[&str], texte: &str) -> Result<()
             .stdout(Stdio::null())
             .stderr(Stdio::null()),
     )
-    .map_err(|e| format!("lancement impossible ({})", e.texte()))?;
+    .map_err(|e| t().copie_lancement_impossible(&e.texte()))?;
     // `take` : on prend l'entrée de l'enfant pour la fermer après écriture
     // (fermée, elle lui dit que le texte est fini).
     if let Some(mut entree) = enfant.stdin.take() {
         entree
             .write_all(texte.as_bytes())
-            .map_err(|e| format!("texte non transmis ({})", e.texte()))?;
+            .map_err(|e| t().copie_non_transmise(&e.texte()))?;
     }
     let debut = Instant::now();
     loop {
         match enfant.try_wait() {
             Ok(Some(statut)) if statut.success() => return Ok(()),
-            Ok(Some(statut)) => return Err(format!("a échoué ({statut})")),
+            Ok(Some(statut)) => return Err(t().copie_a_echoue(&statut.to_string())),
             Ok(None) if debut.elapsed() > DELAI => {
                 let _ = enfant.kill();
                 let _ = enfant.wait();
-                return Err("ne répond pas".into());
+                return Err(t().copie_ne_repond_pas().into());
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(20)),
-            Err(e) => return Err(format!("attente impossible ({})", e.texte())),
+            Err(e) => return Err(t().copie_attente_impossible(&e.texte())),
         }
     }
 }
@@ -229,28 +230,17 @@ pub fn base64(octets: &[u8]) -> String {
 /// la première suivie de `…`.
 pub fn message(issue: &Result<Issue, String>, lignes: &[String]) -> String {
     let premiere = lignes.first().map(String::as_str).unwrap_or_default();
-    let (quoi, apercu) = if lignes.len() > 1 {
-        (
-            format!("{} commandes copiées", lignes.len()),
-            format!("{premiere} …"),
-        )
+    let apercu = if lignes.len() > 1 {
+        format!("{premiere} …")
     } else {
-        ("Commande copiée".to_string(), premiere.to_string())
+        premiere.to_string()
     };
     match issue {
-        Ok(Issue::Copiee(nom)) => format!("{quoi} ({nom}) : {apercu}"),
+        Ok(Issue::Copiee(nom)) => t().copiee(lignes.len(), nom, &apercu),
         Ok(Issue::EnvoyeeAuTerminal { outil_absent }) => {
-            let conseil = if *outil_absent {
-                " Pour une copie sûre, installez wl-clipboard (Wayland) ou xclip (X11)."
-            } else {
-                ""
-            };
-            format!(
-                "Envoyée au terminal (OSC 52) : {apercu}. Si le collage ne donne rien, votre \
-                 terminal ne l'accepte pas : sélectionnez-la avec Maj + glisser.{conseil}"
-            )
+            t().envoyee_au_terminal(&apercu, *outil_absent)
         }
-        Err(raison) => format!("Copie impossible : {raison}."),
+        Err(raison) => t().copie_impossible(raison),
     }
 }
 
@@ -460,6 +450,28 @@ mod tests {
         assert!(
             osc.contains("OSC 52") && osc.contains("wl-clipboard"),
             "{osc}"
+        );
+    }
+
+    #[test]
+    fn le_message_de_copie_est_en_anglais() {
+        let _anglais = crate::textes::pour_ce_test(crate::textes::Langue::Anglais);
+        let une = ["pnpm store prune".to_string()];
+        assert_eq!(
+            message(&Ok(Issue::Copiee("wl-copy")), &une),
+            "Command copied (wl-copy): pnpm store prune"
+        );
+        let trois = ["a".to_string(), "b".into(), "c".into()];
+        assert_eq!(
+            message(&Ok(Issue::Copiee("xclip")), &trois),
+            "3 commands copied (xclip): a …"
+        );
+        let osc = message(&Ok(Issue::EnvoyeeAuTerminal { outil_absent: true }), &une);
+        assert!(osc.starts_with("Sent to the terminal (OSC 52)"), "{osc}");
+        assert!(osc.contains("install wl-clipboard"), "{osc}");
+        assert_eq!(
+            message(&Err("nothing to copy".into()), &une),
+            "Cannot copy: nothing to copy."
         );
     }
 }
