@@ -412,6 +412,17 @@ git ls-remote https://github.com/actions/checkout 'refs/tags/v4*'
 Pour `dtolnay/rust-toolchain`, on épingle la branche `master` et la version
 de Rust se choisit par `toolchain:`.
 
+## Portabilité (D-23, D-103)
+
+`jdd` vise toute distribution Linux, pas la machine de développement. **Pour chaque tâche** (et à la relecture des fonctions déjà faites, E11-5), avant la fusion, on repasse cette liste et on note dans le commit ou le backlog ce qui a été vérifié, et comment :
+
+- **Distributions et gestionnaires** : Debian et Ubuntu (apt, dpkg), Fedora et RHEL (dnf 4 et dnf 5, rpm), Fedora atomiques (rpm-ostree : Silverblue, Kinoite, Bazzite…), openSUSE (zypper), Arch (pacman), Alpine (apk, musl, BusyBox), Void (xbps), Gentoo (portage), NixOS ; snap, flatpak, Nix sur toute distribution. Un outil absent ne doit rien casser : il est détecté, sinon ignoré ou signalé.
+- **Démarrage et session** : sans systemd (OpenRC, runit, s6), sans bureau (SSH, console), sans D-Bus.
+- **Systèmes de fichiers** : ext4, **btrfs** (un sous-volume a son propre `st_dev` sans être un point de montage : les montages se lisent dans la table des montages, jamais en comparant `st_dev`), XFS, ZFS, F2FS, tmpfs, overlayfs ; réseau (NFS, CIFS, sshfs : lent, coupé, droits différents) ; FAT et exFAT (ni droits, ni liens, casse ignorée) ; FUSE. `/home` ou `/var` sur une partition séparée. Noms non UTF-8, liens symboliques et physiques, chemins très profonds.
+- **Emplacements** : variables XDG déplacées, applis en flatpak (`~/.var/app`) et en snap (`~/snap`), variables propres aux outils (`CARGO_HOME`, `PIPX_HOME`…).
+- **Machine** : aarch64 autant que x86_64, glibc et musl, langue de l'interface.
+- **Vérifier pour de vrai** quand c'est possible : un conteneur Docker de chaque famille concernée (images listées dans `docs/AUDIT.md` § Téléchargements) ; sinon, l'écrire franchement (« lu d'après la documentation, non essayé sur… »).
+
 ## Textes de l'interface (français et anglais)
 
 Tout texte affiché passe par `crate::textes` (E9-7, D-97). `textes::t()`
