@@ -12,7 +12,7 @@ use super::zones::{Action, Zones};
 use crate::commande::{Bilan, Demande, Issue};
 use crate::format;
 use crate::risque::Risque;
-use crate::textes::{self, Mot};
+use crate::textes::{self, Bouton};
 
 /// « Lancer la commande officielle ? » : la commande exacte, ce qu'on perd,
 /// et ce qui va se passer à l'écran.
@@ -25,9 +25,10 @@ pub fn dessiner_confirmation(
     zones: &mut Zones,
 ) {
     let attention = Style::new().fg(app.palette.couleur_risque(Risque::AVerifier));
+    let t = textes::t();
     let mut lignes = vec![
         Line::from(Span::styled(
-            format!(" Lancer la commande officielle ? · {}", demande.nom),
+            format!(" {}", t.lancer_la_commande_officielle(&demande.nom)),
             Style::new().bold(),
         )),
         Line::default(),
@@ -39,24 +40,26 @@ pub fn dessiner_confirmation(
     ];
     if demande.taille_estimee > 0 {
         lignes.push(Line::from(format!(
-            " Dossier concerné : {} au dernier scan.",
-            format::taille(demande.taille_estimee)
+            " {}",
+            t.dossier_concerne(&format::taille(demande.taille_estimee))
         )));
     }
     if !demande.on_perd.is_empty() {
-        lignes.push(Line::from(format!(" On perd : {}", demande.on_perd)));
+        lignes.push(Line::from(format!(" {}", t.on_perd(&demande.on_perd))));
     }
     lignes.push(Line::from(Span::styled(
-        " C'est définitif : rien ne passe par la corbeille.",
+        format!(" {}", t.definitif_sans_corbeille()),
         attention,
     )));
     lignes.push(Line::default());
-    lignes.push(Line::from(if demande.avec_sudo() {
-        " L'interface se met en pause pendant la commande. sudo vous demandera \
-         votre mot de passe dans le terminal ; J Disk Doctor ne le voit pas."
-    } else {
-        " L'interface se met en pause pendant la commande, puis revient."
-    }));
+    lignes.push(Line::from(format!(
+        " {}",
+        if demande.avec_sudo() {
+            t.pause_sudo()
+        } else {
+            t.pause()
+        }
+    )));
     let [texte, boutons] =
         Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(interieur);
     super::defilement::texte(frame, texte, lignes, app.defilement_fenetre);
@@ -65,16 +68,21 @@ pub fn dessiner_confirmation(
         boutons,
         vec![
             (Span::raw(" "), None),
-            bouton(app, "Annuler", Action::AnnulerCommande, !confirmer_choisi),
+            bouton(
+                app,
+                t.bouton(Bouton::Annuler),
+                Action::AnnulerCommande,
+                !confirmer_choisi,
+            ),
             (Span::raw("  "), None),
             bouton(
                 app,
-                "Lancer la commande",
+                t.bouton(Bouton::LancerLaCommande),
                 Action::ConfirmerCommande,
                 confirmer_choisi,
             ),
             (Span::raw("  "), None),
-            bouton(app, "Copier", Action::CopierCommande, false),
+            bouton(app, t.bouton(Bouton::Copier), Action::CopierCommande, false),
         ],
         zones,
     );
@@ -89,8 +97,9 @@ pub fn dessiner_bilan(
     zones: &mut Zones,
 ) {
     let attention = Style::new().fg(app.palette.couleur_risque(Risque::AVerifier));
+    let t = textes::t();
     let titre = match &bilan.issue {
-        Issue::Reussie => Span::styled(" Commande terminée.", Style::new().bold()),
+        Issue::Reussie => Span::styled(format!(" {}", t.commande_terminee()), Style::new().bold()),
         _ => Span::styled(
             format!(" {}.", bilan.raison_echec().unwrap_or_default()),
             attention.bold(),
@@ -106,38 +115,30 @@ pub fn dessiner_bilan(
         (Some(avant), Some(apres)) => {
             lignes.push(Line::from(Span::styled(
                 format!(
-                    " Espace gagné sur la partition : {}",
-                    format::taille(bilan.gagne().unwrap_or(0))
+                    " {}",
+                    t.espace_gagne_partition(&format::taille(bilan.gagne().unwrap_or(0)))
                 ),
                 Style::new().bold(),
             )));
             lignes.push(Line::from(Span::styled(
                 format!(
-                    " Espace libre : {} avant, {} après. D'autres programmes peuvent \
-                     aussi avoir écrit pendant ce temps.",
-                    format::taille(avant),
-                    format::taille(apres)
+                    " {}",
+                    t.espace_libre_avant_apres(&format::taille(avant), &format::taille(apres))
                 ),
                 Style::new().dim(),
             )));
         }
-        _ => lignes.push(Line::from(
-            " Espace gagné : non mesurable sur cette partition.",
-        )),
+        _ => lignes.push(Line::from(format!(" {}", t.espace_non_mesurable()))),
     }
     lignes.push(Line::default());
     if bilan.issue == Issue::Reussie
         && let Some(commande) = &bilan.demande.reinstaller
     {
-        lignes.push(Line::from(
-            " Pour la réinstaller plus tard (C la copie ; gardée dans le Journal) :",
-        ));
+        lignes.push(Line::from(format!(" {}", t.pour_la_reinstaller())));
         lignes.push(super::vue_panier::ligne_recette(commande));
         lignes.push(Line::default());
     }
-    lignes.push(Line::from(
-        " Les tailles affichées datent du dernier scan : rescannez pour les mettre à jour.",
-    ));
+    lignes.push(Line::from(format!(" {}", t.tailles_du_dernier_scan())));
     let [texte, boutons] =
         Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(interieur);
     super::defilement::texte(frame, texte, lignes, app.defilement_fenetre);
@@ -146,9 +147,14 @@ pub fn dessiner_bilan(
         boutons,
         vec![
             (Span::raw(" "), None),
-            bouton(app, "Fermer", Action::FermerCompteRendu, true),
+            bouton(
+                app,
+                t.bouton(Bouton::Fermer),
+                Action::FermerCompteRendu,
+                true,
+            ),
             (Span::raw("  "), None),
-            bouton(app, "Rescanner", Action::LancerScan, false),
+            bouton(app, t.bouton(Bouton::Rescanner), Action::LancerScan, false),
         ],
         zones,
     );
@@ -237,14 +243,14 @@ pub fn dessiner_confirmation_docker(
             (Span::raw(" "), None),
             bouton(
                 app,
-                t.mot(Mot::Annuler),
+                t.bouton(Bouton::Annuler),
                 Action::AnnulerCommande,
                 !confirmer_choisi,
             ),
             (Span::raw("  "), None),
             bouton(app, libelle, Action::ConfirmerCommande, confirmer_choisi),
             (Span::raw("  "), None),
-            bouton(app, t.mot(Mot::Copier), Action::CopierCommande, false),
+            bouton(app, t.bouton(Bouton::Copier), Action::CopierCommande, false),
         ],
         zones,
     );
@@ -306,7 +312,12 @@ pub fn dessiner_bilan_docker(
         boutons,
         vec![
             (Span::raw(" "), None),
-            bouton(app, t.mot(Mot::Fermer), Action::FermerCompteRendu, true),
+            bouton(
+                app,
+                t.bouton(Bouton::Fermer),
+                Action::FermerCompteRendu,
+                true,
+            ),
         ],
         zones,
     );

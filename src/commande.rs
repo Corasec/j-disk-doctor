@@ -27,6 +27,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::regles::{Methode, Regle};
+use crate::textes::t;
 
 /// Dossiers où `sudo` cherche les programmes d'administration, en plus du
 /// `PATH` de l'utilisateur (leur `secure_path` habituel).
@@ -77,13 +78,10 @@ pub fn preparer(
     path: Option<&OsStr>,
 ) -> Result<Demande, String> {
     if regle.methode != Methode::Commande || regle.commande.is_empty() {
-        return Err("Pas de commande officielle pour cet élément.".into());
+        return Err(t().pas_de_commande_pour_element().into());
     }
     if !regle.integree {
-        return Err(format!(
-            "Commande d'une règle personnelle : à lancer vous-même (C pour la copier) : {}",
-            texte_shell(&regle.commande)
-        ));
+        return Err(t().commande_personnelle(&texte_shell(&regle.commande)));
     }
     let lance = verifier_programme(&regle.commande, path)?;
     Ok(Demande {
@@ -103,17 +101,13 @@ pub fn preparer(
 /// dans les dossiers d'administration), pour prévenir avant.
 pub fn verifier_programme(arguments: &[String], path: Option<&OsStr>) -> Result<PathBuf, String> {
     let Some(premier) = arguments.first() else {
-        return Err("Commande vide.".into());
+        return Err(t().commande_vide().into());
     };
     let avec_sudo = premier == "sudo";
-    let absent = |nom: &str| {
-        format!(
-            "« {nom} » n'est pas installé sur ce système : la commande ne peut pas être lancée."
-        )
-    };
+    let absent = |nom: &str| t().programme_absent(nom);
     let Some(lance) = trouver(premier, path.unwrap_or_default()) else {
         return Err(if avec_sudo {
-            "« sudo » n'est pas installé : lancez la commande en root vous-même.".into()
+            t().sudo_absent().into()
         } else {
             absent(premier)
         });
@@ -227,17 +221,13 @@ impl Bilan {
     pub fn raison_echec(&self) -> Option<String> {
         match &self.issue {
             Issue::Reussie => None,
-            Issue::Echouee { code: Some(code) } => Some(format!(
-                "« {} » a échoué (code {code})",
-                self.demande.texte()
-            )),
-            Issue::Echouee { code: None } => {
-                Some(format!("« {} » a été interrompue", self.demande.texte()))
+            Issue::Echouee { code: Some(code) } => {
+                Some(t().commande_echouee(&self.demande.texte(), *code))
             }
-            Issue::NonLancee { erreur } => Some(format!(
-                "« {} » n'a pas pu démarrer : {erreur}",
-                self.demande.texte()
-            )),
+            Issue::Echouee { code: None } => Some(t().commande_interrompue(&self.demande.texte())),
+            Issue::NonLancee { erreur } => {
+                Some(t().commande_non_demarree(&self.demande.texte(), erreur))
+            }
         }
     }
 }
@@ -248,7 +238,7 @@ pub fn executer(demande: &Demande) -> Bilan {
     let avant = espace_libre(&demande.chemin);
     let issue = match demande.arguments.split_first() {
         None => Issue::NonLancee {
-            erreur: "commande vide".into(),
+            erreur: t().commande_vide().into(),
         },
         Some((_nom, arguments)) => {
             let _garde = IgnorerInterruptions::installer();

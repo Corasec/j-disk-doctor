@@ -691,6 +691,9 @@ scenario_langue() {
     cp "$DONNEES_TESTS/docker-system-df.json" "$T/bin/reponse.json"
     printf '#!/bin/sh\nif [ "$1" = system ]; then cat "%s"; fi\n' "$T/bin/reponse.json" > "$T/bin/docker"
     chmod +x "$T/bin/docker"
+    # Un faux « go » : la commande officielle des modules Go est proposée
+    # (jamais lancée ici : la fenêtre est fermée par Échap).
+    printf '#!/bin/sh\nexit 0\n' > "$T/bin/go"; chmod +x "$T/bin/go"
     # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
     ACCUEIL="no scan yet" CHEMINS="$T/bin:/usr/bin:/bin" ENV_JDD="LC_MESSAGES=en_US.UTF-8" lancer_jdd $taille
     # Le cadre (E9-7, feat/anglais-cadre) : accueil, barres, aide, réglages.
@@ -714,6 +717,11 @@ scenario_langue() {
     touches 4;      attendre "1 regenerable cache"; attendre "reclaimable"
     ecran "langue 3d. caches ${taille/ /×}"
     pas_de_francais "caches"
+    # feat/anglais-journal : la confirmation de la commande officielle.
+    touches x;      attendre "Run the official command?"; attendre "[Run the command]"
+    ecran "langue 3d2. commande officielle ${taille/ /×}"
+    pas_de_francais "commande officielle"
+    touches Escape
     touches 5;      attendre "Projects (";          attendre "Regen."
     attendre "Not a git repository"
     ecran "langue 3e. dev projets ${taille/ /×}"
@@ -734,6 +742,14 @@ scenario_langue() {
     attendre "Leftovers"
     ecran "langue 3h. applis ${taille/ /×}"
     pas_de_francais "applis"
+    # feat/anglais-journal : Journal (Actions, puis Évolution).
+    touches 8;      attendre "No action yet.";     attendre "[See the trash]"
+    ecran "langue 3i. journal ${taille/ /×}"
+    pas_de_francais "journal"
+    touches Tab;    attendre "History (1 scan)"
+    attendre "The history will show after the next full scan."
+    ecran "langue 3j. évolution ${taille/ /×}"
+    pas_de_francais "évolution"
     touches 1;      attendre "2.0 MB"
     touches ,;      attendre "automatic (English)"; attendre "Scan exclusions"
     ecran "langue 4. réglages ${taille/ /×}"

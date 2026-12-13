@@ -28,6 +28,7 @@ mod en;
 mod erreur;
 mod explorateur;
 mod fr;
+mod journal;
 mod messages;
 mod panier;
 mod preferences;
@@ -39,13 +40,14 @@ use std::sync::atomic::{AtomicU8, Ordering};
 pub use aide::{Aide, Raccourcis};
 pub use applis::{BasePaquets, LanceurJeux, TextesApplis};
 pub use caches::TextesCaches;
-pub use cadre::{Cadre, Mot, Titre, Touche};
+pub use cadre::{Bouton, Cadre, Mot, Titre, Touche};
 pub use dev::{ColonneGit, TextesDev};
 pub use docker::{Proposee, StatutDocker, TextesDocker};
 pub use en::Anglais;
 pub use erreur::{AvecDetail, Erreurs, Panne};
 pub use explorateur::{Champ, ChampRegle, Exclusion, TextesExplorateur};
 pub use fr::Francais;
+pub use journal::{FormatsDates, TextesJournal};
 pub use messages::Messages;
 pub use panier::TextesPanier;
 pub use preferences::{Entete, TextesPreferences};
@@ -216,6 +218,7 @@ pub trait Textes:
     + TextesDev
     + TextesDocker
     + TextesExplorateur
+    + TextesJournal
     + TextesPanier
     + TextesPreferences
     + TextesScan
