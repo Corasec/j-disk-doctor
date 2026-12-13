@@ -20,15 +20,15 @@ Lire dans cet ordre :
 | Rust stable (≥ 1.89, voir `rust-version` dans `Cargo.toml`) avec `clippy` et `rustfmt` | Langage du projet | `rustup`, sans `sudo` : voir ci-dessous |
 | Compilateur C (`cc`), `make` et `pkg-config` | Certaines dépendances compilent du code C (ex. SQLite intégré) | paquets système, voir ci-dessous |
 | git | Gestion des versions | paquets système |
-| `gh` (GitHub CLI) | Suivre la CI depuis le terminal (`gh run list`, `gh run view --log`) | paquets système |
+| `gh` (GitHub CLI) *(facultatif)* | Créer la Release d'une version (mainteneur seulement) | paquets système |
 | `tmux` | Essayer l'interface dans un vrai terminal piloté par script (essais de bout en bout) | paquets système |
 | Un terminal moderne | Couleurs 24 bits et souris (clic, molette) | GNOME Terminal, Kitty, Alacritty, WezTerm… |
 | `git-filter-repo` *(facultatif)* | Réécrire l'historique git (retirer des données de tout l'historique, `docs/AUDIT.md` § Réécriture de l'historique) | paquets système (`apt`/`dnf`/`pacman`/`zypper`/`apk` `install git-filter-repo`) |
-| Docker ou Podman *(facultatif)* | Essayer l'onglet Docker ; lancer les essais en root dans un conteneur (`scripts/essai-root.sh`) et les essais des binaires publiés (`scripts/essai-binaires.sh`) | — |
-| Zig et `cargo-zigbuild` *(facultatif)* | Compiler les binaires publiés (`scripts/compiler-binaires.sh`) | sans `sudo`, versions épinglées : voir [Binaires publiés](#binaires-publiés) |
-| `qemu-user-static` *(facultatif)* | Essayer en local les binaires aarch64 (émulation) | paquets système (`apt`/`dnf`/`zypper` `install qemu-user-static`, `pacman -S qemu-user-static qemu-user-static-binfmt`) |
-| `jq` *(facultatif)* | Trouver le binaire de test pour `scripts/essai-root.sh` | paquets système (`apt`/`dnf`/`pacman`/`zypper`/`apk` `install jq`) |
-| `cargo-about` *(facultatif)* | Produire les mentions des licences des dépendances (`LICENCES-TIERCES.md`) | `cargo install cargo-about --locked --features cli`, sans `sudo` |
+| Docker | CI locale : essais d'`install.sh`, essais en root dans un conteneur (`scripts/essai-root.sh`), essais des binaires publiés (`scripts/essai-binaires.sh`) ; essayer l'onglet Docker | voir la documentation de Docker pour sa distribution |
+| `jq`, `dash`, `binutils` (`readelf`), `python3` | CI locale (binaire de test des essais en root, syntaxe POSIX d'`install.sh`, contrôle des binaires, environnement de Zig) | paquets système |
+| `cargo-audit`, `cargo-about` | CI locale : failles connues des dépendances, mentions de leurs licences | sans `sudo` : voir [CI locale](#ci-locale) |
+| Rust 1.89 et Rust des binaires, Zig et `cargo-zigbuild` | CI locale : version minimale promise ; binaires publiés (`scripts/compiler-binaires.sh`) | sans `sudo`, versions épinglées : voir [CI locale](#ci-locale) |
+| Émulation ARM (`qemu-user-static`, binfmt) | CI locale complète : essayer les binaires aarch64 | avec `sudo` : voir [CI locale](#ci-locale) |
 
 ### Installer les outils système (avec `sudo`)
 
@@ -49,15 +49,76 @@ sudo apk add build-base pkgconf git github-cli tmux
 
 Si `gh` n'est pas dans les dépôts de la distribution (anciennes versions), voir les instructions officielles : <https://github.com/cli/cli#installation>.
 
-### Connecter `gh` avec un jeton limité
+### CI locale
 
-Pour suivre la CI, un jeton en **lecture seule**, limité à ce dépôt, suffit :
+Le projet n'a **pas de CI distante** (D-98) : la CI est `scripts/ci-locale.sh`,
+lancée sur la machine du développeur. Elle vérifie un commit dans un arbre
+propre (`git worktree` dans `~/.cache/j-disk-doctor-ci/`), jamais dans le
+dossier de travail : ce qui est vérifié est exactement ce qui est committé.
 
-1. GitHub › *Settings* › *Developer settings* › *Personal access tokens* › *Fine-grained tokens* › *Generate new token* ;
-2. dépôt : celui du projet uniquement ; permissions : **Actions : Read-only** et **Contents : Read-only** ; expiration courte ;
-3. dans un terminal : `gh auth login --with-token`, puis coller le jeton sur la ligne vide, Entrée, et **Ctrl+D** (fin de saisie). Ne jamais mettre le jeton sur la ligne de commande : il resterait dans l'historique du shell.
+```bash
+scripts/ci-locale.sh                 # niveau rapide, sur HEAD (chaque branche)
+scripts/ci-locale.sh --complete      # niveau complet (avant toute fusion dans main)
+scripts/ci-locale.sh --commit <réf>  # un autre commit que HEAD
+scripts/ci-locale.sh --prerequis     # dit ce qui manque, et comment l'installer
+```
 
-Vérifier avec `gh auth status`. Ce jeton n'a pas la permission *Checks* (introuvable pour ce type de jeton) : `gh run view <id>` et `gh run watch` échouent sur les « annotations » (HTTP 403). On attend la fin d'un passage avec `gh run view <id> --json status,conclusion` et on lit l'état des tâches avec `gh api repos/<propriétaire>/<dépôt>/actions/runs/<id>/jobs` ; `gh run view <id> --log` donne le journal complet.
+| Niveau | Tâches | Durée (machine à 16 fils) |
+|---|---|---|
+| **rapide** | formatage, clippy, tests ; compilation avec Rust 1.89 ; audit des dépendances ; licences ; essai d'`install.sh` | 5 à 6 min |
+| **complet** | le niveau rapide, plus : essais en root (conteneur), les quatre binaires et leur essai sur plusieurs distributions (aarch64 émulé), l'essai complet dans un vrai terminal, la préparation de la publication à blanc | à mesurer |
+
+Les compilations tournent d'abord, en parallèle, chacune dans son dossier
+gardé d'une fois sur l'autre ; les essais viennent ensuite, un à un, sur une
+machine qui ne compile plus : un essai sensible au temps n'est pas ralenti
+par une compilation voisine. Avertissements du compilateur = erreurs
+(`RUSTFLAGS=-D warnings`), `--locked` partout.
+
+Chaque passage laisse sa trace dans `.git/ci-locale/<commit>/` : un journal
+par tâche, `bilan` (tâche, résultat, durée) et `resultat`. Le crochet git
+`.githooks/pre-push` **refuse de pousser `main` ou une étiquette `v*`** si
+le commit poussé n'a pas de CI complète verte (pour une autre branche, il le
+rappelle seulement). À activer une fois par clone :
+
+```bash
+git config core.hooksPath .githooks
+```
+
+`git push --no-verify` le contourne : à ne faire qu'en connaissance de
+cause, la CI locale étant la seule du projet.
+
+**Outils** (une fois par machine). Sans `sudo` :
+
+```bash
+cargo install cargo-audit --locked
+cargo install cargo-about --locked --features cli
+rustup toolchain install 1.89 --profile minimal
+# Rust des binaires, version de scripts/rust-binaires.txt :
+rustup toolchain install "$(grep -v '^#' scripts/rust-binaires.txt)" --profile minimal \
+  --target x86_64-unknown-linux-musl,aarch64-unknown-linux-gnu,aarch64-unknown-linux-musl
+# Zig et cargo-zigbuild, versions et empreintes épinglées :
+python3 -m venv ~/.local/share/jdd-zig
+~/.local/share/jdd-zig/bin/pip install --require-hashes -r scripts/outils-binaires.txt
+```
+
+**Émulation ARM** (avec `sudo`), pour essayer les binaires aarch64 dans des
+conteneurs : qemu en mode utilisateur, enregistré auprès du noyau
+(`binfmt_misc`) avec le drapeau `F`, qui le rend utilisable depuis un
+conteneur :
+
+```bash
+# Debian, Ubuntu…
+sudo apt install qemu-user-static binfmt-support
+# Fedora
+sudo dnf install qemu-user-static
+# Arch
+sudo pacman -S qemu-user-static qemu-user-static-binfmt
+# openSUSE
+sudo zypper install qemu-linux-user
+```
+
+Vérifier avec `scripts/ci-locale.sh --prerequis` (il lit
+`/proc/sys/fs/binfmt_misc/qemu-aarch64`).
 
 ### Installer Rust
 
@@ -132,8 +193,8 @@ chemin des sources de chaque dépendance, donc le nom du compte. Avec les
 dates et les droits fixés dans l'archive, la compilation est
 **reproductible** : à commit égal (donc mêmes versions de Rust et de Zig,
 épinglées dans `scripts/rust-binaires.txt` et `scripts/outils-binaires.txt`),
-l'archive produite chez soi est identique, octet pour octet, à celle de la
-CI ; chacun peut ainsi vérifier qu'une Release vient bien de ses sources
+l'archive produite chez soi est identique, octet pour octet, à celle
+publiée ; chacun peut ainsi vérifier qu'une Release vient bien de ses sources
 (vérifié le 2026-12-11 sur `x86_64-musl`). Il contrôle
 chaque binaire (architecture ; aucun chemin de la machine ; `gnu` : aucun
 symbole au-delà de `GLIBC_2.28` ; `musl` : aucune bibliothèque demandée) et le range dans `dist/jdd-<version>-<arch>-linux-<gnu|musl>.tar.gz`,
@@ -144,14 +205,18 @@ sous le compte `nobody`, dans `almalinux:8` (glibc 2.28, le plancher),
 dossier factice, index SQLite compris. Il échoue aussi sur un avertissement
 « version `GLIBC_…` not found » : une glibc trop vieille pour un symbole
 faible laisse démarrer le binaire, mais il n'est pas sûr. Les binaires
-`aarch64` sont essayés en émulation : sans `qemu-user-static`, l'essai local
-les saute (la CI les essaie toujours).
+`aarch64` sont essayés en émulation : sans qemu enregistré, l'essai seul
+les saute, la CI locale complète les exige (`ESSAI_ARM=obligatoire`).
 
-La CI fait les deux (tâches « Binaire … » et « Essai du binaire … ») sur
-`main`, les branches `ci/…` et les étiquettes de version, et garde les
-archives 30 jours comme artefacts du passage.
+La CI locale complète fait les deux (tâches `binaires` et `essai_binaires`),
+dans son arbre propre.
 
 ### Publier une version
+
+> **À revoir** (branche `ci/publication-locale`, D-98) : la procédure
+> ci-dessous date de la CI GitHub, retirée ; la publication passera par un
+> script local et une commande `gh release create` lancée par le mainteneur,
+> sans attestation de provenance.
 
 Une version se publie en posant une étiquette `v<version>` sur un commit de
 `main` ; la CI fait le reste et laisse une **Release en brouillon**, que
@@ -294,17 +359,17 @@ cargo clippy --all-targets -- -D warnings   # analyse, tests compris ; aucun ave
 cargo test                      # tests
 ```
 
-GitHub refait ces vérifications à chaque push et à chaque pull request
-(`.github/workflows/ci.yml`, E0-8), et vérifie en plus que le projet compile avec
-la version minimale de Rust annoncée dans `Cargo.toml` (`rust-version`). Le
-résultat est dans l'onglet *Actions* du dépôt et sur le badge du README ; une
-branche n'est fusionnée dans `main` que si son passage est vert.
+La [CI locale](#ci-locale) refait ces vérifications, et vérifie en plus que
+le projet compile avec la version minimale de Rust annoncée dans
+`Cargo.toml` (`rust-version`) ; une branche n'est fusionnée dans `main` que
+si sa CI locale complète est verte.
 
-### Dépendances et actions de la CI
+### Dépendances
 
-La tâche « Audit des dépendances » lance `cargo audit --deny warnings` sur
-`Cargo.lock` (base RustSec des avis de sécurité) à chaque push, et chaque
-lundi sur `main` : un nouvel avis paraît sans que le code change. Elle
+La tâche « audit » de la CI locale lance `cargo audit --deny warnings` sur
+`Cargo.lock` (base RustSec des avis de sécurité, téléchargée à chaque
+passage) : un nouvel avis paraît sans que le code change, d'où l'intérêt de
+lancer la CI rapide de temps en temps même sans changement. Elle
 échoue sur une faille connue, mais aussi sur un paquet retiré par son auteur
 (*yanked*) ou déclaré abandonné. Que faire :
 
@@ -313,13 +378,10 @@ lundi sur `main` : un nouvel avis paraît sans que le code change. Elle
 - pas de correction possible, ou avis sans danger pour `jdd` : l'ajouter à
   `.cargo/audit.toml`, **avec son motif**, et le noter dans `docs/AUDIT.md`.
 
-En local (facultatif, sans `sudo`) : `cargo install cargo-audit --locked`,
-puis `cargo audit`.
-
-La tâche « Licences des dépendances » produit, avec `cargo about`, les
+La tâche « licences » produit, avec `cargo about`, les
 mentions des licences des bibliothèques incluses dans `jdd`
-(`LICENCES-TIERCES.md`, gardé comme artefact du passage et joint aux
-binaires publiés ; il n'est pas versionné). Elle échoue si une dépendance
+(`LICENCES-TIERCES.md`, joint aux binaires publiés ; il n'est pas
+versionné). Elle échoue si une dépendance
 arrive avec une licence absente de la liste `accepted` d'`about.toml` : lire
 cette licence, décider si elle convient à un projet MIT OU Apache-2.0, puis
 l'ajouter à la liste avec la dépendance en commentaire. En local :
@@ -398,10 +460,10 @@ Trois niveaux, du plus rapide au plus complet :
 | Quand | Quoi |
 |---|---|
 | **Pendant le travail** | les tests du module touché (`cargo test <nom>`), `cargo clippy` |
-| **Avant chaque fusion** | `cargo fmt`, `cargo clippy`, `cargo test` complet ; dans `scripts/essai-terminal.sh`, les scénarios de la fonction touchée et de ses voisines (`--seul …`), à toutes les tailles ; la CI de la branche, verte |
-| **Aux jalons** (fin d'un lot, avant une publication) | le script d'essai complet, les essais en root (`scripts/essai-root.sh`) |
+| **Avant de pousser une branche** | `scripts/ci-locale.sh` (niveau rapide) ; dans `scripts/essai-terminal.sh`, les scénarios de la fonction touchée et de ses voisines (`--seul …`), à toutes les tailles |
+| **Avant chaque fusion dans `main`** | `scripts/ci-locale.sh --complete` sur le commit de fusion : tout, script d'essai complet, essais en root et binaires compris |
 
-En plus, la CI lance le script d'essai **complet** à chaque fusion dans `main` (tâche « Essai dans un vrai terminal ») : une régression d'interface ailleurs que dans la fonction touchée se voit aussitôt, et se corrige par une branche `fix/…`. Vérifier ce passage après chaque fusion (`gh run list --branch main`).
+La CI complète lance le script d'essai **complet** : une régression d'interface ailleurs que dans la fonction touchée se voit avant d'arriver sur `main`.
 
 ### Essai dans un vrai terminal
 
@@ -436,7 +498,7 @@ faux `jdd`) : installation, variante détectée, « déjà à jour », mise à
 jour, somme abîmée refusée sans rien changer, architecture inconnue
 refusée (`JDD_ARCH`), glibc trop vieille → musl (`JDD_GLIBC`), `PATH`
 signalé, désinstallation qui garde puis efface les données, `--systeme`.
-Quelques secondes ; la CI le lance à chaque push (« Essai d'install.sh »).
+Moins d'une minute ; la CI locale le lance à chaque passage (tâche `install`).
 `install.sh` est écrit en `sh` POSIX (pas de bash) : il doit tourner sous
 `dash` et l'`ash` de busybox.
 
@@ -448,7 +510,7 @@ Quelques garanties ne s'essaient qu'avec de vrais montages, qui demandent root :
 scripts/essai-root.sh
 ```
 
-La CI les lance avec `sudo` sur sa machine virtuelle jetable (étape « Essais en root »).
+La CI locale complète les lance ainsi (tâche `root`).
 
 ### Vérifier l'exactitude du scanner
 
@@ -470,7 +532,7 @@ L'outil supprime des fichiers. Pendant le développement :
 
 ## Workflow git
 
-Le but est une **traçabilité complète sur GitHub** : chaque branche et chaque merge y sont visibles.
+Le but est une **traçabilité complète sur GitHub** : chaque branche et chaque merge y sont visibles. La vérification, elle, se fait en local ([CI locale](#ci-locale)).
 
 1. Partir de `main` à jour : `git switch main && git pull`.
 2. Créer une branche par sujet :
@@ -482,14 +544,15 @@ Le but est une **traçabilité complète sur GitHub** : chaque branche et chaque
 4. Avant de merger, vérifier :
    - formatage, clippy et tests (§ Vérifications avant chaque commit) ;
    - **systématiquement, quand c'est possible, la nouvelle fonction dans un vrai terminal** : ajouter son scénario à `scripts/essai-terminal.sh` et le lancer, avec ceux des fonctions voisines (§ Quels tests, quand ; § Essai dans un vrai terminal) ;
-   - la CI de la branche, verte (`gh run list`, voir § Prérequis).
-5. Une fois le travail terminé et vérifié, merger dans `main` **avec un commit de merge**, puis pousser `main` :
+   - la CI locale rapide de la branche, verte (`scripts/ci-locale.sh`).
+5. Une fois le travail terminé et vérifié, merger dans `main` **avec un commit de merge**, lancer la CI locale complète sur ce commit, puis seulement pousser `main` (le crochet `pre-push` le refuse sinon) :
    ```bash
    git switch main
    git merge --no-ff <branche>
+   scripts/ci-locale.sh --complete
    git push origin main
    ```
-   puis vérifier le passage de la CI sur `main`, essai complet dans un vrai terminal compris.
+   Si la CI complète est rouge : `git reset --hard origin/main` (la fusion n'était pas poussée), corriger sur la branche, recommencer.
 6. Passer à la tâche suivante seulement après ce merge.
 
 Messages de commit : en français, préfixés comme les branches (`feat:`, `fix:`, `docs:`, `chore:`), avec une première ligne courte qui dit ce qui change.

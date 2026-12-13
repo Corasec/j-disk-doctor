@@ -1,7 +1,5 @@
 # J Disk Doctor
 
-[![CI](https://github.com/Corasec/j-disk-doctor/actions/workflows/ci.yml/badge.svg)](https://github.com/Corasec/j-disk-doctor/actions/workflows/ci.yml)
-
 *[Version française](README.md)*
 
 A terminal application (Rust + Ratatui, mouse-friendly) to **understand, clean up and wisely back up** a Linux developer machine.

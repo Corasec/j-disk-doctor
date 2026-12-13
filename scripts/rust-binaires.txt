@@ -2,7 +2,7 @@
 # la même version de Rust (et de Zig, scripts/outils-binaires.txt) redonne
 # exactement la même archive, ce qui permet de vérifier une Release en la
 # recompilant. Le développement et les tests, eux, suivent Rust stable.
-# Lue par scripts/compiler-binaires.sh et par la CI (tâche « Binaire … »).
+# Lue par scripts/compiler-binaires.sh et par la CI locale (scripts/ci-locale.sh).
 # Pour la monter : changer la ligne ci-dessous, recompiler, relancer
 # scripts/essai-binaires.sh ; noter le changement dans CHANGELOG.md.
 1.100.1
