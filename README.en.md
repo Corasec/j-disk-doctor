@@ -38,13 +38,13 @@ less install.sh              # optional but recommended: read what you run
 sh install.sh
 ```
 
-The install script checks the SHA-256 sum of what it downloads. Its messages and options are in French for now:
+The install script checks the SHA-256 sum of what it downloads. It speaks English or French, like `jdd` (see [Language](#language)); its options exist under both names (`--update` or `--mise-a-jour`…):
 
 | To | Command |
 |---|---|
-| Update | fetch the latest `install.sh` (first line above), then `sh install.sh --mise-a-jour` |
-| Uninstall | `sh install.sh --desinstaller` (the index and settings are kept unless you answer "o", for yes) |
-| Install for all accounts | `sh install.sh --systeme` (into `/usr/local/bin`, `sudo` only for the copy) |
+| Update | fetch the latest `install.sh` (first line above), then `sh install.sh --update` |
+| Uninstall | `sh install.sh --uninstall` (the index and settings are kept unless you answer "y") |
+| Install for all accounts | `sh install.sh --system` (into `/usr/local/bin`, `sudo` only for the copy) |
 | A given version, or force the variant | `sh install.sh --version 0.1.0`, `--musl`, `--gnu`; all options: `sh install.sh --help` |
 
 From the sources, with [Rust](https://rustup.rs/) installed:

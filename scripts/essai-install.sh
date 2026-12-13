@@ -14,7 +14,10 @@
 #   rien changer ; architecture inconnue refusée ; glibc trop vieille →
 #   musl ; PATH sans ~/.local/bin signalé ; désinstallation qui garde
 #   l'index et les préférences, puis qui les efface ; root sans --systeme
-#   refusé ; --systeme en root.
+#   refusé ; --systeme en root. Ces deux scénarios en français
+#   (LC_MESSAGES=fr_FR.UTF-8) ; un troisième, en anglais (aucune variable
+#   de langue, comme dans les conteneurs), avec les noms anglais des
+#   options : aide, installation, à jour, somme abîmée, désinstallation.
 #
 # Usage : scripts/essai-install.sh [image…]
 # Images téléchargées au premier lancement : voir docs/AUDIT.md
@@ -68,6 +71,7 @@ cp "$RACINE/install.sh" "$BROUILLON/install.sh"
 # shellcheck disable=SC2016
 SCENARIO='
 set -eu
+LC_MESSAGES=fr_FR.UTF-8; export LC_MESSAGES
 etape() { echo "-- $*"; }
 echec() { echo "ÉCHEC : $*"; exit 1; }
 HOME=$(mktemp -d); export HOME
@@ -146,6 +150,7 @@ echo "tout est bon ($attendu)"
 # shellcheck disable=SC2016
 SCENARIO_ROOT='
 set -eu
+LC_MESSAGES=fr_FR.UTF-8; export LC_MESSAGES
 echec() { echo "ÉCHEC : $*"; exit 1; }
 HOME=$(mktemp -d); export HOME
 JDD_SOURCE=/essai/source; export JDD_SOURCE
@@ -160,10 +165,47 @@ sh /essai/install.sh --desinstaller --garder-donnees > /dev/null
 echo "tout est bon (root)"
 '
 
+# --- Scénario en anglais (nobody) : messages et noms anglais des options -----------
+# shellcheck disable=SC2016
+SCENARIO_ANGLAIS='
+set -eu
+unset LC_ALL LC_MESSAGES LANG
+echec() { echo "ÉCHEC : $*"; exit 1; }
+HOME=$(mktemp -d); export HOME
+unset XDG_DATA_HOME XDG_CONFIG_HOME
+S=/essai/install.sh
+JDD_SOURCE=$(mktemp -d); export JDD_SOURCE
+cp -r /essai/source/. "$JDD_SOURCE"
+echo "-- help in English"
+sh "$S" --help | grep -q "^Usage: sh install.sh" || echec "aide anglaise"
+if sortie=$(sh "$S" --bogus 2>&1); then echec "option inconnue acceptée"; fi
+echo "$sortie" | grep -q "^Error: unknown option: --bogus" || echec "erreur anglaise : $sortie"
+echo "-- install, PATH warning"
+sortie=$(sh "$S" 2>&1) || { echo "$sortie"; echec "installation"; }
+echo "$sortie" | grep -q "^Installing jdd 0.1.0" || echec "installation en anglais : $sortie"
+echo "$sortie" | grep -q "is not in the PATH" || echec "PATH en anglais"
+echo "-- --update: already installed"
+sh "$S" --update | grep -q "is already installed" || echec "--update"
+echo "-- damaged sum refused"
+if sortie=$(sh "$S" --version 0.1.9 2>&1); then echec "somme abîmée acceptée"; fi
+echo "$sortie" | grep -q "SHA-256 sum .* does not match" || echec "somme en anglais : $sortie"
+echo "-- --uninstall --keep-data"
+mkdir -p "$HOME/.config/j-disk-doctor"
+sortie=$(sh "$S" --uninstall --keep-data)
+echo "$sortie" | grep -q "^Kept:" || echec "désinstallation en anglais : $sortie"
+[ ! -e "$HOME/.local/bin/jdd" ] || echec "binaire encore là"
+[ -d "$HOME/.config/j-disk-doctor" ] || echec "préférences effacées"
+echo "tout est bon (anglais)"
+'
+
 echecs=0
 for image in "${IMAGES[@]}"; do
-  for compte in 65534:65534 0:0; do
-    if [ "$compte" = 0:0 ]; then scenario="$SCENARIO_ROOT"; qui=root; else scenario="$SCENARIO"; qui=nobody; fi
+  for compte in 65534:65534 0:0 anglais; do
+    case "$compte" in
+      0:0) scenario="$SCENARIO_ROOT"; qui=root ;;
+      anglais) scenario="$SCENARIO_ANGLAIS"; qui="nobody, anglais"; compte=65534:65534 ;;
+      *) scenario="$SCENARIO"; qui=nobody ;;
+    esac
     echo "== install.sh sur $image ($qui)"
     if sortie="$(docker run --rm --quiet --user "$compte" -v "$BROUILLON:/essai:ro" \
         "$image" sh -c "$scenario" 2>&1)" && grep -q "^tout est bon" <<<"$sortie"; then
