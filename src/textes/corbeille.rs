@@ -581,7 +581,7 @@ impl TextesCorbeille for Anglais {
         format!("{partiraient} would go to the trash ({taille}) · {bloques} would stay in place")
     }
     fn simulation_rien_touche(&self) -> &'static str {
-        "The checks of the run, done now; nothing was moved, created or written to the log."
+        "The same checks as the real run, done now: nothing was moved, created or logged."
     }
     fn serait_creee(&self) -> &'static str {
         " (would be created)"

@@ -770,6 +770,7 @@ scenario_langue() {
     pas_de_francais "évolution"
     # feat/anglais-doublons : accueil, recherche, fiche, petits fichiers.
     touches 7;      attendre "Find duplicates";    attendre "Small duplicate files (f)"
+    attendre "Never automatic."
     ecran "langue 3k. doublons accueil ${taille/ /×}"
     pas_de_francais "doublons accueil"
     touches Enter;  attendre "Search finished";    attendre "1 group ·"

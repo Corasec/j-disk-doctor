@@ -614,3 +614,17 @@ des dossiers et fichiers du dossier personnel (sans rien en noter).
   commit » (licence seule) est remplacé par l'historique réécrit, par un
   unique push forcé.
 
+
+## E9-7 · Audit de l'interface en anglais (2026-12-13, `fix/audit-anglais`)
+
+Parcours de l'interface en anglais aux trois tailles (80×24, 120×32, 200×50, `scenario_langue`), `jdd scan` et `jdd --help` en anglais sur un dossier jetable, et recherche dans le code des textes français restés hors du catalogue. Ordre des corrections et guillemets droits validés le 2026-12-13.
+
+| # | Constat | Correction |
+|---|---|---|
+| EN-A | Français visible au quotidien : copie d'une commande (`C`), indication de défilement des fenêtres (« ▾ 12 lignes de plus »), raisons de garder une version d'outil (Dev), zones illisibles du scan (« accès refusé »), exclusions refusées, raisons des Doublons (« le fichier a changé depuis le scan »…) | Passés au catalogue ; tests en anglais ; `scenario_langue` vérifie la copie (fait) |
+| EN-B | Erreurs techniques en français : contextes d'anyhow (« création de … impossible »…), index absent ou d'une autre version, scan privilégié, refus de l'interface en root, HOME introuvable | Passés au catalogue (`Erreurs`) ; seuls `panic!`/`unreachable!` (bogues) restent en français ; `tests/erreurs_anglais.rs` (fait) |
+| EN-C | Guillemets français « … » dans 60 lignes des textes anglais | Guillemets droits "…" ; garde-fous `tests/guillemets_anglais.rs` et `pas_de_francais` (fait) |
+| EN-D1 | Tournures : « The checks of the run, done now; … written to the log », « Folder concerned: 2.0 MB at the last scan » | « The same checks as the real run, done now: nothing was moved, created or logged », « Folder size at the last scan: 2.0 MB » (fait) |
+| EN-D2 | Doublons à 80×24 : la fin de l'accueil passait sous les boutons (dans les deux langues) | Le texte se serre (sans lignes vides) quand il ne tient pas ; test à 80×24 dans les deux langues (fait) |
+
+Gardés tels quels (décidé le 2026-12-13) : orthographe britannique (colour, recognised, cancelled), cohérente partout ; le dernier message garde la langue où il a été écrit après un changement de langue, comme le Journal ; le « . » visible à côté de la confirmation à 80×24 est la fiche en arrière-plan.

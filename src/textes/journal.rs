@@ -467,7 +467,7 @@ impl TextesJournal for Anglais {
         format!("Run the official command? · {nom}")
     }
     fn dossier_concerne(&self, taille: &str) -> String {
-        format!("Folder concerned: {taille} at the last scan.")
+        format!("Folder size at the last scan: {taille}.")
     }
     fn on_perd(&self, texte: &str) -> String {
         format!("You lose: {texte}")

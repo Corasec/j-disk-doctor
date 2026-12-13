@@ -228,6 +228,30 @@ fn l_accueil_est_en_anglais() {
 }
 
 #[test]
+fn a_80_colonnes_l_accueil_se_lit_en_entier_dans_les_deux_langues() {
+    // AUDIT (fix/audit-anglais) : à 80×24, la fin de l'accueil passait sous
+    // les boutons. Le texte se serre (sans lignes vides) pour tenir.
+    for (langue, fin, bouton) in [
+        (Langue::Anglais, "Never automatic.", "[Find duplicates]"),
+        (
+            Langue::Francais,
+            "Jamais automatique.",
+            "[Chercher les doublons]",
+        ),
+    ] {
+        // Préparer
+        let _langue = textes::pour_ce_test(langue);
+        let mut banc = banc();
+
+        // Agir
+        let ecran = rendu(&mut banc.app, 80, 24);
+
+        // Vérifier
+        contient_tout(&ecran, &[fin, bouton]);
+    }
+}
+
+#[test]
 fn la_liste_la_fiche_et_le_panier_parlent_anglais() {
     // Préparer
     let _langue = textes::pour_ce_test(Langue::Anglais);

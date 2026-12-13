@@ -157,7 +157,7 @@ fn la_confirmation_de_la_commande_officielle_est_en_anglais() {
         &[
             "Run the official command? · Tool cache",
             "$ outil-nettoie --tout",
-            "Folder concerned: 2.0 MB at the last scan.",
+            "Folder size at the last scan: 2.0 MB.",
             "You lose: Nothing.",
             "This is final: nothing goes through the trash.",
             "The interface pauses during the command, then comes back.",

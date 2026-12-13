@@ -194,7 +194,7 @@ fn la_simulation_est_en_anglais() {
         &ecran,
         &[
             "1 would go to the trash (3.0 MB) · 0 would stay in place",
-            "nothing was moved, created or written to the log",
+            "nothing was moved, created or logged",
             "(would be created)",
             "[Run…]",
             "[Back to the basket]",
