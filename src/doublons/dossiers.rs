@@ -334,12 +334,12 @@ pub(super) fn verifier_avant_corbeille(
         })
     };
     if !meme_dossier(copie, identite_copie) {
-        return Err("la copie n'est plus le dossier trouvé par la recherche".into());
+        return Err(crate::textes::t().copie_plus_le_dossier().into());
     }
     if !meme_dossier(&garde.chemin, garde.identite) {
-        return Err("l'exemplaire gardé n'existe plus ou a été remplacé".into());
+        return Err(crate::textes::t().garde_remplace().into());
     }
-    let illisible = |e: io::Error| format!("arborescence illisible ({})", e.texte());
+    let illisible = |e: io::Error| crate::textes::t().arborescence_illisible(&e.texte());
     let a = inventaire(copie).map_err(illisible)?;
     let b = inventaire(&garde.chemin).map_err(illisible)?;
     let meme_arborescence = a.len() == b.len()
@@ -347,26 +347,22 @@ pub(super) fn verifier_avant_corbeille(
             .zip(&b)
             .all(|(x, y)| x.relatif == y.relatif && x.genre == y.genre);
     if !meme_arborescence {
-        return Err("son arborescence n'est plus identique à celle de l'exemplaire gardé".into());
+        return Err(crate::textes::t().arborescence_differente().into());
     }
     for (x, y) in a.iter().zip(&b) {
         if let Genre::Fichier { taille } = x.genre {
             let ouvrir = |racine: &Path, e: &Entree| {
                 ouvrir_verifie(&racine.join(&e.relatif), e.identite, taille).map_err(|err| {
-                    format!(
-                        "« {} » illisible ({})",
-                        e.relatif.display(),
-                        crate::erreur::io(&err)
+                    crate::textes::t().fichier_illisible(
+                        &e.relatif.display().to_string(),
+                        &crate::erreur::io(&err),
                     )
                 })
             };
             let mut fa = ouvrir(copie, x)?;
             let mut fb = ouvrir(&garde.chemin, y)?;
             comparer(&mut fa, &mut fb).map_err(|_| {
-                format!(
-                    "« {} » n'est plus identique dans l'exemplaire gardé",
-                    x.relatif.display()
-                )
+                crate::textes::t().plus_identique_dans_garde(&x.relatif.display().to_string())
             })?;
         }
     }

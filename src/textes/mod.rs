@@ -24,6 +24,7 @@ mod caches;
 mod cadre;
 mod dev;
 mod docker;
+mod doublons;
 mod en;
 mod erreur;
 mod explorateur;
@@ -43,6 +44,7 @@ pub use caches::TextesCaches;
 pub use cadre::{Bouton, Cadre, Mot, Titre, Touche};
 pub use dev::{ColonneGit, TextesDev};
 pub use docker::{Proposee, StatutDocker, TextesDocker};
+pub use doublons::TextesDoublons;
 pub use en::Anglais;
 pub use erreur::{AvecDetail, Erreurs, Panne};
 pub use explorateur::{Champ, ChampRegle, Exclusion, TextesExplorateur};
@@ -217,6 +219,7 @@ pub trait Textes:
     + TextesCaches
     + TextesDev
     + TextesDocker
+    + TextesDoublons
     + TextesExplorateur
     + TextesJournal
     + TextesPanier

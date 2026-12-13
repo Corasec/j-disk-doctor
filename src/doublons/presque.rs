@@ -572,10 +572,10 @@ pub fn verifier_avant_corbeille(
     verification: &Verification,
 ) -> Result<(), String> {
     if identite_dossier(dossier).ok() != Some(identite) {
-        return Err("ce n'est plus le dossier trouvé par la recherche".into());
+        return Err(crate::textes::t().plus_le_dossier_trouve().into());
     }
     if identite_dossier(&autre.chemin).ok() != Some(autre.identite) {
-        return Err("l'autre version n'existe plus ou a été remplacée".into());
+        return Err(crate::textes::t().autre_version_remplacee().into());
     }
     let annonces: HashMap<&Path, &FichierCompare> = verification
         .fichiers
@@ -583,46 +583,33 @@ pub fn verifier_avant_corbeille(
         .map(|f| (f.relatif.as_path(), f))
         .collect();
     let actuels = dossiers::inventaire(dossier)
-        .map_err(|e| format!("arborescence illisible ({})", e.texte()))?;
+        .map_err(|e| crate::textes::t().arborescence_illisible(&e.texte()))?;
     for e in &actuels {
         if let Genre::Fichier { taille } = e.genre
             && annonces.get(e.relatif.as_path()).map(|f| f.taille) != Some(taille)
         {
-            return Err(format!(
-                "« {} » est apparu ou a changé depuis la recherche",
-                e.relatif.display()
-            ));
+            return Err(crate::textes::t().apparu_ou_change(&e.relatif.display().to_string()));
         }
     }
     for f in &verification.fichiers {
         let Some(correspondant) = &f.correspondant else {
             continue;
         };
-        let manquant = |_| {
-            format!(
-                "« {} » n'est plus dans l'autre version",
-                correspondant.display()
-            )
-        };
+        let manquant =
+            |_| crate::textes::t().plus_dans_l_autre_version(&correspondant.display().to_string());
         let mut x = match ouvrir_fichier(&dossier.join(&f.relatif), f.taille) {
             Ok(x) => x,
             // Disparu de ce dossier depuis : il n'y a plus rien à perdre.
             Err(_) if !dossier.join(&f.relatif).exists() => continue,
             Err(e) => {
-                return Err(format!(
-                    "« {} » illisible ({})",
-                    f.relatif.display(),
-                    crate::erreur::io(&e)
-                ));
+                return Err(crate::textes::t()
+                    .fichier_illisible(&f.relatif.display().to_string(), &crate::erreur::io(&e)));
             }
         };
         let mut y =
             ouvrir_fichier(&autre.chemin.join(correspondant), f.taille).map_err(manquant)?;
         comparer(&mut x, &mut y).map_err(|_| {
-            format!(
-                "« {} » n'est plus identique dans l'autre version",
-                correspondant.display()
-            )
+            crate::textes::t().plus_identique_dans_l_autre(&correspondant.display().to_string())
         })?;
     }
     Ok(())

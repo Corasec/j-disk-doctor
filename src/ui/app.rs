@@ -653,7 +653,7 @@ impl App {
         }
         let Some(config) = &self.config else { return };
         let Some(env) = Environnement::actuel() else {
-            self.message = Some("Dossier personnel inconnu : recherche impossible.".into());
+            self.message = Some(crate::textes::t().home_inconnu_recherche().into());
             return;
         };
         self.doublons.erreur = None;
@@ -673,7 +673,7 @@ impl App {
         }
         let Some(config) = &self.config else { return };
         let Some(env) = Environnement::actuel() else {
-            self.message = Some("Dossier personnel inconnu : recherche impossible.".into());
+            self.message = Some(crate::textes::t().home_inconnu_recherche().into());
             return;
         };
         let dossier = &config.destination.dossier;
@@ -710,7 +710,7 @@ impl App {
             return;
         }
         let Some(env) = Environnement::actuel() else {
-            self.message = Some("Dossier personnel inconnu : recherche impossible.".into());
+            self.message = Some(crate::textes::t().home_inconnu_recherche().into());
             return;
         };
         let racine = self
@@ -752,24 +752,22 @@ impl App {
                     .sum();
                 let fichiers = resultats.bilan.fichiers;
                 self.message = Some(if resultats.bilan.interrompue {
-                    "Recherche des petits fichiers annulée : résultats partiels.".to_string()
+                    crate::textes::t().petits_annulee().to_string()
                 } else {
-                    format!(
-                        "Petits fichiers : {} groupe{} ({} récupérables) parmi {} fichier{} de 16 Ko à 1 Mo, en {duree}.",
-                        format::nombre(groupes as u64),
-                        format::pluriel(groupes),
-                        format::taille(gain),
-                        format::nombre(fichiers),
-                        format::pluriel(fichiers),
+                    crate::textes::t().petits_termine(
+                        &format::nombre(groupes as u64),
+                        groupes as u64,
+                        &format::taille(gain),
+                        &format::nombre(fichiers),
+                        fichiers,
+                        &duree,
                     )
                 });
                 self.doublons.recevoir_petits(resultats);
             }
             Err(erreur) => {
-                self.doublons.erreur = Some(format!(
-                    "Recherche des petits fichiers impossible : {}",
-                    crate::erreur::chaine(&erreur)
-                ))
+                self.doublons.erreur =
+                    Some(crate::textes::t().petits_impossible(&crate::erreur::chaine(&erreur)))
             }
         }
     }
@@ -792,39 +790,35 @@ impl App {
         match recherche.terminer() {
             Ok(resultats) => {
                 let groupes = resultats.groupes.len();
+                let t = crate::textes::t();
                 let mut texte = if interrompue {
-                    "Recherche d'images annulée : résultats partiels.".to_string()
+                    t.images_annulee().to_string()
                 } else {
-                    format!(
-                        "Images similaires : {} groupe{} parmi {} image{} examinée{}",
-                        format::nombre(groupes as u64),
-                        format::pluriel(groupes),
-                        format::nombre(resultats.examinees),
-                        format::pluriel(resultats.examinees as usize),
-                        format::pluriel(resultats.examinees as usize),
+                    t.images_termine(
+                        &format::nombre(groupes as u64),
+                        groupes as u64,
+                        &format::nombre(resultats.examinees),
+                        resultats.examinees,
                     )
                 };
                 let non: u64 = resultats.non_examinees.values().sum();
                 if !interrompue && non > 0 {
                     let sortes: Vec<&str> = resultats.non_examinees.keys().copied().collect();
-                    texte.push_str(&format!(
-                        " ; {} non examinée{} ({})",
-                        format::nombre(non),
-                        format::pluriel(non as usize),
-                        sortes.join(", ")
+                    texte.push_str(&t.images_non_examinees(
+                        &format::nombre(non),
+                        non,
+                        &sortes.join(", "),
                     ));
                 }
                 if !interrompue {
-                    texte.push_str(". À vérifier avant de supprimer : o pour les regarder.");
+                    texte.push_str(t.images_a_verifier());
                 }
                 self.message = Some(texte);
                 self.doublons.recevoir_images(resultats, interrompue);
             }
             Err(erreur) => {
-                self.doublons.erreur = Some(format!(
-                    "Recherche d'images impossible : {}",
-                    crate::erreur::chaine(&erreur)
-                ))
+                self.doublons.erreur =
+                    Some(crate::textes::t().images_impossible(&crate::erreur::chaine(&erreur)))
             }
         }
     }
@@ -847,23 +841,16 @@ impl App {
         match recherche.terminer() {
             Ok(resultats) => {
                 self.message = Some(if interrompue {
-                    "Recherche de doublons annulée : résultats partiels.".into()
+                    crate::textes::t().doublons_annulee().into()
                 } else {
-                    format!(
-                        "Recherche terminée : {} groupe{} de doublons, {} paire{} de dossiers presque identiques.",
-                        resultats.groupes.len(),
-                        format::pluriel(resultats.groupes.len()),
-                        resultats.presque.len(),
-                        format::pluriel(resultats.presque.len())
-                    )
+                    crate::textes::t()
+                        .doublons_termine(resultats.groupes.len(), resultats.presque.len())
                 });
                 self.doublons.recevoir(resultats, interrompue);
             }
             Err(erreur) => {
-                self.doublons.erreur = Some(format!(
-                    "Recherche impossible : {}",
-                    crate::erreur::chaine(&erreur)
-                ))
+                self.doublons.erreur =
+                    Some(crate::textes::t().doublons_impossible(&crate::erreur::chaine(&erreur)))
             }
         }
     }
@@ -933,28 +920,21 @@ impl App {
         if let Some(i) = rang {
             let copie = &groupe.images[i].copie;
             let nom = format::nom_affichable(&copie.chemin.to_string_lossy());
+            let t = crate::textes::t();
             self.message = Some(if i == groupe.garde {
-                "C'est l'exemplaire gardé (★) : Entrée sur une autre image pour garder celle-là."
-                    .into()
+                t.c_est_l_exemplaire_image().into()
             } else if copie.protegee {
-                "Cette image est dans un emplacement protégé : elle est gardée.".into()
+                t.image_protegee().into()
             } else if self.panier.etat(&copie.chemin) == Etat::Coche {
                 let chemin = copie.chemin.clone();
                 self.panier.retirer(&chemin);
-                format!("« {nom} » retirée du panier.")
+                t.image_retiree(&nom)
             } else {
                 match self.ajouter_image(g, i) {
-                    Ok(Ajout::Ajoute { .. }) => format!(
-                        "« {nom} » ajoutée au panier (à vérifier : elle ressemble à l'exemplaire ★, sans être identique)."
-                    ),
-                    Ok(Ajout::GardeMenace(_)) => {
-                        "L'exemplaire gardé est dans le panier : retirez-le d'abord.".into()
-                    }
-                    Ok(_) => format!("« {nom} » est déjà dans le panier."),
-                    Err(refus) => format!(
-                        "« {nom} » ne peut pas aller au panier : {}.",
-                        refus.explication()
-                    ),
+                    Ok(Ajout::Ajoute { .. }) => t.image_ajoutee(&nom),
+                    Ok(Ajout::GardeMenace(_)) => t.garde_dans_le_panier().into(),
+                    Ok(_) => t.deja_dans_le_panier(&nom),
+                    Err(refus) => t.ne_peut_pas_aller_au_panier_car(&nom, &refus.explication()),
                 }
             });
             return;
@@ -968,7 +948,7 @@ impl App {
                 let chemin = self.doublons.images[g].images[i].copie.chemin.clone();
                 self.panier.retirer(&chemin);
             }
-            self.message = Some("Images retirées du panier.".into());
+            self.message = Some(crate::textes::t().images_retirees().into());
             return;
         }
         let mut ajoutees = 0;
@@ -980,19 +960,13 @@ impl App {
             match self.ajouter_image(g, i) {
                 Ok(Ajout::Ajoute { .. }) => ajoutees += 1,
                 Ok(Ajout::GardeMenace(_)) => {
-                    refus = Some("l'exemplaire gardé est dans le panier".to_string());
+                    refus = Some(crate::textes::t().garde_dans_le_panier_court().to_string());
                 }
                 Ok(_) => {}
                 Err(r) => refus = Some(r.explication()),
             }
         }
-        let s = format::pluriel(ajoutees);
-        self.message = Some(match refus {
-            None => format!(
-                "{ajoutees} image{s} ajoutée{s} au panier (à vérifier) ; l'exemplaire ★ reste."
-            ),
-            Some(r) => format!("{ajoutees} image{s} ajoutée{s} ; les autres : {r}."),
-        });
+        self.message = Some(crate::textes::t().images_ajoutees(ajoutees, refus.as_deref()));
     }
 
     /// `Entrée` sur une image similaire : la garder à la place de
@@ -1020,7 +994,7 @@ impl App {
         {
             self.doublons.aller(position);
         }
-        self.message = Some("Exemplaire gardé changé (★).".into());
+        self.message = Some(crate::textes::t().exemplaire_change().into());
     }
 
     /// `Espace` dans l'onglet Doublons : une copie, ou toutes les copies
@@ -1034,30 +1008,21 @@ impl App {
                 let groupe = &self.doublons.groupes[g];
                 let copie = &groupe.copies[c];
                 let nom = format::nom_affichable(&copie.chemin.to_string_lossy());
+                let t = crate::textes::t();
                 if c == groupe.garde {
-                    self.message = Some(
-                        "C'est l'exemplaire gardé (★) : Entrée sur une autre copie pour garder celle-là."
-                            .into(),
-                    );
+                    self.message = Some(t.c_est_l_exemplaire_copie().into());
                 } else if copie.protegee {
-                    self.message = Some(
-                        "Cette copie est dans un emplacement protégé : elle est gardée.".into(),
-                    );
+                    self.message = Some(t.copie_protegee().into());
                 } else if self.panier.etat(&copie.chemin) == Etat::Coche {
                     let chemin = copie.chemin.clone();
                     self.panier.retirer(&chemin);
-                    self.message = Some(format!("« {nom} » retiré du panier."));
+                    self.message = Some(t.retire_du_panier(&nom));
                 } else {
                     self.message = Some(match self.ajouter_copie(g, c) {
-                        Ok(Ajout::Ajoute { .. }) => format!("« {nom} » ajouté au panier."),
-                        Ok(Ajout::GardeMenace(_)) => {
-                            "L'exemplaire gardé est dans le panier : retirez-le d'abord.".into()
-                        }
-                        Ok(_) => format!("« {nom} » est déjà dans le panier."),
-                        Err(refus) => format!(
-                            "« {nom} » ne peut pas aller au panier : {}.",
-                            refus.explication()
-                        ),
+                        Ok(Ajout::Ajoute { .. }) => t.copie_ajoutee(&nom),
+                        Ok(Ajout::GardeMenace(_)) => t.garde_dans_le_panier().into(),
+                        Ok(_) => t.deja_dans_le_panier(&nom),
+                        Err(refus) => t.ne_peut_pas_aller_au_panier_car(&nom, &refus.explication()),
                     });
                 }
             }
@@ -1067,10 +1032,7 @@ impl App {
             LigneDoublons::GroupeImages(g) => self.basculer_image(g, None),
             LigneDoublons::Image(g, i) => self.basculer_image(g, Some(i)),
             LigneDoublons::Paire(_) => {
-                self.message = Some(
-                    "Presque identiques : dépliez la paire (→), puis Espace sur le dossier à retirer."
-                        .into(),
-                );
+                self.message = Some(crate::textes::t().presque_depliez().into());
             }
             LigneDoublons::Version(p, part_a) => self.basculer_version(p, part_a),
             LigneDoublons::Groupe(g) => {
@@ -1084,7 +1046,7 @@ impl App {
                         let chemin = self.doublons.groupes[g].copies[c].chemin.clone();
                         self.panier.retirer(&chemin);
                     }
-                    self.message = Some("Copies retirées du panier.".into());
+                    self.message = Some(crate::textes::t().copies_retirees().into());
                     return;
                 }
                 let mut refus = None;
@@ -1096,19 +1058,14 @@ impl App {
                     match self.ajouter_copie(g, c) {
                         Ok(Ajout::Ajoute { .. }) => ajoutees += 1,
                         Ok(Ajout::GardeMenace(_)) => {
-                            refus = Some("l'exemplaire gardé est dans le panier".to_string());
+                            refus =
+                                Some(crate::textes::t().garde_dans_le_panier_court().to_string());
                         }
                         Ok(_) => {}
                         Err(r) => refus = Some(r.explication()),
                     }
                 }
-                let s = format::pluriel(ajoutees);
-                self.message = Some(match refus {
-                    None => {
-                        format!("{ajoutees} copie{s} ajoutée{s} au panier ; l'exemplaire ★ reste.")
-                    }
-                    Some(r) => format!("{ajoutees} copie{s} ajoutée{s} ; les autres : {r}."),
-                });
+                self.message = Some(crate::textes::t().copies_ajoutees(ajoutees, refus.as_deref()));
             }
         }
     }
@@ -1123,7 +1080,7 @@ impl App {
         if self.panier.etat(&part.chemin) == Etat::Coche {
             let chemin = part.chemin.clone();
             self.panier.retirer(&chemin);
-            self.message = Some(format!("« {nom} » retiré du panier."));
+            self.message = Some(crate::textes::t().retire_du_panier(&nom));
             return;
         }
         let (perdus, octets) = (
@@ -1141,25 +1098,18 @@ impl App {
         };
         let garde = rapprochement.pour_le_panier(part_a);
         let autre = format::nom_affichable(&reste.chemin.to_string_lossy());
+        let t = crate::textes::t();
         self.message = Some(match self.ajouter_avec(candidat, Some(garde)) {
-            Ok(Ajout::Ajoute { .. }) if perdus > 1 => format!(
-                "« {nom} » ajouté au panier : {} fichiers ({}) n'existent pas dans « {autre} » ou y sont dans une autre version.",
-                format::nombre(perdus as u64),
-                format::taille(octets)
+            Ok(Ajout::Ajoute { .. }) => t.version_ajoutee(
+                &nom,
+                &format::nombre(perdus as u64),
+                perdus,
+                &format::taille(octets),
+                &autre,
             ),
-            Ok(Ajout::Ajoute { .. }) => format!(
-                "« {nom} » ajouté au panier : {} fichier ({}) n'existe pas dans « {autre} » ou y est dans une autre version.",
-                format::nombre(perdus as u64),
-                format::taille(octets)
-            ),
-            Ok(Ajout::GardeMenace(_)) => {
-                format!("« {autre} » est dans le panier : on ne retire pas les deux versions.")
-            }
-            Ok(_) => format!("« {nom} » est déjà dans le panier."),
-            Err(refus) => format!(
-                "« {nom} » ne peut pas aller au panier : {}.",
-                refus.explication()
-            ),
+            Ok(Ajout::GardeMenace(_)) => t.pas_les_deux_versions(&autre),
+            Ok(_) => t.deja_dans_le_panier(&nom),
+            Err(refus) => t.ne_peut_pas_aller_au_panier_car(&nom, &refus.explication()),
         });
     }
 
@@ -1263,7 +1213,7 @@ impl App {
                 let chemin = self.doublons.groupes[g].copies[c].chemin.clone();
                 self.panier.retirer(&chemin);
             }
-            self.message = Some("Toutes les copies sont retirées du panier.".into());
+            self.message = Some(crate::textes::t().toutes_copies_retirees().into());
             return;
         }
         let mut ajoutees = 0;
@@ -1282,19 +1232,11 @@ impl App {
                 Ok(_) => {}
             }
         }
-        let s = format::pluriel(ajoutees);
-        let mut texte = format!(
-            "{ajoutees} copie{s} ajoutée{s} au panier ({}) ; les exemplaires ★ restent.",
-            format::taille(octets)
-        );
-        if refusees > 0 {
-            texte.push_str(&format!(
-                " {refusees} refusée{} (Espace sur une copie pour savoir pourquoi).",
-                format::pluriel(refusees)
-            ));
-        }
-        texte.push_str(" p : ouvrir le panier, puis Libérer.");
-        self.message = Some(texte);
+        self.message = Some(crate::textes::t().copies_ajoutees_tout(
+            ajoutees,
+            &format::taille(octets),
+            refusees,
+        ));
     }
 
     /// `Entrée` sur une copie : la garder à la place de l'exemplaire actuel.
@@ -1329,7 +1271,7 @@ impl App {
         {
             self.doublons.aller(position);
         }
-        self.message = Some("Exemplaire gardé changé (★).".into());
+        self.message = Some(crate::textes::t().exemplaire_change().into());
     }
 
     /// La Treemap est-elle à l'écran et utilisable ?

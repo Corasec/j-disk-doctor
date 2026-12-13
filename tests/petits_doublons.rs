@@ -5,7 +5,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use j_disk_doctor::doublons::petits::{self, ResultatsPetits};
+use j_disk_doctor::doublons::petits::{self, ResultatsPetits, Saute};
 use j_disk_doctor::doublons::{Avancement, Preferences};
 use j_disk_doctor::regles::{Environnement, Regles, analyser};
 use j_disk_doctor::scan::exclusions::Exclusions;
@@ -158,14 +158,11 @@ c_est_quoi = "Un cache."
     // Vérifier : seule la copie de Documents reste, donc aucun groupe.
     assert!(resultats.groupes.is_empty(), "{:?}", resultats.groupes);
     let sautes = &resultats.bilan.sautes;
-    assert_eq!(sautes.get("dossiers cachés"), Some(&1));
-    assert_eq!(sautes.get("dossiers d'outils"), Some(&1));
-    assert_eq!(sautes.get("projets et dépôts git"), Some(&2));
-    assert_eq!(sautes.get("vos exclusions"), Some(&1));
-    assert_eq!(
-        sautes.get("caches et dossiers décrits par une règle"),
-        Some(&1)
-    );
+    assert_eq!(sautes.get(&Saute::Caches), Some(&1));
+    assert_eq!(sautes.get(&Saute::Outils), Some(&1));
+    assert_eq!(sautes.get(&Saute::Projets), Some(&2));
+    assert_eq!(sautes.get(&Saute::Exclusions), Some(&1));
+    assert_eq!(sautes.get(&Saute::Regles), Some(&1));
 }
 
 #[test]

@@ -34,6 +34,27 @@ use crate::scan::parcours::SEUIL_GROS_FICHIER;
 /// octets identiques sont légion : fichiers vides de fait, marqueurs…).
 pub const TAILLE_MIN: u64 = 16 * 1024;
 
+/// Pourquoi un dossier n'est pas relu (et compté à part dans le bilan).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Saute {
+    Illisibles,
+    Projets,
+    /// Dossiers cachés (`.cache`, `.config`…).
+    Caches,
+    /// `node_modules`, `go/pkg/mod`, données des snaps…
+    Outils,
+    Exclusions,
+    AutresDisques,
+    /// Caches et dossiers décrits par une règle.
+    Regles,
+}
+
+impl Saute {
+    pub fn libelle(self) -> &'static str {
+        crate::textes::t().saute(self)
+    }
+}
+
 /// Ce que la relecture a parcouru, pour la fiche de la section.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BilanPetits {
@@ -43,12 +64,12 @@ pub struct BilanPetits {
     /// Fichiers de 16 Ko à 1 Mo trouvés (examinés).
     pub fichiers: u64,
     /// Dossiers non parcourus, par raison.
-    pub sautes: BTreeMap<&'static str, u64>,
+    pub sautes: BTreeMap<Saute, u64>,
     pub interrompue: bool,
 }
 
 impl BilanPetits {
-    fn sauter(&mut self, raison: &'static str) {
+    fn sauter(&mut self, raison: Saute) {
         *self.sautes.entry(raison).or_default() += 1;
     }
 }
@@ -106,7 +127,7 @@ pub fn candidats(
             break;
         }
         let Ok(lecture) = std::fs::read_dir(&dossier) else {
-            bilan.sauter("illisibles");
+            bilan.sauter(Saute::Illisibles);
             continue;
         };
         // `flatten` saute les entrées illisibles ; `metadata` d'une entrée ne
@@ -119,7 +140,7 @@ pub fn candidats(
         // fichiers lui appartiennent. La racine relue n'en est jamais un (un
         // `Makefile` posé dans le dossier personnel n'en fait pas un projet).
         if dossier != racine && est_un_projet(&entrees) {
-            bilan.sauter("projets et dépôts git");
+            bilan.sauter(Saute::Projets);
             continue;
         }
         bilan.dossiers += 1;
@@ -187,27 +208,27 @@ fn raison_de_sauter(
     regles: &Regles,
     exclusions: &Exclusions,
     home: Option<&Path>,
-) -> Option<&'static str> {
+) -> Option<Saute> {
     let nom = chemin.file_name().unwrap_or_default();
     if nom.as_encoded_bytes().first() == Some(&b'.') {
-        return Some("dossiers cachés");
+        return Some(Saute::Caches);
     }
     let go_mod = nom == "mod" && chemin.parent().is_some_and(|p| p.ends_with("go/pkg"));
     if DOSSIERS_OUTILS.iter().any(|o| nom == *o) || go_mod || super::dans_donnees_snap(chemin, home)
     {
-        return Some("dossiers d'outils");
+        return Some(Saute::Outils);
     }
     if exclusions.exclut(chemin) {
-        return Some("vos exclusions");
+        return Some(Saute::Exclusions);
     }
     if infos.dev() != disque {
-        return Some("autres disques");
+        return Some(Saute::AutresDisques);
     }
     if regles
         .pour(chemin)
         .is_some_and(|c| c.regle.risque != Risque::Protege)
     {
-        return Some("caches et dossiers décrits par une règle");
+        return Some(Saute::Regles);
     }
     None
 }
