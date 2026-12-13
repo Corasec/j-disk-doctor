@@ -7,6 +7,8 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 
 ## Jalons
 
+> **Ordre décidé le 2026-12-13 :** la publication de la v0.1.0 (E11-3) est la **toute dernière tâche**. D'abord : rangement des téléchargements de l'audit, E1-5 (essai réel avec `sudo`), E4-17, E9-3, E9-2, M5 (E8), E9-5 et E9-6, E9-8 (à évaluer).
+
 | Jalon | Contenu | But |
 |---|---|---|
 | **M0 · Cadrage** | Scope, décisions, backlog, dépôt git | ✅ fait |
