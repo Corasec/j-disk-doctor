@@ -18,6 +18,7 @@
 //!
 //! Seuls les fichiers de l'index (au moins 1 Mo, D-21) sont examinés.
 
+use crate::textes::t;
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{self, Read};
@@ -631,10 +632,10 @@ pub(crate) fn ouvrir_verifie(chemin: &Path, identite: Identite, taille: u64) -> 
     let fichier = crate::atime::ouvrir_sans_trace(chemin)?;
     let infos = fichier.metadata()?;
     if (infos.dev(), infos.ino()) != (identite.peripherique, identite.inode) {
-        return Err(io::Error::other("ce n'est plus le même fichier qu'au scan"));
+        return Err(io::Error::other(t().plus_le_meme_fichier()));
     }
     if !infos.is_file() || infos.len() != taille {
-        return Err(io::Error::other("le fichier a changé depuis le scan"));
+        return Err(io::Error::other(t().change_depuis_le_scan()));
     }
     Ok(fichier)
 }
@@ -680,7 +681,7 @@ fn empreinte_fichier(
     let mut tampon = vec![0u8; TAMPON];
     loop {
         if avancement.est_annule() {
-            return Err(io::Error::other("recherche annulée"));
+            return Err(io::Error::other(t().lecture_annulee()));
         }
         let lus = fichier.read(&mut tampon)?;
         if lus == 0 {

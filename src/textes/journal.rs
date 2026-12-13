@@ -78,6 +78,23 @@ pub trait TextesJournal {
     fn commande_personnelle(&self, commande: &str) -> String;
     fn programme_absent(&self, nom: &str) -> String;
     fn sudo_absent(&self) -> &'static str;
+    /// --- Copie d'une commande (touche C) ---
+    fn copie_rien(&self) -> &'static str;
+    fn copie_controle(&self) -> &'static str;
+    fn copie_terminal_impossible(&self, erreur: &str) -> String;
+    fn copie_lancement_impossible(&self, erreur: &str) -> String;
+    fn copie_non_transmise(&self, erreur: &str) -> String;
+    fn copie_a_echoue(&self, statut: &str) -> String;
+    fn copie_ne_repond_pas(&self) -> &'static str;
+    fn copie_attente_impossible(&self, erreur: &str) -> String;
+    /// « xclip : ne répond pas ».
+    fn copie_echec_de(&self, programme: &str, raison: &str) -> String;
+    fn copie_echecs_separateur(&self) -> &'static str;
+    /// `n` commandes copiées par `programme` ; `apercu` : la première.
+    fn copiee(&self, n: usize, programme: &str, apercu: &str) -> String;
+    /// Copie confiée au terminal (OSC 52).
+    fn envoyee_au_terminal(&self, apercu: &str, outil_absent: bool) -> String;
+    fn copie_impossible(&self, raison: &str) -> String;
 }
 
 impl TextesJournal for Francais {
@@ -266,6 +283,57 @@ impl TextesJournal for Francais {
     fn sudo_absent(&self) -> &'static str {
         "« sudo » n'est pas installé : lancez la commande en root vous-même."
     }
+    fn copie_rien(&self) -> &'static str {
+        "rien à copier"
+    }
+    fn copie_controle(&self) -> &'static str {
+        "caractère de contrôle dans la commande : elle n'est pas copiée"
+    }
+    fn copie_terminal_impossible(&self, erreur: &str) -> String {
+        format!("écriture vers le terminal impossible : {erreur}")
+    }
+    fn copie_lancement_impossible(&self, erreur: &str) -> String {
+        format!("lancement impossible ({erreur})")
+    }
+    fn copie_non_transmise(&self, erreur: &str) -> String {
+        format!("texte non transmis ({erreur})")
+    }
+    fn copie_a_echoue(&self, statut: &str) -> String {
+        format!("a échoué ({statut})")
+    }
+    fn copie_ne_repond_pas(&self) -> &'static str {
+        "ne répond pas"
+    }
+    fn copie_attente_impossible(&self, erreur: &str) -> String {
+        format!("attente impossible ({erreur})")
+    }
+    fn copie_echec_de(&self, programme: &str, raison: &str) -> String {
+        format!("{programme} : {raison}")
+    }
+    fn copie_echecs_separateur(&self) -> &'static str {
+        " ; "
+    }
+    fn copiee(&self, n: usize, programme: &str, apercu: &str) -> String {
+        if n > 1 {
+            format!("{n} commandes copiées ({programme}) : {apercu}")
+        } else {
+            format!("Commande copiée ({programme}) : {apercu}")
+        }
+    }
+    fn envoyee_au_terminal(&self, apercu: &str, outil_absent: bool) -> String {
+        let conseil = if outil_absent {
+            " Pour une copie sûre, installez wl-clipboard (Wayland) ou xclip (X11)."
+        } else {
+            ""
+        };
+        format!(
+            "Envoyée au terminal (OSC 52) : {apercu}. Si le collage ne donne rien, votre \
+             terminal ne l'accepte pas : sélectionnez-la avec Maj + glisser.{conseil}"
+        )
+    }
+    fn copie_impossible(&self, raison: &str) -> String {
+        format!("Copie impossible : {raison}.")
+    }
 }
 
 impl TextesJournal for Anglais {
@@ -449,5 +517,56 @@ impl TextesJournal for Anglais {
     }
     fn sudo_absent(&self) -> &'static str {
         "« sudo » is not installed: run the command as root yourself."
+    }
+    fn copie_rien(&self) -> &'static str {
+        "nothing to copy"
+    }
+    fn copie_controle(&self) -> &'static str {
+        "control character in the command: it is not copied"
+    }
+    fn copie_terminal_impossible(&self, erreur: &str) -> String {
+        format!("cannot write to the terminal: {erreur}")
+    }
+    fn copie_lancement_impossible(&self, erreur: &str) -> String {
+        format!("cannot start ({erreur})")
+    }
+    fn copie_non_transmise(&self, erreur: &str) -> String {
+        format!("text not passed on ({erreur})")
+    }
+    fn copie_a_echoue(&self, statut: &str) -> String {
+        format!("failed ({statut})")
+    }
+    fn copie_ne_repond_pas(&self) -> &'static str {
+        "does not answer"
+    }
+    fn copie_attente_impossible(&self, erreur: &str) -> String {
+        format!("cannot wait for it ({erreur})")
+    }
+    fn copie_echec_de(&self, programme: &str, raison: &str) -> String {
+        format!("{programme}: {raison}")
+    }
+    fn copie_echecs_separateur(&self) -> &'static str {
+        "; "
+    }
+    fn copiee(&self, n: usize, programme: &str, apercu: &str) -> String {
+        if n > 1 {
+            format!("{n} commands copied ({programme}): {apercu}")
+        } else {
+            format!("Command copied ({programme}): {apercu}")
+        }
+    }
+    fn envoyee_au_terminal(&self, apercu: &str, outil_absent: bool) -> String {
+        let conseil = if outil_absent {
+            " For a reliable copy, install wl-clipboard (Wayland) or xclip (X11)."
+        } else {
+            ""
+        };
+        format!(
+            "Sent to the terminal (OSC 52): {apercu}. If pasting gives nothing, your \
+             terminal does not accept it: select it with Shift + drag.{conseil}"
+        )
+    }
+    fn copie_impossible(&self, raison: &str) -> String {
+        format!("Cannot copy: {raison}.")
     }
 }

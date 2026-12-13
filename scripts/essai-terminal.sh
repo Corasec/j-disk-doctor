@@ -723,6 +723,14 @@ scenario_langue() {
     attendre "Go modules"
     ecran "langue 3d. caches ${taille/ /×}"
     pas_de_francais "caches"
+    # fix/audit-anglais : le message de la copie (C), lu en entier (M).
+    touches C;      attendre "Sent to"
+    touches M;      attendre "Sent to the terminal (OSC 52)"
+    ecran "langue 3d1. copie ${taille/ /×}"
+    if tmux capture-pane -p -t "$SESSION" | grep -qE "Envoyée|collage"; then
+      echo "!!! ÉCHEC : message de copie en français"; ecran "état"; exit 1
+    fi
+    touches Escape
     # feat/anglais-journal : la confirmation de la commande officielle.
     touches x;      attendre "Run the official command?"; attendre "[Run the command]"
     attendre "You lose: Nothing"

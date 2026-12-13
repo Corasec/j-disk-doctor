@@ -111,6 +111,14 @@ pub trait TextesDev {
     fn pas_un_programme_du_path(&self, programme: &str) -> String;
     fn on_perd_version(&self, outil: &str, gestionnaire: &str) -> String;
     fn espace_dossier_au_panier(&self, raison: &str) -> String;
+    /// --- Pourquoi une version d'outil est gardée (Inutilisés) ---
+    fn garde_distribution(&self) -> &'static str;
+    fn garde_pas_une_version(&self) -> &'static str;
+    fn garde_par_defaut(&self) -> &'static str;
+    fn garde_emulateur(&self, emulateurs: &str) -> String;
+    fn garde_projets(&self, n: usize) -> String;
+    fn garde_sans_demande(&self) -> &'static str;
+    fn garde_orpheline(&self, outil: &str, version: &str) -> String;
 }
 
 impl TextesDev for Francais {
@@ -397,6 +405,29 @@ impl TextesDev for Francais {
     fn espace_dossier_au_panier(&self, raison: &str) -> String {
         format!("{raison} Espace : le dossier au panier.")
     }
+    fn garde_distribution(&self) -> &'static str {
+        "installée par la distribution"
+    }
+    fn garde_pas_une_version(&self) -> &'static str {
+        "pas une version d'outil"
+    }
+    fn garde_par_defaut(&self) -> &'static str {
+        "version par défaut : celle des projets qui ne précisent rien"
+    }
+    fn garde_emulateur(&self, emulateurs: &str) -> String {
+        format!("utilisée par l'émulateur {emulateurs}")
+    }
+    fn garde_projets(&self, n: usize) -> String {
+        format!("utilisée par {n} projet{}", if n > 1 { "s" } else { "" })
+    }
+    fn garde_sans_demande(&self) -> &'static str {
+        "aucun projet ne dit quelle version il utilise"
+    }
+    fn garde_orpheline(&self, outil: &str, version: &str) -> String {
+        format!(
+            "un projet demande {outil} {version}, pas installée : il utilise peut-être celle-ci"
+        )
+    }
 }
 
 impl TextesDev for Anglais {
@@ -672,5 +703,26 @@ impl TextesDev for Anglais {
     }
     fn espace_dossier_au_panier(&self, raison: &str) -> String {
         format!("{raison} Space: the folder to the basket.")
+    }
+    fn garde_distribution(&self) -> &'static str {
+        "installed by the distribution"
+    }
+    fn garde_pas_une_version(&self) -> &'static str {
+        "not a tool version"
+    }
+    fn garde_par_defaut(&self) -> &'static str {
+        "default version: the one used by projects that do not specify any"
+    }
+    fn garde_emulateur(&self, emulateurs: &str) -> String {
+        format!("used by the emulator {emulateurs}")
+    }
+    fn garde_projets(&self, n: usize) -> String {
+        format!("used by {n} project{}", if n == 1 { "" } else { "s" })
+    }
+    fn garde_sans_demande(&self) -> &'static str {
+        "no project says which version it uses"
+    }
+    fn garde_orpheline(&self, outil: &str, version: &str) -> String {
+        format!("a project asks for {outil} {version}, not installed: it may be using this one")
     }
 }

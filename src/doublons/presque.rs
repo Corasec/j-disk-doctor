@@ -21,6 +21,7 @@
 //!    en plus.
 
 use crate::erreur::Traduite;
+use crate::textes::t;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::io;
@@ -395,7 +396,7 @@ fn classer(
 fn identite_dossier(chemin: &Path) -> io::Result<Identite> {
     let m = std::fs::symlink_metadata(chemin)?;
     if !m.is_dir() {
-        return Err(io::Error::other("ce n'est pas un dossier"));
+        return Err(io::Error::other(t().pas_un_dossier_doublon()));
     }
     Ok(Identite {
         peripherique: m.dev(),
@@ -551,7 +552,7 @@ fn ouvrir_fichier(chemin: &Path, taille: u64) -> io::Result<std::fs::File> {
     let fichier = crate::atime::ouvrir_sans_trace(chemin)?;
     let infos = fichier.metadata()?;
     if !infos.is_file() || infos.len() != taille {
-        return Err(io::Error::other("le fichier a changé"));
+        return Err(io::Error::other(t().fichier_a_change()));
     }
     Ok(fichier)
 }

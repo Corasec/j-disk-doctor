@@ -105,7 +105,7 @@ impl Rapport {
 /// La raison d'une lecture impossible, en clair.
 fn raison(erreur: &io::Error) -> String {
     match erreur.kind() {
-        io::ErrorKind::PermissionDenied => "accès refusé".to_string(),
+        io::ErrorKind::PermissionDenied => crate::textes::t().acces_refuse().to_string(),
         _ => crate::erreur::io(erreur),
     }
 }
@@ -129,7 +129,7 @@ pub fn scanner(racine: &Path, options: &Options, progression: &Progression) -> i
     if !meta.is_dir() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            format!("{} n'est pas un dossier", racine.display()),
+            crate::textes::t().pas_un_dossier(&racine.display().to_string()),
         ));
     }
 
@@ -384,4 +384,16 @@ impl Contexte<'_> {
 /// quelle que soit la taille de bloc du système de fichiers.
 fn taille_sur_disque(meta: &Metadata) -> u64 {
     meta.blocks() * 512
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn une_zone_illisible_dit_sa_raison_en_anglais() {
+        let _anglais = crate::textes::pour_ce_test(crate::textes::Langue::Anglais);
+        let refus = io::Error::from(io::ErrorKind::PermissionDenied);
+        assert_eq!(raison(&refus), "access denied");
+    }
 }

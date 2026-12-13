@@ -18,6 +18,7 @@
 
 use super::besoins::Besoin;
 use super::outils::{Groupe, Installe};
+use crate::textes::t;
 
 /// La famille d'une version : l'outil, et pour le SDK Android la sorte de
 /// paquet (une plateforme ne remplace pas un NDK).
@@ -66,28 +67,20 @@ pub fn raison_de_garder(
     let groupe = &groupes[g];
     let installe = &groupe.versions[v];
     if groupe.systeme {
-        return Some("installée par la distribution".into());
+        return Some(t().garde_distribution().into());
     }
     if groupe.gestionnaire == "venv isolés" || groupe.gestionnaire == "AVD" {
-        return Some("pas une version d'outil".into());
+        return Some(t().garde_pas_une_version().into());
     }
     if installe.defaut {
-        return Some("version par défaut : celle des projets qui ne précisent rien".into());
+        return Some(t().garde_par_defaut().into());
     }
     if installe.libelle.starts_with("system-images;") {
-        return (!installe.emulateurs.is_empty()).then(|| {
-            format!(
-                "utilisée par l'émulateur {}",
-                installe.emulateurs.join(", ")
-            )
-        });
+        return (!installe.emulateurs.is_empty())
+            .then(|| t().garde_emulateur(&installe.emulateurs.join(", ")));
     }
     if !installe.utilisateurs.is_empty() {
-        return Some(format!(
-            "utilisée par {} projet{}",
-            installe.utilisateurs.len(),
-            crate::format::pluriel(installe.utilisateurs.len())
-        ));
+        return Some(t().garde_projets(installe.utilisateurs.len()));
     }
     let famille = famille(groupe, installe);
     let demandes: Vec<&Besoin> = besoins
@@ -96,7 +89,7 @@ pub fn raison_de_garder(
         .filter(|b| famille_besoin(b) == famille)
         .collect();
     if demandes.is_empty() {
-        return Some("aucun projet ne dit quelle version il utilise".into());
+        return Some(t().garde_sans_demande().into());
     }
     let orpheline = demandes.iter().find(|b| {
         !groupes
@@ -104,10 +97,7 @@ pub fn raison_de_garder(
             .any(|gr| gr.versions.iter().any(|iv| b.satisfait_par(gr, iv)))
     });
     if let Some(b) = orpheline {
-        return Some(format!(
-            "un projet demande {} {}, pas installée : il utilise peut-être celle-ci",
-            b.outil, b.texte
-        ));
+        return Some(t().garde_orpheline(&b.outil, &b.texte));
     }
     None
 }
@@ -286,6 +276,24 @@ mod tests {
             raison_de_garder(&groupes, &[vec![]], 0, 1)
                 .unwrap()
                 .contains("Pixel_7")
+        );
+    }
+
+    #[test]
+    fn la_raison_de_garder_une_version_est_en_anglais() {
+        // Préparer : un projet veut Node 20, absent ; 16 est par défaut.
+        let _anglais = crate::textes::pour_ce_test(crate::textes::Langue::Anglais);
+        let groupes = node();
+        let besoins = vec![vec![besoin("Node", "20")]];
+
+        // Agir / vérifier
+        let raison = raison_de_garder(&groupes, &besoins, 0, 0).unwrap();
+        assert!(raison.starts_with("a project asks for Node 20"), "{raison}");
+        let mut systeme = node();
+        systeme[0].systeme = true;
+        assert_eq!(
+            raison_de_garder(&systeme, &besoins, 0, 0).as_deref(),
+            Some("installed by the distribution")
         );
     }
 }
