@@ -3,6 +3,7 @@
 //! dépôts git, outils, faux moteur de conteneurs) ; rien du vrai système
 //! n'est lu.
 
+use std::collections::HashSet;
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
@@ -37,6 +38,9 @@ fn executable(chemin: &Path, contenu: &str) {
 /// cachés comme `/tmp/.tmpXXX`.
 struct Faux {
     dossier: TempDir,
+    /// Les points de montage annoncés (la table des montages du faux
+    /// système).
+    points_de_montage: HashSet<PathBuf>,
 }
 
 impl Faux {
@@ -46,6 +50,7 @@ impl Faux {
                 .prefix("jdd-test")
                 .tempdir()
                 .unwrap(),
+            points_de_montage: HashSet::new(),
         };
         fs::create_dir_all(faux.home()).unwrap();
         fs::create_dir_all(faux.racine().join("bin")).unwrap();
@@ -101,6 +106,7 @@ impl Faux {
             sources: &sources,
             regles: &regles,
             exclusions,
+            points_de_montage: &self.points_de_montage,
             index: index.map(Ok),
             variable: &variable,
             moteur,
@@ -416,7 +422,11 @@ fn un_depot_sans_distant_est_signale_et_pas_note() {
     let manifeste = faux.inventaire(None);
 
     assert!(manifeste.depots_git.is_empty());
-    assert!(signale(&manifeste, "~/brouillon").contains(&Raison::SansDistant));
+    // Une seule raison : « jamais poussée » serait redondant.
+    assert_eq!(
+        signale(&manifeste, "~/brouillon"),
+        vec![Raison::SansDistant]
+    );
 }
 
 #[test]
@@ -449,6 +459,63 @@ fn les_caches_les_exclusions_node_modules_et_les_liens_ne_sont_pas_parcourus() {
         .collect();
     trouves.sort();
     assert_eq!(trouves, vec!["~/projets/vrai", "~/projets/vrai/interne"]);
+}
+
+#[test]
+fn un_point_de_montage_n_est_pas_franchi_mais_signale() {
+    let mut faux = Faux::nouveau();
+    let h = faux.home();
+    depot(&h.join("Donnees/projet-c"));
+    faux.points_de_montage.insert(h.join("Donnees"));
+
+    let manifeste = faux.inventaire(None);
+
+    assert_eq!(
+        signale(&manifeste, "~/Donnees"),
+        vec![Raison::AutrePartition]
+    );
+    assert!(signale(&manifeste, "~/Donnees/projet-c").is_empty());
+}
+
+/// Sur btrfs, un sous-volume a son propre numéro de périphérique sans être
+/// un point de montage : seul ce que dit la table des montages compte. Ici,
+/// aucun point de montage annoncé : tout le dossier personnel est parcouru,
+/// quel que soit le système de fichiers sous le dossier jetable.
+#[test]
+fn sans_point_de_montage_annonce_tout_est_parcouru() {
+    let faux = Faux::nouveau();
+    depot(&faux.home().join("Donnees/projet-c"));
+
+    let manifeste = faux.inventaire(None);
+
+    assert!(signale(&manifeste, "~/Donnees").is_empty());
+    assert_eq!(
+        signale(&manifeste, "~/Donnees/projet-c"),
+        vec![Raison::SansDistant]
+    );
+}
+
+#[test]
+fn les_zones_tenues_par_un_logiciel_ne_sont_pas_parcourues() {
+    let faux = Faux::nouveau();
+    let h = faux.home();
+    // Une image de conteneur sans root, des greffons d'éditeur, une zone
+    // flatpak (règle « désinstaller »), un jeu Steam.
+    depot(&h.join(".local/share/containers/storage/overlay/abc/diff/srv/appli"));
+    depot(&h.join(".local/share/nvim/lazy/greffon-a"));
+    depot(&h.join(".local/share/flatpak/repo/x"));
+    depot(&h.join(".local/share/Steam/steamapps/common/jeu-a"));
+    depot(&h.join("projets/vrai"));
+
+    let manifeste = faux.inventaire(None);
+
+    let trouves: Vec<&str> = manifeste
+        .signales
+        .iter()
+        .filter(|s| s.raison == Raison::SansDistant)
+        .map(|s| s.quoi.as_str())
+        .collect();
+    assert_eq!(trouves, vec!["~/projets/vrai"]);
 }
 
 // --- Outils ------------------------------------------------------------------------
@@ -518,6 +585,10 @@ fn les_extensions_des_editeurs_sont_notees_par_editeur() {
         r#"[{"identifier": {"id": "editeur-a.un"}}, {"identifier": {"id": "editeur-b.deux"}}]"#,
     );
     fs::create_dir_all(h.join(".vscode-oss/extensions/editeur-c.trois-1.0.0")).unwrap();
+    fs::create_dir_all(
+        h.join(".var/app/com.visualstudio.code/data/vscode/extensions/editeur-d.quatre-2.0.0"),
+    )
+    .unwrap();
 
     let manifeste = faux.inventaire(None);
 
@@ -531,6 +602,7 @@ fn les_extensions_des_editeurs_sont_notees_par_editeur() {
             extension("code", "editeur-a.un"),
             extension("code", "editeur-b.deux"),
             extension("codium", "editeur-c.trois"),
+            extension("flatpak:com.visualstudio.code", "editeur-d.quatre"),
         ]
     );
 }
@@ -646,6 +718,7 @@ fn un_systeme_vide_n_a_rien_a_noter() {
         sources: &sources,
         regles: &regles,
         exclusions: &Exclusions::default(),
+        points_de_montage: &HashSet::new(),
         index: Some(Err("index abîmé".into())),
         variable: &variable,
         moteur: None,

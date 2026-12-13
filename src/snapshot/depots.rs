@@ -1,17 +1,21 @@
 //! Les dépôts git du dossier personnel (E8-3) : de quoi les recloner.
 //!
 //! Un parcours dédié, et non l'index : un dépôt créé depuis le dernier scan
-//! ne doit pas être oublié. Il ne lit que des noms de dossiers, saute les
-//! caches (règles régénérables), les exclusions de l'utilisateur et
-//! `node_modules`, et ne franchit pas les points de montage (un dossier sur
-//! une autre partition est signalé).
+//! ne doit pas être oublié. Il ne lit que des noms de dossiers, et saute :
+//! les caches (règles régénérables), les zones tenues par un gestionnaire
+//! (méthode « désinstaller ») ou un logiciel ([`ZONES`]), les exclusions de
+//! l'utilisateur, `node_modules`. Il ne franchit pas les points de montage
+//! (un dossier sur une autre partition est signalé), reconnus d'après la
+//! table des montages comme pour le scan (D-20) : sur btrfs, un sous-volume
+//! a son propre numéro de périphérique sans être un point de montage
+//! (D-103).
 //!
 //! L'adresse et la branche sont lues dans `.git/config` et `.git/HEAD`
 //! (sans git) ; git sert seulement à savoir s'il reste du travail qui n'est
 //! que sur cette machine (comme pour le panier, D-64).
 
+use std::collections::HashSet;
 use std::fs;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use rayon::prelude::*;
@@ -19,10 +23,39 @@ use rayon::prelude::*;
 use super::{Contexte, DepotGit, Manifeste, Raison, Signale, relatif_au_home};
 use crate::applis::lire_texte;
 use crate::panier::admissibilite::{Refus, probleme_depot};
+use crate::regles::Methode;
+use crate::regles::motif::Motif;
 use crate::risque::Risque;
 
 /// Des dossiers sans dépôt à chercher dedans, quel que soit l'endroit.
 const SAUTES: &[&str] = &["node_modules", "__pycache__"];
+
+/// Des zones tenues par un logiciel, qu'aucune règle de nettoyage ne
+/// couvre : leurs dépôts ne sont pas ceux de l'utilisateur. Les données de
+/// conteneurs sans root contiennent des systèmes de fichiers d'images
+/// entiers (un `.git` d'image n'est pas un projet) ; les jeux et préfixes
+/// Wine sont rendus par leur lanceur ; les greffons d'éditeur et de shell
+/// sont des clones que leur gestionnaire refait d'après la configuration.
+pub const ZONES: &[&str] = &[
+    "$XDG_DATA_HOME/containers",
+    "$XDG_DATA_HOME/docker",
+    "$XDG_DATA_HOME/Steam",
+    "~/.steam",
+    "~/.var/app/com.valvesoftware.Steam",
+    "$XDG_DATA_HOME/lutris",
+    "$XDG_DATA_HOME/bottles",
+    "~/.wine",
+    "~/snap",
+    "$XDG_DATA_HOME/nvim/lazy",
+    "$XDG_DATA_HOME/nvim/site/pack",
+    "~/.vim/plugged",
+    "~/.vim/bundle",
+    "~/.vim/pack",
+    "~/.tmux/plugins",
+    "$XDG_DATA_HOME/zinit",
+    "~/.oh-my-zsh/custom/plugins",
+    "~/.oh-my-zsh/custom/themes",
+];
 
 /// Remplit `manifeste.depots_git` et signale ce qu'un clone ne rendrait pas.
 pub fn lire(contexte: &Contexte, manifeste: &mut Manifeste) {
@@ -45,6 +78,9 @@ pub fn lire(contexte: &Contexte, manifeste: &mut Manifeste) {
         let quoi = relatif_au_home(&depot.chemin, home);
         match probleme {
             None => {}
+            // Sans dépôt distant, tout est local : « aucun dépôt distant »
+            // (plus bas) le dit déjà.
+            Some(Refus::DepotGit { .. }) if depot.distant.is_none() => {}
             Some(Refus::DepotGit { raison, .. }) => manifeste.signales.push(Signale {
                 quoi: quoi.clone(),
                 raison: Raison::TravailLocal(raison.texte()),
@@ -88,14 +124,19 @@ pub struct Trouves {
 /// un prenait plusieurs secondes.
 pub fn chercher(contexte: &Contexte, racine: &Path) -> Trouves {
     let mut trouves = Trouves::default();
-    let Ok(infos) = fs::symlink_metadata(racine) else {
+    if !racine.is_dir() {
         return trouves;
-    };
+    }
+    let env = &contexte.sources.env;
     let parcours = Parcours {
         regles: contexte.regles,
         exclusions: contexte.exclusions,
-        peripherique: infos.dev(),
-        corbeille: contexte.sources.env.donnees.join("Trash"),
+        points_de_montage: contexte.points_de_montage,
+        zones: ZONES
+            .iter()
+            .filter_map(|z| Motif::analyser(z, env).ok())
+            .collect(),
+        corbeille: env.donnees.join("Trash"),
     };
     let mut niveau = vec![racine.to_path_buf()];
     while !niveau.is_empty() {
@@ -116,7 +157,8 @@ pub fn chercher(contexte: &Contexte, racine: &Path) -> Trouves {
 struct Parcours<'a> {
     regles: &'a crate::regles::Regles,
     exclusions: &'a crate::scan::exclusions::Exclusions,
-    peripherique: u64,
+    points_de_montage: &'a HashSet<PathBuf>,
+    zones: Vec<Motif>,
     corbeille: PathBuf,
 }
 
@@ -154,26 +196,32 @@ impl Parcours<'_> {
             if SAUTES.iter().any(|s| nom == *s)
                 || chemin == self.corbeille
                 || self.exclusions.exclut(&chemin)
-                || self.est_un_cache(&chemin)
+                || self.a_sauter(&chemin)
             {
                 continue;
             }
-            match entree.metadata() {
-                Ok(m) if m.dev() != self.peripherique => lu.autres_partitions.push(chemin),
-                Ok(_) => lu.enfants.push(chemin),
-                Err(_) => {}
+            if self.points_de_montage.contains(&chemin) {
+                lu.autres_partitions.push(chemin);
+            } else {
+                lu.enfants.push(chemin);
             }
         }
         lu
     }
 
-    /// Une règle régénérable désigne ce dossier : un cache, des
-    /// téléchargements (`~/.cargo/git` contient des clones, qui ne sont pas
-    /// à vous).
-    fn est_un_cache(&self, chemin: &Path) -> bool {
-        self.regles
-            .pour(chemin)
-            .is_some_and(|c| c.exacte && c.regle.risque == Risque::Regenerable)
+    /// Une règle désigne ce dossier comme un cache ou des téléchargements
+    /// (`~/.cargo/git` contient des clones, qui ne sont pas à vous), ou
+    /// comme une zone tenue par un gestionnaire (flatpak) ; ou c'est une
+    /// des [`ZONES`].
+    fn a_sauter(&self, chemin: &Path) -> bool {
+        self.regles.pour(chemin).is_some_and(|c| {
+            c.exacte
+                && (c.regle.risque == Risque::Regenerable
+                    || c.regle.methode == Methode::Desinstaller)
+        }) || self
+            .zones
+            .iter()
+            .any(|z| z.couverture(chemin).is_some_and(|(exacte, _)| exacte))
     }
 }
 
