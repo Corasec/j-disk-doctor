@@ -172,20 +172,36 @@ définitive), **faible** (cas rare, ou conséquence bénigne), **cosmétique**,
 ### Téléchargements de l'audit (à supprimer)
 
 Tenu à jour à chaque téléchargement, pour ne rien oublier d'une session à
-l'autre. Rien n'est installé avec `sudo`.
+l'autre. Relu le 2026-12-13 (D-98) : une partie est devenue l'outillage de
+la CI locale et reste installée ; le reste est supprimé. Seule
+l'émulation ARM a été installée avec `sudo`, par l'utilisateur.
 
-| Quoi | Téléchargé le | Pourquoi | À supprimer quand | Commande |
-|---|---|---|---|---|
-| Image Docker `ubuntu:24.04` (≈ 80 Mo) | 2026-12-10 | Essais en root (montages) : lot 1, `scripts/essai-root.sh` | Fin d'E11 (après le lot 4) ; à re-télécharger d'elle-même si le script resert | `docker rmi ubuntu:24.04` |
-| Dossier factice `scripts/dossier-factice.sh` (≈ 240 Mo) et `maison/` (HOME redirigé), dans le brouillon de session | 2026-12-10 | Tests exploratoires des lots 2 (et suivants) ; copies de travail jetables supprimées par les tests | Fin d'E11-2 (le brouillon disparaît aussi au redémarrage) | `chmod -R u+rwx <dossier> && rm -rf <dossier>` |
-| Images Docker `fedora:latest`, `archlinux:latest`, `opensuse/tumbleweed`, `alpine:latest` (quelques centaines de Mo chacune) et conteneurs `l4-*` (outils de compilation installés dedans) | 2026-12-10 | Lot 4 : compiler, tester et lancer `jdd` sur d'autres distributions | Fin du lot 4 : **supprimé le 2026-12-10** | `docker rm -f l4-fedora l4-arch l4-suse l4-alpine && docker rmi fedora:latest archlinux:latest opensuse/tumbleweed alpine:latest` |
-| Dépendances Rust copiées (`cargo vendor`, 323 Mo) et archive des sources, dans le brouillon de session | 2026-12-10 | Lot 4 : compiler dans les conteneurs sans retélécharger | Fin du lot 4 : **supprimé le 2026-12-10** | `rm -rf` du dossier `l4` du brouillon |
-| Arborescence factice de 2,4 millions de fichiers et 470 000 dossiers, et son image ext4 de 5 Go (lot 5), dans le brouillon de session | 2026-12-11 | Mesures de performance | Juste après les mesures : **supprimé le 2026-12-11** | — |
-| `cargo-audit` 0.23 (`cargo install cargo-audit --locked`, 24 Mo dans `~/.cargo/bin`) et sa base RustSec (64 Mo, `~/.cargo/advisory-db`) | 2026-12-11 | Failles connues des dépendances | Fin d'E11, sauf si on le garde pour la CI | `cargo uninstall cargo-audit && rm -rf ~/.cargo/advisory-db` |
-| `cargo-about` 0.9.3 (`cargo install cargo-about --locked --features cli`, 16 Mo dans `~/.cargo/bin`) | 2026-12-11 | Mentions des licences des dépendances (D-93) | Fin d'E11, sauf si on le garde (la CI l'installe d'elle-même) | `cargo uninstall cargo-about` |
-| Cibles Rust `x86_64-unknown-linux-musl`, `aarch64-unknown-linux-gnu`, `aarch64-unknown-linux-musl` (≈ 550 Mo dans `~/.rustup`) | 2026-12-11 | Compiler les binaires publiés (D-94) | Fin d'E11, sauf si on garde la compilation locale | `rustup target remove x86_64-unknown-linux-musl aarch64-unknown-linux-gnu aarch64-unknown-linux-musl` |
-| Images Docker `almalinux:8`, `almalinux:9`, `debian:12`, `ubuntu:latest`, `alpine:latest`, `busybox:latest` (≈ 620 Mo en tout) | 2026-12-11 | Essais des binaires publiés (`scripts/essai-binaires.sh`) | Fin d'E11 ; re-téléchargées d'elles-mêmes si le script resert | `docker rmi almalinux:8 almalinux:9 debian:12 ubuntu:latest alpine:latest busybox:latest` |
-| Zig 0.15.2 et cargo-zigbuild dans un environnement Python du brouillon de session (≈ 400 Mo) | 2026-12-11 | Compiler les binaires (D-94) | Fin de la branche `ci/binaires` : **supprimé** (brouillon nettoyé) | — |
+**Gardés : outils de la CI locale** (`scripts/ci-locale.sh`, CONTRIBUTING
+§ CI locale). Pour tout retirer si le projet s'arrête : les commandes
+ci-dessous.
+
+| Quoi | Taille | Sert à | Pour le retirer |
+|---|---|---|---|
+| `cargo-audit` 0.23 et sa base RustSec (`~/.cargo/advisory-db`) | 24 + 64 Mo | tâche `audit` | `cargo uninstall cargo-audit && rm -rf ~/.cargo/advisory-db` |
+| `cargo-about` 0.9.3 | 16 Mo | tâches `licences` et `binaires` | `cargo uninstall cargo-about` |
+| Rust 1.89 (`rust-version`) | 561 Mo | tâche `rust_minimal` | `rustup toolchain remove 1.89` |
+| Rust des binaires (`scripts/rust-binaires.txt`, 1.100.1) et ses cibles musl et aarch64 | 1,2 Go | tâche `binaires` | `rustup toolchain remove 1.100.1` |
+| Zig 0.15.2 et cargo-zigbuild (`~/.local/share/jdd-zig`) | 401 Mo | tâche `binaires` | `rm -rf ~/.local/share/jdd-zig` |
+| Images Docker `almalinux:8`, `almalinux:9`, `debian:12`, `ubuntu:latest`, `alpine:latest`, `busybox:latest` | ≈ 620 Mo | essais des binaires et d'`install.sh` | `docker rmi almalinux:8 almalinux:9 debian:12 ubuntu:latest alpine:latest busybox:latest` |
+| Image Docker `ubuntu:24.04` | 78 Mo | essais en root | `docker rmi ubuntu:24.04` |
+| Cache de la CI (`~/.cache/j-disk-doctor-ci` : compilations par chaîne Rust, arbre du commit vérifié) | ≈ 11 Go | CI rapide en 2 min au lieu de 13 | `rm -rf ~/.cache/j-disk-doctor-ci` (se reconstruit au passage suivant) |
+| Émulation ARM (`qemu-user-static`, `binfmt-support`, installés par l'utilisateur avec `sudo`) | — | essais des binaires aarch64 | `sudo apt remove qemu-user-static binfmt-support` |
+
+**Supprimés**
+
+| Quoi | Téléchargé le | Supprimé le |
+|---|---|---|
+| Images Docker `fedora:latest`, `archlinux:latest`, `opensuse/tumbleweed` et conteneurs `l4-*` (lot 4) | 2026-12-10 | 2026-12-10 |
+| Dépendances Rust copiées (`cargo vendor`, 323 Mo) et archive des sources (lot 4), dans le brouillon | 2026-12-10 | 2026-12-10 |
+| Arborescence factice de 2,4 millions de fichiers et son image ext4 de 5 Go (lot 5), dans le brouillon | 2026-12-11 | 2026-12-11 |
+| Premier Zig et cargo-zigbuild, dans le brouillon (remplacés par `~/.local/share/jdd-zig`) | 2026-12-11 | 2026-12-11 |
+| Dossier factice (`scripts/dossier-factice.sh`, ≈ 240 Mo), dans le brouillon | 2026-12-10 | brouillon vidé (constaté le 2026-12-13) |
+| Cibles musl et aarch64 du Rust **stable** (≈ 540 Mo ; les binaires utilisent le Rust épinglé, qui a les siennes) | 2026-12-11 | 2026-12-13 |
 
 ### Lot 1 · Sécurité des suppressions
 

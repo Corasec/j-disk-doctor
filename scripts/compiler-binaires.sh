@@ -20,8 +20,8 @@
 #
 # Outils (sans sudo, voir CONTRIBUTING.md § Prérequis) : cargo-zigbuild et
 # Zig, d'après scripts/outils-binaires.txt (pris dans ~/.local/share/jdd-zig
-# s'il existe, ou OUTILS_ZIG=<dossier>), cargo-about, et les cibles Rust :
-#   rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-gnu aarch64-unknown-linux-musl
+# s'il existe, ou OUTILS_ZIG=<dossier>), cargo-about, et le Rust épinglé de
+# scripts/rust-binaires.txt avec ses cibles (commande donnée plus bas si absent).
 set -euo pipefail
 trap 'echo "échec : ligne $LINENO : $BASH_COMMAND" >&2' ERR
 
