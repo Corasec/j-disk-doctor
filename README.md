@@ -6,22 +6,33 @@ Application terminal (Rust + Ratatui, pilotable à la souris) pour **comprendre,
 
 > Libérer de l'espace sans rien perdre d'important.
 
-## Ce que fera l'application
+L'interface existe en **français et en anglais**.
 
-| Module | Rôle |
+## Ce que fait l'application
+
+| Onglet | Rôle |
 |---|---|
-| **Scan & Explorateur** | Indexer tout le disque, naviguer en treemap / tableau, voir tailles, dates, activité |
-| **Gros fichiers** | Lister les plus gros fichiers et dossiers avec filtres (type, âge, taille) |
-| **Caches** | Détecter les caches connus (navigateurs, npm, pip, Gradle, Android…) avec niveau de risque |
-| **Doublons** | Trouver les fichiers identiques et proposer lequel garder ; images similaires (la même photo redimensionnée, recompressée ou convertie, `i`) |
-| **Environnement dev** | Inventorier Node/nvm, SDK Android, Gradle, Python, Docker… et repérer ce qu'aucun projet n'utilise plus |
-| **Docker** | Images, build cache, volumes, conteneurs arrêtés |
-| **Panier & Journal** | Rien n'est supprimé sans revue ; corbeille par défaut ; historique des actions |
-| **Snapshot & Migration** | Sauvegarder uniquement l'essentiel (configs) et générer de quoi réinstaller une nouvelle machine |
+| **1 Explorateur** | Parcourir tout le disque dossier par dossier : tailles, dates, et le risque de chaque dossier connu (cache, données à vérifier, protégé) |
+| **2 Treemap** | Voir d'un coup d'œil où part la place |
+| **3 Gros fichiers** | Les plus gros fichiers, filtrés par type, taille et âge |
+| **4 Caches** | Les caches connus (navigateurs, npm, pip, Gradle, Android…), avec ce qu'on perd en les supprimant |
+| **5 Dev** | Les projets et leurs dossiers régénérables (`node_modules`, `target`…), les versions d'outils installées (nvm, pyenv, SDK Android…) et celles qu'aucun projet n'utilise plus |
+| **6 Docker** | Images, conteneurs, volumes et cache de build, nettoyés par les commandes du moteur lui-même |
+| **7 Doublons** | Fichiers et dossiers identiques, dossiers presque identiques, images similaires (`i`), petits fichiers en double (`f`) |
+| **8 Journal** | Tout ce qui est parti à la corbeille ou a été supprimé, et l'évolution de la place occupée |
+| **9 Applis** | Les applications installées (paquets, Flatpak, Snap, jeux…) et les restes de celles désinstallées |
+
+**Rien n'est supprimé sans revue.** On met les éléments dans le **panier** (`Espace`), on les relit (`p`, puis `s` pour simuler), et ils partent par défaut à la **corbeille** : on peut les restaurer (`c`). Les éléments protégés (clés SSH, gestionnaires de mots de passe, fichiers système…) n'entrent jamais dans le panier. `jdd` ne lance jamais son interface en root et ne se connecte jamais au réseau.
+
+`?` dans l'application donne toutes les touches ; la souris marche partout.
 
 ## État
 
-🟡 **Jalon M1 en cours.** `jdd` ouvre l'interface (onglets, souris, aide) et lance le scan avec `r` ; `jdd scan` fait de même en ligne de commande. L'Explorateur parcourt le résultat dossier par dossier et indique le risque de chaque dossier connu (caches, données, éléments protégés), d'après des règles que vous pouvez compléter ([docs/REGLES.md](docs/REGLES.md)). Stack : **Rust + Ratatui**.
+🟢 **Première version (0.1.0) en préparation**, pas encore publiée : en attendant, installer [depuis les sources](#depuis-les-sources).
+
+- **Fait** : les 9 onglets ci-dessus, le panier, la corbeille et sa restauration, le journal, les réglages (thème clair ou sombre, langue, exclusions), les règles que vous pouvez compléter ([docs/REGLES.md](docs/REGLES.md)).
+- **Essayé** surtout sur Ubuntu (ext4, GNOME) ; les binaires sont essayés sur AlmaLinux 8 et 9, Debian 12, Ubuntu, Alpine et BusyBox, en `x86_64` et en `aarch64`. Les formats de Podman, rpm, pacman, apk, Flatpak, Nix, Bottles et itch sont lus d'après leur documentation, sans essai sur une vraie machine : un retour est bienvenu.
+- **À venir** : *Snapshot & Migration*, pour sauvegarder l'essentiel (configurations) et réinstaller une nouvelle machine ([backlog](docs/BACKLOG.md), jalon M5).
 
 ## Installation
 

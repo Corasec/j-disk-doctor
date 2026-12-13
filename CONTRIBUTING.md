@@ -2,7 +2,7 @@
 
 Ce guide explique comment installer l'environnement de développement, compiler, tester et proposer des changements.
 
-> **État actuel :** `jdd` ouvre l'interface (onglets, souris, aide). `jdd scan` parcourt le disque, affiche un résumé et enregistre l'index (`~/.local/share/j-disk-doctor/index.sqlite`). Voir le [backlog](docs/BACKLOG.md).
+> **État actuel :** voir la section [État](README.md#état) du README et le [backlog](docs/BACKLOG.md).
 
 ## Comprendre le projet d'abord
 

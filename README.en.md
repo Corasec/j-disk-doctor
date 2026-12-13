@@ -26,6 +26,14 @@ The interface is available in **English and French**. The detailed documentation
 
 Press `?` in the application for every key; the mouse works everywhere.
 
+## Status
+
+🟢 **First version (0.1.0) in preparation**, not yet released: until then, build it [from source](#from-source).
+
+- **Done**: the 9 tabs above, the basket, the trash and restoring from it, the log, the settings (light or dark theme, language, exclusions), and rules you can extend ([Your own rules](#your-own-rules)).
+- **Tried** mostly on Ubuntu (ext4, GNOME); the binaries are tried on AlmaLinux 8 and 9, Debian 12, Ubuntu, Alpine and BusyBox, on `x86_64` and `aarch64`. The formats of Podman, rpm, pacman, apk, Flatpak, Nix, Bottles and itch are read from their documentation, not tried on a real machine: feedback is welcome.
+- **Coming**: *Snapshot & Migration*, to back up what matters (configuration) and set up a new machine.
+
 ## Installation
 
 Binaries for Linux `x86_64` and `aarch64`, any distribution (glibc 2.28 or newer, or the static musl variant), installed without `sudo` into `~/.local/bin`:
@@ -45,7 +53,9 @@ The install script checks the SHA-256 sum of what it downloads. It speaks Englis
 | Install for all accounts | `sh install.sh --system` (into `/usr/local/bin`, `sudo` only for the copy) |
 | A given version, or force the variant | `sh install.sh --version 0.1.0`, `--musl`, `--gnu`; all options: `sh install.sh --help` |
 
-From the sources, with [Rust](https://rustup.rs/) installed:
+### From source
+
+With [Rust](https://rustup.rs/) installed:
 
 ```bash
 git clone https://github.com/Corasec/j-disk-doctor.git && cd j-disk-doctor
