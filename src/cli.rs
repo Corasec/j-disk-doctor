@@ -72,6 +72,14 @@ pub enum Commande {
         #[arg(long = "status", alias = "etat")]
         etat: bool,
     },
+
+    /// Prépare la migration vers une autre machine (module 8, M5) : pour
+    /// l'instant, la liste de ce qui est à réinstaller.
+    Snapshot {
+        /// Montre ce que le snapshot noterait, sans rien écrire.
+        #[arg(long = "list")]
+        liste: bool,
+    },
 }
 
 /// La ligne de commande, avec son aide dans la langue de l'interface
@@ -106,6 +114,12 @@ pub fn commande() -> Command {
                 .long_about(t.cli_planifier_a_propos_long())
                 .mut_arg("arreter", |a| a.help(t.cli_planifier_arreter()))
                 .mut_arg("etat", |a| a.help(t.cli_planifier_etat()))
+        })
+        .mut_subcommand("snapshot", |snapshot| {
+            snapshot
+                .about(t.cli_snapshot_a_propos())
+                .long_about(t.cli_snapshot_a_propos_long())
+                .mut_arg("liste", |a| a.help(t.cli_snapshot_liste()))
         });
     traduire(commande).disable_version_flag(true).arg(
         Arg::new("version")
@@ -169,6 +183,13 @@ pub fn expliquer(erreur: &clap::Error) -> String {
         Some(ContextValue::Strings(v)) => v.first().cloned(),
         _ => None,
     };
+    // `clap` range ses suggestions de la moins proche à la plus proche
+    // (`scna` : « snapshot », puis « scan ») : la dernière est la bonne.
+    let suggestion = |genre: ContextKind| match erreur.get(genre) {
+        Some(ContextValue::String(s)) => Some(s.clone()),
+        Some(ContextValue::Strings(v)) => v.last().cloned(),
+        _ => None,
+    };
     let argument = valeur(ContextKind::InvalidArg).unwrap_or_default();
     let mut texte = match erreur.kind() {
         ErrorKind::UnknownArgument => t.cli_argument_inconnu(&argument),
@@ -187,8 +208,8 @@ pub fn expliquer(erreur: &clap::Error) -> String {
         ErrorKind::InvalidUtf8 => t.cli_argument_illisible().to_string(),
         genre => t.cli_incorrecte(&genre.to_string()),
     };
-    if let Some(proposition) =
-        valeur(ContextKind::SuggestedSubcommand).or_else(|| valeur(ContextKind::SuggestedArg))
+    if let Some(proposition) = suggestion(ContextKind::SuggestedSubcommand)
+        .or_else(|| suggestion(ContextKind::SuggestedArg))
     {
         texte.push_str(&t.cli_vouliez_vous_dire(&proposition));
     }

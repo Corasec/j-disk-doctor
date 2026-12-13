@@ -353,7 +353,7 @@ fn racine_d_essai(demande: Option<&Path>, variable: Option<std::ffi::OsString>) 
 /// refusé. En scan privilégié, celles de l'utilisateur **d'origine** :
 /// root n'a pas de préférences à lui. Sa variable `XDG_CONFIG_HOME` n'étant
 /// pas connue sous root, on lit `~/.config`.
-fn exclusions_utilisateur(privilegie: bool) -> (Exclusions, Vec<String>) {
+pub fn exclusions_utilisateur(privilegie: bool) -> (Exclusions, Vec<String>) {
     let env = if privilegie {
         emplacement::dossier_personnel_d_origine()
             .ok()

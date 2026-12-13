@@ -62,11 +62,16 @@ c_est_quoi = "Nom, adresse, alias et réglages de git."
 
 ## Ce qui est seulement listé (`manifeste.toml`)
 
-Rien n'est copié : on note de quoi le réinstaller (E8-3).
+Rien n'est copié : on note de quoi le réinstaller (E8-3, fait : `jdd snapshot --list`). Tout est lu sans rien modifier ; les programmes interrogés (`git`, `docker`, `dnf`) le sont en lecture seule, avec un délai.
 
-- Paquets installés **à la main** : apt (`apt-mark showmanual`), dnf, pacman (`-Qqe`), apk (`world`), zypper ; snap, flatpak ; Nix (profil de l'utilisateur).
-- Dépôts git du dossier personnel : chemin, URL du dépôt distant, branche. Un dépôt sans dépôt distant, ou avec du travail non poussé, est signalé : un `git clone` ne le rendrait pas.
-- Outils : versions nvm et paquets npm globaux, outils pipx, `cargo install`, chaînes rustup, extensions VS Code (et VSCodium), SDK Android (paquets de `sdkmanager`), images Docker (nom et étiquette).
+- **Paquets installés à la main**, pas leurs dépendances, d'après les bases lues par l'onglet Applis : apt (`extended_states`), pacman (`%REASON%`), apk (`world`) ; snaps (sauf ceux de base, `--classic` noté), flatpaks (applis, pas les runtimes, avec leurs dépôts `repo/config`) ; Nix (profil de l'utilisateur). rpm ne fait pas la différence : zypper la note (`/var/lib/zypp/AutoInstalled`), dnf la donne (`dnf -C repoquery --userinstalled`, depuis son cache, sans réseau) ; sans eux, tous les paquets rpm sont notés et c'est signalé. À la restauration, seuls ceux qui manquent seront installés.
+- **Dépôts git** du dossier personnel, par un parcours dédié (pas l'index : un dépôt créé depuis le dernier scan n'est pas oublié), en parallèle : il saute les caches (règles régénérables), les exclusions de l'utilisateur, `node_modules`, la corbeille, ne suit pas les liens et ne franchit pas les points de montage (un dossier sur une autre partition est signalé). Noté : chemin `~/…`, adresse du dépôt `origin` (sinon le premier) lue dans `.git/config`, **sans identifiants** (un jeton glissé dans une adresse `https://` ne part pas), branche lue dans `.git/HEAD`. Signalé : un dépôt sans dépôt distant (pas noté), du travail non commité ou non poussé (comme le panier, D-64). Un sous-module ou un `git worktree` (`.git` est un fichier) vient avec son dépôt.
+- **Versions d'outils** de l'onglet Dev (nvm et ses paquets npm globaux, pyenv, rustup, pipx, sdkmanager…), avec leur commande de réinstallation (E5-12) ; celles installées par la distribution passent par les paquets. Elles viennent de l'index : sans scan, c'est signalé. Une version sans commande sûre (environnement conda, émulateur Android) est signalée.
+- **`cargo install`** (`.crates2.json`) : du registre ou d'un dépôt git ; depuis un dossier local, signalé.
+- **Extensions** de VS Code, VS Code Insiders et VSCodium (`extensions.json`, sinon les noms des dossiers).
+- **Images de conteneurs** (docker ou podman) venues d'un registre ; une image construite sur la machine est signalée, à reconstruire ; un moteur arrêté est signalé.
+
+Mesuré le 2026-12-14 sur un vrai dossier personnel (environ 90 000 dossiers parcourus, 29 dépôts) : 2 à 3 s, 35 Mo.
 
 ## La restauration (D-17)
 

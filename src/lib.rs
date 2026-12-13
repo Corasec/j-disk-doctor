@@ -31,6 +31,7 @@ pub mod regles;
 pub mod repartition;
 pub mod risque;
 pub mod scan;
+pub mod snapshot;
 pub mod surveillance;
 pub mod textes;
 pub mod types;
