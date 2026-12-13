@@ -183,6 +183,13 @@ pub fn expliquer(erreur: &clap::Error) -> String {
         Some(ContextValue::Strings(v)) => v.first().cloned(),
         _ => None,
     };
+    // `clap` range ses suggestions de la moins proche à la plus proche
+    // (`scna` : « snapshot », puis « scan ») : la dernière est la bonne.
+    let suggestion = |genre: ContextKind| match erreur.get(genre) {
+        Some(ContextValue::String(s)) => Some(s.clone()),
+        Some(ContextValue::Strings(v)) => v.last().cloned(),
+        _ => None,
+    };
     let argument = valeur(ContextKind::InvalidArg).unwrap_or_default();
     let mut texte = match erreur.kind() {
         ErrorKind::UnknownArgument => t.cli_argument_inconnu(&argument),
@@ -201,8 +208,8 @@ pub fn expliquer(erreur: &clap::Error) -> String {
         ErrorKind::InvalidUtf8 => t.cli_argument_illisible().to_string(),
         genre => t.cli_incorrecte(&genre.to_string()),
     };
-    if let Some(proposition) =
-        valeur(ContextKind::SuggestedSubcommand).or_else(|| valeur(ContextKind::SuggestedArg))
+    if let Some(proposition) = suggestion(ContextKind::SuggestedSubcommand)
+        .or_else(|| suggestion(ContextKind::SuggestedArg))
     {
         texte.push_str(&t.cli_vouliez_vous_dire(&proposition));
     }
