@@ -10,6 +10,11 @@ risque = "regenerable"
 c_est_quoi = "Données non essentielles gardées par les applications pour aller plus vite (norme XDG)."
 on_perd = "Rien d'essentiel. Certaines applis retéléchargeront des données (modèles, paquets), ce qui peut être long."
 
+[regle.en]
+nom = "Application caches"
+c_est_quoi = "Non-essential data kept by applications to go faster (XDG standard)."
+on_perd = "Nothing essential. Some apps will download data again (models, packages), which can take a while."
+
 [[regle]]
 id = "miniatures"
 nom = "Miniatures"
@@ -18,6 +23,11 @@ chemins = ["$XDG_CACHE_HOME/thumbnails", "~/.thumbnails"]
 risque = "regenerable"
 c_est_quoi = "Aperçus des images et vidéos affichés par le gestionnaire de fichiers."
 on_perd = "Rien, les aperçus sont recréés en parcourant les dossiers."
+
+[regle.en]
+nom = "Thumbnails"
+c_est_quoi = "Previews of images and videos shown by the file manager."
+on_perd = "Nothing, previews are recreated as you browse folders."
 
 [[regle]]
 id = "electron-caches"
@@ -94,6 +104,11 @@ risque = "regenerable"
 c_est_quoi = "Caches rangés dans ~/.config par les applis Electron (VS Code, Slack, Discord…) et les navigateurs Chromium : code compilé, shaders, pages gardées par les « service workers »."
 on_perd = "Rien, l'appli les recrée. Fermez-la avant."
 
+[regle.en]
+nom = "Electron and Chromium app caches"
+c_est_quoi = "Caches kept in ~/.config by Electron apps (VS Code, Slack, Discord…) and Chromium browsers: compiled code, shaders, pages kept by \"service workers\"."
+on_perd = "Nothing, the app recreates them. Close it first."
+
 [[regle]]
 id = "electron-plantages"
 nom = "Rapports de plantage d'applis"
@@ -109,6 +124,11 @@ chemins = [
 risque = "regenerable"
 c_est_quoi = "Rapports de plantage que les applis Chromium et Electron gardent pour les envoyer à leur éditeur."
 on_perd = "Rien d'utile pour vous : seulement l'historique des plantages."
+
+[regle.en]
+nom = "App crash reports"
+c_est_quoi = "Crash reports that Chromium and Electron apps keep to send to their publisher."
+on_perd = "Nothing useful to you: only the crash history."
 
 [[regle]]
 id = "electron-journaux"
@@ -173,6 +193,11 @@ risque = "regenerable"
 c_est_quoi = "Journaux de fonctionnement d'applis Electron (Slack, Discord, Signal, Element, Obsidian…)."
 on_perd = "Rien d'utile pour vous : l'appli en écrit de nouveaux."
 
+[regle.en]
+nom = "Electron app logs"
+c_est_quoi = "Activity logs of Electron apps (Slack, Discord, Signal, Element, Obsidian…)."
+on_perd = "Nothing useful to you: the app writes new ones."
+
 [[regle]]
 id = "donnees-applis"
 nom = "Données d'applis Electron et Chromium"
@@ -209,6 +234,11 @@ risque = "a-verifier"
 c_est_quoi = "Données enregistrées par une appli Electron ou un navigateur Chromium : bases des sites et des extensions, état des espaces de travail de VS Code."
 on_perd = "Selon l'appli : connexions, brouillons, données hors ligne, historique d'un espace de travail. Rien qu'un cache ne recrée."
 
+[regle.en]
+nom = "Electron and Chromium app data"
+c_est_quoi = "Data saved by an Electron app or a Chromium browser: site and extension databases, VS Code workspace state."
+on_perd = "Depending on the app: logins, drafts, offline data, a workspace's history. Nothing a cache recreates."
+
 [[regle]]
 id = "config-utilisateur"
 nom = "Configuration des applications"
@@ -218,6 +248,11 @@ risque = "a-verifier"
 c_est_quoi = "Réglages de vos applications. Certaines y rangent aussi des caches, signalés à part."
 on_perd = "Vos réglages, les applis repartent de zéro."
 
+[regle.en]
+nom = "Application settings"
+c_est_quoi = "Your applications' settings. Some also keep caches here, shown separately."
+on_perd = "Your settings; the apps start over from scratch."
+
 [[regle]]
 id = "flatpak-caches"
 nom = "Caches d'applis Flatpak et Snap"
@@ -226,3 +261,8 @@ chemins = ["~/.var/app/*/cache", "~/snap/*/common/.cache"]
 risque = "regenerable"
 c_est_quoi = "Le dossier de cache propre à chaque appli Flatpak ou Snap."
 on_perd = "Rien d'essentiel, l'appli le recrée."
+
+[regle.en]
+nom = "Flatpak and Snap app caches"
+c_est_quoi = "The cache folder of each Flatpak or Snap app."
+on_perd = "Nothing essential, the app recreates it."

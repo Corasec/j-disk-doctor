@@ -13,6 +13,11 @@ risque = "protege"
 c_est_quoi = "Vos clés SSH et la liste des serveurs connus."
 on_perd = "L'accès à vos serveurs et à vos dépôts git distants."
 
+[regle.en]
+nom = "SSH keys"
+c_est_quoi = "Your SSH keys and the list of known servers."
+on_perd = "Access to your servers and remote git repositories."
+
 [[regle]]
 id = "cles-gpg"
 nom = "Clés GPG"
@@ -21,6 +26,11 @@ chemins = ["~/.gnupg"]
 risque = "protege"
 c_est_quoi = "Vos clés de chiffrement et de signature GPG."
 on_perd = "La possibilité de déchiffrer vos fichiers et de signer."
+
+[regle.en]
+nom = "GPG keys"
+c_est_quoi = "Your GPG encryption and signing keys."
+on_perd = "The ability to decrypt your files and to sign."
 
 [[regle]]
 id = "mots-de-passe"
@@ -31,6 +41,11 @@ risque = "protege"
 c_est_quoi = "Trousseaux de mots de passe (pass, GNOME Keyring) et certificats."
 on_perd = "Vos mots de passe enregistrés."
 
+[regle.en]
+nom = "Passwords and certificates"
+c_est_quoi = "Password keyrings (pass, GNOME Keyring) and certificates."
+on_perd = "Your saved passwords."
+
 [[regle]]
 id = "portefeuilles"
 nom = "Portefeuilles de cryptomonnaie"
@@ -39,6 +54,11 @@ chemins = ["~/.bitcoin", "~/.electrum", "~/.ethereum", "~/.monero"]
 risque = "protege"
 c_est_quoi = "Portefeuilles et clés de cryptomonnaie."
 on_perd = "L'accès aux fonds, définitivement."
+
+[regle.en]
+nom = "Cryptocurrency wallets"
+c_est_quoi = "Cryptocurrency wallets and keys."
+on_perd = "Access to the funds, for good."
 
 [[regle]]
 id = "profils-mozilla"
@@ -66,6 +86,11 @@ risque = "protege"
 c_est_quoi = "Favoris, mots de passe, historique, courriels. Le cache de Firefox est ailleurs (~/.cache/mozilla)."
 on_perd = "Vos profils de navigation et vos courriels."
 
+[regle.en]
+nom = "Firefox and Thunderbird profiles"
+c_est_quoi = "Bookmarks, passwords, history, emails. The Firefox cache is elsewhere (~/.cache/mozilla)."
+on_perd = "Your browsing profiles and your emails."
+
 [[regle]]
 id = "corbeille"
 nom = "Corbeille"
@@ -75,6 +100,11 @@ risque = "protege"
 c_est_quoi = "Les fichiers que vous avez mis à la corbeille. Elle se vide depuis la vue Corbeille (touche c), jamais par le panier."
 on_perd = "Vider la corbeille supprime définitivement son contenu."
 
+[regle.en]
+nom = "Trash"
+c_est_quoi = "The files you moved to the trash. It is emptied from the Trash view (key c), never through the basket."
+on_perd = "Emptying the trash deletes its contents for good."
+
 [[regle]]
 id = "jdd"
 nom = "Données de J Disk Doctor"
@@ -83,6 +113,11 @@ chemins = ["$XDG_DATA_HOME/j-disk-doctor", "$XDG_CONFIG_HOME/j-disk-doctor"]
 risque = "protege"
 c_est_quoi = "L'index du disque, le journal de ce qui a été mis à la corbeille ou supprimé (avec les commandes pour réinstaller), vos réglages et vos règles."
 on_perd = "Le journal et l'historique de l'occupation du disque, vos réglages et vos règles. L'index se reconstruit par un nouveau scan."
+
+[regle.en]
+nom = "J Disk Doctor data"
+c_est_quoi = "The disk index, the log of what was moved to the trash or deleted (with the commands to reinstall), your settings and your rules."
+on_perd = "The log and the disk usage history, your settings and your rules. The index is rebuilt by a new scan."
 
 # --- Système ------------------------------------------------------------------------
 
@@ -95,6 +130,11 @@ risque = "protege"
 c_est_quoi = "Le système d'exploitation, sa configuration et son démarrage."
 on_perd = "Le système peut ne plus démarrer."
 
+[regle.en]
+nom = "System files"
+c_est_quoi = "The operating system, its configuration and its boot files."
+on_perd = "The system may no longer boot."
+
 [[regle]]
 id = "fichier-echange"
 nom = "Fichier d'échange (swap)"
@@ -103,6 +143,11 @@ chemins = ["/swapfile", "/swap.img", "/swap/swapfile"]
 risque = "protege"
 c_est_quoi = "La mémoire de secours du système, utilisée quand la RAM est pleine."
 on_perd = "Le système peut se bloquer ou planter. Se règle dans /etc/fstab, pas en supprimant le fichier."
+
+[regle.en]
+nom = "Swap file"
+c_est_quoi = "The system's backup memory, used when RAM is full."
+on_perd = "The system may freeze or crash. Configure it in /etc/fstab, not by deleting the file."
 
 [[regle]]
 id = "bases-paquets"
@@ -123,6 +168,12 @@ c_est_quoi = "Ce que le système sait des logiciels installés : apt et dpkg, rp
 on_perd = "Le gestionnaire de paquets ne sait plus ce qui est installé."
 recuperer = "Désinstaller les logiciels avec leur gestionnaire, jamais à la main (S-13)."
 
+[regle.en]
+nom = "Package manager databases"
+c_est_quoi = "What the system knows about installed software: apt and dpkg, rpm, dnf, yum, zypper, pacman, apk, portage (Gentoo), xbps (Void), Slackware, eopkg (Solus), swupd (Clear Linux), snap."
+on_perd = "The package manager no longer knows what is installed."
+recuperer = "Uninstall software with its package manager, never by hand (S-13)."
+
 [[regle]]
 id = "lost-found"
 nom = "Fichiers récupérés par fsck"
@@ -131,6 +182,11 @@ chemins = ["/lost+found"]
 risque = "a-verifier"
 c_est_quoi = "Morceaux de fichiers retrouvés lors d'une réparation du disque."
 on_perd = "Des fragments de fichiers, en général inutilisables."
+
+[regle.en]
+nom = "Files recovered by fsck"
+c_est_quoi = "Pieces of files found during a disk repair."
+on_perd = "File fragments, usually unusable."
 
 # --- Logiciels tenus par leur gestionnaire (S-13) ------------------------------------
 # Des zones où un gestionnaire range lui-même les logiciels installés, souvent
@@ -148,6 +204,12 @@ c_est_quoi = "Les applications et environnements (runtimes) Flatpak installés, 
 on_perd = "Supprimés à la main, ils cassent flatpak et les applications qui en dépendent."
 recuperer = "Désinstaller par l'onglet 9 Applis (flatpak uninstall) ; sur le dossier flatpak, x retire les environnements que plus rien n'utilise."
 
+[regle.en]
+nom = "Flatpak software"
+c_est_quoi = "The installed Flatpak applications and runtimes, managed by flatpak."
+on_perd = "Deleted by hand, they break flatpak and the applications that depend on them."
+recuperer = "Uninstall from tab 9 Apps (flatpak uninstall); on the flatpak folder, x removes the runtimes nothing uses any more."
+
 [[regle]]
 id = "logiciels-nix"
 nom = "Logiciels Nix"
@@ -158,6 +220,12 @@ methode = "desinstaller"
 c_est_quoi = "Le magasin Nix (/nix/store), sa base et les profils qui désignent les logiciels installés (Nix, NixOS, home-manager)."
 on_perd = "Supprimés à la main, ils cassent Nix, et tout le système sur NixOS."
 recuperer = "nix profile remove ou nix-env --uninstall, puis nix-collect-garbage pour rendre la place."
+
+[regle.en]
+nom = "Nix software"
+c_est_quoi = "The Nix store (/nix/store), its database and the profiles that point to installed software (Nix, NixOS, home-manager)."
+on_perd = "Deleted by hand, they break Nix, and the whole system on NixOS."
+recuperer = "nix profile remove or nix-env --uninstall, then nix-collect-garbage to free the space."
 
 [[regle]]
 id = "logiciels-guix"
@@ -170,6 +238,12 @@ c_est_quoi = "Le magasin Guix (/gnu/store), sa base et les profils des logiciels
 on_perd = "Supprimés à la main, ils cassent Guix, et tout le système sur Guix System."
 recuperer = "guix remove, puis guix gc pour rendre la place."
 
+[regle.en]
+nom = "Guix software"
+c_est_quoi = "The Guix store (/gnu/store), its database and the profiles of installed software (Guix, Guix System)."
+on_perd = "Deleted by hand, they break Guix, and the whole system on Guix System."
+recuperer = "guix remove, then guix gc to free the space."
+
 [[regle]]
 id = "logiciels-homebrew"
 nom = "Logiciels Homebrew"
@@ -181,6 +255,12 @@ c_est_quoi = "Les logiciels installés par Homebrew sous Linux, et Homebrew lui-
 on_perd = "Supprimés à la main, ils cassent brew et les logiciels qui en dépendent."
 recuperer = "brew uninstall, puis brew cleanup pour rendre la place."
 
+[regle.en]
+nom = "Homebrew software"
+c_est_quoi = "Software installed by Homebrew on Linux, and Homebrew itself."
+on_perd = "Deleted by hand, they break brew and the software that depends on them."
+recuperer = "brew uninstall, then brew cleanup to free the space."
+
 [[regle]]
 id = "systeme-ostree"
 nom = "Système en images (ostree)"
@@ -190,6 +270,12 @@ risque = "protege"
 c_est_quoi = "Le système des distributions « immuables » (Fedora Silverblue et Kinoite, Endless OS, openSUSE Aeon…), géré par ostree ou rpm-ostree."
 on_perd = "Le système lui-même : il peut ne plus démarrer."
 recuperer = "rpm-ostree cleanup -p ou -r retire les anciens déploiements, jamais à la main."
+
+[regle.en]
+nom = "Image-based system (ostree)"
+c_est_quoi = "The system of \"immutable\" distributions (Fedora Silverblue and Kinoite, Endless OS, openSUSE Aeon…), managed by ostree or rpm-ostree."
+on_perd = "The system itself: it may no longer boot."
+recuperer = "rpm-ostree cleanup -p or -r removes old deployments, never by hand."
 
 # --- Moteurs de conteneurs -----------------------------------------------------------
 
@@ -202,3 +288,9 @@ risque = "protege"
 c_est_quoi = "Images, conteneurs, volumes et cache de construction gérés par Docker ou Podman."
 on_perd = "Supprimés à la main, ces fichiers cassent le moteur ; un volume peut contenir une base de données."
 recuperer = "Passer par l'onglet Docker, qui utilise les commandes du moteur (docker image rm, builder prune…)."
+
+[regle.en]
+nom = "Docker and Podman data"
+c_est_quoi = "Images, containers, volumes and build cache managed by Docker or Podman."
+on_perd = "Deleted by hand, these files break the engine; a volume may hold a database."
+recuperer = "Use the Docker tab, which runs the engine's own commands (docker image rm, builder prune…)."

@@ -154,12 +154,12 @@ pub fn refus_immediat(c: &Contexte) -> Option<Refus> {
         // et ce message dit quoi faire.
         if regle.methode == Methode::Desinstaller {
             return Some(Refus::ADesinstaller {
-                regle: regle.nom.clone(),
+                regle: regle.nom().to_string(),
             });
         }
         if regle.risque == Risque::Protege {
             return Some(Refus::Protege {
-                regle: regle.nom.clone(),
+                regle: regle.nom().to_string(),
             });
         }
         // Une règle à commande s'applique aussi à son contenu : les modules Go,
@@ -174,7 +174,7 @@ pub fn refus_immediat(c: &Contexte) -> Option<Refus> {
         }
     }
     c.protege_dedans.map(|regle| Refus::ContientProtege {
-        regle: regle.nom.clone(),
+        regle: regle.nom().to_string(),
     })
 }
 

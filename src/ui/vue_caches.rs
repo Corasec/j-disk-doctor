@@ -215,9 +215,9 @@ fn dessiner_fiche(frame: &mut Frame, zone: Rect, app: &App) {
 /// dossiers est listée à part (AUDIT A-7).
 fn nom_affiche(cache: &Cache, caches: &[Cache]) -> String {
     if cache.liste_a_part(caches) > 0 {
-        textes::t().le_reste(&cache.regle.nom)
+        textes::t().le_reste(cache.regle.nom())
     } else {
-        cache.regle.nom.clone()
+        cache.regle.nom().to_string()
     }
 }
 
@@ -229,7 +229,7 @@ fn lignes_fiche(cache: &Cache, app: &App, largeur: usize) -> Vec<Line<'static>> 
     let t = textes::t();
     let mut lignes = vec![
         Line::from(Span::styled(
-            format::nom_affichable(&regle.nom),
+            format::nom_affichable(regle.nom()),
             Style::new().bold(),
         )),
         Line::from(t.taille_et_dossiers(

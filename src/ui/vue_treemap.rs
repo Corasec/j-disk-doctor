@@ -703,7 +703,7 @@ fn description(
         spans.push(app.palette.span_risque(c.regle.risque));
         if c.regle.risque != Risque::Protege || c.exacte {
             spans.push(Span::styled(
-                format!(" · {}", c.regle.nom),
+                format!(" · {}", c.regle.nom()),
                 Style::new().dim(),
             ));
         }

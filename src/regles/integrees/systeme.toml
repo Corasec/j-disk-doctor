@@ -15,6 +15,12 @@ recuperer = "Rien à faire."
 methode = "commande"
 commande = ["sudo", "apt-get", "clean"]
 
+[regle.en]
+nom = "Packages downloaded by apt"
+c_est_quoi = "The .deb packages already installed, kept after installation (Debian, Ubuntu, Mint…)."
+on_perd = "Nothing. They are downloaded again if a reinstall needs them."
+recuperer = "Nothing to do."
+
 [[regle]]
 id = "dnf-paquets"
 nom = "Cache de dnf"
@@ -26,6 +32,12 @@ on_perd = "Rien. Retéléchargés à la prochaine mise à jour."
 recuperer = "Rien à faire."
 methode = "commande"
 commande = ["sudo", "dnf", "clean", "all"]
+
+[regle.en]
+nom = "dnf cache"
+c_est_quoi = "Packages and metadata downloaded by dnf (Fedora, RHEL, Rocky…)."
+on_perd = "Nothing. Downloaded again on the next update."
+recuperer = "Nothing to do."
 
 [[regle]]
 id = "pacman-paquets"
@@ -39,6 +51,12 @@ recuperer = "Retélécharger une ancienne version depuis les archives d'Arch."
 methode = "commande"
 commande = ["sudo", "paccache", "-r"]
 
+[regle.en]
+nom = "Packages downloaded by pacman"
+c_est_quoi = "Old versions of installed packages (Arch, Manjaro, EndeavourOS…). They let you roll back after a failed update."
+on_perd = "The ability to go back to an older version of a package. The command keeps the last three."
+recuperer = "Download an old version again from the Arch archives."
+
 [[regle]]
 id = "zypper-paquets"
 nom = "Cache de zypper"
@@ -50,6 +68,12 @@ on_perd = "Rien."
 recuperer = "Rien à faire."
 methode = "commande"
 commande = ["sudo", "zypper", "clean", "--all"]
+
+[regle.en]
+nom = "zypper cache"
+c_est_quoi = "Packages downloaded by zypper (openSUSE)."
+on_perd = "Nothing."
+recuperer = "Nothing to do."
 
 [[regle]]
 id = "yum-paquets"
@@ -63,6 +87,12 @@ recuperer = "Rien à faire."
 methode = "commande"
 commande = ["sudo", "yum", "clean", "all"]
 
+[regle.en]
+nom = "yum cache"
+c_est_quoi = "Packages and metadata downloaded by yum (CentOS 7, older RHEL, Amazon Linux 2…)."
+on_perd = "Nothing. Downloaded again on the next update."
+recuperer = "Nothing to do."
+
 [[regle]]
 id = "apk-paquets"
 nom = "Cache d'apk"
@@ -74,6 +104,12 @@ on_perd = "Rien. Retéléchargés si besoin."
 recuperer = "Rien à faire."
 methode = "commande"
 commande = ["sudo", "apk", "cache", "clean"]
+
+[regle.en]
+nom = "apk cache"
+c_est_quoi = "Packages downloaded by apk (Alpine, postmarketOS), kept only if the cache is enabled."
+on_perd = "Nothing. Downloaded again if needed."
+recuperer = "Nothing to do."
 
 [[regle]]
 id = "xbps-paquets"
@@ -87,6 +123,12 @@ recuperer = "Retélécharger une version encore proposée par les dépôts."
 methode = "commande"
 commande = ["sudo", "xbps-remove", "-O"]
 
+[regle.en]
+nom = "xbps cache"
+c_est_quoi = "Packages downloaded by xbps (Void Linux)."
+on_perd = "Old package versions: the command removes those no longer installed."
+recuperer = "Download again a version still offered by the repositories."
+
 [[regle]]
 id = "eopkg-paquets"
 nom = "Cache d'eopkg"
@@ -98,6 +140,12 @@ on_perd = "Rien."
 recuperer = "Rien à faire."
 methode = "commande"
 commande = ["sudo", "eopkg", "delete-cache"]
+
+[regle.en]
+nom = "eopkg cache"
+c_est_quoi = "Packages downloaded by eopkg (Solus)."
+on_perd = "Nothing."
+recuperer = "Nothing to do."
 
 [[regle]]
 id = "gentoo-sources"
@@ -111,6 +159,12 @@ recuperer = "Retéléchargées si besoin."
 methode = "commande"
 commande = ["sudo", "eclean-dist"]
 
+[regle.en]
+nom = "Sources downloaded by Portage"
+c_est_quoi = "Source archives downloaded to build packages (Gentoo). The command removes those of packages no longer installed (gentoolkit tool)."
+on_perd = "Nothing for installed packages: their sources are kept."
+recuperer = "Downloaded again if needed."
+
 [[regle]]
 id = "journald"
 nom = "Journaux du système (journald)"
@@ -122,6 +176,12 @@ on_perd = "Les messages les plus anciens. La commande garde les 200 Mo les plus 
 recuperer = "Impossible : les messages supprimés sont perdus."
 methode = "commande"
 commande = ["sudo", "journalctl", "--vacuum-size=200M"]
+
+[regle.en]
+nom = "System logs (journald)"
+c_est_quoi = "The history of messages from the system and its services."
+on_perd = "The oldest messages. The command keeps the most recent 200 MB, enough to diagnose a current problem."
+recuperer = "Impossible: deleted messages are lost."
 
 [[regle]]
 id = "snap-revisions"
@@ -135,6 +195,12 @@ recuperer = "Une ancienne révision supprimée ne peut plus servir à revenir en
 methode = "commande"
 commande = ["sudo", "snap", "set", "system", "refresh.retain=2"]
 
+[regle.en]
+nom = "Snap packages and old revisions"
+c_est_quoi = "The installed snap applications and, for each one, one or two old revisions kept after updates (marked \"disabled\" in snap list --all)."
+on_perd = "With the suggested command: nothing right away, snap will keep only two revisions from the next updates on. An old revision can also be removed one at a time with sudo snap remove <name> --revision=<number>."
+recuperer = "A deleted old revision can no longer be used to roll back (snap revert)."
+
 [[regle]]
 id = "flatpak-inutilises"
 nom = "Applications et environnements Flatpak"
@@ -147,6 +213,12 @@ recuperer = "Ils sont réinstallés automatiquement si une application en a de n
 methode = "commande"
 commande = ["flatpak", "uninstall", "--unused"]
 
+[regle.en]
+nom = "Flatpak applications and runtimes"
+c_est_quoi = "Flatpak applications and the runtimes they need. Runtimes are often left behind after apps are uninstalled."
+on_perd = "With the suggested command: nothing useful, it only removes runtimes no application uses."
+recuperer = "They are reinstalled automatically if an application needs them again."
+
 [[regle]]
 id = "rapports-plantage"
 nom = "Rapports de plantage"
@@ -156,3 +228,9 @@ risque = "regenerable"
 c_est_quoi = "Rapports laissés par les programmes qui ont planté (Ubuntu : apport). Seuls ceux qui vous appartiennent peuvent être mis à la corbeille."
 on_perd = "La possibilité d'envoyer ces rapports aux développeurs."
 recuperer = "Impossible, mais ils ne servent qu'au signalement de bogues."
+
+[regle.en]
+nom = "Crash reports"
+c_est_quoi = "Reports left by programs that crashed (Ubuntu: apport). Only the ones that belong to you can be moved to the trash."
+on_perd = "The ability to send these reports to the developers."
+recuperer = "Impossible, but they only serve for bug reports."

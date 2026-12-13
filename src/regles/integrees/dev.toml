@@ -13,6 +13,12 @@ c_est_quoi = "Paquets npm téléchargés, gardés pour les prochaines installati
 on_perd = "Rien, les paquets sont retéléchargés au prochain npm install."
 recuperer = "npm install dans le projet."
 
+[regle.en]
+nom = "npm cache"
+c_est_quoi = "npm packages downloaded and kept for future installs."
+on_perd = "Nothing, packages are downloaded again on the next npm install."
+recuperer = "npm install in the project."
+
 [[regle]]
 id = "yarn-cache"
 nom = "Cache de Yarn"
@@ -22,6 +28,12 @@ risque = "regenerable"
 c_est_quoi = "Paquets téléchargés par Yarn."
 on_perd = "Rien, retéléchargés au prochain yarn install."
 recuperer = "yarn install dans le projet."
+
+[regle.en]
+nom = "Yarn cache"
+c_est_quoi = "Packages downloaded by Yarn."
+on_perd = "Nothing, downloaded again on the next yarn install."
+recuperer = "yarn install in the project."
 
 [[regle]]
 id = "pnpm-store"
@@ -35,6 +47,12 @@ recuperer = "pnpm install dans le projet."
 methode = "commande"
 commande = ["pnpm", "store", "prune"]
 
+[regle.en]
+nom = "pnpm store"
+c_est_quoi = "Packages shared by all pnpm projects (linked into each node_modules)."
+on_perd = "Nothing, the command only removes packages no project uses."
+recuperer = "pnpm install in the project."
+
 [[regle]]
 id = "typescript-cache"
 nom = "Cache de TypeScript"
@@ -43,6 +61,11 @@ chemins = ["$XDG_CACHE_HOME/typescript"]
 risque = "regenerable"
 c_est_quoi = "Définitions de types téléchargées automatiquement par l'éditeur."
 on_perd = "Rien, retéléchargées à la prochaine ouverture d'un projet."
+
+[regle.en]
+nom = "TypeScript cache"
+c_est_quoi = "Type definitions downloaded automatically by the editor."
+on_perd = "Nothing, downloaded again the next time a project is opened."
 
 [[regle]]
 id = "playwright-navigateurs"
@@ -54,6 +77,12 @@ c_est_quoi = "Navigateurs téléchargés par Playwright pour les tests."
 on_perd = "Les tests Playwright ne se lancent plus avant réinstallation."
 recuperer = "npx playwright install"
 
+[regle.en]
+nom = "Playwright browsers"
+c_est_quoi = "Browsers downloaded by Playwright for tests."
+on_perd = "Playwright tests no longer run until reinstalled."
+recuperer = "npx playwright install"
+
 [[regle]]
 id = "node-gyp-cache"
 nom = "En-têtes de node-gyp"
@@ -63,6 +92,11 @@ risque = "regenerable"
 c_est_quoi = "En-têtes de Node.js pour compiler les modules natifs."
 on_perd = "Rien, retéléchargés à la prochaine compilation."
 
+[regle.en]
+nom = "node-gyp headers"
+c_est_quoi = "Node.js headers for compiling native modules."
+on_perd = "Nothing, downloaded again on the next compilation."
+
 [[regle]]
 id = "electron-telechargements"
 nom = "Téléchargements d'Electron"
@@ -71,6 +105,11 @@ chemins = ["$XDG_CACHE_HOME/electron", "$XDG_CACHE_HOME/electron-builder"]
 risque = "regenerable"
 c_est_quoi = "Binaires Electron téléchargés pour construire des applis."
 on_perd = "Rien, retéléchargés au prochain build."
+
+[regle.en]
+nom = "Electron downloads"
+c_est_quoi = "Electron binaries downloaded to build apps."
+on_perd = "Nothing, downloaded again on the next build."
 
 # --- Python, PHP --------------------------------------------------------------------
 
@@ -83,6 +122,11 @@ risque = "regenerable"
 c_est_quoi = "Paquets Python téléchargés par pip."
 on_perd = "Rien, retéléchargés à la prochaine installation."
 
+[regle.en]
+nom = "pip cache"
+c_est_quoi = "Python packages downloaded by pip."
+on_perd = "Nothing, downloaded again on the next install."
+
 [[regle]]
 id = "composer-cache"
 nom = "Cache de Composer"
@@ -91,6 +135,11 @@ chemins = ["$XDG_CACHE_HOME/composer"]
 risque = "regenerable"
 c_est_quoi = "Paquets PHP téléchargés par Composer."
 on_perd = "Rien, retéléchargés au prochain composer install."
+
+[regle.en]
+nom = "Composer cache"
+c_est_quoi = "PHP packages downloaded by Composer."
+on_perd = "Nothing, downloaded again on the next composer install."
 
 # --- Java, Android ------------------------------------------------------------------
 
@@ -105,6 +154,12 @@ on_perd = "Rien, sauf du temps. Tout est retéléchargé au prochain build."
 recuperer = "Relancer un build."
 fermer_avant = ["java"]
 
+[regle.en]
+nom = "Gradle caches"
+c_est_quoi = "Downloaded libraries and Gradle versions."
+on_perd = "Nothing but time. Everything is downloaded again on the next build."
+recuperer = "Run a build again."
+
 [[regle]]
 id = "maven-depot"
 nom = "Dépôt local de Maven"
@@ -114,6 +169,12 @@ risque = "a-verifier"
 c_est_quoi = "Bibliothèques téléchargées par Maven, et celles que vous avez installées vous-même (mvn install)."
 on_perd = "Les bibliothèques téléchargées reviennent ; celles installées à la main sont à reconstruire."
 recuperer = "Relancer le build ; mvn install pour vos propres bibliothèques."
+
+[regle.en]
+nom = "Maven local repository"
+c_est_quoi = "Libraries downloaded by Maven, and those you installed yourself (mvn install)."
+on_perd = "Downloaded libraries come back; the ones installed by hand have to be rebuilt."
+recuperer = "Run the build again; mvn install for your own libraries."
 
 # --- Rust, Go -----------------------------------------------------------------------
 
@@ -126,6 +187,11 @@ risque = "regenerable"
 c_est_quoi = "Sources des bibliothèques Rust téléchargées."
 on_perd = "Rien, retéléchargées au prochain cargo build."
 
+[regle.en]
+nom = "Cargo registry"
+c_est_quoi = "Sources of downloaded Rust libraries."
+on_perd = "Nothing, downloaded again on the next cargo build."
+
 [[regle]]
 id = "go-build"
 nom = "Cache de compilation Go"
@@ -134,6 +200,11 @@ chemins = ["$XDG_CACHE_HOME/go-build"]
 risque = "regenerable"
 c_est_quoi = "Résultats de compilation Go."
 on_perd = "Rien, la prochaine compilation sera plus lente."
+
+[regle.en]
+nom = "Go build cache"
+c_est_quoi = "Go compilation results."
+on_perd = "Nothing, the next compilation will be slower."
 
 [[regle]]
 id = "go-modules"
@@ -145,3 +216,8 @@ c_est_quoi = "Modules Go téléchargés. Ils sont en lecture seule, seule la com
 on_perd = "Rien, retéléchargés au prochain build."
 methode = "commande"
 commande = ["go", "clean", "-modcache"]
+
+[regle.en]
+nom = "Go modules"
+c_est_quoi = "Downloaded Go modules. They are read-only: only the official command removes them cleanly."
+on_perd = "Nothing, downloaded again on the next build."

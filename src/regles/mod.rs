@@ -12,6 +12,7 @@
 pub mod motif;
 
 use crate::erreur::Traduite;
+use crate::textes::t;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
@@ -52,11 +53,7 @@ pub enum Methode {
 
 impl Methode {
     pub fn libelle(self) -> &'static str {
-        match self {
-            Methode::Corbeille => "corbeille",
-            Methode::Commande => "commande officielle",
-            Methode::Desinstaller => "désinstaller",
-        }
+        crate::textes::t().methode(self)
     }
 }
 
@@ -84,6 +81,23 @@ struct RegleEcrite {
     commande: Vec<String>,
     #[serde(default)]
     fermer_avant: Vec<String>,
+    /// La sous-table `[regle.en]` : les textes à afficher quand l'interface
+    /// est en anglais (D-97). `Option` : absente, la règle s'affiche avec
+    /// ses textes de base dans toutes les langues.
+    #[serde(default)]
+    en: Option<TextesTraduits>,
+}
+
+/// Les textes d'une règle dans une autre langue (sous-table `[regle.en]`).
+/// Seulement des textes : une traduction ne peut changer ni les chemins,
+/// ni le risque, ni la commande. Un champ absent reprend le texte de base.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TextesTraduits {
+    pub nom: Option<String>,
+    pub c_est_quoi: Option<String>,
+    pub on_perd: Option<String>,
+    pub recuperer: Option<String>,
 }
 
 /// Un fichier de règles : une liste de tables `[[regle]]`.
@@ -98,15 +112,22 @@ struct FichierRegles {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Regle {
     pub id: String,
-    pub nom: String,
+    /// Les textes de base : lire par [`Regle::nom`], [`Regle::c_est_quoi`],
+    /// [`Regle::on_perd`] et [`Regle::recuperer`], qui tiennent compte de la
+    /// langue.
+    nom: String,
+    /// La famille telle qu'écrite : la clé de regroupement. L'affichage
+    /// passe par [`Regle::famille_affichee`].
     pub famille: String,
     /// Les chemins tels qu'écrits (pour l'affichage).
     pub chemins: Vec<String>,
     motifs: Vec<Motif>,
     pub risque: Risque,
-    pub c_est_quoi: String,
-    pub on_perd: String,
-    pub recuperer: String,
+    c_est_quoi: String,
+    on_perd: String,
+    recuperer: String,
+    /// Les textes de la sous-table `[regle.en]`.
+    pub en: TextesTraduits,
     pub methode: Methode,
     /// La commande officielle : une liste d'arguments, jamais une ligne de
     /// shell (règle de sécurité S-10).
@@ -135,6 +156,40 @@ pub struct Regles {
 }
 
 impl Regle {
+    /// Le texte à afficher : la traduction de la langue en cours si la
+    /// règle en a une, sinon le texte de base.
+    fn texte<'a>(&'a self, base: &'a str, traduit: &'a Option<String>) -> &'a str {
+        match crate::textes::langue() {
+            crate::textes::Langue::Anglais => traduit.as_deref().unwrap_or(base),
+            crate::textes::Langue::Francais => base,
+        }
+    }
+
+    /// Le nom affiché.
+    pub fn nom(&self) -> &str {
+        self.texte(&self.nom, &self.en.nom)
+    }
+
+    /// Ce que c'est, en une phrase.
+    pub fn c_est_quoi(&self) -> &str {
+        self.texte(&self.c_est_quoi, &self.en.c_est_quoi)
+    }
+
+    /// Ce qu'on perd en le supprimant (vide si la règle ne le dit pas).
+    pub fn on_perd(&self) -> &str {
+        self.texte(&self.on_perd, &self.en.on_perd)
+    }
+
+    /// Comment le récupérer (vide si la règle ne le dit pas).
+    pub fn recuperer(&self) -> &str {
+        self.texte(&self.recuperer, &self.en.recuperer)
+    }
+
+    /// La famille affichée, dans la langue en cours.
+    pub fn famille_affichee(&self) -> &str {
+        crate::textes::t().famille(&self.famille)
+    }
+
     /// Les chemins de la règle, résolus pour cette machine.
     pub fn motifs(&self) -> &[Motif] {
         &self.motifs
@@ -251,12 +306,13 @@ impl Regles {
 
 /// Lit et vérifie un fichier de règles. `source` sert aux messages d'erreur.
 pub fn analyser(texte: &str, source: &str, env: &Environnement) -> Result<Vec<Regle>, String> {
-    let fichier: FichierRegles = toml::from_str(texte)
-        .map_err(|erreur| format!("{source} : {}", crate::erreur::toml(&erreur, texte)))?;
+    let fichier: FichierRegles = toml::from_str(texte).map_err(|erreur| {
+        t().erreur_fichier_regles(source, &crate::erreur::toml(&erreur, texte))
+    })?;
 
     let mut regles: Vec<Regle> = Vec::new();
     for ecrite in fichier.regle {
-        let erreur = |message: String| format!("{source}, règle « {} » : {message}", ecrite.id);
+        let erreur = |message: String| t().erreur_regle(source, &ecrite.id, &message);
 
         if ecrite.id.is_empty()
             || !ecrite
@@ -264,32 +320,36 @@ pub fn analyser(texte: &str, source: &str, env: &Environnement) -> Result<Vec<Re
                 .chars()
                 .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
         {
-            return Err(erreur(
-                "l'id ne doit contenir que des minuscules, chiffres et tirets".into(),
-            ));
+            return Err(erreur(t().id_invalide().into()));
         }
         if regles.iter().any(|r| r.id == ecrite.id) {
-            return Err(erreur("id déjà utilisé dans ce fichier".into()));
+            return Err(erreur(t().id_deja_utilise().into()));
         }
-        if ecrite.nom.trim().is_empty() || ecrite.c_est_quoi.trim().is_empty() {
-            return Err(erreur("« nom » et « c_est_quoi » sont obligatoires".into()));
+        let traduit_vide =
+            |texte: &Option<String>| texte.as_ref().is_some_and(|x| x.trim().is_empty());
+        if ecrite.nom.trim().is_empty()
+            || ecrite.c_est_quoi.trim().is_empty()
+            || ecrite
+                .en
+                .as_ref()
+                .is_some_and(|en| traduit_vide(&en.nom) || traduit_vide(&en.c_est_quoi))
+        {
+            return Err(erreur(t().nom_et_c_est_quoi_obligatoires().into()));
         }
         if ecrite.chemins.is_empty() {
-            return Err(erreur("au moins un chemin est nécessaire".into()));
+            return Err(erreur(t().chemin_necessaire().into()));
         }
         match (ecrite.methode, ecrite.commande.is_empty()) {
             (Methode::Commande, true) => {
-                return Err(erreur("methode = \"commande\" demande une commande".into()));
+                return Err(erreur(t().commande_demandee().into()));
             }
             (Methode::Corbeille | Methode::Desinstaller, false) => {
-                return Err(erreur(
-                    "une commande n'a de sens qu'avec methode = \"commande\"".into(),
-                ));
+                return Err(erreur(t().commande_sans_methode().into()));
             }
             _ => {}
         }
         if ecrite.commande.iter().any(|argument| argument.is_empty()) {
-            return Err(erreur("argument vide dans la commande".into()));
+            return Err(erreur(t().argument_vide().into()));
         }
         // S-11 : une séquence d'échappement pourrait masquer une partie de la
         // commande affichée.
@@ -298,10 +358,7 @@ pub fn analyser(texte: &str, source: &str, env: &Environnement) -> Result<Vec<Re
             .iter()
             .find_map(|a| crate::commande::caractere_interdit(a))
         {
-            return Err(erreur(format!(
-                "caractère de contrôle U+{:04X} dans la commande",
-                u32::from(c)
-            )));
+            return Err(erreur(t().caractere_de_controle(u32::from(c))));
         }
 
         let motifs = ecrite
@@ -324,6 +381,7 @@ pub fn analyser(texte: &str, source: &str, env: &Environnement) -> Result<Vec<Re
             methode: ecrite.methode,
             commande: ecrite.commande,
             fermer_avant: ecrite.fermer_avant,
+            en: ecrite.en.unwrap_or_default(),
             // Une règle lue depuis un texte est d'abord « de l'utilisateur » ;
             // `Regles::integrees` marque les siennes.
             integree: false,
@@ -349,7 +407,7 @@ fn lire_dossier_utilisateur(dossier: &Path) -> Vec<(String, Result<String, Strin
     let Ok(entrees) = std::fs::read_dir(dossier) else {
         return vec![(
             dossier.display().to_string(),
-            Err(format!("{} : lecture impossible", dossier.display())),
+            Err(t().dossier_regles_illisible(&dossier.display().to_string())),
         )];
     };
     let mut fichiers: Vec<PathBuf> = entrees
@@ -364,7 +422,8 @@ fn lire_dossier_utilisateur(dossier: &Path) -> Vec<(String, Result<String, Strin
         .map(|chemin| {
             let nom = chemin.display().to_string();
             let contenu = verifier_fiable(&chemin).and_then(|()| {
-                std::fs::read_to_string(&chemin).map_err(|e| format!("{nom} : {}", e.texte()))
+                std::fs::read_to_string(&chemin)
+                    .map_err(|e| t().erreur_fichier_regles(&nom, &e.texte()))
             });
             (nom, contenu)
         })
@@ -385,23 +444,18 @@ fn lire_dossier_utilisateur(dossier: &Path) -> Vec<(String, Result<String, Strin
 /// `stow`), mais c'est la cible qui est vérifiée.
 fn verifier_fiable(chemin: &Path) -> Result<(), String> {
     use std::os::unix::fs::MetadataExt;
-    let infos = std::fs::metadata(chemin)
-        .map_err(|e| format!("{} : {}", chemin.display(), crate::erreur::io(&e)))?;
+    let infos = std::fs::metadata(chemin).map_err(|e| {
+        t().erreur_fichier_regles(&chemin.display().to_string(), &crate::erreur::io(&e))
+    })?;
     let moi = rustix::process::geteuid().as_raw();
     if infos.uid() != moi {
-        return Err(format!(
-            "{} ignoré : il n'appartient pas à l'utilisateur",
-            chemin.display()
-        ));
+        return Err(t().regles_d_un_autre(&chemin.display().to_string()));
     }
     let par_tous = infos.mode() & 0o002 != 0;
     let par_un_autre_groupe =
         infos.mode() & 0o020 != 0 && infos.gid() != rustix::process::getegid().as_raw();
     if par_tous || par_un_autre_groupe {
-        return Err(format!(
-            "{} ignoré : d'autres utilisateurs peuvent le modifier (corriger avec chmod go-w)",
-            chemin.display()
-        ));
+        return Err(t().regles_modifiables(&chemin.display().to_string()));
     }
     Ok(())
 }
@@ -1178,5 +1232,160 @@ commande = ["sudo", "autre-chose"]
         if !lisible {
             assert!(bloque);
         }
+    }
+
+    // --- Textes en anglais : sous-table [regle.en] (D-97) -----------------------------
+
+    const REGLE_TRADUITE: &str = r#"
+[[regle]]
+id = "gradle-caches"
+nom = "Caches de Gradle"
+famille = "Dev"
+chemins = ["~/.gradle/caches"]
+risque = "regenerable"
+c_est_quoi = "Bibliothèques téléchargées par Gradle."
+on_perd = "Rien, sauf du temps."
+recuperer = "Relancer un build."
+
+[regle.en]
+nom = "Gradle caches"
+c_est_quoi = "Libraries downloaded by Gradle."
+on_perd = "Nothing but time."
+"#;
+
+    fn premiere(texte: &str) -> Regle {
+        analyser(texte, "test.toml", &env()).unwrap().remove(0)
+    }
+
+    #[test]
+    fn la_sous_table_en_donne_les_textes_affiches_en_anglais() {
+        let regle = premiere(REGLE_TRADUITE);
+        let _anglais = crate::textes::pour_ce_test(crate::textes::Langue::Anglais);
+        assert_eq!(regle.nom(), "Gradle caches");
+        assert_eq!(regle.c_est_quoi(), "Libraries downloaded by Gradle.");
+        assert_eq!(regle.on_perd(), "Nothing but time.");
+    }
+
+    #[test]
+    fn en_francais_la_regle_garde_ses_textes_de_base() {
+        let regle = premiere(REGLE_TRADUITE);
+        let _francais = crate::textes::pour_ce_test(crate::textes::Langue::Francais);
+        assert_eq!(regle.nom(), "Caches de Gradle");
+        assert_eq!(regle.on_perd(), "Rien, sauf du temps.");
+    }
+
+    #[test]
+    fn un_texte_absent_de_la_sous_table_reprend_le_texte_de_base() {
+        let regle = premiere(REGLE_TRADUITE);
+        let _anglais = crate::textes::pour_ce_test(crate::textes::Langue::Anglais);
+        // `recuperer` n'est pas traduit dans REGLE_TRADUITE.
+        assert_eq!(regle.recuperer(), "Relancer un build.");
+    }
+
+    #[test]
+    fn une_regle_sans_sous_table_s_affiche_pareil_dans_les_deux_langues() {
+        let regle = premiere(UNE_REGLE);
+        let _anglais = crate::textes::pour_ce_test(crate::textes::Langue::Anglais);
+        assert_eq!(regle.nom(), "Caches de Gradle");
+    }
+
+    #[test]
+    fn une_faute_de_frappe_dans_la_sous_table_est_refusee() {
+        let texte = REGLE_TRADUITE.replace("on_perd = \"Nothing", "on_pred = \"Nothing");
+        let erreur = analyser(&texte, "test.toml", &env()).unwrap_err();
+        assert!(erreur.contains("on_pred"), "{erreur}");
+    }
+
+    #[test]
+    fn la_sous_table_ne_peut_pas_changer_le_risque_ni_les_chemins() {
+        for champ in ["risque = \"protege\"", "chemins = [\"~/.ssh\"]"] {
+            let texte = format!("{REGLE_TRADUITE}{champ}\n");
+            assert!(
+                analyser(&texte, "test.toml", &env()).is_err(),
+                "{champ} accepté dans [regle.en]"
+            );
+        }
+    }
+
+    #[test]
+    fn un_nom_anglais_vide_est_refuse() {
+        let texte = REGLE_TRADUITE.replace("nom = \"Gradle caches\"", "nom = \" \"");
+        let erreur = analyser(&texte, "test.toml", &env()).unwrap_err();
+        assert!(erreur.contains("obligatoires"), "{erreur}");
+    }
+
+    #[test]
+    fn chaque_regle_fournie_a_sa_version_anglaise_complete() {
+        for regle in Regles::integrees(&env()).iter() {
+            let id = &regle.id;
+            assert!(regle.en.nom.is_some(), "{id} : nom anglais manquant");
+            assert!(
+                regle.en.c_est_quoi.is_some(),
+                "{id} : c_est_quoi anglais manquant"
+            );
+            // Un texte facultatif est traduit s'il existe en français, et
+            // seulement alors.
+            assert_eq!(
+                regle.en.on_perd.is_some(),
+                !regle.on_perd.is_empty(),
+                "{id} : on_perd"
+            );
+            assert_eq!(
+                regle.en.recuperer.is_some(),
+                !regle.recuperer.is_empty(),
+                "{id} : recuperer"
+            );
+        }
+    }
+
+    #[test]
+    fn les_familles_fournies_s_affichent_en_anglais_et_une_inconnue_telle_quelle() {
+        let r = Regles::integrees(&env());
+        let _anglais = crate::textes::pour_ce_test(crate::textes::Langue::Anglais);
+        let familles: std::collections::BTreeSet<&str> =
+            r.iter().map(Regle::famille_affichee).collect();
+        assert_eq!(
+            familles.into_iter().collect::<Vec<_>>(),
+            [
+                "Android",
+                "Browsers",
+                "Desktop",
+                "Dev",
+                "Editors",
+                "Personal data",
+                "System"
+            ]
+        );
+        let perso = premiere(&UNE_REGLE.replace("\"Dev\"", "\"Perso\""));
+        assert_eq!(perso.famille_affichee(), "Perso");
+    }
+
+    #[test]
+    fn les_erreurs_de_chargement_sont_en_anglais() {
+        let _anglais = crate::textes::pour_ce_test(crate::textes::Langue::Anglais);
+        let erreur = analyser(
+            &UNE_REGLE.replace("~/.gradle", "~/../x"),
+            "test.toml",
+            &env(),
+        )
+        .unwrap_err();
+        assert_eq!(
+            erreur,
+            "test.toml, rule \"gradle-caches\": \"~/../x/caches\": \"..\" is not allowed in a path"
+        );
+        let erreur = analyser(
+            &UNE_REGLE.replace("famille", "familly"),
+            "test.toml",
+            &env(),
+        )
+        .unwrap_err();
+        assert!(erreur.starts_with("test.toml: "), "{erreur}");
+    }
+
+    #[test]
+    fn la_methode_s_affiche_en_anglais() {
+        let _anglais = crate::textes::pour_ce_test(crate::textes::Langue::Anglais);
+        assert_eq!(Methode::Commande.libelle(), "official command");
+        assert_eq!(Methode::Corbeille.libelle(), "trash");
     }
 }

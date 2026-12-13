@@ -34,6 +34,7 @@ mod journal;
 mod messages;
 mod panier;
 mod preferences;
+mod regles;
 mod scan;
 
 use std::cell::Cell;
@@ -55,6 +56,7 @@ pub use journal::{FormatsDates, TextesJournal};
 pub use messages::Messages;
 pub use panier::TextesPanier;
 pub use preferences::{Entete, TextesPreferences};
+pub use regles::TextesRegles;
 pub use scan::TextesScan;
 
 /// Les langues de l'interface.
@@ -227,6 +229,7 @@ pub trait Textes:
     + TextesJournal
     + TextesPanier
     + TextesPreferences
+    + TextesRegles
     + TextesScan
     + Sync
 {

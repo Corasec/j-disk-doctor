@@ -719,12 +719,18 @@ scenario_langue() {
     pas_de_francais "treemap"
     # feat/anglais-caches-dev : Caches, puis les trois sous-onglets de Dev.
     touches 4;      attendre "1 regenerable cache"; attendre "reclaimable"
+    # feat/anglais-regles : nom de la règle fournie et famille en anglais.
+    attendre "Go modules"
     ecran "langue 3d. caches ${taille/ /×}"
     pas_de_francais "caches"
     # feat/anglais-journal : la confirmation de la commande officielle.
     touches x;      attendre "Run the official command?"; attendre "[Run the command]"
+    attendre "You lose: Nothing"
     ecran "langue 3d2. commande officielle ${taille/ /×}"
     pas_de_francais "commande officielle"
+    if tmux capture-pane -p -t "$SESSION" | grep -qE "Rien|Modules Go|retéléchargés"; then
+      echo "!!! ÉCHEC : texte de règle en français (commande officielle)"; ecran "état"; exit 1
+    fi
     touches Escape
     touches 5;      attendre "Projects (";          attendre "Regen."
     attendre "Not a git repository"
