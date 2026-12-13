@@ -315,17 +315,21 @@ impl OngletDocker {
                 None => return String::new(),
             },
             SousOngletDocker::Conteneurs => match inv.conteneurs.get(selection) {
-                Some(c) if let Some(r) = &c.gardee => {
-                    return t.conteneur_garde(&c.nom, &r.texte());
+                Some(c) => {
+                    if let Some(r) = &c.gardee {
+                        return t.conteneur_garde(&c.nom, &r.texte());
+                    }
+                    (vec![Choix::Conteneur(c.id.clone())], c.nom.clone())
                 }
-                Some(c) => (vec![Choix::Conteneur(c.id.clone())], c.nom.clone()),
                 None => return String::new(),
             },
             SousOngletDocker::Volumes => match inv.volumes.get(selection) {
-                Some(v) if let Some(r) = &v.gardee => {
-                    return t.volume_garde(&r.texte());
+                Some(v) => {
+                    if let Some(r) = &v.gardee {
+                        return t.volume_garde(&r.texte());
+                    }
+                    (vec![Choix::Volume(v.nom.clone())], t.le_volume().into())
                 }
-                Some(v) => (vec![Choix::Volume(v.nom.clone())], t.le_volume().into()),
                 None => return String::new(),
             },
             SousOngletDocker::Cache => {
