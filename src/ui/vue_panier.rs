@@ -153,6 +153,15 @@ pub fn dessiner_fenetre(frame: &mut Frame, ecran: Rect, app: &App, zones: &mut Z
                 );
             }
         }
+        Some(Fenetre::RemplacerPrivilegie { lancer_choisi }) => {
+            if let Some(interieur) = cadre(
+                frame,
+                centrer_fixe(ecran, 76, 12),
+                &titre(Titre::ScanPrivilegie),
+            ) {
+                dessiner_remplacer_privilegie(frame, interieur, app, *lancer_choisi, zones);
+            }
+        }
         Some(Fenetre::ConfirmerCommande {
             demande,
             confirmer_choisi,
@@ -1020,4 +1029,58 @@ mod tests {
         assert!(f.right() <= ecran.right() && f.bottom() <= ecran.bottom());
         assert_eq!(f.width, 96);
     }
+}
+
+/// « Remplacer le scan privilégié ? » (E1-11) : ce qu'on perdrait, le
+/// moyen de le garder, et les deux boutons (« Annuler » choisi au départ).
+fn dessiner_remplacer_privilegie(
+    frame: &mut Frame,
+    interieur: Rect,
+    app: &App,
+    lancer_choisi: bool,
+    zones: &mut Zones,
+) {
+    let t = textes::t();
+    let quand = app
+        .resume
+        .as_ref()
+        .map(|r| format::depuis(format::secondes_depuis(r.date_scan)))
+        .unwrap_or_default();
+    let lignes = vec![
+        Line::from(Span::styled(
+            format!(" {}", t.privilegie_question()),
+            Style::new().bold(),
+        )),
+        Line::default(),
+        Line::from(format!(" {}", t.privilegie_explication(&quand))),
+        Line::default(),
+        Line::from(Span::styled(
+            format!(" {}", t.privilegie_conseil()),
+            Style::new().dim(),
+        )),
+    ];
+    let [texte, boutons] =
+        Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(interieur);
+    super::defilement::texte(frame, texte, lignes, app.defilement_fenetre);
+    ligne_cliquable(
+        frame,
+        boutons,
+        vec![
+            (Span::raw(" "), None),
+            bouton(
+                app,
+                t.bouton_scanner(),
+                Action::RemplacerPrivilegie,
+                lancer_choisi,
+            ),
+            (Span::raw("  "), None),
+            bouton(
+                app,
+                t.bouton(Bouton::Annuler),
+                Action::AnnulerRemplacer,
+                !lancer_choisi,
+            ),
+        ],
+        zones,
+    );
 }

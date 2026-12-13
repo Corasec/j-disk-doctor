@@ -47,7 +47,7 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 | E1-8 | Historique des scans + graphique d'évolution de l'espace | P1 | ✅ D-48 : `historique.sqlite`, une mesure par scan complet (partitions et 300 plus gros dossiers), sous-onglet « Évolution » de l'onglet Journal (graphique, liste, ce qui a grossi ou diminué, espace libéré avec jdd) ; index v6 |
 | E1-9 | Exclusions configurables | P1 | ✅ D-38 : dossiers jamais parcourus (`[scan] exclusions` des préférences, chemins des règles avec `*`), `e` dans l'Explorateur et la Treemap, liste dans la fenêtre Réglages, « ⊘ exclu » sans taille, appliquées par les trois scans ; index v4 |
 | E1-10 | Avertir que `atime` est peu fiable (montage `relatime`) | P1 | ✅ D-49 : fiches selon le montage (« à un jour près », « inconnu » en noatime), lecture des fichiers avec `O_NOATIME`, section « Bon à savoir » de l'aide |
-| E1-11 | Avertir quand un scan normal (`r`) va remplacer l'index d'un scan privilégié : les zones réservées à root redeviendront illisibles (constaté à l'essai d'E1-5) | P2 | ⬜ |
+| E1-11 | Avertir quand un scan normal (`r`) va remplacer l'index d'un scan privilégié : les zones réservées à root redeviendront illisibles (constaté à l'essai d'E1-5) | P2 | ✅ fenêtre « Remplacer le scan privilégié ? » (`Fenetre::RemplacerPrivilegie`, `App::demander_scan`), « Annuler » choisi au départ ; `tests/scan_privilegie.rs`, scénario `scan_privilegie` |
 
 ## E2 · Explorateur et gros fichiers
 

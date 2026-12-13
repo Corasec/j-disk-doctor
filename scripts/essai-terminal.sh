@@ -515,6 +515,41 @@ scenario_rescan() {
   done
 }
 
+# --- Scénario : r sur l'index d'un scan privilégié (E1-11)
+# Un premier scan, marqué ensuite « privilégié » dans l'index (comme après
+# sudo jdd scan --privileged ; aucun essai en root ici). Relancé, r demande
+# d'abord : Échap garde l'index, Tab puis Entrée scanne quand même.
+scenario_scan_privilegie() {
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
+    lancer_jdd $taille
+    touches r;  attendre "Scan terminé"
+    arreter_jdd
+    python3 -I - "$T/donnees/j-disk-doctor/index.sqlite" <<'PY'
+import sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+c.execute("UPDATE meta SET valeur = '1' WHERE cle = 'privilegie'")
+c.commit()
+PY
+    # shellcheck disable=SC2086
+    ACCUEIL="dernier scan" lancer_jdd $taille
+    touches r;  attendre "Remplacer le scan privilégié ?"
+    attendre "sudo jdd scan --privileged"
+    ecran "scan privilégié 1. question ${taille/ /×}"
+    touches Escape
+    sleep 0.3
+    if tmux capture-pane -p -t "$SESSION" | grep -qF "Remplacer le scan"; then
+      echo "!!! ÉCHEC ($taille) : Échap n'a pas fermé la question"; ecran "état"; exit 1
+    fi
+    touches r;  attendre "Remplacer le scan privilégié ?"
+    touches Tab Enter
+    attendre "Scan terminé";  ecran "scan privilégié 2. scanné quand même ${taille/ /×}"
+    arreter_jdd
+    echo "----- scan_privilegie ${taille/ /×} : OK"
+  done
+}
+
 # --- Scénario : historique des scans, sous-onglet Évolution (E1-8)
 # Deux scans complets, 30 Mo de plus entre les deux dans archives/2019 :
 # Journal, Tab → Évolution (graphique, liste, fiche « A grossi ») ; ↓ choisit

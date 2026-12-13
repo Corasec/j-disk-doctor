@@ -48,6 +48,11 @@ pub trait Messages {
     fn conseil_base(&self) -> &'static str;
     fn base_abimee_detail(&self, cause: &str, conseil: &str, fichier: &str) -> String;
     fn dossier_donnees_inconnu(&self) -> &'static str;
+    /// E1-11 : `r` alors que l'index vient d'un scan privilégié.
+    fn privilegie_question(&self) -> &'static str;
+    fn privilegie_explication(&self, quand: &str) -> String;
+    fn privilegie_conseil(&self) -> &'static str;
+    fn bouton_scanner(&self) -> &'static str;
 }
 
 impl Messages for Francais {
@@ -191,6 +196,20 @@ impl Messages for Francais {
     fn dossier_donnees_inconnu(&self) -> &'static str {
         "dossier de données inconnu"
     }
+    fn privilegie_question(&self) -> &'static str {
+        "Remplacer le scan privilégié ?"
+    }
+    fn privilegie_explication(&self, quand: &str) -> String {
+        format!(
+            "L'index actuel vient d'un scan avec sudo ({quand}) : il voit aussi les zones réservées à root. Un scan lancé d'ici ne les lit pas : elles redeviendront illisibles."
+        )
+    }
+    fn privilegie_conseil(&self) -> &'static str {
+        "Pour les garder : quitter et relancer sudo jdd scan --privileged."
+    }
+    fn bouton_scanner(&self) -> &'static str {
+        "Scanner quand même"
+    }
 }
 
 impl Messages for Anglais {
@@ -333,5 +352,19 @@ impl Messages for Anglais {
     }
     fn dossier_donnees_inconnu(&self) -> &'static str {
         "unknown data folder"
+    }
+    fn privilegie_question(&self) -> &'static str {
+        "Replace the privileged scan?"
+    }
+    fn privilegie_explication(&self, quand: &str) -> String {
+        format!(
+            "The current index comes from a scan with sudo ({quand}): it also sees the areas reserved to root. A scan started from here cannot read them: they will become unreadable again."
+        )
+    }
+    fn privilegie_conseil(&self) -> &'static str {
+        "To keep them: quit and run sudo jdd scan --privileged again."
+    }
+    fn bouton_scanner(&self) -> &'static str {
+        "Scan anyway"
     }
 }
