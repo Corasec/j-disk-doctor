@@ -15,6 +15,12 @@ c_est_quoi = "Les systèmes Android que démarrent les émulateurs, une image pa
 on_perd = "Les émulateurs qui utilisent l'image ne démarrent plus tant qu'elle n'est pas retéléchargée."
 recuperer = "SDK Manager d'Android Studio, ou sdkmanager \"system-images;android-33;google_apis;x86_64\"."
 
+[regle.en]
+nom = "Android emulator system images"
+c_est_quoi = "The Android systems the emulators boot, one image per version and architecture."
+on_perd = "Emulators that use the image no longer start until it is downloaded again."
+recuperer = "Android Studio's SDK Manager, or sdkmanager \"system-images;android-33;google_apis;x86_64\"."
+
 [[regle]]
 id = "android-composants-sdk"
 nom = "Composants du SDK Android"
@@ -31,6 +37,12 @@ c_est_quoi = "Versions du NDK, des outils de build, des plateformes et de CMake 
 on_perd = "Un projet qui demande une version supprimée ne compile plus tant qu'elle n'est pas réinstallée. Gradle en retélécharge souvent une partie tout seul."
 recuperer = "SDK Manager d'Android Studio, ou sdkmanager \"ndk;<version>\"."
 
+[regle.en]
+nom = "Android SDK components"
+c_est_quoi = "Versions of the NDK, build tools, platforms and CMake installed by the SDK Manager."
+on_perd = "A project that needs a deleted version no longer builds until it is reinstalled. Gradle often downloads part of it again by itself."
+recuperer = "Android Studio's SDK Manager, or sdkmanager \"ndk;<version>\"."
+
 [[regle]]
 id = "android-sdk"
 nom = "SDK Android"
@@ -40,6 +52,12 @@ risque = "a-verifier"
 c_est_quoi = "Le kit de développement Android installé par Android Studio : outils, émulateur, plateformes, NDK. Ses composants ont chacun leur fiche."
 on_perd = "Android Studio et les builds Android ne fonctionnent plus tant qu'il n'est pas réinstallé."
 recuperer = "SDK Manager d'Android Studio."
+
+[regle.en]
+nom = "Android SDK"
+c_est_quoi = "The Android development kit installed by Android Studio: tools, emulator, platforms, NDK. Each of its components has its own card."
+on_perd = "Android Studio and Android builds no longer work until it is reinstalled."
+recuperer = "Android Studio's SDK Manager."
 
 [[regle]]
 id = "android-emulateurs"
@@ -52,6 +70,12 @@ on_perd = "Les émulateurs et tout ce qui a été installé ou enregistré dedan
 recuperer = "Recréer l'émulateur dans le Device Manager d'Android Studio."
 fermer_avant = ["qemu-system-x86_64", "qemu-system-aarch64", "emulator"]
 
+[regle.en]
+nom = "Android emulators (AVD)"
+c_est_quoi = "The virtual phones created in Android Studio, with their internal storage (installed apps, test data)."
+on_perd = "The emulators and everything installed or saved in them."
+recuperer = "Create the emulator again in Android Studio's Device Manager."
+
 [[regle]]
 id = "android-cache"
 nom = "Cache des outils Android"
@@ -61,6 +85,12 @@ risque = "regenerable"
 c_est_quoi = "Fichiers téléchargés par les outils du SDK."
 on_perd = "Rien, ils sont retéléchargés au besoin."
 recuperer = "Rien à faire."
+
+[regle.en]
+nom = "Android tools cache"
+c_est_quoi = "Files downloaded by the SDK tools."
+on_perd = "Nothing, they are downloaded again when needed."
+recuperer = "Nothing to do."
 
 [[regle]]
 id = "expo-caches"
@@ -72,6 +102,12 @@ c_est_quoi = "APK téléchargés, application Expo Go et caches de l'outil Expo.
 on_perd = "Rien, sauf du temps. Tout est retéléchargé au prochain lancement."
 recuperer = "Relancer npx expo start."
 
+[regle.en]
+nom = "Expo caches"
+c_est_quoi = "Downloaded APKs, the Expo Go app and the Expo tool's caches. The account login (state.json) is left alone."
+on_perd = "Nothing but time. Everything is downloaded again on the next launch."
+recuperer = "Run npx expo start again."
+
 [[regle]]
 id = "nvm-telechargements"
 nom = "Téléchargements de nvm"
@@ -81,6 +117,12 @@ risque = "regenerable"
 c_est_quoi = "Archives de Node.js téléchargées par nvm. Les versions installées, elles, sont ailleurs (~/.nvm/versions)."
 on_perd = "Rien. Une nouvelle installation retélécharge l'archive."
 recuperer = "Rien à faire."
+
+[regle.en]
+nom = "nvm downloads"
+c_est_quoi = "Node.js archives downloaded by nvm. The installed versions are elsewhere (~/.nvm/versions)."
+on_perd = "Nothing. A new install downloads the archive again."
+recuperer = "Nothing to do."
 
 [[regle]]
 id = "gradle-demon"
@@ -92,6 +134,12 @@ c_est_quoi = "Journaux et états des démons Gradle des builds passés."
 on_perd = "Rien d'utile. Un nouveau démon démarre au prochain build."
 recuperer = "Rien à faire."
 fermer_avant = ["java"]
+
+[regle.en]
+nom = "Gradle daemon logs"
+c_est_quoi = "Logs and state of the Gradle daemons from past builds."
+on_perd = "Nothing useful. A new daemon starts on the next build."
+recuperer = "Nothing to do."
 
 [[regle]]
 id = "vscode-caches"
@@ -167,6 +215,12 @@ on_perd = "Rien. Le premier démarrage suivant est un peu plus lent."
 recuperer = "Rien à faire."
 fermer_avant = ["code", "code-oss", "codium", "cursor"]
 
+[regle.en]
+nom = "VS Code caches"
+c_est_quoi = "The editor's compiled code, packages of extensions already installed, and logs."
+on_perd = "Nothing. The next start is a little slower."
+recuperer = "Nothing to do."
+
 [[regle]]
 id = "jetbrains-caches"
 nom = "Caches des IDE JetBrains"
@@ -176,3 +230,9 @@ risque = "regenerable"
 c_est_quoi = "Index et caches d'IntelliJ, Android Studio, PyCharm…"
 on_perd = "Rien. Les projets sont réindexés à la prochaine ouverture, ce qui peut prendre quelques minutes."
 recuperer = "Rien à faire."
+
+[regle.en]
+nom = "JetBrains IDE caches"
+c_est_quoi = "Indexes and caches of IntelliJ, Android Studio, PyCharm…"
+on_perd = "Nothing. Projects are reindexed the next time they are opened, which can take a few minutes."
+recuperer = "Nothing to do."

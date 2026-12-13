@@ -16,6 +16,12 @@ on_perd = "Rien, les sites se rechargent un peu plus lentement au début."
 recuperer = "Naviguer, le cache se reconstruit tout seul."
 fermer_avant = ["firefox"]
 
+[regle.en]
+nom = "Firefox cache"
+c_est_quoi = "Pages and images kept by Firefox to load sites faster."
+on_perd = "Nothing, sites load a little more slowly at first."
+recuperer = "Browse, the cache rebuilds itself."
+
 [[regle]]
 id = "chromium-cache"
 nom = "Cache de Chrome / Chromium"
@@ -37,6 +43,12 @@ c_est_quoi = "Pages et images gardées par un navigateur basé sur Chromium (Chr
 on_perd = "Rien, les sites se rechargent un peu plus lentement au début."
 recuperer = "Naviguer, le cache se reconstruit tout seul."
 fermer_avant = ["chrome", "chromium", "brave", "vivaldi", "msedge", "opera"]
+
+[regle.en]
+nom = "Chrome / Chromium cache"
+c_est_quoi = "Pages and images kept by a Chromium-based browser (Chrome, Brave, Vivaldi, Edge, Opera)."
+on_perd = "Nothing, sites load a little more slowly at first."
+recuperer = "Browse, the cache rebuilds itself."
 
 [[regle]]
 id = "chromium-profils"
@@ -65,3 +77,8 @@ chemins = [
 risque = "a-verifier"
 c_est_quoi = "Favoris, mots de passe, historique et extensions. Contient aussi des caches, signalés à part."
 on_perd = "Votre profil de navigation, sauf s'il est synchronisé avec un compte."
+
+[regle.en]
+nom = "Chromium browser profile"
+c_est_quoi = "Bookmarks, passwords, history and extensions. Also holds caches, shown separately."
+on_perd = "Your browsing profile, unless it is synced with an account."

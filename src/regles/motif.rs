@@ -11,6 +11,7 @@
 //! Un seul par motif, jamais en dernier, et après au moins deux noms fixes
 //! (`/**/Cache` désignerait tout le disque).
 
+use crate::textes::t;
 use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Component, Path, PathBuf};
@@ -87,14 +88,10 @@ impl Motif {
             "$XDG_STATE_HOME" => &env.etat,
             "" => Path::new("/"),
             v if v.starts_with('$') => {
-                return Err(format!(
-                    "« {texte} » : variable inconnue {v} (seules ~ et les variables XDG sont permises)"
-                ));
+                return Err(t().variable_inconnue(texte, v));
             }
             _ => {
-                return Err(format!(
-                    "« {texte} » : un chemin doit commencer par ~, $XDG_… ou /"
-                ));
+                return Err(t().debut_de_chemin(texte));
             }
         };
 
@@ -103,36 +100,30 @@ impl Motif {
             match composant {
                 Component::Normal(nom) => composants.push(nom.to_owned()),
                 Component::ParentDir => {
-                    return Err(format!("« {texte} » : « .. » est interdit dans un chemin"));
+                    return Err(t().parent_interdit(texte));
                 }
                 // La racine et les `.` n'ajoutent rien.
                 _ => {}
             }
         }
         if composants.is_empty() {
-            return Err(format!(
-                "« {texte} » : la racine / ne peut pas être une règle"
-            ));
+            return Err(t().racine_interdite(texte));
         }
         let mut joker = None;
         for (rang, composant) in composants.iter().enumerate() {
             let octets = composant.as_bytes();
             if octets == JOKER.as_bytes() {
                 if joker.is_some() {
-                    return Err(format!("« {texte} » : un seul « ** » par chemin"));
+                    return Err(t().un_seul_joker(texte));
                 }
                 joker = Some(rang);
             } else if octets.windows(2).any(|w| w == b"**") {
-                return Err(format!(
-                    "« {texte} » : « ** » doit être seul entre deux / (par exemple ~/.config/**/Cache)"
-                ));
+                return Err(t().joker_seul(texte));
             }
         }
         if let Some(rang) = joker {
             if rang + 1 == composants.len() {
-                return Err(format!(
-                    "« {texte} » : « ** » ne peut pas terminer un chemin, il doit être suivi d'un nom"
-                ));
+                return Err(t().joker_en_dernier(texte));
             }
             // Écrit en dur, `**` demande deux dossiers avant : `/home/**/Cache`
             // couvrirait les dossiers de tous les comptes. Après `~` ou une
@@ -141,10 +132,7 @@ impl Motif {
             // c'était un plantage au lancement, les règles fournies l'utilisant).
             let minimum = if debut.is_empty() { 2 } else { 1 };
             if rang < minimum {
-                return Err(format!(
-                    "« {texte} » : « ** » trop près de la racine (au moins deux dossiers avant, \
-                     ou un après ~ et $XDG_…)"
-                ));
+                return Err(t().joker_trop_haut(texte));
             }
         }
         Ok(Self { composants, joker })

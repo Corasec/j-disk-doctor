@@ -67,7 +67,7 @@ impl OngletCaches {
                     .map(|c| c.taille_propre(&self.caches))
                     .sum();
                 lignes.push(LigneCaches::Famille {
-                    nom: famille.clone(),
+                    nom: cache.regle.famille_affichee().to_string(),
                     taille,
                 });
             }

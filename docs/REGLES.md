@@ -48,8 +48,34 @@ commande = ["go", "clean", "-modcache"]
 | `methode` | non | `corbeille` (par défaut), `commande` ou `desinstaller` (zone tenue par un gestionnaire de logiciels : refusée au panier avec ce conseil ; souvent avec `risque = "protege"`, pour qu'un dossier qui la contient ne parte pas en entier) |
 | `commande` | si `methode = "commande"` | La commande officielle, **sous forme de liste d'arguments** |
 | `fermer_avant` | non | Programmes à fermer avant d'agir |
+| `[regle.en]` | non | Les textes en anglais (voir plus bas) |
 
 Un champ inconnu (faute de frappe) est une erreur : la règle n'est pas chargée et l'interface affiche pourquoi.
+
+## Textes en anglais
+
+Les champs `nom`, `c_est_quoi`, `on_perd` et `recuperer` sont le texte affiché par défaut, dans la langue où vous les écrivez. Pour qu'une règle s'affiche aussi en anglais quand l'interface est en anglais, ajoutez juste après elle une sous-table `[regle.en]` :
+
+```toml
+[[regle]]
+id        = "gradle-caches"
+nom       = "Caches de Gradle"
+famille   = "Dev"
+chemins   = ["~/.gradle/caches"]
+risque    = "regenerable"
+c_est_quoi = "Bibliothèques et versions de Gradle téléchargées."
+on_perd    = "Rien, sauf du temps. Tout est retéléchargé au prochain build."
+
+[regle.en]
+nom        = "Gradle caches"
+c_est_quoi = "Downloaded libraries and Gradle versions."
+on_perd    = "Nothing but time. Everything is downloaded again on the next build."
+```
+
+- `[regle.en]` s'attache à la **dernière** règle `[[regle]]` écrite au-dessus : la placer juste après elle.
+- Un champ absent de la sous-table reprend le texte de base. Une règle sans sous-table s'affiche avec ses textes de base dans les deux langues : si vous écrivez vos règles en anglais, mettez simplement l'anglais dans les champs de base.
+- La sous-table n'accepte que ces quatre textes : une traduction ne peut changer ni les chemins, ni le risque, ni la commande.
+- La `famille` ne se traduit pas dans la règle : c'est elle qui regroupe les caches. Les familles fournies (`Système`, `Navigateurs`, `Bureau`…) s'affichent en anglais d'elles-mêmes ; une famille à vous s'affiche telle qu'écrite.
 
 ## Chemins
 
@@ -82,4 +108,4 @@ Les **exclusions des scans** (fenêtre Réglages, `[scan] exclusions` dans `pref
 
 ## Contribuer une règle
 
-Ajouter la règle dans le bon fichier de `src/regles/integrees/`, puis lancer `cargo test`. Le test `les_regles_integrees_sont_toutes_valides` vérifie toutes les règles fournies. Pour un cache courant, ajouter son chemin d'exemple dans le test `les_caches_connus_sont_regenerables`. À profondeur égale, la règle du fichier chargé en premier gagne : `bureau.toml`, aux motifs génériques, est chargé en dernier. Penser à la portabilité (D-23) : chemins XDG plutôt que `~/.cache` en dur, variantes Flatpak (`~/.var/app/…`) et Snap (`~/snap/…`).
+Ajouter la règle dans le bon fichier de `src/regles/integrees/`, avec sa sous-table `[regle.en]`, puis lancer `cargo test`. Le test `chaque_regle_fournie_a_sa_version_anglaise_complete` exige l'anglais de chaque texte écrit en français. Le test `les_regles_integrees_sont_toutes_valides` vérifie toutes les règles fournies. Pour un cache courant, ajouter son chemin d'exemple dans le test `les_caches_connus_sont_regenerables`. À profondeur égale, la règle du fichier chargé en premier gagne : `bureau.toml`, aux motifs génériques, est chargé en dernier. Penser à la portabilité (D-23) : chemins XDG plutôt que `~/.cache` en dur, variantes Flatpak (`~/.var/app/…`) et Snap (`~/snap/…`).

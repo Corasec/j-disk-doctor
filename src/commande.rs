@@ -85,10 +85,10 @@ pub fn preparer(
     }
     let lance = verifier_programme(&regle.commande, path)?;
     Ok(Demande {
-        nom: regle.nom.clone(),
+        nom: regle.nom().to_string(),
         programme: lance,
         arguments: regle.commande.clone(),
-        on_perd: regle.on_perd.clone(),
+        on_perd: regle.on_perd().to_string(),
         chemin: chemin.to_path_buf(),
         taille_estimee,
         reinstaller: None,

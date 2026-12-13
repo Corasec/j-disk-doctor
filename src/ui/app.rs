@@ -2443,7 +2443,7 @@ impl App {
         let Some(cache) = self.caches.selection() else {
             return;
         };
-        let nom = format::nom_affichable(&cache.regle.nom);
+        let nom = format::nom_affichable(cache.regle.nom());
         let candidats: Vec<Candidat> = cache
             .emplacements
             .iter()
@@ -2577,7 +2577,7 @@ impl App {
                         .map(|_| crate::risque::Risque::AVerifier)
                 }),
             regle: correspondance
-                .map(|c| c.regle.nom.clone())
+                .map(|c| c.regle.nom().to_string())
                 .or_else(|| reconnu.as_ref().map(|r| r.libelle().to_string())),
             fermer_avant: correspondance
                 .map(|c| c.regle.fermer_avant.clone())

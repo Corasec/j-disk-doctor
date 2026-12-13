@@ -1086,7 +1086,7 @@ pub fn lignes_fiche(
         && let Some(protege) = regles.protege_present_dedans(&chemin)
     {
         lignes.push(Line::default());
-        lignes.push(Line::from(textes::t().contient_protege(&protege.nom)));
+        lignes.push(Line::from(textes::t().contient_protege(protege.nom())));
     }
 
     if ligne.est_illisible() {
@@ -1148,19 +1148,19 @@ pub(super) fn lignes_regle(
     let mut risque = palette.span_risque(r.risque);
     risque.style = risque.style.add_modifier(Modifier::BOLD);
     let titre = if c.exacte {
-        r.nom.clone()
+        r.nom().to_string()
     } else {
-        textes::t().fait_partie_de(&r.nom)
+        textes::t().fait_partie_de(r.nom())
     };
     let mut lignes = vec![Line::from(vec![risque, Span::raw(format!(" · {titre}"))])];
 
     if !detaille {
-        let phrase = if r.on_perd.is_empty() {
-            &r.c_est_quoi
+        let phrase = if r.on_perd().is_empty() {
+            r.c_est_quoi()
         } else {
-            &r.on_perd
+            r.on_perd()
         };
-        lignes.push(Line::from(phrase.clone()));
+        lignes.push(Line::from(phrase.to_string()));
         return lignes;
     }
 
@@ -1175,13 +1175,13 @@ pub(super) fn lignes_regle(
         ])
     };
     lignes.push(Line::default());
-    lignes.push(paragraphe(ChampRegle::Famille, &r.famille));
-    lignes.push(paragraphe(ChampRegle::CEstQuoi, &r.c_est_quoi));
-    if !r.on_perd.is_empty() {
-        lignes.push(paragraphe(ChampRegle::OnPerd, &r.on_perd));
+    lignes.push(paragraphe(ChampRegle::Famille, r.famille_affichee()));
+    lignes.push(paragraphe(ChampRegle::CEstQuoi, r.c_est_quoi()));
+    if !r.on_perd().is_empty() {
+        lignes.push(paragraphe(ChampRegle::OnPerd, r.on_perd()));
     }
-    if !r.recuperer.is_empty() {
-        lignes.push(paragraphe(ChampRegle::Recuperer, &r.recuperer));
+    if !r.recuperer().is_empty() {
+        lignes.push(paragraphe(ChampRegle::Recuperer, r.recuperer()));
     }
     if r.risque != Risque::Protege {
         let methode = match r.methode {

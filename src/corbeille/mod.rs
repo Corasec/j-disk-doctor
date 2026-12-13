@@ -223,7 +223,7 @@ fn verifier(element: &Element, ctx: &Contexte) -> Result<Verifie, Blocage> {
     // flatpak installé entre-temps dans ~/.var, par exemple).
     if est_dossier && let Some(regle) = ctx.regles.protege_present_dedans(chemin) {
         return Err(Blocage::Panier(Refus::ContientProtege {
-            regle: regle.nom.clone(),
+            regle: regle.nom().to_string(),
         }));
     }
     // S-5
