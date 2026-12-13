@@ -16,7 +16,7 @@
 #
 # aarch64 : conteneurs `--platform linux/arm64`, émulés par qemu. Sans qemu
 # enregistré sur la machine (binfmt_misc), ces essais sont sautés avec un
-# message ; ESSAI_ARM=obligatoire les rend obligatoires (CI).
+# message ; ESSAI_ARM=obligatoire les rend obligatoires (CI locale complète).
 #
 # Usage : scripts/essai-binaires.sh [archive.tar.gz…]   (défaut : dist/*.tar.gz)
 # Images téléchargées au premier lancement : voir docs/AUDIT.md

@@ -10,13 +10,13 @@
 # - les quatre archives de la version sont là, et rien d'autre.
 #
 # Usage :
-#   scripts/preparer-publication.sh v0.1.0       publication réelle (CI, étiquette)
+#   scripts/preparer-publication.sh v0.1.0       publication réelle (étiquette)
 #   scripts/preparer-publication.sh --a-blanc    essai : version de Cargo.toml,
 #                                                date « non publiée » acceptée,
 #                                                commit hors de main accepté
 # Le dossier des archives est dist/ (DIST=<dossier> pour en changer).
-# La création de la Release elle-même est faite par la CI
-# (.github/workflows/ci.yml, tâche « Publication »).
+# La création de la Release elle-même se fait à la main (D-98 ; à revoir,
+# branche ci/publication-locale).
 set -euo pipefail
 trap 'echo "échec : ligne $LINENO : $BASH_COMMAND" >&2' ERR
 

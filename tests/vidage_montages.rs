@@ -2,8 +2,8 @@
 //!
 //! Un montage demande les droits root : ces tests sont marqués `#[ignore]`,
 //! un `cargo test` ordinaire ne les lance pas. Ils tournent :
-//! - dans la CI, avec `sudo` (étape « Essais en root ») ;
-//! - en local, dans un conteneur Docker jetable : `scripts/essai-root.sh`.
+//! dans un conteneur Docker jetable : `scripts/essai-root.sh` (lancé par la
+//! CI locale complète, `scripts/ci-locale.sh`).
 //!
 //! Sans root, chacun s'arrête aussitôt en le disant.
 //!

@@ -8,7 +8,7 @@
 #   que la machine (par défaut ubuntu:24.04 ; IMAGE=… pour en changer).
 # - `--cap-add SYS_ADMIN` et `apparmor=unconfined` : le droit de faire des
 #   montages, à l'intérieur du conteneur seulement.
-# - La CI fait la même chose sans Docker, avec `sudo` (.github/workflows/ci.yml).
+# - Lancé par la CI locale complète (scripts/ci-locale.sh, tâche `root`).
 #
 # Usage : scripts/essai-root.sh
 # Image téléchargée au premier lancement : voir docs/AUDIT.md

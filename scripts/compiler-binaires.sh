@@ -79,7 +79,7 @@ export SOURCE_DATE_EPOCH
 #   d'où le dossier personnel (cas général) en premier.
 # - C (SQLite intégré, compilé par zig cc) : `-ffile-prefix-map`.
 # CARGO_ENCODED_RUSTFLAGS (options séparées par \x1f) supporte les chemins
-# à espaces ; il remplace RUSTFLAGS, repris ici (la CI y met -D warnings).
+# à espaces ; il remplace RUSTFLAGS, repris ici (la CI locale y met -D warnings).
 CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
 SEP=$'\x1f'
 options=()
@@ -89,7 +89,7 @@ options+=(
   "--remap-path-prefix=$CARGO_HOME=/cargo"
   "--remap-path-prefix=$RACINE=/j-disk-doctor"
   # Bibliothèque standard : le chemin que rustc écrit de lui-même quand le
-  # composant `rust-src` n'est pas installé (cas de la CI), pour que le
+  # composant `rust-src` n'est pas installé (cas d'une installation minimale), pour que le
   # binaire soit le même avec ou sans lui.
   "--remap-path-prefix=$("${RUSTC[@]}" --print sysroot)/lib/rustlib/src/rust=/rustc/$("${RUSTC[@]}" -vV | sed -n 's/^commit-hash: //p')"
 )
@@ -118,7 +118,7 @@ for cible in "${CIBLES[@]}"; do
 
   echo "== $cible : compilation ($zigcible)"
   "${CARGO[@]}" zigbuild --release --locked --target "$zigcible"
-  binaire="target/$triplet/release/jdd"
+  binaire="${CARGO_TARGET_DIR:-target}/$triplet/release/jdd"
 
   echo "== $cible : contrôles"
   readelf -h "$binaire" | grep -q "Machine:.*$machine" \
