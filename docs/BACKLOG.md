@@ -10,10 +10,10 @@ Statuts : ⬜ à faire · 🔄 en cours · ✅ fait · 🟡 décision requise (v
 | Jalon | Contenu | But |
 |---|---|---|
 | **M0 · Cadrage** | Scope, décisions, backlog, dépôt git | ✅ fait |
-| **M1 · Socle** | Squelette Cargo, scanner + index, interface TUI de base (navigation, souris) | Scanner le disque entier et voir les chiffres |
-| **M2 · MVP nettoyage** | Explorateur, gros fichiers, caches, panier + corbeille, journal | Premier vrai gain d'espace en sécurité |
-| **M3 · Dev, Docker & Applications** | Inventaire environnement dev, cartographie projets, Docker, logiciels et jeux installés (E10) | Supprimer les toolchains, caches et applis inutilisés |
-| **M4 · Doublons** | Recherche et résolution des doublons | Nettoyer Downloads & données perso · ✅ tâches P1 faites (E7-1 à E7-3, E7-6, E7-7) ; E7-4, E7-8 et E7-9 faits ; E7-5 fait (D-44) |
+| **M1 · Socle** | Squelette Cargo, scanner + index, interface TUI de base (navigation, souris) | Scanner le disque entier et voir les chiffres · ✅ fait |
+| **M2 · MVP nettoyage** | Explorateur, gros fichiers, caches, panier + corbeille, journal | Premier vrai gain d'espace en sécurité · ✅ fait |
+| **M3 · Dev, Docker & Applications** | Inventaire environnement dev, cartographie projets, Docker, logiciels et jeux installés (E10) | Supprimer les toolchains, caches et applis inutilisés · ✅ fait |
+| **M4 · Doublons** | Recherche et résolution des doublons | Nettoyer Downloads & données perso · ✅ tâches P1 faites (E7-1 à E7-3, E7-6, E7-7) ; E7-4, E7-8 et E7-9 faits ; E7-5 fait (D-44) · ✅ fait |
 | **M5 · Snapshot & Migration** | Sauvegarde de l'essentiel, script de réinstallation | Changer de machine sans douleur |
 
 ---
