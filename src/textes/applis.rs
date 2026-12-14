@@ -17,6 +17,10 @@ pub enum BasePaquets {
     Dpkg,
     Pacman,
     Apk,
+    /// Gentoo : `/var/db/pkg`, demandés dans `/var/lib/portage/world`.
+    Portage,
+    /// Void : `/var/db/xbps/pkgdb-0.38.plist`.
+    Xbps,
 }
 
 /// Les lanceurs de jeux qui s'occupent eux-mêmes de la désinstallation.
@@ -44,6 +48,10 @@ pub trait TextesApplis {
     fn paquet_rpm(&self) -> &'static str;
     fn rpm_muet(&self) -> &'static str;
     fn rpm_muet_fichiers(&self) -> &'static str;
+    /// Un paquet rpm d'un système atomique (rpm-ostree) : ajouté à l'image
+    /// par l'utilisateur, ou fourni par l'image.
+    fn paquet_rpm_ostree(&self, ajoute: bool) -> &'static str;
+    fn rpm_ostree_muet(&self) -> &'static str;
     fn dpkg_illisible(&self, liste: &str) -> String;
     fn fournit_le_lanceur(&self, lanceur: &str) -> String;
     fn snap_installe(&self, revision: Option<&str>, type_snap: &str) -> String;
@@ -183,6 +191,16 @@ impl TextesApplis for Francais {
             }
             (BasePaquets::Apk, true) => "paquet de la base apk, demandé (/etc/apk/world)".into(),
             (BasePaquets::Apk, false) => "paquet de la base apk, installé comme dépendance".into(),
+            (BasePaquets::Portage, true) => {
+                "paquet de la base portage, demandé (/var/lib/portage/world)".into()
+            }
+            (BasePaquets::Portage, false) => {
+                "paquet de la base portage, installé comme dépendance".into()
+            }
+            (BasePaquets::Xbps, true) => "paquet de la base xbps, installé à la demande".into(),
+            (BasePaquets::Xbps, false) => {
+                "paquet de la base xbps, installé comme dépendance".into()
+            }
         }
     }
     fn paquet_rpm(&self) -> &'static str {
@@ -193,6 +211,16 @@ impl TextesApplis for Francais {
     }
     fn rpm_muet_fichiers(&self) -> &'static str {
         "rpm n'a pas répondu : fichiers des paquets rpm inconnus."
+    }
+    fn paquet_rpm_ostree(&self, ajoute: bool) -> &'static str {
+        if ajoute {
+            "paquet ajouté à l'image du système (rpm-ostree install)"
+        } else {
+            "paquet de l'image du système (rpm-ostree)"
+        }
+    }
+    fn rpm_ostree_muet(&self) -> &'static str {
+        "rpm-ostree n'a pas répondu : paquets ajoutés à l'image inconnus."
     }
     fn dpkg_illisible(&self, liste: &str) -> String {
         format!("dpkg : {liste} illisible")
@@ -573,6 +601,10 @@ impl TextesApplis for Anglais {
             (BasePaquets::Dpkg, false) => ("dpkg", "installed as a dependency"),
             (BasePaquets::Pacman, false) => ("pacman", "installed as a dependency"),
             (BasePaquets::Apk, false) => ("apk", "installed as a dependency"),
+            (BasePaquets::Portage, true) => ("portage", "requested (/var/lib/portage/world)"),
+            (BasePaquets::Portage, false) => ("portage", "installed as a dependency"),
+            (BasePaquets::Xbps, true) => ("xbps", "installed on request"),
+            (BasePaquets::Xbps, false) => ("xbps", "installed as a dependency"),
         };
         format!("package of the {base} database, {comment}")
     }
@@ -584,6 +616,16 @@ impl TextesApplis for Anglais {
     }
     fn rpm_muet_fichiers(&self) -> &'static str {
         "rpm did not answer: files of the rpm packages unknown."
+    }
+    fn paquet_rpm_ostree(&self, ajoute: bool) -> &'static str {
+        if ajoute {
+            "package added to the system image (rpm-ostree install)"
+        } else {
+            "package of the system image (rpm-ostree)"
+        }
+    }
+    fn rpm_ostree_muet(&self) -> &'static str {
+        "rpm-ostree did not answer: packages added to the image unknown."
     }
     fn dpkg_illisible(&self, liste: &str) -> String {
         format!("dpkg: {liste} unreadable")
