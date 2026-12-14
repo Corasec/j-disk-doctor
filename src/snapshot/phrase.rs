@@ -168,6 +168,23 @@ fn lire_ligne(terminal: &mut std::fs::File, invite: &str) -> Result<Ligne, Refus
     }
 }
 
+/// Demande la phrase d'un snapshot à ouvrir (`jdd restore`) : une seule
+/// saisie, sans confirmation ; c'est le déchiffrement qui dira si elle est
+/// bonne.
+pub fn demander_pour_ouvrir() -> Result<SecretString, Refus> {
+    let t = crate::textes::t();
+    let mut terminal = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open("/dev/tty")
+        .map_err(|_| Refus::SansTerminal)?;
+    if !rustix::termios::isatty(&terminal) {
+        return Err(Refus::SansTerminal);
+    }
+    let ligne = lire_ligne(&mut terminal, t.phrase_invite())?;
+    ligne.texte().ok_or(Refus::Abandon)
+}
+
 /// Demande la phrase de passe deux fois ; trois essais.
 pub fn demander() -> Result<SecretString, Refus> {
     use age::secrecy::ExposeSecret;

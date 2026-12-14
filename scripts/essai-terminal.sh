@@ -1561,7 +1561,7 @@ scenario_restauration_plan() {
   echo "ancien" > "$H/.bashrc"
   local taille
   for taille in "80 24" "120 32" "200 50"; do
-    restauration_dans_un_shell $taille "\"$J\" restore snap.tar.gz"
+    restauration_dans_un_shell $taille "\"$J\" restore snap.tar.gz --plan"
     attendre "JDD-FINI"; ecran "restore $taille : plan"
     attendre "1. Fichiers de configuration (rien n'est écrasé)"
     attendre "2. Dépôts git (un dossier déjà là est laissé)"
@@ -1600,6 +1600,61 @@ scenario_restauration_plan() {
   attendre "Ce n'est pas l'archive pour laquelle ce script a été écrit"; attendre "code=1"
   tmux kill-session -t "$SESSION"
   echo "----- jdd restore : OK"
+}
+
+# --- Scénario : restauration par jdd lui-même (E8-7, D-17)
+# La même archive : « o » pose le .bashrc (l'ancien à la corbeille de jdd,
+# au journal), « q » arrête avant le dépôt ; relancé, la reprise saute les
+# fichiers, « t » clone le dépôt. Sans terminal : rien n'est lancé. Le
+# journal montre ensuite la ligne « snapshot » et la mise à la corbeille.
+scenario_restauration_execution() {
+  preparer
+  archive_factice
+  echo "ancien" > "$H/.bashrc"
+  sortie=$(env_jdd "$J" restore "$T/snap.tar.gz" < /dev/null 2>&1) && { echo "!!! ÉCHEC : lancé sans terminal"; exit 1; }
+  echo "$sortie" | grep -q "pas de terminal pour poser les questions : rien n'a été lancé" \
+    || { echo "!!! ÉCHEC : $sortie"; exit 1; }
+  restauration_dans_un_shell 80 24 "\"$J\" restore snap.tar.gz"
+  attendre "Étape 1/2 · Fichiers de configuration"; attendre "[q]uitter :"
+  envoyer "o" 200; touches Enter
+  attendre "posés : 1, déjà identiques : 0, anciens à la corbeille : 1"
+  attendre "Étape 2/2 · Dépôts git"
+  envoyer "q" 200; touches Enter
+  attendre "Arrêté. Étapes faites : 1, sautées : 0."; attendre "code=1"
+  ecran "jdd restore : arrêté avant le dépôt"
+  tmux kill-session -t "$SESSION"
+  grep -q "# snapshot" "$H/.bashrc" || { echo "!!! ÉCHEC : .bashrc pas posé"; exit 1; }
+  [ "$(cat "$T/donnees/Trash/files/.bashrc")" = ancien ] || { echo "!!! ÉCHEC : ancien .bashrc pas à la corbeille"; exit 1; }
+  ls "$T/donnees/j-disk-doctor/restaurations/"*.toml > /dev/null || { echo "!!! ÉCHEC : reprise pas notée"; exit 1; }
+  # Relancé : la reprise saute les fichiers, « t » clone le dépôt.
+  restauration_dans_un_shell 120 32 "\"$J\" restore snap.tar.gz"
+  attendre "Reprise : 1 étape sur 2 déjà faite lors d'un lancement précédent"
+  attendre "Étape 1/2 · Fichiers de configuration (rien n'est écrasé) : déjà faite le"
+  attendre "[q]uitter :"
+  envoyer "t" 200; touches Enter
+  attendre "Restauration finie. Étapes faites : 1, sautées : 0." 30
+  attendre "Déjà faite avant : 1."; attendre "code=0"
+  ecran "jdd restore : reprise"
+  tmux kill-session -t "$SESSION"
+  [ "$(git -C "$H/projets/projet-a" log --oneline | wc -l)" = 1 ] || { echo "!!! ÉCHEC : dépôt pas cloné"; exit 1; }
+  # Reprise oubliée, à 200×50 : le .bashrc est identique, le dossier du
+  # dépôt déjà là est laissé.
+  rm -f "$T/donnees/j-disk-doctor/restaurations/"*.toml
+  restauration_dans_un_shell 200 50 "\"$J\" restore snap.tar.gz"
+  attendre "[q]uitter :"
+  envoyer "t" 200; touches Enter
+  attendre "Restauration finie. Étapes faites : 2, sautées : 0." 30
+  attendre "posés : 0, déjà identiques : 1, anciens à la corbeille : 0"
+  attendre "Déjà là, laissé : ~/projets/projet-a"
+  ecran "jdd restore 200 50 : tout déjà là"
+  tmux kill-session -t "$SESSION"
+  # Le journal, dans l'interface : la mise à la corbeille et les étapes.
+  lancer_jdd 120 32
+  touches 8
+  attendre "snapshot"; attendre "corbeille"
+  ecran "journal : restauration"
+  arreter_jdd
+  echo "----- jdd restore (exécution) : OK"
 }
 
 # --- Scénario : terminal rendu en bon état (AUDIT L2-1, L2-4)

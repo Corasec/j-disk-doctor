@@ -136,12 +136,17 @@ jdd_etape() {
   done
 }
 
-jdd_debut() {
-  if [ "$(id -u)" = 0 ]; then jdd_dire "$T_ROOT"; exit 1; fi
-  if [ ! -t 0 ] && [ ! -r /dev/tty ]; then jdd_dire "$T_SANS_TERMINAL"; exit 1; fi
+# sudo, sinon doas.
+jdd_sudo() {
   if command -v sudo >/dev/null 2>&1; then SUDO=sudo
   elif command -v doas >/dev/null 2>&1; then SUDO=doas
   else SUDO=jdd_sans_sudo; fi
+}
+
+jdd_debut() {
+  if [ "$(id -u)" = 0 ]; then jdd_dire "$T_ROOT"; exit 1; fi
+  if [ ! -t 0 ] && [ ! -r /dev/tty ]; then jdd_dire "$T_SANS_TERMINAL"; exit 1; fi
+  jdd_sudo
   [ -r "$ARCHIVE" ] || { jdd_dire "$T_ARCHIVE_ABSENTE $ARCHIVE"; exit 1; }
   if command -v sha256sum >/dev/null 2>&1; then
     empreinte=$(sha256sum < "$ARCHIVE" | cut -d' ' -f1)
@@ -231,6 +236,24 @@ pub fn ecrire(plan: &Plan, archive: &str, empreinte: &str) -> String {
         s,
         "jdd_dire ''\njdd_dire \"$T_FINI $FAITES, $T_SAUTEES $SAUTEES.\""
     );
+    s
+}
+
+/// Le texte qui lance une seule étape, pour l'exécution par jdd (E8-7) :
+/// les textes, le prélude, `$X` (le dossier où jdd a ouvert l'archive),
+/// puis le code de l'étape dans une fonction (son `return 1` en sort).
+pub fn pour_une_etape(etape: &Etape, ouverte: &str) -> String {
+    let mut s = String::from("set -u\n");
+    for (nom, texte) in textes() {
+        let _ = writeln!(s, "{nom}={}", q(&texte));
+    }
+    let _ = writeln!(s, "X={}", q(ouverte));
+    s.push_str(PRELUDE);
+    s.push_str("\njdd_sudo\netape() {\n");
+    for ligne in etape.code.lines() {
+        let _ = writeln!(s, "  {ligne}");
+    }
+    s.push_str("}\netape\n");
     s
 }
 

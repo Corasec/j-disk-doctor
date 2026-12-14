@@ -31,7 +31,18 @@ pub trait TextesRestauration {
     fn restauration_format_recent(&self) -> &'static str;
     fn restauration_sans_manifeste(&self) -> &'static str;
     fn restauration_archive_suspecte(&self, entree: &str) -> String;
-    fn restauration_execution_a_venir(&self, archive: &str) -> String;
+    fn cli_restore_plan(&self) -> &'static str;
+    fn restauration_rien_lance(&self, archive: &str) -> String;
+    fn restauration_sans_terminal(&self, archive: &str) -> String;
+    fn restauration_reprise(&self, faites: usize, total: usize) -> String;
+    fn restauration_deja_faite(&self, date: &str) -> String;
+    fn restauration_deja_faites(&self, nombre: usize) -> String;
+    fn restauration_reprise_impossible(&self, erreur: &str) -> String;
+    fn restauration_laisse(&self, chemin: &str, raison: &str) -> String;
+    fn restauration_etape_ratee(&self) -> &'static str;
+    fn restauration_sans_phrase(&self) -> &'static str;
+    fn restauration_mauvaise_phrase(&self) -> &'static str;
+    fn restauration_trois_essais(&self) -> &'static str;
     fn restauration_script_existe(&self, chemin: &str) -> String;
     fn restauration_script_impossible(&self, chemin: &str, erreur: &str) -> String;
     fn restauration_script_ecrit(&self, chemin: &str, etapes: usize) -> String;
@@ -79,18 +90,23 @@ pub trait TextesRestauration {
 
 impl TextesRestauration for Francais {
     fn cli_restore_a_propos(&self) -> &'static str {
-        "Montre le plan de restauration d'un snapshot sur cette machine, ou l'écrit en script"
+        "Restaure un snapshot sur cette machine, étape par étape ; ou montre le plan, ou l'écrit \
+         en script"
     }
     fn cli_restore_a_propos_long(&self) -> &'static str {
-        "Montre le plan de restauration d'un snapshot (jdd snapshot) sur cette machine : \
+        "Restaure un snapshot (jdd snapshot) sur cette machine, étape par étape : \
          paquets qui manquent, flatpaks et snaps, fichiers de configuration, secrets, \
          outils, extensions, dépôts git, images. Le plan dépend de la machine : les \
          paquets de la distribution ne sont réinstallés que dans la même famille \
          (Debian/Ubuntu, Fedora/RHEL, Arch…), sinon ils sont listés à installer à la \
          main.\n\n\
-         --script écrit le même plan en script sh, lisible, qui demande avant chaque \
-         étape (oui, sauter, tout, quitter). Rien n'est écrasé : un fichier différent déjà \
-         présent part à la corbeille. Rien n'est lancé par jdd restore lui-même."
+         Le plan est montré, puis chaque étape est demandée avant d'être lancée (oui, \
+         sauter, tout le reste, quitter ; après un échec : réessayer, sauter, quitter). \
+         Rien n'est écrasé : un fichier différent déjà présent part à la corbeille de jdd, \
+         noté au journal. Les étapes faites sont notées : relancer reprend à la première \
+         non faite.\n\n\
+         --plan montre seulement le plan. --script écrit le même plan en script sh, \
+         lisible, avec les mêmes questions, pour une machine sans jdd."
     }
     fn cli_restore_archive(&self) -> &'static str {
         "L'archive écrite par jdd snapshot"
@@ -117,12 +133,56 @@ impl TextesRestauration for Francais {
              pas utilisée"
         )
     }
-    fn restauration_execution_a_venir(&self, archive: &str) -> String {
+    fn cli_restore_plan(&self) -> &'static str {
+        "Montre le plan, sans rien lancer"
+    }
+    fn restauration_rien_lance(&self, archive: &str) -> String {
         format!(
-            "Rien n'a été lancé. L'exécution étape par étape par jdd arrive bientôt ; en \
-             attendant :\n  jdd restore {archive} --script restaurer.sh\n  puis lisez \
-             restaurer.sh et lancez sh restaurer.sh"
+            "Rien n'a été lancé. Pour restaurer étape par étape :\n  jdd restore {archive}\n\
+             Ou en script, à relire avant :\n  jdd restore {archive} --script restaurer.sh"
         )
+    }
+    fn restauration_sans_terminal(&self, archive: &str) -> String {
+        format!(
+            "pas de terminal pour poser les questions : rien n'a été lancé. Lancez jdd restore \
+             {archive} dans un terminal, ou écrivez un script avec --script"
+        )
+    }
+    fn restauration_reprise(&self, faites: usize, total: usize) -> String {
+        format!(
+            "Reprise : {faites} étape{} sur {total} déjà faite{} lors d'un lancement précédent, \
+             sautée{} cette fois.",
+            crate::format::pluriel(faites),
+            crate::format::pluriel(faites),
+            crate::format::pluriel(faites)
+        )
+    }
+    fn restauration_deja_faite(&self, date: &str) -> String {
+        format!("déjà faite le {date}")
+    }
+    fn restauration_deja_faites(&self, nombre: usize) -> String {
+        format!(
+            "Déjà faite{} avant : {nombre}.",
+            crate::format::pluriel(nombre)
+        )
+    }
+    fn restauration_reprise_impossible(&self, erreur: &str) -> String {
+        format!("L'étape n'a pas pu être notée pour une reprise : {erreur}.")
+    }
+    fn restauration_laisse(&self, chemin: &str, raison: &str) -> String {
+        format!("laissé en place, le nouveau n'est pas posé : {chemin} ({raison})")
+    }
+    fn restauration_etape_ratee(&self) -> &'static str {
+        "échec de l'étape"
+    }
+    fn restauration_sans_phrase(&self) -> &'static str {
+        "pas de phrase de passe : les secrets ne sont pas ouverts"
+    }
+    fn restauration_mauvaise_phrase(&self) -> &'static str {
+        "Ce n'est pas la bonne phrase."
+    }
+    fn restauration_trois_essais(&self) -> &'static str {
+        "trois essais sans la bonne phrase : les secrets ne sont pas ouverts"
     }
     fn restauration_script_existe(&self, chemin: &str) -> String {
         format!("{chemin} existe déjà : il n'est pas remplacé. Choisissez un autre nom.")
@@ -290,17 +350,21 @@ impl TextesRestauration for Francais {
 
 impl TextesRestauration for Anglais {
     fn cli_restore_a_propos(&self) -> &'static str {
-        "Shows the plan to restore a snapshot on this machine, or writes it as a script"
+        "Restores a snapshot on this machine, step by step; or shows the plan, or writes it as \
+         a script"
     }
     fn cli_restore_a_propos_long(&self) -> &'static str {
-        "Shows the plan to restore a snapshot (jdd snapshot) on this machine: missing \
+        "Restores a snapshot (jdd snapshot) on this machine, step by step: missing \
          packages, flatpaks and snaps, configuration files, secrets, tools, extensions, \
          git repositories, images. The plan depends on the machine: the distribution's \
          packages are only reinstalled within the same family (Debian/Ubuntu, \
          Fedora/RHEL, Arch…), otherwise they are listed to install by hand.\n\n\
-         --script writes the same plan as a readable sh script, which asks before each \
-         step (yes, skip, all, quit). Nothing is overwritten: a different file already \
-         there goes to the trash first. jdd restore itself runs nothing."
+         The plan is shown, then each step is asked before it runs (yes, skip, all the \
+         rest, quit; after a failure: retry, skip, quit). Nothing is overwritten: a \
+         different file already there goes to jdd's trash first, noted in the log. Done \
+         steps are noted: running it again resumes at the first step not done.\n\n\
+         --plan only shows the plan. --script writes the same plan as a readable sh \
+         script, with the same questions, for a machine without jdd."
     }
     fn cli_restore_archive(&self) -> &'static str {
         "The archive written by jdd snapshot"
@@ -327,12 +391,51 @@ impl TextesRestauration for Anglais {
              opened: it is not used"
         )
     }
-    fn restauration_execution_a_venir(&self, archive: &str) -> String {
+    fn cli_restore_plan(&self) -> &'static str {
+        "Shows the plan, without running anything"
+    }
+    fn restauration_rien_lance(&self, archive: &str) -> String {
         format!(
-            "Nothing was run. Step-by-step execution by jdd is coming soon; meanwhile:\n  \
-             jdd restore {archive} --script restore.sh\n  then read restore.sh and run sh \
-             restore.sh"
+            "Nothing was run. To restore step by step:\n  jdd restore {archive}\n\
+             Or as a script, to read first:\n  jdd restore {archive} --script restore.sh"
         )
+    }
+    fn restauration_sans_terminal(&self, archive: &str) -> String {
+        format!(
+            "no terminal to ask the questions: nothing was run. Run jdd restore {archive} in a \
+             terminal, or write a script with --script"
+        )
+    }
+    fn restauration_reprise(&self, faites: usize, total: usize) -> String {
+        let s = if faites == 1 { "" } else { "s" };
+        format!(
+            "Resuming: {faites} step{s} out of {total} already done by an earlier run, skipped \
+             this time."
+        )
+    }
+    fn restauration_deja_faite(&self, date: &str) -> String {
+        format!("already done on {date}")
+    }
+    fn restauration_deja_faites(&self, nombre: usize) -> String {
+        format!("Already done before: {nombre}.")
+    }
+    fn restauration_reprise_impossible(&self, erreur: &str) -> String {
+        format!("The step could not be noted for resuming: {erreur}.")
+    }
+    fn restauration_laisse(&self, chemin: &str, raison: &str) -> String {
+        format!("left in place, the new one is not put: {chemin} ({raison})")
+    }
+    fn restauration_etape_ratee(&self) -> &'static str {
+        "the step failed"
+    }
+    fn restauration_sans_phrase(&self) -> &'static str {
+        "no passphrase: the secrets are not opened"
+    }
+    fn restauration_mauvaise_phrase(&self) -> &'static str {
+        "That is not the right passphrase."
+    }
+    fn restauration_trois_essais(&self) -> &'static str {
+        "three tries without the right passphrase: the secrets are not opened"
     }
     fn restauration_script_existe(&self, chemin: &str) -> String {
         format!("{chemin} already exists: it is not replaced. Choose another name.")

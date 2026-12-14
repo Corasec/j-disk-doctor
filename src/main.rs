@@ -65,9 +65,16 @@ fn main() -> ExitCode {
             secrets,
             sortie,
         }) => snapshot::lancer(liste, secrets, sortie.as_deref()),
-        Some(Commande::Restore { archive, script }) => {
-            restauration::lancer(&archive, script.as_deref())
-        }
+        Some(Commande::Restore {
+            archive,
+            script,
+            plan,
+        }) => match restauration::lancer(&archive, script.as_deref(), plan) {
+            // Arrêtée avant la fin (« quitter ») : code 1, sans message
+            // d'erreur (le bilan est déjà affiché).
+            Ok(false) => return ExitCode::FAILURE,
+            autre => autre.map(|_| ()),
+        },
     };
     match resultat {
         Ok(()) => ExitCode::SUCCESS,
