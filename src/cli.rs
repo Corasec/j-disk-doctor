@@ -73,13 +73,13 @@ pub enum Commande {
         etat: bool,
     },
 
-    /// Prépare la migration vers une autre machine (module 8, M5) : pour
-    /// l'instant, la liste de ce qui est à réinstaller.
+    /// Prépare la migration vers une autre machine (module 8, M5) : une
+    /// archive des réglages et la liste de ce qui est à réinstaller.
     Snapshot {
         /// Montre ce que le snapshot noterait, sans rien écrire.
         #[arg(long = "list")]
         liste: bool,
-        /// Ajoute les secrets, chiffrés (branche à venir).
+        /// Ajoute les secrets, chiffrés par une phrase de passe.
         #[arg(long = "secrets", conflicts_with = "liste")]
         secrets: bool,
         /// Où écrire l'archive : un dossier, ou un nom de fichier.

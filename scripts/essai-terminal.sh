@@ -1451,6 +1451,68 @@ scenario_ligne_de_commande() {
   echo "----- sans terminal, ligne de commande : OK"
 }
 
+# --- Scénario : phrase de passe de jdd snapshot --secrets (E8-4, D-16)
+# Dans un vrai terminal : la phrase ne s'affiche pas, une phrase trop courte
+# ou deux saisies différentes sont redemandées, Ctrl+C abandonne sans rien
+# écrire ; le clavier est rendu dans son état (écho, mode ligne) dans tous
+# les cas. L'archive écrite contient secrets.age et aucun secret en clair.
+# PATH réduit à stty et sleep : l'inventaire n'interroge ni docker, ni git, ni
+# dconf de la machine qui fait l'essai (rien d'elle à l'écran ni dans les traces).
+snapshot_dans_un_shell() { # largeur hauteur
+  mkdir -p "$T/bin"
+  ln -sf "$(command -v stty)" "$T/bin/stty"; ln -sf "$(command -v sleep)" "$T/bin/sleep"
+  tmux new-session -d -s "$SESSION" -x "$1" -y "$2" \
+    env -i HOME="$H" PATH="$T/bin" TERM=xterm-256color LANG=C.UTF-8 LC_MESSAGES=fr_FR.UTF-8 \
+    XDG_CONFIG_HOME="$H/.config" XDG_DATA_HOME="$T/donnees" \
+    XDG_CACHE_HOME="$T/cache" XDG_STATE_HOME="$T/etat" \
+    /bin/sh -c 'cd "$2" && "$0" snapshot --secrets -o essai.tar.gz; echo "code=$?"; stty -a > "$1"; echo JDD-FINI; exec sleep 600' \
+    "$J" "$T/stty.txt" "$T/sortie"
+  attendre "Phrase de passe (rien ne s'affiche)"
+}
+clavier_rendu() { # $1 : nom de l'étape
+  attendre "JDD-FINI"
+  grep -qE '(^| )icanon' "$T/stty.txt" && grep -qE '(^| )echo( |$)' "$T/stty.txt" && grep -qE '(^| )isig' "$T/stty.txt" \
+    || { echo "!!! ÉCHEC ($1) : clavier pas rendu (écho, mode ligne, signaux)"; cat "$T/stty.txt"; exit 1; }
+}
+scenario_snapshot_secrets() {
+  preparer
+  mkdir -p "$H/.ssh" "$H/.config" "$T/sortie"
+  echo "CLE-FACTICE-XYZ" > "$H/.ssh/id_ed25519"; chmod 700 "$H/.ssh"; chmod 600 "$H/.ssh/id_ed25519"
+  echo "alias ll='ls -l'" > "$H/.bashrc"
+  local phrase="cheval agrafe pile" taille
+  for taille in "80 24" "120 32" "200 50"; do
+    rm -f "$T/sortie"/*
+    snapshot_dans_un_shell $taille
+    ecran "secrets $taille : demande de la phrase"
+    envoyer "court" 300; touches Enter; attendre "Trop courte : au moins 8"
+    envoyer "$phrase" 300; touches Enter; attendre "Encore une fois"
+    envoyer "autre phrase !" 300; touches Enter; attendre "Les deux saisies diffèrent"
+    envoyer "$phrase" 300; touches Enter; attendre "Encore une fois"
+    envoyer "$phrase" 300; touches Enter
+    attendre "Snapshot écrit" 60; clavier_rendu "secrets écrits $taille"
+    ecran "secrets $taille : archive écrite"
+    attendre "secret chiffré dans secrets.age"
+    if tmux capture-pane -p -S - -t "$SESSION" | grep -qE "agrafe|court$|autre phrase"; then
+      echo "!!! ÉCHEC : la phrase de passe s'est affichée"; exit 1
+    fi
+    tar -tzf "$T/sortie/essai.tar.gz" | grep -qx "secrets.age" \
+      || { echo "!!! ÉCHEC : pas de secrets.age dans l'archive"; exit 1; }
+    if tar -xzOf "$T/sortie/essai.tar.gz" --exclude secrets.age | grep -q "CLE-FACTICE"; then
+      echo "!!! ÉCHEC : la clé est en clair dans l'archive"; exit 1
+    fi
+    tmux kill-session -t "$SESSION"
+  done
+  # Ctrl+C pendant la saisie : rien n'est écrit, le clavier est rendu.
+  rm -f "$T/sortie"/*
+  snapshot_dans_un_shell 80 24
+  envoyer "cheval" 300; touches C-c
+  attendre "Phrase de passe abandonnée : rien n'a été écrit."; attendre "code=1"
+  clavier_rendu "Ctrl+C"; ecran "secrets : Ctrl+C"
+  [ -z "$(ls -A "$T/sortie")" ] || { echo "!!! ÉCHEC : un fichier a été écrit après Ctrl+C"; ls -la "$T/sortie"; exit 1; }
+  tmux kill-session -t "$SESSION"
+  echo "----- jdd snapshot --secrets : OK"
+}
+
 # --- Scénario : terminal rendu en bon état (AUDIT L2-1, L2-4)
 # jdd tourne dans un petit shell qui, à sa sortie, note les réglages du
 # terminal (`stty`) ; tmux dit si l'écran secondaire et la souris sont encore

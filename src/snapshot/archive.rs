@@ -10,7 +10,12 @@
 //! - `manifeste.toml`, écrit en dernier : l'inventaire et la liste des
 //!   fichiers, avec leurs droits et leur empreinte.
 //!
-//! Les secrets n'y sont pas (`--secrets`, branche suivante). L'archive est
+//! - `secrets.age`, avec `--secrets` seulement : les secrets, dans une
+//!   archive `.tar.gz` chiffrée par la phrase de passe (module
+//!   [`secrets`](super::secrets)), rangés eux aussi sous `configs/home/…`,
+//!   avec leur propre liste (`manifeste-secrets.toml`).
+//!
+//! Sans `--secrets`, les secrets ne sont pas dans l'archive. L'archive est
 //! écrite à côté sous un nom provisoire, lisible par l'utilisateur seul
 //! (600), puis prend son nom sans jamais en remplacer une autre : si le nom
 //! est pris, `-2`, `-3`… Un fichier illisible est signalé et sauté.
@@ -28,6 +33,7 @@ use flate2::write::GzEncoder;
 use xxhash_rust::xxh3::xxh3_128;
 
 use super::configs::{APrendre, Contenu};
+use super::secrets::{self, Chiffrement, ListeSecrets};
 use super::{Fichier, Genre, Manifeste, Raison, Signale, relatif_au_home};
 
 /// Ce qui a été écrit.
@@ -99,7 +105,10 @@ fn dans_l_archive(chemin: &Path, home: &Path) -> PathBuf {
 
 /// Le `LISEZMOI.txt` (français) ou le `README.txt` (anglais) : les deux
 /// sont toujours écrits, quelle que soit la langue de l'interface.
-pub fn lisezmoi(anglais: bool, machine: &str, date: &str, archive: &str) -> String {
+pub fn lisezmoi(anglais: bool, machine: &str, date: &str, archive: &str, secrets: bool) -> String {
+    if secrets {
+        return lisezmoi_avec_secrets(anglais, machine, date, archive);
+    }
     if anglais {
         format!(
             "J Disk Doctor snapshot of the machine \"{machine}\", {date}.\n\
@@ -146,6 +155,64 @@ pub fn lisezmoi(anglais: bool, machine: &str, date: &str, archive: &str) -> Stri
              \n\
              Les secrets (clés SSH, jetons) ne sont là que si l'archive a été faite avec\n\
              --secrets : ils sont alors dans secrets.age, chiffrés.\n"
+        )
+    }
+}
+
+/// Le mode d'emploi d'une archive faite avec `--secrets` : le
+/// déchiffrement à la main passe par l'outil `age`.
+fn lisezmoi_avec_secrets(anglais: bool, machine: &str, date: &str, archive: &str) -> String {
+    if anglais {
+        format!(
+            "J Disk Doctor snapshot of the machine \"{machine}\", {date}.\n\
+             \n\
+             What it holds\n\
+             \x20 manifeste.toml   what is to be reinstalled (packages, git repositories,\n\
+             \x20                  tools, extensions, images) and the list of the files below\n\
+             \x20 configs/home/    the configuration files, laid out as in the home folder\n\
+             \x20 configs/texte/   settings saved as text (dconf, crontab)\n\
+             \x20 secrets.age      the secrets (SSH keys, tokens), encrypted with the\n\
+             \x20                  passphrase chosen when the snapshot was made\n\
+             \n\
+             Restore with jdd (on the new machine)\n\
+             \x20 jdd restore {archive}\n\
+             \n\
+             Restore by hand, without jdd\n\
+             \x20 tar xzf {archive}\n\
+             \x20 age -d secrets.age | tar xzf -           asks for the passphrase (tool: age)\n\
+             \x20 cp -an configs/home/. ~/                  copies without replacing anything (-n)\n\
+             \x20 dconf load / < configs/texte/dconf.txt\n\
+             \x20 crontab configs/texte/crontab.txt          (replaces the current crontab)\n\
+             \x20 The packages and tools to reinstall are listed in manifeste.toml.\n\
+             \n\
+             Without the passphrase, the secrets cannot be read: nobody can recover them.\n"
+        )
+    } else {
+        format!(
+            "Snapshot J Disk Doctor de la machine « {machine} », {date}.\n\
+             \n\
+             Ce qu'il contient\n\
+             \x20 manifeste.toml   ce qui est à réinstaller (paquets, dépôts git, outils,\n\
+             \x20                  extensions, images) et la liste des fichiers ci-dessous\n\
+             \x20 configs/home/    les fichiers de configuration, rangés comme dans le\n\
+             \x20                  dossier personnel\n\
+             \x20 configs/texte/   des réglages notés en texte (dconf, crontab)\n\
+             \x20 secrets.age      les secrets (clés SSH, jetons), chiffrés par la phrase\n\
+             \x20                  de passe choisie à la création du snapshot\n\
+             \n\
+             Restaurer avec jdd (sur la nouvelle machine)\n\
+             \x20 jdd restore {archive}\n\
+             \n\
+             Restaurer à la main, sans jdd\n\
+             \x20 tar xzf {archive}\n\
+             \x20 age -d secrets.age | tar xzf -           demande la phrase (outil : age)\n\
+             \x20 cp -an configs/home/. ~/                  copie sans rien remplacer (-n)\n\
+             \x20 dconf load / < configs/texte/dconf.txt\n\
+             \x20 crontab configs/texte/crontab.txt          (remplace la crontab actuelle)\n\
+             \x20 Les paquets et outils à réinstaller sont listés dans manifeste.toml.\n\
+             \n\
+             Sans la phrase de passe, les secrets sont illisibles : personne ne peut les\n\
+             retrouver.\n"
         )
     }
 }
@@ -233,13 +300,15 @@ fn ajouter_texte<W: Write>(
 }
 
 /// Écrit l'archive dans `dossier` ; complète `manifeste` (fichiers,
-/// signalés) avant de l'y mettre.
+/// signalés) avant de l'y mettre. Avec `chiffrement`, les secrets partent
+/// aussi, dans `secrets.age`.
 pub fn ecrire(
     manifeste: &mut Manifeste,
     a_prendre: &[APrendre],
     home: &Path,
     dossier: &Path,
     base: &str,
+    chiffrement: Option<&Chiffrement>,
 ) -> io::Result<Ecrite> {
     let provisoire = dossier.join(format!(".{base}.partiel-{}", std::process::id()));
     let fichier = OpenOptions::new()
@@ -247,8 +316,16 @@ pub fn ecrire(
         .create_new(true)
         .mode(0o600)
         .open(&provisoire)?;
-    let resultat = ecrire_dans(fichier, manifeste, a_prendre, home, dossier, base)
-        .and_then(|()| nommer(&provisoire, dossier, base));
+    let resultat = ecrire_dans(
+        fichier,
+        manifeste,
+        a_prendre,
+        home,
+        dossier,
+        base,
+        chiffrement,
+    )
+    .and_then(|()| nommer(&provisoire, dossier, base));
     if resultat.is_err() || provisoire.symlink_metadata().is_ok() {
         let _ = fs::remove_file(&provisoire);
     }
@@ -264,24 +341,51 @@ fn ecrire_dans(
     home: &Path,
     dossier: &Path,
     base: &str,
+    chiffrement: Option<&Chiffrement>,
 ) -> io::Result<()> {
     let date = manifeste.cree;
     let jour = crate::date::ecrire(date, "%Y-%m-%d");
     let nom = premier_libre(dossier, base);
+    let avec_secrets = chiffrement.is_some() && a_prendre.iter().any(|p| p.config.secret);
     let mut tar = tar::Builder::new(GzEncoder::new(
         BufWriter::new(fichier),
         Compression::default(),
     ));
     for (anglais, archive) in [(false, "LISEZMOI.txt"), (true, "README.txt")] {
-        let texte = lisezmoi(anglais, &manifeste.machine, &jour, &nom);
+        let texte = lisezmoi(anglais, &manifeste.machine, &jour, &nom, avec_secrets);
         ajouter_texte(&mut tar, archive, &texte, date)?;
     }
+    let gardes = a_prendre.iter().filter(|p| !p.config.secret);
+    manifeste.fichiers = ajouter_tout(&mut tar, gardes, home, date, &mut manifeste.signales)?;
+    if let Some(chiffrement) = chiffrement.filter(|_| avec_secrets) {
+        let secrets = a_prendre.iter().filter(|p| p.config.secret);
+        let chiffre = chiffrer_secrets(secrets, home, date, &mut manifeste.signales, chiffrement)?;
+        let mut h = entete(tar::EntryType::Regular, 0o600, date, chiffre.len() as u64);
+        tar.append_data(&mut h, secrets::NOM, chiffre.as_slice())?;
+        manifeste.secrets_inclus = true;
+    }
+    let texte = manifeste.en_toml().map_err(io::Error::other)?;
+    ajouter_texte(&mut tar, "manifeste.toml", &texte, date)?;
+    let mut tampon = tar.into_inner()?.finish()?;
+    tampon.flush()?;
+    tampon.get_ref().sync_all()
+}
+
+/// Ajoute à `tar` ce qui part de `a_prendre` ; renvoie la liste des
+/// fichiers ajoutés. Un élément illisible est noté dans `signales`.
+fn ajouter_tout<'a, W: Write>(
+    tar: &mut tar::Builder<W>,
+    a_prendre: impl Iterator<Item = &'a APrendre>,
+    home: &Path,
+    date: i64,
+    signales: &mut Vec<Signale>,
+) -> io::Result<Vec<Fichier>> {
     let mut fichiers = Vec::new();
-    for prendre in a_prendre.iter().filter(|p| !p.config.secret) {
+    for prendre in a_prendre {
         match &prendre.contenu {
             Contenu::Texte(texte) => {
                 let archive = format!("configs/texte/{}.txt", prendre.config.regle);
-                ajouter_texte(&mut tar, &archive, texte, date)?;
+                ajouter_texte(tar, &archive, texte, date)?;
                 fichiers.push(Fichier {
                     archive,
                     vers: None,
@@ -294,13 +398,13 @@ fn ecrire_dans(
             }
             Contenu::Entrees(entrees) => {
                 for chemin in entrees {
-                    match ajouter(&mut tar, chemin, home) {
+                    match ajouter(tar, chemin, home) {
                         Ok(Some(f)) => fichiers.push(f),
                         Ok(None) => {}
                         // Un fichier disparu entre l'inventaire et l'écriture :
                         // rien à dire.
                         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                        Err(e) => manifeste.signales.push(Signale {
+                        Err(e) => signales.push(Signale {
                             quoi: relatif_au_home(chemin, home),
                             raison: Raison::Illisible(crate::erreur::io(&e)),
                         }),
@@ -309,12 +413,27 @@ fn ecrire_dans(
             }
         }
     }
-    manifeste.fichiers = fichiers;
-    let texte = manifeste.en_toml().map_err(io::Error::other)?;
-    ajouter_texte(&mut tar, "manifeste.toml", &texte, date)?;
-    let mut tampon = tar.into_inner()?.finish()?;
-    tampon.flush()?;
-    tampon.get_ref().sync_all()
+    Ok(fichiers)
+}
+
+/// Les secrets dans un `.tar.gz` en mémoire (quelques Ko : des clés et des
+/// jetons), avec leur liste, puis chiffré. Le `.tar.gz` en clair est
+/// effacé de la mémoire une fois chiffré (`Zeroizing`).
+fn chiffrer_secrets<'a>(
+    secrets: impl Iterator<Item = &'a APrendre>,
+    home: &Path,
+    date: i64,
+    signales: &mut Vec<Signale>,
+    chiffrement: &Chiffrement,
+) -> io::Result<Vec<u8>> {
+    use age::secrecy::zeroize::Zeroizing;
+    let mut tar = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::default()));
+    let fichiers = ajouter_tout(&mut tar, secrets, home, date, signales)?;
+    let liste = toml::to_string(&ListeSecrets { fichiers }).map_err(io::Error::other)?;
+    let mut h = entete(tar::EntryType::Regular, 0o600, date, liste.len() as u64);
+    tar.append_data(&mut h, secrets::LISTE, liste.as_bytes())?;
+    let clair = Zeroizing::new(tar.into_inner()?.finish()?);
+    secrets::chiffrer(&clair, chiffrement)
 }
 
 /// Donne au fichier provisoire le premier nom libre, sans jamais en

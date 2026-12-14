@@ -2,4 +2,12 @@
 # `audit`), chacun avec son motif. Voir docs/AUDIT.md § Lot 7 et
 # CONTRIBUTING.md § Dépendances.
 [advisories]
-ignore = []
+ignore = [
+    # basic-toml n'est plus maintenu (pas une faille, aucun remplaçant).
+    # Amené par age (secrets du snapshot) via i18n-config, qui ne sert qu'à
+    # la compilation : des macros y lisent les traductions d'age lui-même.
+    # N'entre pas dans le binaire, ne lit aucune donnée de l'utilisateur.
+    # Accepté le 2026-12-14 (feat/snapshot-secrets) ; à revoir quand age
+    # changera de dépendance.
+    "RUSTSEC-2026-0374",
+]
