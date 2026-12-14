@@ -15,6 +15,7 @@ path = "src/main.rs"
 [dependencies]
 anyhow = "1.0.105"                                    # erreurs avec contexte lisible
 clap = { version = "4.6.10", features = ["derive"] }  # ligne de commande
+flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] } # compression gzip de l'archive du snapshot (E8-4), en Rust pur (miniz_oxide)
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp", "gif", "tiff", "bmp"] } # images similaires (E7-5) : décodeurs en Rust pur
 jiff = "1.1.1"                                        # dates à l'heure locale (Journal, Évolution, corbeille, Docker) ; remplace chrono, plus maintenu (AUDIT L7-2)
 nix = { version = "0.32.0", default-features = false, features = ["user", "signal"] } # comptes utilisateurs (dossier personnel après sudo), signaux (Ctrl+C pendant une commande)
@@ -29,6 +30,7 @@ rusqlite = { version = "0.43.0", features = ["bundled"] } # index SQLite (SQLite
 rustix = { version = "1.1.6", features = ["fs", "process", "event", "time"] } # appels système sûrs (identité, droits, attente sur le terminal)
 serde = { version = "1.0.230", features = ["derive"] } # lecture des fichiers de règles vers nos types
 serde_json = "1.0.157"                                # lecture des réponses JSON de docker / podman (onglet Docker)
+tar = { version = "0.4.46", default-features = false }   # archive du snapshot (E8-4) : même résultat partout, sans le tar du système ; sans attributs étendus
 tempfile = "3.27.0"                                   # dossiers jetables (tests, brouillon de l'index)
 toml = "1.2.3"                                        # format des fichiers de règles (D-24)
 unicode-width = "0.2.3"                               # largeur affichée d'un texte (accents, idéogrammes)
