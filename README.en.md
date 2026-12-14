@@ -31,7 +31,7 @@ Press `?` in the application for every key; the mouse works everywhere.
 🟢 **First version (0.1.0) in preparation**, not yet released: until then, build it [from source](#from-source).
 
 - **Done**: the 9 tabs above, the basket, the trash and restoring from it, the log, the settings (light or dark theme, language, exclusions), and rules you can extend ([Your own rules](#your-own-rules)).
-- **Tried** mostly on Ubuntu (ext4, GNOME); the binaries are tried on AlmaLinux 8 and 9, Debian 12, Ubuntu, Alpine and BusyBox, on `x86_64` and `aarch64`. The formats of Podman, rpm, pacman, apk, Flatpak, Nix, Bottles and itch are read from their documentation, not tried on a real machine: feedback is welcome.
+- **Tried** mostly on Ubuntu (ext4, GNOME); the binaries are tried on AlmaLinux 8 and 9, Debian 12, Ubuntu, Alpine and BusyBox, on `x86_64` and `aarch64`. Reading the installed packages (Apps tab, `jdd snapshot --list`) is tried on Debian, Ubuntu, AlmaLinux 9, Fedora, openSUSE, Arch, Alpine, Void and Gentoo (`scripts/essai-distros.sh`). The formats of Podman, rpm-ostree, Flatpak, Nix, Bottles and itch are read from their documentation, not tried on a real machine: feedback is welcome.
 - **Coming**: *Snapshot & Migration*, to back up what matters (configuration) and set up a new machine.
 
 ## Installation

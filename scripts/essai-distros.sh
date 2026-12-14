@@ -3,6 +3,10 @@
 # conteneurs Docker jetables : chaque gestionnaire de paquets est vérifié
 # sur un vrai système, pas seulement sur un faux.
 #
+# Debian, Ubuntu, Alma 9 (dnf 4), Fedora (dnf 5), openSUSE (zypper), Arch,
+# Alpine (musl), Void (xbps), Gentoo (portage). rpm-ostree ne tourne pas
+# dans un conteneur : essayé seulement sur un faux système (tests).
+#
 # Dans chaque conteneur (root du conteneur seulement) : `jq` est installé à
 # la main, ce qui tire une dépendance ; un compte ordinaire `ana` reçoit un
 # dépôt git dont l'adresse contient un faux jeton. Puis, sous ce compte,
@@ -17,7 +21,8 @@
 # réseau (jdd, lui, ne s'y connecte jamais, D-95). Pas lancé par la CI
 # locale pour cette raison.
 #
-# Usage : scripts/essai-distros.sh [binaire-musl]
+# Usage : [SEULES=<motif>] scripts/essai-distros.sh [binaire-musl]
+#   SEULES : seulement les images dont le nom correspond (`SEULES='void|gentoo'`).
 #   défaut : compile x86_64-musl avec scripts/compiler-binaires.sh et prend
 #   celui de dist/.
 # Images : voir docs/AUDIT.md § « Téléchargements de l'audit ».
@@ -37,15 +42,21 @@ else
   BINAIRE="$(ls "$BROUILLON"/jdd-*/jdd)"
 fi
 
-# image | commande d'installation | gestionnaire attendu | une dépendance de jq
+# image | commande d'installation | gestionnaire attendu | nom de jq noté |
+# une dépendance de jq, à ne pas noter
 DISTRIBUTIONS=(
-  "debian:12|apt-get update -qq && apt-get install -y -qq jq git >/dev/null|apt|libjq1"
-  "ubuntu:24.04|apt-get update -qq && apt-get install -y -qq jq git >/dev/null|apt|libjq1"
-  "almalinux:9|dnf install -y -q jq git >/dev/null|dnf|oniguruma"
-  "fedora:latest|dnf install -y -q jq git util-linux >/dev/null|dnf|oniguruma"
-  "opensuse/tumbleweed:latest|zypper -q -n install jq git >/dev/null|zypper|libjq1"
-  "archlinux:latest|pacman -Sy --noconfirm --quiet jq git >/dev/null|pacman|oniguruma"
-  "alpine:latest|apk add -q jq git >/dev/null|apk|oniguruma"
+  "debian:12|apt-get update -qq && apt-get install -y -qq jq git >/dev/null|apt|jq|libjq1"
+  "ubuntu:24.04|apt-get update -qq && apt-get install -y -qq jq git >/dev/null|apt|jq|libjq1"
+  "almalinux:9|dnf install -y -q jq git >/dev/null|dnf|jq|oniguruma"
+  "fedora:latest|dnf install -y -q jq git util-linux >/dev/null|dnf|jq|oniguruma"
+  "opensuse/tumbleweed:latest|zypper -q -n install jq git >/dev/null|zypper|jq|libjq1"
+  "archlinux:latest|pacman -Sy --noconfirm --quiet jq git >/dev/null|pacman|jq|oniguruma"
+  "alpine:latest|apk add -q jq git >/dev/null|apk|jq|oniguruma"
+  "ghcr.io/void-linux/void-glibc-full:latest|xbps-install -Syu xbps >/dev/null && xbps-install -Sy jq git >/dev/null|xbps|jq|oniguruma"
+  # Gentoo : l'arbre portage, puis jq (paquet binaire du binhost officiel
+  # s'il y en a un, sinon compilé : quelques minutes). git n'est pas
+  # installé (le compiler serait long) : le dépôt est alors fait à la main.
+  "gentoo/stage3:latest|emerge-webrsync -q >/dev/null 2>&1 && emerge -q --getbinpkg app-misc/jq >/dev/null 2>&1|portage|app-misc/jq|dev-libs/oniguruma"
 )
 
 # Ce qui tourne dans le conteneur, en root : installer, créer `ana` et son
@@ -60,8 +71,15 @@ cat > /tmp/compte.sh <<'COMPTE'
 set -eu
 export HOME=/home/ana
 mkdir -p ~/projets/projet-a && cd ~/projets/projet-a
-git init -q && git -c user.name=Test -c user.email=test@example.invalid commit -q --allow-empty -m debut
-git remote add origin https://jeton-secret@example.invalid/ana/projet-a.git
+if command -v git >/dev/null; then
+  git init -q && git -c user.name=Test -c user.email=test@example.invalid commit -q --allow-empty -m debut
+  git remote add origin https://jeton-secret@example.invalid/ana/projet-a.git
+else
+  # Sans git : ce que jdd lit d'un dépôt (adresse, branche).
+  mkdir -p .git
+  printf '[remote "origin"]\n\turl = https://jeton-secret@example.invalid/ana/projet-a.git\n' > .git/config
+  echo 'ref: refs/heads/main' > .git/HEAD
+fi
 LC_MESSAGES=fr_FR.UTF-8 /jdd snapshot --list
 COMPTE
 chmod 644 /tmp/compte.sh
@@ -71,15 +89,16 @@ DEDANS
 
 echecs=0
 for ligne in "${DISTRIBUTIONS[@]}"; do
-  IFS='|' read -r image installer gestionnaire dependance <<< "$ligne"
-  printf '%-28s ' "$image"
+  IFS='|' read -r image installer gestionnaire paquet dependance <<< "$ligne"
+  if [ -n "${SEULES:-}" ] && ! grep -qE "$SEULES" <<< "$image"; then continue; fi
+  printf '%-42s ' "$image"
   if ! sortie="$(docker run --rm --quiet -v "$BINAIRE:/jdd:ro" -v "$BROUILLON/dedans.sh:/dedans.sh:ro" \
       -e INSTALLER="$installer" "$image" sh /dedans.sh 2>&1)"; then
     echo "ÉCHEC (conteneur)"; echo "$sortie" | tail -15; echecs=$((echecs + 1)); continue
   fi
   ligne_paquets="$(echo "$sortie" | grep -E "^  $gestionnaire \(" || true)"
   probleme=""
-  echo "$ligne_paquets" | grep -qE "(: |, )jq(,|$)" || probleme="jq absent de la ligne « $gestionnaire »"
+  echo "$ligne_paquets" | grep -qE "(: |, )$paquet(,|$)" || probleme="$paquet absent de la ligne « $gestionnaire »"
   echo "$ligne_paquets" | grep -qE "(: |, )$dependance(,|$)" && probleme="dépendance $dependance notée"
   echo "$sortie" | grep -q "jeton-secret" && probleme="jeton visible"
   echo "$sortie" | grep -q "~/projets/projet-a  https://example.invalid/ana/projet-a.git" \
@@ -88,7 +107,7 @@ for ligne in "${DISTRIBUTIONS[@]}"; do
     echo "ÉCHEC : $probleme"; echo "$sortie" | head -30; echecs=$((echecs + 1))
   else
     nombre="$(echo "$ligne_paquets" | sed -E 's/^  [a-z]+ \(([0-9 ]+)\).*/\1/')"
-    echo "ok ($gestionnaire : $nombre paquets à la main, jq noté, $dependance écarté, dépôt sans jeton)"
+    echo "ok ($gestionnaire : à la main $nombre, $paquet noté, $dependance écarté, dépôt sans jeton)"
   fi
 done
 

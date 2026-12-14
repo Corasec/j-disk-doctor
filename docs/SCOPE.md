@@ -123,7 +123,7 @@ Reconnaître ce qui est installé et proposer **la bonne méthode** pour l'enlev
 
 | Origine | Reconnue par | Méthode |
 |---|---|---|
-| Gestionnaires de paquets : apt/dpkg, dnf/rpm, pacman, apk, snap, flatpak, Nix | Leurs bases de fichiers installés | Désinstaller par la commande officielle (à copier si sudo). Jamais de suppression manuelle (S-13) |
+| Gestionnaires de paquets : apt/dpkg, dnf/rpm, rpm-ostree, zypper, pacman, apk, portage, xbps, snap, flatpak, Nix | Leurs bases de fichiers installés | Désinstaller par la commande officielle (à copier si sudo). Jamais de suppression manuelle (S-13) |
 | Lanceurs de jeux : Steam, Lutris, Heroic (Epic/GOG), Bottles, préfixes Wine, itch, Minecraft | Leurs fichiers (ex. `appmanifest_*.acf` de Steam : nom, taille, identifiant) | Désinstaller par le lanceur |
 | Installé à la main : archive dans `/opt` ou `~/Applications`, AppImage, programme rendu exécutable (`+x`) | Exécutable Linux (signature ELF) avec ses bibliothèques et ressources ; lanceur `.desktop` qui pointe dessus ; signature AppImage | Corbeille pour le dossier, avec les traces proposées à côté : lanceur, `~/.config/<appli>` (▲ vérif.), `~/.cache/<appli>` (● régén.) |
 

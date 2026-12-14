@@ -357,6 +357,119 @@ fn si_dnf_echoue_tous_les_paquets_rpm_sont_notes_et_c_est_signale() {
     );
 }
 
+#[test]
+fn gentoo_seuls_les_paquets_du_world_sont_notes() {
+    let faux = Faux::nouveau();
+    let r = faux.racine();
+    ecrire(&r.join("var/db/pkg/app-misc/jq-1.7.1-r2/SIZE"), "1024\n");
+    ecrire(
+        &r.join("var/db/pkg/dev-libs/oniguruma-6.9.9/SIZE"),
+        "2048\n",
+    );
+    ecrire(
+        &r.join("var/db/pkg/x11-misc/font-a-100dpi-1.0.4/SIZE"),
+        "10\n",
+    );
+    ecrire(
+        &r.join("var/lib/portage/world"),
+        "app-misc/jq\nx11-misc/font-a-100dpi:0\n",
+    );
+
+    let manifeste = faux.inventaire(None);
+
+    assert_eq!(
+        noms(&manifeste, Gestionnaire::Portage),
+        vec!["app-misc/jq", "x11-misc/font-a-100dpi"]
+    );
+}
+
+#[test]
+fn void_les_paquets_installes_automatiquement_sont_ecartes() {
+    let faux = Faux::nouveau();
+    ecrire(
+        &faux.racine().join("var/db/xbps/pkgdb-0.38.plist"),
+        "<plist version=\"1.0\"><dict>\
+         <key>jq</key><dict><key>pkgver</key><string>jq-1.7.1_1</string>\
+         <key>state</key><string>installed</string></dict>\
+         <key>oniguruma</key><dict><key>automatic-install</key><true/>\
+         <key>pkgver</key><string>oniguruma-6.9.9_1</string>\
+         <key>state</key><string>installed</string></dict>\
+         </dict></plist>",
+    );
+
+    let manifeste = faux.inventaire(None);
+
+    assert_eq!(noms(&manifeste, Gestionnaire::Xbps), vec!["jq"]);
+}
+
+/// Un système atomique : la base rpm est celle de l'image, et `dnf`, s'il
+/// est là, ne doit pas être consulté (il ne sait rien des paquets ajoutés).
+fn systeme_atomique(faux: &Faux, statut: &str) {
+    base_rpm(faux);
+    ecrire(&faux.racine().join("run/ostree-booted"), "");
+    executable(
+        &faux.racine().join("bin/rpm-ostree"),
+        &format!(
+            "#!/bin/sh\n[ \"$1 $2\" = 'status --json' ] || exit 9\ncat <<'FIN'\n{statut}\nFIN\n"
+        ),
+    );
+    executable(&faux.racine().join("bin/dnf"), "#!/bin/sh\necho lib-b\n");
+}
+
+#[test]
+fn rpm_ostree_seuls_les_paquets_ajoutes_a_l_image_sont_notes() {
+    let faux = Faux::nouveau();
+    systeme_atomique(
+        &faux,
+        r#"{"deployments": [{"booted": true, "requested-packages": ["outil-a"]}]}"#,
+    );
+
+    let manifeste = faux.inventaire(None);
+
+    assert_eq!(noms(&manifeste, Gestionnaire::RpmOstree), vec!["outil-a"]);
+    assert!(noms(&manifeste, Gestionnaire::Dnf).is_empty());
+    assert!(noms(&manifeste, Gestionnaire::Rpm).is_empty());
+}
+
+#[test]
+fn rpm_ostree_muet_ne_note_aucun_paquet_de_l_image_et_le_dit() {
+    let faux = Faux::nouveau();
+    systeme_atomique(&faux, "pas du json");
+
+    let manifeste = faux.inventaire(None);
+
+    assert!(manifeste.paquets.is_empty(), "{:?}", manifeste.paquets);
+    assert!(
+        manifeste
+            .signales
+            .iter()
+            .any(|s| matches!(&s.raison, Raison::Illisible(t) if t.contains("rpm-ostree"))),
+        "{:?}",
+        manifeste.signales
+    );
+}
+
+#[test]
+fn gentoo_void_et_rpm_ostree_se_desinstallent_par_leur_gestionnaire() {
+    use j_disk_doctor::applis::{self, Appli, Origine};
+    let texte = |origine: Origine, id: &str| {
+        applis::methode(
+            &Appli::nouvelle(id, id, origine, String::new()),
+            "".as_ref(),
+        )
+        .texte()
+    };
+    assert_eq!(
+        texte(Origine::Portage, "app-misc/jq"),
+        "sudo emerge --depclean app-misc/jq"
+    );
+    assert_eq!(texte(Origine::Xbps, "jq"), "sudo xbps-remove jq");
+    assert_eq!(
+        texte(Origine::RpmOstree, "jq"),
+        "sudo rpm-ostree uninstall jq"
+    );
+}
+
 // --- Dépôts git --------------------------------------------------------------------
 
 #[test]

@@ -30,6 +30,13 @@ pub enum Origine {
     Rpm,
     Pacman,
     Apk,
+    /// Gentoo.
+    Portage,
+    /// Void.
+    Xbps,
+    /// Un paquet ajouté à l'image d'un système atomique (Fedora
+    /// Silverblue, Kinoite, Bazzite…) par `rpm-ostree install`.
+    RpmOstree,
     Snap,
     /// `systeme` : installation de tout le système (`/var/lib/flatpak`),
     /// sinon celle de l'utilisateur.
@@ -66,6 +73,9 @@ impl Origine {
             Origine::Rpm => "rpm",
             Origine::Pacman => "pacman",
             Origine::Apk => "apk",
+            Origine::Portage => "portage",
+            Origine::Xbps => "xbps",
+            Origine::RpmOstree => "rpm-ostree",
             Origine::Snap => "snap",
             Origine::Flatpak { .. } => "flatpak",
             Origine::Nix => "nix",
@@ -354,6 +364,10 @@ pub fn methode(appli: &Appli, path: &std::ffi::OsStr) -> Methode {
         }
         Origine::Pacman => commande(&["sudo", "pacman", "-R"]),
         Origine::Apk => commande(&["sudo", "apk", "del"]),
+        // `--depclean` refuse de retirer un paquet dont un autre dépend.
+        Origine::Portage => commande(&["sudo", "emerge", "--depclean"]),
+        Origine::Xbps => commande(&["sudo", "xbps-remove"]),
+        Origine::RpmOstree => commande(&["sudo", "rpm-ostree", "uninstall"]),
         Origine::Snap => commande(&["sudo", "snap", "remove"]),
         Origine::Flatpak { systeme: true } => commande(&["flatpak", "uninstall", "--system"]),
         Origine::Flatpak { systeme: false } => commande(&["flatpak", "uninstall", "--user"]),

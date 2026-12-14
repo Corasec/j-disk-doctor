@@ -91,6 +91,13 @@ pub enum Gestionnaire {
     Rpm,
     Pacman,
     Apk,
+    /// Gentoo (`emerge --noreplace`).
+    Portage,
+    /// Void (`xbps-install`).
+    Xbps,
+    /// Paquets ajoutés à l'image d'un système atomique (`rpm-ostree
+    /// install`).
+    RpmOstree,
     Snap,
     Flatpak,
     Nix,
@@ -105,6 +112,9 @@ impl Gestionnaire {
             Gestionnaire::Rpm => "rpm",
             Gestionnaire::Pacman => "pacman",
             Gestionnaire::Apk => "apk",
+            Gestionnaire::Portage => "portage",
+            Gestionnaire::Xbps => "xbps",
+            Gestionnaire::RpmOstree => "rpm-ostree",
             Gestionnaire::Snap => "snap",
             Gestionnaire::Flatpak => "flatpak",
             Gestionnaire::Nix => "nix",

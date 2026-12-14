@@ -6,7 +6,8 @@
 //! rpm ne sépare pas les deux : on demande à zypper (son fichier
 //! `AutoInstalled`) ou à dnf (`repoquery --userinstalled`, depuis son cache,
 //! sans réseau). Sans eux, tous les paquets rpm sont notés, et c'est
-//! signalé.
+//! signalé. Sur un système atomique, l'onglet Applis a déjà gardé les seuls
+//! paquets ajoutés à l'image (rpm-ostree).
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -62,6 +63,9 @@ pub fn lire(sources: &Sources, manifeste: &mut Manifeste) {
             }
             Origine::Pacman => (Gestionnaire::Pacman, false, false),
             Origine::Apk => (Gestionnaire::Apk, false, false),
+            Origine::Portage => (Gestionnaire::Portage, false, false),
+            Origine::Xbps => (Gestionnaire::Xbps, false, false),
+            Origine::RpmOstree => (Gestionnaire::RpmOstree, false, false),
             Origine::Snap => (
                 Gestionnaire::Snap,
                 snap_classique(sources, &appli.id),

@@ -189,7 +189,7 @@ ci-dessous.
 | Zig 0.15.2 et cargo-zigbuild (`~/.local/share/jdd-zig`) | 401 Mo | tâche `binaires` | `rm -rf ~/.local/share/jdd-zig` |
 | Images Docker `almalinux:8`, `almalinux:9`, `debian:12`, `ubuntu:latest`, `alpine:latest`, `busybox:latest` | ≈ 620 Mo | essais des binaires et d'`install.sh` | `docker rmi almalinux:8 almalinux:9 debian:12 ubuntu:latest alpine:latest busybox:latest` |
 | Image Docker `ubuntu:24.04` | 78 Mo | essais en root | `docker rmi ubuntu:24.04` |
-| Images Docker `fedora:latest`, `opensuse/tumbleweed:latest`, `archlinux:latest` (téléchargées le 2026-12-14, D-103) | ≈ 700 Mo | essais réels par famille de distributions (dnf 5, zypper, pacman), à commencer par `jdd snapshot --list` | `docker rmi fedora:latest opensuse/tumbleweed:latest archlinux:latest` |
+| Images Docker `fedora:latest`, `opensuse/tumbleweed:latest`, `archlinux:latest`, `ghcr.io/void-linux/void-glibc-full:latest`, `gentoo/stage3:latest` (téléchargées le 2026-12-14, D-103) | ≈ 2 Go | essais réels par famille de distributions (dnf 5, zypper, pacman), à commencer par `jdd snapshot --list` | `docker rmi fedora:latest opensuse/tumbleweed:latest archlinux:latest ghcr.io/void-linux/void-glibc-full:latest gentoo/stage3:latest` |
 | Cache de la CI (`~/.cache/j-disk-doctor-ci` : compilations par chaîne Rust, arbre du commit vérifié) | ≈ 11 Go | CI rapide en 2 min au lieu de 13 | `rm -rf ~/.cache/j-disk-doctor-ci` (se reconstruit au passage suivant) |
 | Émulation ARM (`qemu-user-static`, `binfmt-support`, installés par l'utilisateur avec `sudo`) | — | essais des binaires aarch64 | `sudo apt remove qemu-user-static binfmt-support` |
 
