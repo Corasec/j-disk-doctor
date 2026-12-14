@@ -25,7 +25,17 @@ pub trait TextesSnapshot {
     fn cli_snapshot_a_propos(&self) -> &'static str;
     fn cli_snapshot_a_propos_long(&self) -> &'static str;
     fn cli_snapshot_liste(&self) -> &'static str;
-    fn snapshot_archive_a_venir(&self) -> &'static str;
+    fn cli_snapshot_secrets(&self) -> &'static str;
+    fn cli_snapshot_sortie(&self) -> &'static str;
+    fn snapshot_secrets_a_venir(&self) -> &'static str;
+    fn snapshot_dossier_introuvable(&self, dossier: &str) -> String;
+    fn snapshot_preparation(&self) -> &'static str;
+    fn snapshot_ecriture_impossible(&self, dossier: &str, erreur: &str) -> String;
+    fn snapshot_ecrit(&self, chemin: &str, taille: &str) -> String;
+    fn snapshot_contenu(&self, configs: usize, fichiers: usize, reinstaller: usize) -> String;
+    fn snapshot_secrets_absents(&self, n: usize) -> String;
+    fn snapshot_a_decider_absents(&self, n: usize) -> String;
+    fn snapshot_nom_non_utf8(&self) -> &'static str;
     fn snapshot_en_root(&self) -> &'static str;
 
     // --- Inventaire ----------------------------------------------------------------
@@ -63,10 +73,11 @@ impl TextesSnapshot for Francais {
         "Prépare la migration vers une autre machine : ce qu'il faut pour retrouver \
          son environnement de travail (réglages, liste des paquets, dépôts git, \
          outils), sans les données.\n\n\
-         Pour l'instant, seule la liste est prête (--list) : les fichiers de \
-         configuration qui partiraient, les secrets (qui ne partiront qu'avec \
-         --secrets, chiffrés), ce qui est à décider, et ce qui est à réinstaller. \
-         Rien n'est copié ni modifié.\n\n\
+         jdd snapshot écrit une archive jdd-snapshot-<machine>-<date>.tar.gz (dans le \
+         dossier courant, ou --output), lisible par vous seul et qui s'ouvre sans jdd \
+         (tar xzf) : les fichiers de configuration, et la liste de ce qui est à \
+         réinstaller. Les secrets n'y sont pas (--secrets, bientôt). --list montre ce \
+         qui partirait, sans rien écrire. Rien d'autre n'est modifié.\n\n\
          Ce qui part se décide par des règles de sauvegarde ; pour ajouter les \
          siennes, un fichier .toml dans ~/.config/j-disk-doctor/sauvegarde/ :\n\n\
          [[sauvegarde]]\n\
@@ -83,9 +94,56 @@ impl TextesSnapshot for Francais {
     fn cli_snapshot_liste(&self) -> &'static str {
         "Montre ce que le snapshot noterait, sans rien écrire"
     }
-    fn snapshot_archive_a_venir(&self) -> &'static str {
-        "La création de l'archive n'est pas encore prête : jdd snapshot --list montre ce \
-         qu'elle noterait."
+    fn cli_snapshot_secrets(&self) -> &'static str {
+        "Ajoute les secrets (clés SSH, jetons), chiffrés par une phrase de passe (bientôt)"
+    }
+    fn cli_snapshot_sortie(&self) -> &'static str {
+        "Où écrire l'archive : un dossier, ou un nom de fichier (défaut : le dossier courant)"
+    }
+    fn snapshot_secrets_a_venir(&self) -> &'static str {
+        "--secrets n'est pas encore prêt : jdd snapshot, sans lui, écrit l'archive sans les \
+         secrets."
+    }
+    fn snapshot_dossier_introuvable(&self, dossier: &str) -> String {
+        format!("Le dossier {dossier} n'existe pas : rien n'a été écrit.")
+    }
+    fn snapshot_preparation(&self) -> &'static str {
+        "Inventaire en cours (quelques secondes)…"
+    }
+    fn snapshot_ecriture_impossible(&self, dossier: &str, erreur: &str) -> String {
+        format!("Impossible d'écrire l'archive dans {dossier} : {erreur}. Rien n'a été gardé.")
+    }
+    fn snapshot_ecrit(&self, chemin: &str, taille: &str) -> String {
+        format!("Snapshot écrit : {chemin} ({taille}), lisible par vous seul.")
+    }
+    fn snapshot_contenu(&self, configs: usize, fichiers: usize, reinstaller: usize) -> String {
+        use crate::format::{nombre, pluriel};
+        format!(
+            "  {} réglage{} ({} fichier{}), {} élément{} à réinstaller.",
+            nombre(configs as u64),
+            pluriel(configs),
+            nombre(fichiers as u64),
+            pluriel(fichiers),
+            nombre(reinstaller as u64),
+            pluriel(reinstaller)
+        )
+    }
+    fn snapshot_secrets_absents(&self, n: usize) -> String {
+        format!(
+            "  {} secret{} non inclus (--secrets, bientôt) : à transporter à part.",
+            crate::format::nombre(n as u64),
+            crate::format::pluriel(n)
+        )
+    }
+    fn snapshot_a_decider_absents(&self, n: usize) -> String {
+        format!(
+            "  {} élément{} à décider non inclus : jdd snapshot --list les montre.",
+            crate::format::nombre(n as u64),
+            crate::format::pluriel(n)
+        )
+    }
+    fn snapshot_nom_non_utf8(&self) -> &'static str {
+        "nom de fichier qui n'est pas de l'UTF-8 : non gardé"
     }
     fn snapshot_en_root(&self) -> &'static str {
         "jdd snapshot se lance sans sudo : c'est votre environnement qui est inventorié, \
@@ -226,10 +284,11 @@ impl TextesSnapshot for Anglais {
         "Prepares the move to another machine: what you need to get your working \
          environment back (settings, list of packages, git repositories, tools), \
          without the data.\n\n\
-         For now, only the list is ready (--list): the configuration files that \
-         would be saved, the secrets (only saved with --secrets, encrypted), what \
-         is to be decided, and what is to be reinstalled. Nothing is copied or \
-         changed.\n\n\
+         jdd snapshot writes an archive jdd-snapshot-<machine>-<date>.tar.gz (in the \
+         current folder, or --output), readable by you only, that opens without jdd \
+         (tar xzf): the configuration files, and the list of what is to be \
+         reinstalled. The secrets are not in it (--secrets, soon). --list shows what \
+         would be saved, without writing anything. Nothing else is changed.\n\n\
          What is saved is decided by backup rules; to add your own, a .toml file \
          in ~/.config/j-disk-doctor/sauvegarde/ (the keys are in French):\n\n\
          [[sauvegarde]]\n\
@@ -246,9 +305,56 @@ impl TextesSnapshot for Anglais {
     fn cli_snapshot_liste(&self) -> &'static str {
         "Shows what the snapshot would record, without writing anything"
     }
-    fn snapshot_archive_a_venir(&self) -> &'static str {
-        "Creating the archive is not ready yet: jdd snapshot --list shows what it would \
-         record."
+    fn cli_snapshot_secrets(&self) -> &'static str {
+        "Adds the secrets (SSH keys, tokens), encrypted with a passphrase (soon)"
+    }
+    fn cli_snapshot_sortie(&self) -> &'static str {
+        "Where to write the archive: a folder, or a file name (default: the current folder)"
+    }
+    fn snapshot_secrets_a_venir(&self) -> &'static str {
+        "--secrets is not ready yet: jdd snapshot, without it, writes the archive without \
+         the secrets."
+    }
+    fn snapshot_dossier_introuvable(&self, dossier: &str) -> String {
+        format!("The folder {dossier} does not exist: nothing was written.")
+    }
+    fn snapshot_preparation(&self) -> &'static str {
+        "Taking inventory (a few seconds)…"
+    }
+    fn snapshot_ecriture_impossible(&self, dossier: &str, erreur: &str) -> String {
+        format!("Cannot write the archive in {dossier}: {erreur}. Nothing was kept.")
+    }
+    fn snapshot_ecrit(&self, chemin: &str, taille: &str) -> String {
+        format!("Snapshot written: {chemin} ({taille}), readable by you only.")
+    }
+    fn snapshot_contenu(&self, configs: usize, fichiers: usize, reinstaller: usize) -> String {
+        use crate::format::{nombre, pluriel};
+        format!(
+            "  {} setting{} ({} file{}), {} item{} to reinstall.",
+            nombre(configs as u64),
+            pluriel(configs),
+            nombre(fichiers as u64),
+            pluriel(fichiers),
+            nombre(reinstaller as u64),
+            pluriel(reinstaller)
+        )
+    }
+    fn snapshot_secrets_absents(&self, n: usize) -> String {
+        format!(
+            "  {} secret{} not included (--secrets, soon): carry them separately.",
+            crate::format::nombre(n as u64),
+            crate::format::pluriel(n)
+        )
+    }
+    fn snapshot_a_decider_absents(&self, n: usize) -> String {
+        format!(
+            "  {} item{} to decide not included: jdd snapshot --list shows them.",
+            crate::format::nombre(n as u64),
+            crate::format::pluriel(n)
+        )
+    }
+    fn snapshot_nom_non_utf8(&self) -> &'static str {
+        "file name that is not UTF-8: not saved"
     }
     fn snapshot_en_root(&self) -> &'static str {
         "run jdd snapshot without sudo: it inventories your environment, not root's."

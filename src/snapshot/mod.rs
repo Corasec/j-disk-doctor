@@ -10,6 +10,7 @@
 //! Le résultat est un [`Manifeste`] : le contenu de `manifeste.toml` dans
 //! l'archive, et ce que montre `jdd snapshot --list`.
 
+pub mod archive;
 pub mod configs;
 pub mod depots;
 pub mod images;
@@ -49,6 +50,10 @@ pub struct Manifeste {
     /// Les candidats qu'aucune règle ne couvre : ils ne partent pas.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub a_decider: Vec<Candidat>,
+    /// Ce que contient l'archive, fichier par fichier (rempli à l'écriture
+    /// de l'archive, vide pour `--list`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub fichiers: Vec<Fichier>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub paquets: Vec<Paquet>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -241,6 +246,46 @@ pub struct Config {
     pub sauf: Vec<String>,
 }
 
+/// Un élément de l'archive.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Fichier {
+    /// Son chemin dans l'archive (`configs/home/.bashrc`).
+    pub archive: String,
+    /// Où il va : `~/.bashrc`. Absent pour un texte (`dconf dump /`), que
+    /// la restauration relit par sa commande.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vers: Option<String>,
+    pub genre: Genre,
+    /// Les droits, en octal (`0644`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub droits: Option<String>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub taille: u64,
+    /// Empreinte xxh3 (128 bits, en hexadécimal) du contenu d'un fichier :
+    /// à la restauration, un fichier déjà là et identique est laissé.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub empreinte: Option<String>,
+    /// La cible d'un lien symbolique, telle quelle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cible: Option<String>,
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
+}
+
+/// Ce qu'est un élément de l'archive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Genre {
+    Dossier,
+    Fichier,
+    Lien,
+    /// La sortie d'une commande.
+    Texte,
+}
+
 /// Un candidat qu'aucune règle de sauvegarde ne couvre.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -319,6 +364,11 @@ pub struct Contexte<'a> {
 /// Fait tout l'inventaire. Peut prendre quelques secondes (parcours du
 /// dossier personnel, git, le moteur de conteneurs).
 pub fn inventorier(contexte: &Contexte) -> Manifeste {
+    inventorier_tout(contexte).0
+}
+
+/// L'inventaire, et ce qui part des configurations (pour l'archive).
+pub fn inventorier_tout(contexte: &Contexte) -> (Manifeste, Vec<configs::APrendre>) {
     let sources = contexte.sources;
     let mut manifeste = Manifeste {
         format: FORMAT,
@@ -327,14 +377,14 @@ pub fn inventorier(contexte: &Contexte) -> Manifeste {
         systeme: systeme::lire(sources),
         ..Manifeste::default()
     };
-    configs::lire(contexte, &mut manifeste);
+    let a_prendre = configs::lire(contexte, &mut manifeste);
     paquets::lire(sources, &mut manifeste);
     depots::lire(contexte, &mut manifeste);
     outils::lire(contexte, &mut manifeste);
     if let Some(moteur) = &contexte.moteur {
         images::lire(moteur, &mut manifeste);
     }
-    manifeste
+    (manifeste, a_prendre)
 }
 
 /// Un chemin du dossier personnel écrit `~/…` (le manifeste ne dépend pas
@@ -383,13 +433,25 @@ impl Manifeste {
 }
 
 /// `jdd snapshot` : pour l'instant, `--list` seulement.
-pub fn lancer(liste: bool) -> anyhow::Result<()> {
+pub fn lancer(liste: bool, secrets: bool, sortie: Option<&Path>) -> anyhow::Result<()> {
     let t = crate::textes::t();
     if rustix::process::geteuid().is_root() {
         anyhow::bail!("{}", t.snapshot_en_root());
     }
-    if !liste {
-        anyhow::bail!("{}", t.snapshot_archive_a_venir());
+    if secrets {
+        anyhow::bail!("{}", t.snapshot_secrets_a_venir());
+    }
+    // Le dossier de destination se vérifie avant l'inventaire (quelques
+    // secondes) : une faute de frappe se voit tout de suite.
+    let courant = std::env::current_dir()?;
+    let destination = (!liste).then(|| archive::destination(sortie, "", &courant).0);
+    if let Some(dossier) = &destination
+        && !dossier.is_dir()
+    {
+        anyhow::bail!(
+            "{}",
+            t.snapshot_dossier_introuvable(&dossier.display().to_string())
+        );
     }
     let env = crate::regles::Environnement::actuel()
         .ok_or_else(|| anyhow::anyhow!("{}", t.dossier_personnel_inconnu()))?;
@@ -426,8 +488,85 @@ pub fn lancer(liste: bool) -> anyhow::Result<()> {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs() as i64),
     };
-    print!("{}", afficher(&inventorier(&contexte)));
+    if liste {
+        print!("{}", afficher(&inventorier(&contexte)));
+        return Ok(());
+    }
+    eprintln!("{}", t.snapshot_preparation());
+    let (mut manifeste, a_prendre) = inventorier_tout(&contexte);
+    let base = archive::nom_de_base(
+        &manifeste.machine,
+        &crate::date::ecrire(manifeste.cree, "%Y-%m-%d"),
+    );
+    let (dossier, base) = archive::destination(sortie, &base, &courant);
+    let ecrite =
+        archive::ecrire(&mut manifeste, &a_prendre, &env.home, &dossier, &base).map_err(|e| {
+            anyhow::anyhow!(
+                "{}",
+                t.snapshot_ecriture_impossible(
+                    &dossier.display().to_string(),
+                    &crate::erreur::io(&e)
+                )
+            )
+        })?;
+    print!("{}", resume(&manifeste, &ecrite));
     Ok(())
+}
+
+/// Ce que dit `jdd snapshot` une fois l'archive écrite.
+pub fn resume(m: &Manifeste, ecrite: &archive::Ecrite) -> String {
+    use std::fmt::Write;
+    let t = crate::textes::t();
+    let mut texte = String::new();
+    let _ = writeln!(
+        texte,
+        "{}",
+        t.snapshot_ecrit(
+            &ecrite.chemin.display().to_string(),
+            &crate::format::taille(ecrite.taille)
+        )
+    );
+    let configs = m.configs.iter().filter(|c| !c.secret).count();
+    let fichiers = m
+        .fichiers
+        .iter()
+        .filter(|f| f.genre != Genre::Dossier)
+        .count();
+    let reinstaller = m.paquets.len()
+        + m.depots_git.len()
+        + m.outils.len()
+        + m.extensions.len()
+        + m.crates.len()
+        + m.images.len();
+    let _ = writeln!(
+        texte,
+        "{}",
+        t.snapshot_contenu(configs, fichiers, reinstaller)
+    );
+    let secrets = m.configs.iter().filter(|c| c.secret).count();
+    if secrets > 0 {
+        let _ = writeln!(texte, "{}", t.snapshot_secrets_absents(secrets));
+    }
+    if !m.a_decider.is_empty() {
+        let _ = writeln!(texte, "{}", t.snapshot_a_decider_absents(m.a_decider.len()));
+    }
+    if !m.signales.is_empty() {
+        let _ = writeln!(
+            texte,
+            "\n{}",
+            t.snapshot_partie(crate::textes::Partie::Signales, m.signales.len())
+        );
+        for s in &m.signales {
+            let _ = writeln!(
+                texte,
+                "  {}{}{}",
+                s.quoi,
+                t.deux_points(),
+                t.snapshot_raison(&s.raison)
+            );
+        }
+    }
+    texte
 }
 
 /// Ce que montre `jdd snapshot --list`.

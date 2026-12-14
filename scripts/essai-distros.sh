@@ -16,7 +16,10 @@
 #   - noter le dépôt, avec son adresse **sans** le jeton ;
 #   - garder les réglages de git (~/.config/git) sans le fichier
 #     d'identifiants qu'il contient (secret, à part), classer ~/.ssh en
-#     secret, et laisser « à décider » un réglage inconnu.
+#     secret, et laisser « à décider » un réglage inconnu ;
+#   - puis `jdd snapshot` doit écrire l'archive (droits 600), que le `tar`
+#     de la distribution (GNU ou BusyBox) ouvre : réglages de git dedans,
+#     identifiants et ~/.ssh absents.
 #
 # Le binaire est le binaire musl statique (tourne partout), monté en lecture
 # seule. Rien ne touche la vraie machine ; les conteneurs disparaissent à la
@@ -89,6 +92,9 @@ echo 'https://ana:jeton@example.invalid' > ~/.config/git/credentials
 echo 'Host *' > ~/.ssh/config
 echo 'a=1' > ~/.config/appli-a/reglages.ini
 LC_MESSAGES=fr_FR.UTF-8 /jdd snapshot --list
+cd /tmp && LC_MESSAGES=fr_FR.UTF-8 /jdd snapshot -o /tmp/essai.tar.gz >/dev/null
+echo "ARCHIVE droits $(stat -c %a /tmp/essai.tar.gz)"
+tar -tzf /tmp/essai.tar.gz | sed 's/^/ARCHIVE /'
 COMPTE
 chmod 644 /tmp/compte.sh
 # `runuser` (util-linux : Fedora n'a pas `su`), sinon `su` (BusyBox).
@@ -116,11 +122,15 @@ for ligne in "${DISTRIBUTIONS[@]}"; do
   echo "$sortie" | grep -qE "^  (Clés SSH : ~/.ssh|Identifiants de services : ~/.config/git/credentials)" \
     || probleme="${probleme:-secrets absents}"
   echo "$sortie" | grep -qE "^  ~/.config/appli-a  \(" || probleme="${probleme:-réglage inconnu pas « à décider »}"
+  echo "$sortie" | grep -qx "ARCHIVE droits 600" || probleme="${probleme:-archive absente ou pas en 600}"
+  echo "$sortie" | grep -qx "ARCHIVE configs/home/.config/git/config" || probleme="${probleme:-réglages de git absents de l'archive}"
+  echo "$sortie" | grep -qx "ARCHIVE manifeste.toml" || probleme="${probleme:-manifeste absent de l'archive}"
+  echo "$sortie" | grep -qE "^ARCHIVE .*(credentials|\.ssh)" && probleme="secret dans l'archive"
   if [ -n "$probleme" ]; then
     echo "ÉCHEC : $probleme"; echo "$sortie" | head -30; echecs=$((echecs + 1))
   else
     nombre="$(echo "$ligne_paquets" | sed -E 's/^  [a-z]+ \(([0-9 ]+)\).*/\1/')"
-    echo "ok ($gestionnaire : à la main $nombre, $paquet noté, $dependance écarté, dépôt sans jeton, configs)"
+    echo "ok ($gestionnaire : à la main $nombre, $paquet noté, $dependance écarté, dépôt sans jeton, configs, archive)"
   fi
 done
 

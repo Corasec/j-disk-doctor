@@ -366,6 +366,8 @@ fn jamais(chemin: &Path, contexte: Lecture) -> bool {
 #[derive(Default)]
 struct Mesure {
     taille: u64,
+    /// Ce qui part : dossiers, fichiers et liens, la racine comprise.
+    entrees: Vec<PathBuf>,
     sauf: Vec<PathBuf>,
     trop_gros: Vec<(PathBuf, u64)>,
 }
@@ -391,12 +393,16 @@ fn mesurer(racine: &Path, detaches: &[&Path], plafond: u64, contexte: Lecture) -
             if let Ok(entrees) = fs::read_dir(&chemin) {
                 a_voir.extend(entrees.flatten().map(|e| e.path()));
             }
+            mesure.entrees.push(chemin);
         } else if infos.is_file() && infos.len() > plafond {
             mesure.trop_gros.push((chemin, infos.len()));
         } else {
             mesure.taille += infos.len();
+            mesure.entrees.push(chemin);
         }
     }
+    // Dans l'ordre des chemins : un dossier avant son contenu.
+    mesure.entrees.sort();
     mesure
 }
 
@@ -433,9 +439,26 @@ fn sortie_texte(commande: &[String], contexte: Lecture) -> Option<String> {
         .filter(|texte| !texte.trim().is_empty())
 }
 
+/// Ce qui part d'une configuration, pour l'archive.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Contenu {
+    /// Dossiers, fichiers et liens, chemins absolus, un dossier avant son
+    /// contenu.
+    Entrees(Vec<PathBuf>),
+    /// La sortie d'une commande (`dconf dump /`).
+    Texte(String),
+}
+
+/// Une configuration et ce qui en part, dans l'ordre de `manifeste.configs`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct APrendre {
+    pub config: Config,
+    pub contenu: Contenu,
+}
+
 /// Ajoute au manifeste les configurations, les secrets et ce qui est à
-/// décider.
-pub fn lire(contexte: &Contexte, manifeste: &mut Manifeste) {
+/// décider ; renvoie ce qui en part.
+pub fn lire(contexte: &Contexte, manifeste: &mut Manifeste) -> Vec<APrendre> {
     let contexte = Lecture {
         sources: contexte.sources,
         regles: contexte.regles,
@@ -517,7 +540,7 @@ pub fn lire(contexte: &Contexte, manifeste: &mut Manifeste) {
         .into_iter()
         .map(|(c, r)| (c, r, r.nom().to_string()))
         .collect();
-    let mesures: Vec<(Option<Config>, Vec<Signale>)> = gardes
+    let mesures: Vec<(Option<APrendre>, Vec<Signale>)> = gardes
         .par_iter()
         .map(|(chemin, regle, nom)| {
             let mut signales = Vec::new();
@@ -533,14 +556,17 @@ pub fn lire(contexte: &Contexte, manifeste: &mut Manifeste) {
                         raison: Raison::SansProgramme(regle.texte[0].clone()),
                     });
                 }
-                let config = texte.map(|texte| Config {
-                    regle: regle.id.clone(),
-                    nom: nom.clone(),
-                    chemin: quoi,
-                    secret: regle.decision == Decision::Secret,
-                    taille: texte.len() as u64,
-                    texte: regle.texte.clone(),
-                    sauf: Vec::new(),
+                let config = texte.map(|texte| APrendre {
+                    config: Config {
+                        regle: regle.id.clone(),
+                        nom: nom.clone(),
+                        chemin: quoi,
+                        secret: regle.decision == Decision::Secret,
+                        taille: texte.len() as u64,
+                        texte: regle.texte.clone(),
+                        sauf: Vec::new(),
+                    },
+                    contenu: Contenu::Texte(texte),
                 });
                 return (config, signales);
             }
@@ -573,21 +599,25 @@ pub fn lire(contexte: &Contexte, manifeste: &mut Manifeste) {
             sauf.sort();
             sauf.dedup();
             (
-                Some(Config {
-                    regle: regle.id.clone(),
-                    nom: nom.clone(),
-                    chemin: quoi,
-                    secret: regle.decision == Decision::Secret,
-                    taille: mesure.taille,
-                    texte: Vec::new(),
-                    sauf,
+                Some(APrendre {
+                    config: Config {
+                        regle: regle.id.clone(),
+                        nom: nom.clone(),
+                        chemin: quoi,
+                        secret: regle.decision == Decision::Secret,
+                        taille: mesure.taille,
+                        texte: Vec::new(),
+                        sauf,
+                    },
+                    contenu: Contenu::Entrees(mesure.entrees),
                 }),
                 signales,
             )
         })
         .collect();
-    for (config, signales) in mesures {
-        manifeste.configs.extend(config);
+    let mut a_prendre: Vec<APrendre> = Vec::new();
+    for (prendre, signales) in mesures {
+        a_prendre.extend(prendre);
         manifeste.signales.extend(signales);
     }
 
@@ -600,20 +630,31 @@ pub fn lire(contexte: &Contexte, manifeste: &mut Manifeste) {
             continue;
         }
         if let Some(texte) = sortie_texte(&regle.texte, contexte) {
-            manifeste.configs.push(Config {
-                regle: regle.id.clone(),
-                nom: regle.nom().to_string(),
-                chemin: regle.id.clone(),
-                secret: regle.decision == Decision::Secret,
-                taille: texte.len() as u64,
-                texte: regle.texte.clone(),
-                sauf: Vec::new(),
+            a_prendre.push(APrendre {
+                config: Config {
+                    regle: regle.id.clone(),
+                    nom: regle.nom().to_string(),
+                    chemin: regle.id.clone(),
+                    secret: regle.decision == Decision::Secret,
+                    taille: texte.len() as u64,
+                    texte: regle.texte.clone(),
+                    sauf: Vec::new(),
+                },
+                contenu: Contenu::Texte(texte),
             });
         }
     }
-    manifeste
-        .configs
-        .sort_by(|a, b| (a.secret, &a.regle, &a.chemin).cmp(&(b.secret, &b.regle, &b.chemin)));
+    a_prendre.sort_by(|a, b| {
+        let cle = |p: &APrendre| {
+            (
+                p.config.secret,
+                p.config.regle.clone(),
+                p.config.chemin.clone(),
+            )
+        };
+        cle(a).cmp(&cle(b))
+    });
+    manifeste.configs = a_prendre.iter().map(|p| p.config.clone()).collect();
 
     let mut a_decider: Vec<super::Candidat> = a_decider
         .par_iter()
@@ -625,6 +666,7 @@ pub fn lire(contexte: &Contexte, manifeste: &mut Manifeste) {
         .collect();
     a_decider.sort_by(|a, b| b.taille.cmp(&a.taille).then(a.chemin.cmp(&b.chemin)));
     manifeste.a_decider = a_decider;
+    a_prendre
 }
 
 #[cfg(test)]

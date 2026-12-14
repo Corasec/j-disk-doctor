@@ -856,17 +856,3 @@ fn un_systeme_vide_n_a_rien_a_noter() {
         "{texte}"
     );
 }
-
-// --- Ligne de commande -----------------------------------------------------------------
-
-#[test]
-fn sans_list_la_commande_dit_que_l_archive_n_est_pas_prete() {
-    let sortie = Command::new(env!("CARGO_BIN_EXE_jdd"))
-        .arg("snapshot")
-        .env("LC_MESSAGES", "fr_FR.UTF-8")
-        .output()
-        .unwrap();
-    assert_eq!(sortie.status.code(), Some(1));
-    let erreurs = String::from_utf8_lossy(&sortie.stderr);
-    assert!(erreurs.contains("jdd snapshot --list"), "{erreurs}");
-}

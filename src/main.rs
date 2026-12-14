@@ -58,7 +58,11 @@ fn main() -> ExitCode {
         } else {
             planification::Demande::Activer
         }),
-        Some(Commande::Snapshot { liste }) => snapshot::lancer(liste),
+        Some(Commande::Snapshot {
+            liste,
+            secrets,
+            sortie,
+        }) => snapshot::lancer(liste, secrets, sortie.as_deref()),
     };
     match resultat {
         Ok(()) => ExitCode::SUCCESS,

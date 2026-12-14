@@ -79,6 +79,17 @@ pub enum Commande {
         /// Montre ce que le snapshot noterait, sans rien écrire.
         #[arg(long = "list")]
         liste: bool,
+        /// Ajoute les secrets, chiffrés (branche à venir).
+        #[arg(long = "secrets", conflicts_with = "liste")]
+        secrets: bool,
+        /// Où écrire l'archive : un dossier, ou un nom de fichier.
+        #[arg(
+            long = "output",
+            short = 'o',
+            value_name = "PATH",
+            conflicts_with = "liste"
+        )]
+        sortie: Option<std::path::PathBuf>,
     },
 }
 
@@ -120,6 +131,8 @@ pub fn commande() -> Command {
                 .about(t.cli_snapshot_a_propos())
                 .long_about(t.cli_snapshot_a_propos_long())
                 .mut_arg("liste", |a| a.help(t.cli_snapshot_liste()))
+                .mut_arg("secrets", |a| a.help(t.cli_snapshot_secrets()))
+                .mut_arg("sortie", |a| a.help(t.cli_snapshot_sortie()))
         });
     traduire(commande).disable_version_flag(true).arg(
         Arg::new("version")

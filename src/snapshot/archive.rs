@@ -1,0 +1,404 @@
+//! L'archive du snapshot (E8-4, docs/SNAPSHOT.md) :
+//! `jdd-snapshot-<machine>-<AAAA-MM-JJ>.tar.gz`, qui s'ouvre sans jdd
+//! (`tar xzf`).
+//!
+//! - `LISEZMOI.txt` et `README.txt` : comment restaurer, avec jdd ou à la
+//!   main ;
+//! - `configs/home/…` : les fichiers de configuration, rangés comme dans le
+//!   dossier personnel (`configs/absolu/…` pour un dossier XDG placé
+//!   ailleurs) ; `configs/texte/<règle>.txt` : les réglages notés en texte ;
+//! - `manifeste.toml`, écrit en dernier : l'inventaire et la liste des
+//!   fichiers, avec leurs droits et leur empreinte.
+//!
+//! Les secrets n'y sont pas (`--secrets`, branche suivante). L'archive est
+//! écrite à côté sous un nom provisoire, lisible par l'utilisateur seul
+//! (600), puis prend son nom sans jamais en remplacer une autre : si le nom
+//! est pris, `-2`, `-3`… Un fichier illisible est signalé et sauté.
+//!
+//! `tar` et `flate2` (Rust pur) : le même résultat sur toutes les
+//! distributions, sans dépendre du `tar` du système (GNU ou BusyBox).
+
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, BufWriter, Read, Write};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
+
+use flate2::Compression;
+use flate2::write::GzEncoder;
+use xxhash_rust::xxh3::xxh3_128;
+
+use super::configs::{APrendre, Contenu};
+use super::{Fichier, Genre, Manifeste, Raison, Signale, relatif_au_home};
+
+/// Ce qui a été écrit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ecrite {
+    pub chemin: PathBuf,
+    /// Taille de l'archive, en octets.
+    pub taille: u64,
+}
+
+/// `jdd-snapshot-<machine>-<AAAA-MM-JJ>` : le nom de la machine réduit à
+/// des caractères sûrs dans un nom de fichier.
+pub fn nom_de_base(machine: &str, date: &str) -> String {
+    let mut sur: String = machine
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    // Ni vide, ni caché (`.`), ni `..`.
+    if sur.trim_matches('.').is_empty() || sur.starts_with('.') {
+        sur = format!("machine{sur}");
+    }
+    format!("jdd-snapshot-{sur}-{date}")
+}
+
+/// Le dossier et le nom de base de l'archive : `--output` peut être un
+/// dossier existant ou un nom de fichier (`.tar.gz` ajouté s'il manque).
+pub fn destination(sortie: Option<&Path>, base: &str, courant: &Path) -> (PathBuf, String) {
+    match sortie {
+        None => (courant.to_path_buf(), base.to_string()),
+        Some(s) if s.is_dir() => (courant.join(s), base.to_string()),
+        Some(s) => {
+            let dossier = match s.parent() {
+                Some(p) if !p.as_os_str().is_empty() => courant.join(p),
+                _ => courant.to_path_buf(),
+            };
+            let nom = s.file_name().unwrap_or_default().to_string_lossy();
+            let nom = nom.strip_suffix(".tar.gz").unwrap_or(&nom).to_string();
+            (dossier, nom)
+        }
+    }
+}
+
+/// Les noms à essayer, dans l'ordre : `base.tar.gz`, `base-2.tar.gz`…
+fn noms(base: &str) -> impl Iterator<Item = String> + '_ {
+    std::iter::once(format!("{base}.tar.gz"))
+        .chain((2..).map(move |n| format!("{base}-{n}.tar.gz")))
+}
+
+/// Le premier nom libre dans `dossier`.
+pub fn premier_libre(dossier: &Path, base: &str) -> String {
+    noms(base)
+        .find(|n| dossier.join(n).symlink_metadata().is_err())
+        .unwrap_or_default()
+}
+
+/// Le chemin dans l'archive d'un élément gardé.
+fn dans_l_archive(chemin: &Path, home: &Path) -> PathBuf {
+    match chemin.strip_prefix(home) {
+        Ok(relatif) => Path::new("configs/home").join(relatif),
+        Err(_) => Path::new("configs/absolu").join(chemin.strip_prefix("/").unwrap_or(chemin)),
+    }
+}
+
+/// Le `LISEZMOI.txt` (français) ou le `README.txt` (anglais) : les deux
+/// sont toujours écrits, quelle que soit la langue de l'interface.
+pub fn lisezmoi(anglais: bool, machine: &str, date: &str, archive: &str) -> String {
+    if anglais {
+        format!(
+            "J Disk Doctor snapshot of the machine \"{machine}\", {date}.\n\
+             \n\
+             What it holds\n\
+             \x20 manifeste.toml   what is to be reinstalled (packages, git repositories,\n\
+             \x20                  tools, extensions, images) and the list of the files below\n\
+             \x20 configs/home/    the configuration files, laid out as in the home folder\n\
+             \x20 configs/texte/   settings saved as text (dconf, crontab)\n\
+             \n\
+             Restore with jdd (on the new machine)\n\
+             \x20 jdd restore {archive}\n\
+             \n\
+             Restore by hand, without jdd\n\
+             \x20 tar xzf {archive}\n\
+             \x20 cp -an configs/home/. ~/                  copies without replacing anything (-n)\n\
+             \x20 dconf load / < configs/texte/dconf.txt\n\
+             \x20 crontab configs/texte/crontab.txt          (replaces the current crontab)\n\
+             \x20 The packages and tools to reinstall are listed in manifeste.toml.\n\
+             \n\
+             Secrets (SSH keys, tokens) are only included if the archive was made with\n\
+             --secrets: they are then in secrets.age, encrypted.\n"
+        )
+    } else {
+        format!(
+            "Snapshot J Disk Doctor de la machine « {machine} », {date}.\n\
+             \n\
+             Ce qu'il contient\n\
+             \x20 manifeste.toml   ce qui est à réinstaller (paquets, dépôts git, outils,\n\
+             \x20                  extensions, images) et la liste des fichiers ci-dessous\n\
+             \x20 configs/home/    les fichiers de configuration, rangés comme dans le\n\
+             \x20                  dossier personnel\n\
+             \x20 configs/texte/   des réglages notés en texte (dconf, crontab)\n\
+             \n\
+             Restaurer avec jdd (sur la nouvelle machine)\n\
+             \x20 jdd restore {archive}\n\
+             \n\
+             Restaurer à la main, sans jdd\n\
+             \x20 tar xzf {archive}\n\
+             \x20 cp -an configs/home/. ~/                  copie sans rien remplacer (-n)\n\
+             \x20 dconf load / < configs/texte/dconf.txt\n\
+             \x20 crontab configs/texte/crontab.txt          (remplace la crontab actuelle)\n\
+             \x20 Les paquets et outils à réinstaller sont listés dans manifeste.toml.\n\
+             \n\
+             Les secrets (clés SSH, jetons) ne sont là que si l'archive a été faite avec\n\
+             --secrets : ils sont alors dans secrets.age, chiffrés.\n"
+        )
+    }
+}
+
+/// Un en-tête tar : droits, date, taille ; propriétaire 0 (sans nom) :
+/// à l'extraction, les fichiers sont à qui extrait.
+fn entete(genre: tar::EntryType, droits: u32, date: i64, taille: u64) -> tar::Header {
+    let mut h = tar::Header::new_gnu();
+    h.set_entry_type(genre);
+    h.set_mode(droits & 0o7777);
+    h.set_mtime(date.max(0) as u64);
+    h.set_uid(0);
+    h.set_gid(0);
+    h.set_size(taille);
+    h
+}
+
+/// Ajoute un élément gardé à l'archive ; `Err` : illisible, sauté.
+fn ajouter<W: Write>(
+    tar: &mut tar::Builder<W>,
+    chemin: &Path,
+    home: &Path,
+) -> io::Result<Option<Fichier>> {
+    let archive = dans_l_archive(chemin, home);
+    let (Some(texte_archive), Some(_)) = (archive.to_str(), chemin.to_str()) else {
+        // Le manifeste est en TOML, qui n'écrit que de l'UTF-8.
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            crate::textes::t().snapshot_nom_non_utf8(),
+        ));
+    };
+    let infos = chemin.symlink_metadata()?;
+    let droits = infos.mode() & 0o7777;
+    let mut fichier = Fichier {
+        archive: texte_archive.to_string(),
+        vers: Some(relatif_au_home(chemin, home)),
+        genre: Genre::Fichier,
+        droits: Some(format!("{droits:04o}")),
+        taille: 0,
+        empreinte: None,
+        cible: None,
+    };
+    let genre = infos.file_type();
+    if genre.is_dir() {
+        let mut h = entete(tar::EntryType::Directory, droits, infos.mtime(), 0);
+        tar.append_data(&mut h, &archive, io::empty())?;
+        fichier.genre = Genre::Dossier;
+    } else if genre.is_symlink() {
+        let cible = fs::read_link(chemin)?;
+        let mut h = entete(tar::EntryType::Symlink, 0o777, infos.mtime(), 0);
+        tar.append_link(&mut h, &archive, &cible)?;
+        fichier.genre = Genre::Lien;
+        fichier.droits = None;
+        fichier.cible = Some(cible.to_string_lossy().into_owned());
+    } else if genre.is_file() {
+        // Lu en entier puis écrit : la taille annoncée est celle lue, même
+        // si le fichier change pendant la lecture. Petit (plafond).
+        let mut contenu = Vec::with_capacity(infos.len() as usize);
+        crate::atime::ouvrir_sans_trace(chemin)?.read_to_end(&mut contenu)?;
+        let mut h = entete(
+            tar::EntryType::Regular,
+            droits,
+            infos.mtime(),
+            contenu.len() as u64,
+        );
+        tar.append_data(&mut h, &archive, contenu.as_slice())?;
+        fichier.taille = contenu.len() as u64;
+        fichier.empreinte = Some(format!("{:032x}", xxh3_128(&contenu)));
+    } else {
+        // Devenu entre-temps un fichier spécial : rien à garder.
+        return Ok(None);
+    }
+    Ok(Some(fichier))
+}
+
+/// Ajoute un texte (LISEZMOI, sortie de commande, manifeste).
+fn ajouter_texte<W: Write>(
+    tar: &mut tar::Builder<W>,
+    archive: &str,
+    texte: &str,
+    date: i64,
+) -> io::Result<()> {
+    let mut h = entete(tar::EntryType::Regular, 0o644, date, texte.len() as u64);
+    tar.append_data(&mut h, archive, texte.as_bytes())
+}
+
+/// Écrit l'archive dans `dossier` ; complète `manifeste` (fichiers,
+/// signalés) avant de l'y mettre.
+pub fn ecrire(
+    manifeste: &mut Manifeste,
+    a_prendre: &[APrendre],
+    home: &Path,
+    dossier: &Path,
+    base: &str,
+) -> io::Result<Ecrite> {
+    let provisoire = dossier.join(format!(".{base}.partiel-{}", std::process::id()));
+    let fichier = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&provisoire)?;
+    let resultat = ecrire_dans(fichier, manifeste, a_prendre, home, dossier, base)
+        .and_then(|()| nommer(&provisoire, dossier, base));
+    if resultat.is_err() || provisoire.symlink_metadata().is_ok() {
+        let _ = fs::remove_file(&provisoire);
+    }
+    let chemin = resultat?;
+    let taille = fs::metadata(&chemin)?.len();
+    Ok(Ecrite { chemin, taille })
+}
+
+fn ecrire_dans(
+    fichier: File,
+    manifeste: &mut Manifeste,
+    a_prendre: &[APrendre],
+    home: &Path,
+    dossier: &Path,
+    base: &str,
+) -> io::Result<()> {
+    let date = manifeste.cree;
+    let jour = crate::date::ecrire(date, "%Y-%m-%d");
+    let nom = premier_libre(dossier, base);
+    let mut tar = tar::Builder::new(GzEncoder::new(
+        BufWriter::new(fichier),
+        Compression::default(),
+    ));
+    for (anglais, archive) in [(false, "LISEZMOI.txt"), (true, "README.txt")] {
+        let texte = lisezmoi(anglais, &manifeste.machine, &jour, &nom);
+        ajouter_texte(&mut tar, archive, &texte, date)?;
+    }
+    let mut fichiers = Vec::new();
+    for prendre in a_prendre.iter().filter(|p| !p.config.secret) {
+        match &prendre.contenu {
+            Contenu::Texte(texte) => {
+                let archive = format!("configs/texte/{}.txt", prendre.config.regle);
+                ajouter_texte(&mut tar, &archive, texte, date)?;
+                fichiers.push(Fichier {
+                    archive,
+                    vers: None,
+                    genre: Genre::Texte,
+                    droits: None,
+                    taille: texte.len() as u64,
+                    empreinte: Some(format!("{:032x}", xxh3_128(texte.as_bytes()))),
+                    cible: None,
+                });
+            }
+            Contenu::Entrees(entrees) => {
+                for chemin in entrees {
+                    match ajouter(&mut tar, chemin, home) {
+                        Ok(Some(f)) => fichiers.push(f),
+                        Ok(None) => {}
+                        // Un fichier disparu entre l'inventaire et l'écriture :
+                        // rien à dire.
+                        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                        Err(e) => manifeste.signales.push(Signale {
+                            quoi: relatif_au_home(chemin, home),
+                            raison: Raison::Illisible(crate::erreur::io(&e)),
+                        }),
+                    }
+                }
+            }
+        }
+    }
+    manifeste.fichiers = fichiers;
+    let texte = manifeste.en_toml().map_err(io::Error::other)?;
+    ajouter_texte(&mut tar, "manifeste.toml", &texte, date)?;
+    let mut tampon = tar.into_inner()?.finish()?;
+    tampon.flush()?;
+    tampon.get_ref().sync_all()
+}
+
+/// Donne au fichier provisoire le premier nom libre, sans jamais en
+/// remplacer un : un lien dur échoue si le nom est pris (même si une autre
+/// archive apparaît entre-temps). Un système de fichiers sans liens durs
+/// (FAT, certains montages réseau) : renommage, après avoir vérifié que le
+/// nom est libre.
+fn nommer(provisoire: &Path, dossier: &Path, base: &str) -> io::Result<PathBuf> {
+    for nom in noms(base).take(1000) {
+        let chemin = dossier.join(&nom);
+        match fs::hard_link(provisoire, &chemin) {
+            Ok(()) => {
+                fs::remove_file(provisoire)?;
+                return Ok(chemin);
+            }
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(_) => {
+                if chemin.symlink_metadata().is_ok() {
+                    continue;
+                }
+                fs::rename(provisoire, &chemin)?;
+                return Ok(chemin);
+            }
+        }
+    }
+    Err(io::Error::from(io::ErrorKind::AlreadyExists))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn le_nom_de_la_machine_est_rendu_sur_pour_un_nom_de_fichier() {
+        assert_eq!(
+            nom_de_base("portable-a", "2026-12-14"),
+            "jdd-snapshot-portable-a-2026-12-14"
+        );
+        assert_eq!(
+            nom_de_base("a/b c", "2026-12-14"),
+            "jdd-snapshot-a_b_c-2026-12-14"
+        );
+        assert_eq!(
+            nom_de_base("..", "2026-12-14"),
+            "jdd-snapshot-machine..-2026-12-14"
+        );
+        assert_eq!(
+            nom_de_base("", "2026-12-14"),
+            "jdd-snapshot-machine-2026-12-14"
+        );
+    }
+
+    #[test]
+    fn output_est_un_dossier_ou_un_nom_de_fichier() {
+        let courant = Path::new("/home/ana/travail");
+        let base = "jdd-snapshot-a-2026-12-14";
+        assert_eq!(
+            destination(None, base, courant),
+            (courant.to_path_buf(), base.to_string())
+        );
+        assert_eq!(
+            destination(Some(Path::new("/tmp")), base, courant),
+            (PathBuf::from("/tmp"), base.to_string())
+        );
+        assert_eq!(
+            destination(Some(Path::new("cle/mon-pc.tar.gz")), base, courant),
+            (PathBuf::from("/home/ana/travail/cle"), "mon-pc".to_string())
+        );
+        assert_eq!(
+            destination(Some(Path::new("mon-pc")), base, courant),
+            (courant.to_path_buf(), "mon-pc".to_string())
+        );
+    }
+
+    #[test]
+    fn un_chemin_hors_du_dossier_personnel_va_dans_absolu() {
+        let home = Path::new("/home/ana");
+        assert_eq!(
+            dans_l_archive(Path::new("/home/ana/.bashrc"), home),
+            PathBuf::from("configs/home/.bashrc")
+        );
+        assert_eq!(
+            dans_l_archive(Path::new("/cfg/git/config"), home),
+            PathBuf::from("configs/absolu/cfg/git/config")
+        );
+    }
+}

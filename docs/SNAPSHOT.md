@@ -21,12 +21,17 @@ Une seule archive `jdd-snapshot-<machine>-<AAAA-MM-JJ>.tar.gz`, qui s'ouvre **sa
 | Contenu | Rôle |
 |---|---|
 | `LISEZMOI.txt` / `README.txt` | Comment restaurer avec jdd, et à la main sans lui |
-| `manifeste.toml` | Le système d'origine, la liste de ce qui est à réinstaller, la liste des fichiers sauvegardés (chemin, droits, taille, empreinte) |
-| `configs/home/…` | Les fichiers de configuration, en clair, chemins relatifs au dossier personnel |
+| `manifeste.toml` | Le système d'origine, la liste de ce qui est à réinstaller, la liste des fichiers sauvegardés (`[[fichiers]]` : chemin dans l'archive, destination `~/…`, genre, droits, taille, empreinte xxh3, cible d'un lien) ; écrit en dernier |
+| `configs/home/…` | Les fichiers de configuration, en clair, chemins relatifs au dossier personnel (`configs/absolu/…` pour un dossier XDG placé hors du dossier personnel) |
+| `configs/texte/<règle>.txt` | Les réglages notés en texte (`dconf.txt`, `crontab.txt`) |
 | `configs/etc/…` | Les fichiers de `/etc` modifiés (dernière branche, E8-2) |
 | `secrets.age` | Les secrets, seulement avec `--secrets` : une archive chiffrée par phrase de passe (format `age`, déchiffrable aussi par l'outil `age` seul) |
 
 `tar.gz` plutôt que `tar.zst` : une machine fraîchement installée a toujours `gzip`, pas toujours `zstd`, et des fichiers de configuration pèsent peu.
+
+**Écriture** (E8-4, fait) : bibliothèques `tar` et `flate2`, en Rust pur, plutôt que le `tar` du système (options différentes entre GNU et BusyBox). L'archive est écrite dans le dossier courant, ou `--output` (un dossier, ou un nom de fichier), d'abord sous un nom provisoire caché, en droits **600** (des réglages peuvent contenir des choses privées), puis prend son nom **sans jamais en remplacer un** : si le nom est pris, `-2`, `-3`… (lien dur, qui échoue si le nom est pris ; sur un système de fichiers sans liens durs, renommage après vérification). Les en-têtes tar gardent les droits et la date, pas le propriétaire : à l'extraction, les fichiers sont à qui extrait. Un fichier illisible est signalé et sauté ; un fichier qui disparaît entre l'inventaire et l'écriture est sauté sans bruit. Un nom de fichier qui n'est pas de l'UTF-8 est signalé et non gardé (le manifeste est en TOML). Les secrets n'y sont pas encore (`--secrets` répond « pas encore prêt ») ; le manifeste les cite.
+
+**Essayé** (2026-12-14) : sur un faux dossier personnel (`tests/snapshot_archive.rs`, dont l'ouverture par le `tar` du système et une restauration à la main par `cp -an`) ; sur les neuf distributions de `scripts/essai-distros.sh` (archive en 600 ouverte par leur `tar`, GNU ou BusyBox) ; sur un vrai dossier personnel, en lecture seule, l'archive écrite dans un brouillon puis supprimée : 14,5 Ko, 27 éléments, 6,4 s. **Non essayé** : l'écriture sur FAT ou un montage réseau (repli du lien dur sur le renommage).
 
 ## Ce qui part : les règles de sauvegarde
 
