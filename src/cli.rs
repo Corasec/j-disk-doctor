@@ -92,15 +92,18 @@ pub enum Commande {
         sortie: Option<std::path::PathBuf>,
     },
 
-    /// Montre le plan de restauration d'un snapshot sur cette machine
-    /// (module 8, D-17), ou l'écrit en script `sh`.
+    /// Restaure un snapshot sur cette machine, étape par étape (module 8,
+    /// D-17, E8-7) ; ou montre seulement le plan, ou l'écrit en script `sh`.
     Restore {
         /// L'archive écrite par `jdd snapshot`.
         #[arg(value_name = "ARCHIVE")]
         archive: std::path::PathBuf,
         /// Écrit le plan en script, sans rien lancer.
-        #[arg(long = "script", value_name = "FILE")]
+        #[arg(long = "script", value_name = "FILE", conflicts_with = "plan")]
         script: Option<std::path::PathBuf>,
+        /// Montre le plan, sans rien lancer.
+        #[arg(long = "plan")]
+        plan: bool,
     },
 }
 
@@ -151,6 +154,7 @@ pub fn commande() -> Command {
                 .long_about(t.cli_restore_a_propos_long())
                 .mut_arg("archive", |a| a.help(t.cli_restore_archive()))
                 .mut_arg("script", |a| a.help(t.cli_restore_script()))
+                .mut_arg("plan", |a| a.help(t.cli_restore_plan()))
         });
     traduire(commande).disable_version_flag(true).arg(
         Arg::new("version")

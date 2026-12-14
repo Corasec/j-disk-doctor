@@ -13,7 +13,7 @@ use j_disk_doctor::applis::Sources;
 use j_disk_doctor::regles::Environnement;
 use j_disk_doctor::restauration::machine::{Famille, Machine};
 use j_disk_doctor::restauration::{
-    self, AFaire, Avertissement, Pourquoi, Sorte, afficher, construire, script,
+    self, AFaire, Avertissement, Par, Pourquoi, Sorte, afficher, construire, script,
 };
 use j_disk_doctor::snapshot::{
     DepotFlatpak, DepotGit, Extension, Fichier, Genre, Gestionnaire, ImageDocker, Manifeste, Outil,
@@ -129,7 +129,7 @@ fn meme_famille_seuls_les_paquets_qui_manquent_verifies_dans_les_depots() {
         paquet(Gestionnaire::Apt, "jq"),
         paquet(Gestionnaire::Apt, "htop"),
     ];
-    let plan = construire(&m, &faux.machine());
+    let plan = construire(&m, &faux.machine(), Par::Script);
 
     assert!(plan.avertissements.is_empty(), "{:?}", plan.avertissements);
     assert_eq!(sortes(&plan), vec![Sorte::Paquets(Gestionnaire::Apt)]);
@@ -177,7 +177,7 @@ fn un_programme_deja_dans_les_paquets_a_installer_n_a_pas_sa_propre_etape() {
         distant: "https://example.invalid/a.git".into(),
         branche: None,
     }];
-    let plan = construire(&m, &faux.machine());
+    let plan = construire(&m, &faux.machine(), Par::Script);
     assert_eq!(
         sortes(&plan),
         vec![Sorte::Paquets(Gestionnaire::Apt), Sorte::Depots]
@@ -198,7 +198,7 @@ fn autre_famille_les_paquets_sont_a_la_main_le_reste_suit() {
         distant: "https://example.invalid/ana/projet-a.git".into(),
         branche: Some("main".into()),
     }];
-    let plan = construire(&m, &faux.machine());
+    let plan = construire(&m, &faux.machine(), Par::Script);
 
     assert_eq!(plan.avertissements, vec![Avertissement::AutreFamille]);
     assert_eq!(sortes(&plan), vec![Sorte::Depots]);
@@ -215,7 +215,7 @@ fn autre_famille_les_paquets_sont_a_la_main_le_reste_suit() {
     let code = &plan.etapes[0].code;
     assert!(
         code.contains(
-            "if [ -e \"$HOME\"/projets/projet-a ]; then jdd_dire \"$T_DEJA_LA\"'~/projets/projet-a'; \
+            "if [ -e \"$HOME\"/projets/projet-a ]; then jdd_dire \"$T_DEJA_LA \"'~/projets/projet-a'; \
              else git clone --branch main -- https://example.invalid/ana/projet-a.git \"$HOME\"/projets/projet-a"
         ),
         "{code}"
@@ -241,7 +241,7 @@ fn un_programme_absent_est_installe_d_abord_s_il_a_un_paquet_sur() {
         distant: "https://example.invalid/a.git".into(),
         branche: None,
     }];
-    let plan = construire(&m, &faux.machine());
+    let plan = construire(&m, &faux.machine(), Par::Script);
     assert_eq!(
         sortes(&plan),
         vec![
@@ -279,7 +279,7 @@ fn sans_paquet_sur_le_programme_est_a_installer_a_la_main() {
         empreinte: None,
         cible: None,
     }];
-    let plan = construire(&m, &faux.machine());
+    let plan = construire(&m, &faux.machine(), Par::Script);
     assert!(plan.etapes.is_empty());
     assert_eq!(
         a_la_main(&plan, &Pourquoi::SansProgramme("dconf"))
@@ -287,6 +287,23 @@ fn sans_paquet_sur_le_programme_est_a_installer_a_la_main() {
             .quoi,
         vec!["dconf"]
     );
+}
+
+#[test]
+fn les_secrets_demandent_age_au_script_mais_pas_a_jdd() {
+    // Ni age ni paquet sûr pour lui (famille inconnue) : le script ne peut
+    // pas ouvrir les secrets, jdd si (il les déchiffre lui-même).
+    let faux = Faux::ubuntu(&[], &["sudo"]);
+    fs::write(faux.dossier.path().join("etc/os-release"), "ID=inconnue\n").unwrap();
+    let mut m = manifeste();
+    m.secrets_inclus = true;
+    let script = construire(&m, &faux.machine(), Par::Script);
+    assert!(!sortes(&script).contains(&Sorte::Secrets));
+    assert!(a_la_main(&script, &Pourquoi::SansProgramme("age")).is_some());
+    let jdd = construire(&m, &faux.machine(), Par::Jdd);
+    assert_eq!(sortes(&jdd), vec![Sorte::Secrets]);
+    assert!(a_la_main(&jdd, &Pourquoi::SansProgramme("age")).is_none());
+    assert_eq!(jdd.etapes[0].montre, vec!["secrets.age → ~/".to_string()]);
 }
 
 #[test]
@@ -329,7 +346,7 @@ fn ordre_des_etapes_configurations_avant_outils_et_depots() {
         moteur: "docker".into(),
         nom: "debian:12".into(),
     }];
-    let plan = construire(&m, &faux.machine());
+    let plan = construire(&m, &faux.machine(), Par::Script);
     assert_eq!(
         sortes(&plan),
         vec![
@@ -398,7 +415,7 @@ fn le_manifeste_n_est_pas_sur_les_noms_douteux_sont_ecartes() {
         reinstaller: vec!["nvm".into(), "install".into(), "$(id)".into()],
         globaux: vec![],
     }];
-    let plan = construire(&m, &faux.machine());
+    let plan = construire(&m, &faux.machine(), Par::Script);
     let tout: String = plan.etapes.iter().map(|e| e.code.clone()).collect();
     assert!(tout.contains("for p in jq;"), "{tout}");
     for douteux in [
@@ -420,7 +437,7 @@ fn autre_architecture_un_avertissement() {
     let faux = Faux::ubuntu(&[], &["sudo"]);
     let mut m = manifeste();
     m.systeme.architecture = "riscv64".into();
-    let plan = construire(&m, &faux.machine());
+    let plan = construire(&m, &faux.machine(), Par::Script);
     assert_eq!(
         plan.avertissements,
         vec![Avertissement::Architecture {
@@ -703,7 +720,7 @@ fn le_script_entier_est_du_sh_valide_et_verifie_son_archive() {
         distant: "https://example.invalid/a.git".into(),
         branche: None,
     }];
-    let plan = construire(&m, &faux.machine());
+    let plan = construire(&m, &faux.machine(), Par::Script);
     let texte = script::ecrire(&plan, "/tmp/mon archive.tar.gz", "abc123");
     assert!(texte.starts_with("#!/bin/sh\n# "));
     assert!(

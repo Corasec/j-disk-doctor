@@ -8,11 +8,12 @@
 #      et `jq` installé à la main ; `jdd snapshot` écrit l'archive dans le
 #      dossier partagé ;
 #   2. dans la cible, un compte `ana` (sudo sans mot de passe, le temps de
-#      l'essai) a un `.bashrc` différent ; `jdd restore` montre le plan,
-#      puis `jdd restore --script` écrit le script, lancé par le `sh` de la
-#      distribution (dash, bash, BusyBox) dans un pseudo-terminal
+#      l'essai) a un `.bashrc` différent ; `jdd restore --plan` montre le
+#      plan, puis la restauration est lancée dans un pseudo-terminal
 #      (`script`), qui répond « tout » puis « oui » aux questions des
-#      gestionnaires de paquets.
+#      gestionnaires de paquets : par `jdd restore` lui-même (E8-7), puis,
+#      dans un conteneur neuf, par le script de `jdd restore --script`,
+#      lancé par le `sh` de la distribution (dash, bash, BusyBox).
 # Vérifié dans la cible : réglages posés, ancien .bashrc à la corbeille
 # (avec son .trashinfo), dépôt recloné, `jq` installé si même famille et
 # listé « à la main » sinon, aucune étape sautée.
@@ -26,7 +27,9 @@
 # le réseau (jdd, lui, ne s'y connecte jamais, D-95). Pas lancé par la CI
 # locale pour cette raison.
 #
-# Usage : [SEULES=<motif>] scripts/essai-restauration.sh [binaire-musl]
+# Usage : [SEULES=<motif>] [PAR=jdd|script] scripts/essai-restauration.sh [binaire-musl]
+#   PAR : seulement la restauration par jdd, ou par le script (les deux par
+#   défaut).
 #   SEULES : seulement les paires dont le texte correspond (`SEULES=alpine`).
 # Images : voir docs/AUDIT.md § « Téléchargements de l'audit ».
 set -euo pipefail
@@ -93,19 +96,25 @@ elif command -v dnf >/dev/null; then sh /installer.sh sudo util-linux
 else sh /installer.sh sudo; fi
 if command -v useradd >/dev/null; then useradd -m -u 1500 ana; else adduser -D -u 1500 ana; fi
 echo 'ana ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/ana
+echo "$PAR" > /tmp/par
 cat > /tmp/compte.sh <<'COMPTE'
 set -u
 export HOME=/home/ana LC_MESSAGES=fr_FR.UTF-8
 echo "ancien" > ~/.bashrc
 cd /tmp
-/jdd restore /partage/snap.tar.gz | sed 's/^/PLAN /'
-/jdd restore /partage/snap.tar.gz --script /tmp/r.sh > /dev/null
+/jdd restore /partage/snap.tar.gz --plan | sed 's/^/PLAN /'
+if [ "$(cat /tmp/par)" = jdd ]; then
+  LANCER="/jdd restore /partage/snap.tar.gz"
+else
+  /jdd restore /partage/snap.tar.gz --script /tmp/r.sh > /dev/null
+  LANCER="sh /tmp/r.sh"
+fi
 # « t » (tout), puis des « y » pour les questions des gestionnaires (apt,
 # pacman, dnf) pendant 5 min, puis « s » : une étape en échec est sautée
 # (la question après un échec attend r, s ou q), et comptée. 15 min au plus.
 { sleep 2; printf 't\n'; i=0; while [ $i -lt 150 ]; do sleep 2; printf 'y\n'; i=$((i + 1)); done
   while sleep 2; do printf 's\n'; done; } \
-  | timeout 900 script -qec "sh /tmp/r.sh" /dev/null > /tmp/sortie.txt 2>&1
+  | timeout 900 script -qec "$LANCER" /dev/null > /tmp/sortie.txt 2>&1
 tr -d '\r' < /tmp/sortie.txt | grep -E "^(Restauration finie|Arrêté|Échec|  posés)" | uniq | sed 's/^/SCRIPT /'
 echo "CONFIG $(grep -c 'name = Ana' ~/.config/git/config 2>/dev/null)"
 echo "BASHRC $(cat ~/.bashrc)"
@@ -134,16 +143,20 @@ PAIRES=(
 
 mkdir -p "$BROUILLON/partage" && chmod 777 "$BROUILLON/partage"
 echecs=0
+# Qui restaure : jdd lui-même (`jdd restore`, E8-7), le script
+# (`jdd restore --script`), ou les deux (par défaut), chacun dans un
+# conteneur neuf. PAR=jdd ou PAR=script pour un seul.
+for par in ${PAR:-jdd script}; do
 for paire in "${PAIRES[@]}"; do
   IFS='|' read -r origine cible jq sautees rates <<< "$paire"
   if [ -n "${SEULES:-}" ] && ! grep -qE "$SEULES" <<< "$paire"; then continue; fi
-  printf '%-34s ' "$origine → $cible"
+  printf '%-7s %-34s ' "$par" "$origine → $cible"
   monter=(-v "$BINAIRE:/jdd:ro" -v "$BROUILLON/installer.sh:/installer.sh:ro" -v "$BROUILLON/partage:/partage")
   if ! sortie="$(docker run --rm --quiet "${monter[@]}" -v "$BROUILLON/origine.sh:/o.sh:ro" "$origine" sh /o.sh 2>&1)" \
       || ! grep -q "SNAPSHOT ok" <<< "$sortie"; then
     echo "ÉCHEC (snapshot)"; echo "$sortie" | tail -15; echecs=$((echecs + 1)); continue
   fi
-  if ! sortie="$(docker run --rm --quiet "${monter[@]}" -v "$BROUILLON/cible.sh:/c.sh:ro" "$cible" sh /c.sh 2>&1)"; then
+  if ! sortie="$(docker run --rm --quiet "${monter[@]}" -e PAR="$par" -v "$BROUILLON/cible.sh:/c.sh:ro" "$cible" sh /c.sh 2>&1)"; then
     echo "ÉCHEC (conteneur)"; echo "$sortie" | tail -20; echecs=$((echecs + 1)); continue
   fi
   probleme=""
@@ -168,6 +181,7 @@ for paire in "${PAIRES[@]}"; do
     etapes="$(grep -oE "Étapes faites : [0-9]+" <<< "$sortie")"
     echo "ok ($etapes, sautées $sautees${rates:+ (non installé : $rates)}, réglages posés, ancien .bashrc à la corbeille, dépôt recloné, jq $jq)"
   fi
+done
 done
 
 [ "$echecs" -eq 0 ] && echo "Toutes les paires : ok." || { echo "$echecs paire(s) en échec."; exit 1; }

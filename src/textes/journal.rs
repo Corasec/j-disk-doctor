@@ -117,6 +117,7 @@ impl TextesJournal for Francais {
             "restauration" => Some("restauration"),
             "commande" => Some("commande"),
             "docker" => Some("docker"),
+            "snapshot" => Some("snapshot"),
             _ => None,
         }
     }
@@ -369,6 +370,7 @@ impl TextesJournal for Anglais {
             "restauration" => Some("restore"),
             "commande" => Some("command"),
             "docker" => Some("docker"),
+            "snapshot" => Some("snapshot"),
             _ => None,
         }
     }

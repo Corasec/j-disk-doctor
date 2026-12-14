@@ -273,14 +273,14 @@ pub fn executer(demande: &Demande) -> Bilan {
 ///
 /// La structure remet l'ancien gestionnaire quand elle disparaît (`Drop`),
 /// même si la fonction s'arrête plus tôt que prévu.
-struct IgnorerInterruptions {
+pub(crate) struct IgnorerInterruptions {
     anciens: Vec<(nix::sys::signal::Signal, nix::sys::signal::SigAction)>,
 }
 
 extern "C" fn rien(_signal: nix::libc::c_int) {}
 
 impl IgnorerInterruptions {
-    fn installer() -> Self {
+    pub(crate) fn installer() -> Self {
         use nix::sys::signal::{SaFlags, SigAction, SigHandler, SigSet, Signal, sigaction};
         let action = SigAction::new(SigHandler::Handler(rien), SaFlags::empty(), SigSet::empty());
         let mut anciens = Vec::new();

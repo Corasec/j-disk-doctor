@@ -4,8 +4,9 @@
 //!
 //! Un plan est une suite d'[`Etape`]s, chacune avec ce qu'elle montre et
 //! son code `sh`. Le même code sert au script (`jdd restore --script`,
-//! [`script`]) et servira à l'exécution pas à pas par jdd (branche
-//! suivante) : une seule source pour les deux.
+//! [`script`]) et à l'exécution pas à pas par jdd ([`execution`]) : une
+//! seule source pour les deux (sauf les fichiers de configuration et les
+//! secrets, que jdd pose lui-même, par sa corbeille et son journal).
 //!
 //! **Le manifeste n'est pas sûr** : une archive peut venir d'ailleurs. Tout
 //! ce qui en vient et entre dans le code (noms de paquets, adresses,
@@ -14,6 +15,7 @@
 //! faire à la main ». Et chaque étape est montrée avant d'être lancée.
 
 pub mod afficher;
+pub mod execution;
 pub mod machine;
 pub mod script;
 
@@ -75,6 +77,14 @@ pub enum Pourquoi {
     SansProgramme(&'static str),
     /// Un nom ou un chemin du manifeste refusé (caractères inattendus).
     Refuse,
+}
+
+/// Qui fera le plan : jdd lui-même, ou le script `sh`. Seuls les secrets
+/// diffèrent : jdd les déchiffre lui-même, le script a besoin de `age`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Par {
+    Jdd,
+    Script,
 }
 
 /// Ce qui reste à faire à la main.
@@ -222,7 +232,7 @@ fn disponible(famille: Famille) -> Option<&'static str> {
 }
 
 /// Construit le plan. `secrets` : l'archive contient `secrets.age`.
-pub fn construire(manifeste: &Manifeste, machine: &Machine) -> Plan {
+pub fn construire(manifeste: &Manifeste, machine: &Machine, par: Par) -> Plan {
     let mut plan = Plan {
         origine: manifeste.systeme.clone(),
         machine_origine: manifeste.machine.clone(),
@@ -258,7 +268,7 @@ pub fn construire(manifeste: &Manifeste, machine: &Machine) -> Plan {
     paquets(manifeste, machine, &mut plan, &mut refuses);
     flatpaks(manifeste, machine, &mut plan, &mut refuses);
     snaps(manifeste, machine, &mut plan, &mut refuses);
-    configs(manifeste, machine, &mut plan);
+    configs(manifeste, machine, par, &mut plan);
     outils(manifeste, &mut plan, &mut refuses);
     extensions(manifeste, &mut plan, &mut refuses);
     depots(manifeste, machine, &mut plan, &mut refuses);
@@ -511,7 +521,7 @@ fn snaps(manifeste: &Manifeste, machine: &Machine, plan: &mut Plan, refuses: &mu
     });
 }
 
-fn configs(manifeste: &Manifeste, machine: &Machine, plan: &mut Plan) {
+fn configs(manifeste: &Manifeste, machine: &Machine, par: Par, plan: &mut Plan) {
     let fichiers = |prefixe: &str| {
         manifeste
             .fichiers
@@ -535,7 +545,16 @@ fn configs(manifeste: &Manifeste, machine: &Machine, plan: &mut Plan) {
             toujours_demander: false,
         });
     }
-    if manifeste.secrets_inclus && programme("age", machine, plan) {
+    if manifeste.secrets_inclus && par == Par::Jdd {
+        plan.etapes.push(Etape {
+            sorte: Sorte::Secrets,
+            montre: vec!["secrets.age → ~/".into()],
+            // jdd les pose lui-même (`execution`) : pas de code `sh`.
+            code: String::new(),
+            sudo: false,
+            toujours_demander: false,
+        });
+    } else if manifeste.secrets_inclus && programme("age", machine, plan) {
         plan.etapes.push(Etape {
             sorte: Sorte::Secrets,
             montre: vec![
@@ -714,7 +733,7 @@ fn depots(manifeste: &Manifeste, machine: &Machine, plan: &mut Plan, refuses: &m
             .unwrap_or_default();
         let _ = writeln!(
             code,
-            "if [ -e {chemin} ]; then jdd_dire \"$T_DEJA_LA\"{}; \
+            "if [ -e {chemin} ]; then jdd_dire \"$T_DEJA_LA \"{}; \
              else git clone {branche}-- {} {chemin} || echec=1; fi",
             q(&d.chemin),
             q(&d.distant)
@@ -763,8 +782,9 @@ fn images(manifeste: &Manifeste, plan: &mut Plan, refuses: &mut Vec<String>) {
     });
 }
 
-/// `jdd restore <archive> [--script <fichier>]`.
-pub fn lancer(archive: &Path, script: Option<&Path>) -> anyhow::Result<()> {
+/// `jdd restore <archive> [--plan | --script <fichier>]`. `Ok(false)` :
+/// arrêtée avant la fin (« quitter »).
+pub fn lancer(archive: &Path, script: Option<&Path>, plan_seul: bool) -> anyhow::Result<bool> {
     let t = crate::textes::t();
     if rustix::process::geteuid().is_root() {
         anyhow::bail!("{}", t.restauration_en_root());
@@ -774,35 +794,144 @@ pub fn lancer(archive: &Path, script: Option<&Path>) -> anyhow::Result<()> {
         .ok_or_else(|| anyhow::anyhow!("{}", t.dossier_personnel_inconnu()))?;
     let sources = crate::applis::Sources {
         racine: "/".into(),
-        env,
+        env: env.clone(),
         path: std::env::var_os("PATH").unwrap_or_default(),
     };
-    let plan = construire(&manifeste, &Machine::lire(&sources));
-    let Some(chemin) = script else {
-        print!("{}", afficher::plan(&plan));
-        println!(
-            "\n{}",
-            t.restauration_execution_a_venir(&q(&archive.display().to_string()))
+    let machine = Machine::lire(&sources);
+    if let Some(chemin) = script {
+        let plan = construire(&manifeste, &machine, Par::Script);
+        let absolu = std::fs::canonicalize(archive)?;
+        let texte = script::ecrire(
+            &plan,
+            &absolu.to_string_lossy(),
+            &empreinte_sha256(&absolu)?,
         );
-        return Ok(());
-    };
-    let absolu = std::fs::canonicalize(archive)?;
-    let texte = script::ecrire(
-        &plan,
-        &absolu.to_string_lossy(),
-        &empreinte_sha256(&absolu)?,
-    );
-    ecrire_script(chemin, &texte)?;
-    print!("{}", afficher::entete(&plan));
-    println!();
-    for a in &plan.avertissements {
-        println!("{}", t.restauration_avertissement(a));
+        ecrire_script(chemin, &texte)?;
+        print!("{}", afficher::entete(&plan));
+        println!();
+        for a in &plan.avertissements {
+            println!("{}", t.restauration_avertissement(a));
+        }
+        println!(
+            "{}",
+            t.restauration_script_ecrit(&q(&chemin.display().to_string()), plan.etapes.len())
+        );
+        return Ok(true);
     }
-    println!(
-        "{}",
-        t.restauration_script_ecrit(&q(&chemin.display().to_string()), plan.etapes.len())
-    );
-    Ok(())
+    let plan = construire(&manifeste, &machine, Par::Jdd);
+    print!("{}", afficher::plan(&plan));
+    let nom = q(&archive.display().to_string());
+    if plan_seul {
+        println!("\n{}", t.restauration_rien_lance(&nom));
+        return Ok(true);
+    }
+    if plan.etapes.is_empty() {
+        return Ok(true);
+    }
+    if !rustix::termios::isatty(std::io::stdin()) {
+        anyhow::bail!("{}", t.restauration_sans_terminal(&nom));
+    }
+    executer_ici(archive, &plan, &env)
+}
+
+/// L'exécution par jdd : l'archive ouverte dans un dossier temporaire
+/// (supprimé à la fin, même après une erreur), la reprise, le journal, puis
+/// les étapes.
+fn executer_ici(
+    archive: &Path,
+    plan: &Plan,
+    env: &crate::regles::Environnement,
+) -> anyhow::Result<bool> {
+    use std::io::{Seek, Write as _};
+    let t = crate::textes::t();
+    let illisible = |e: &dyn std::fmt::Display| {
+        anyhow::anyhow!(
+            "{}",
+            t.restauration_archive_illisible(&archive.display().to_string(), &e.to_string())
+        )
+    };
+    // L'empreinte et l'ouverture lisent le même fichier ouvert : une
+    // archive remplacée entre les deux ne passe pas inaperçue.
+    let mut fichier =
+        std::fs::File::open(archive).map_err(|e| illisible(&crate::erreur::io(&e)))?;
+    let empreinte = {
+        use sha2::{Digest, Sha256};
+        let mut hacheur = Sha256::new();
+        std::io::copy(&mut fichier, &mut hacheur).map_err(|e| illisible(&crate::erreur::io(&e)))?;
+        hacheur
+            .finalize()
+            .iter()
+            .map(|o| format!("{o:02x}"))
+            .collect::<String>()
+    };
+    fichier
+        .rewind()
+        .map_err(|e| illisible(&crate::erreur::io(&e)))?;
+
+    let dossier = crate::index::emplacement::destination_utilisateur()?.dossier;
+    crate::index::emplacement::creer_dossier(&dossier, None)?;
+    crate::index::emplacement::ouvrir_dossier_prive(&dossier, None)?;
+    let journal = crate::journal::Journal::ouvrir(&dossier)?;
+    let mut reprise = execution::Reprise::ouvrir(&dossier, &empreinte);
+    let deja = reprise.deja_faites(plan);
+    if deja > 0 {
+        println!("\n{}", t.restauration_reprise(deja, plan.etapes.len()));
+    }
+
+    // `tempfile` crée le dossier en 700 et le supprime quand `ouverte`
+    // disparaît, à la fin de la fonction.
+    let ouverte = tempfile::Builder::new()
+        .prefix("jdd-restauration-")
+        .tempdir()?;
+    execution::ouvrir_archive(&mut fichier, ouverte.path())
+        .map_err(|e| illisible(&crate::erreur::chaine(&e)))?;
+    let corbeille = crate::corbeille::Contexte::actuel()?;
+    // `.ok()` : une erreur (pas de terminal, Ctrl+C) devient « pas de phrase ».
+    let mut phrase = || crate::snapshot::phrase::demander_pour_ouvrir().ok();
+    let mut ctx = execution::Contexte {
+        plan,
+        archive,
+        ouverte: ouverte.path(),
+        home: &env.home,
+        corbeille: &corbeille,
+        journal: &journal,
+        phrase: &mut phrase,
+        shell: Path::new("/bin/sh"),
+    };
+    let mut sortie = std::io::stdout();
+    let bilan = execution::executer(
+        &mut ctx,
+        &mut reprise,
+        &mut std::io::stdin().lock(),
+        &mut sortie,
+    )?;
+    println!();
+    if bilan.arretee {
+        println!(
+            "{} {}, {} {}.",
+            t.script_quitte(),
+            bilan.faites,
+            t.script_sautees(),
+            bilan.sautees
+        );
+    } else {
+        let main = afficher::a_la_main(plan);
+        if !main.is_empty() {
+            println!("{main}");
+        }
+        println!(
+            "{} {}, {} {}.",
+            t.script_fini(),
+            bilan.faites,
+            t.script_sautees(),
+            bilan.sautees
+        );
+    }
+    if bilan.deja > 0 {
+        println!("{}", t.restauration_deja_faites(bilan.deja));
+    }
+    sortie.flush()?;
+    Ok(!bilan.arretee)
 }
 
 /// Le SHA-256 d'un fichier, en hexadécimal (comme `sha256sum`).
