@@ -16,6 +16,8 @@ pub mod depots;
 pub mod images;
 pub mod outils;
 pub mod paquets;
+pub mod phrase;
+pub mod secrets;
 pub mod systeme;
 
 use std::path::Path;
@@ -47,6 +49,10 @@ pub struct Manifeste {
     /// Les fichiers de configuration (et secrets) qui partent.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub configs: Vec<Config>,
+    /// Les secrets sont dans `secrets.age`, chiffrés (`--secrets`) ; leur
+    /// liste est à l'intérieur, pas ici.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub secrets_inclus: bool,
     /// Les candidats qu'aucune règle ne couvre : ils ne partent pas.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub a_decider: Vec<Candidat>,
@@ -432,14 +438,11 @@ impl Manifeste {
     }
 }
 
-/// `jdd snapshot` : pour l'instant, `--list` seulement.
+/// `jdd snapshot` : l'archive, ou `--list`.
 pub fn lancer(liste: bool, secrets: bool, sortie: Option<&Path>) -> anyhow::Result<()> {
     let t = crate::textes::t();
     if rustix::process::geteuid().is_root() {
         anyhow::bail!("{}", t.snapshot_en_root());
-    }
-    if secrets {
-        anyhow::bail!("{}", t.snapshot_secrets_a_venir());
     }
     // Le dossier de destination se vérifie avant l'inventaire (quelques
     // secondes) : une faute de frappe se voit tout de suite.
@@ -453,6 +456,16 @@ pub fn lancer(liste: bool, secrets: bool, sortie: Option<&Path>) -> anyhow::Resu
             t.snapshot_dossier_introuvable(&dossier.display().to_string())
         );
     }
+    // La phrase de passe aussi, avant l'inventaire : on ne la demande pas
+    // après quelques secondes d'attente, quand on est peut-être parti.
+    let chiffrement = if secrets {
+        match phrase::demander() {
+            Ok(p) => Some(secrets::Chiffrement::nouveau(p)),
+            Err(refus) => anyhow::bail!("{}", t.phrase_refus(&refus)),
+        }
+    } else {
+        None
+    };
     let env = crate::regles::Environnement::actuel()
         .ok_or_else(|| anyhow::anyhow!("{}", t.dossier_personnel_inconnu()))?;
     let path = std::env::var_os("PATH").unwrap_or_default();
@@ -499,22 +512,27 @@ pub fn lancer(liste: bool, secrets: bool, sortie: Option<&Path>) -> anyhow::Resu
         &crate::date::ecrire(manifeste.cree, "%Y-%m-%d"),
     );
     let (dossier, base) = archive::destination(sortie, &base, &courant);
-    let ecrite =
-        archive::ecrire(&mut manifeste, &a_prendre, &env.home, &dossier, &base).map_err(|e| {
-            anyhow::anyhow!(
-                "{}",
-                t.snapshot_ecriture_impossible(
-                    &dossier.display().to_string(),
-                    &crate::erreur::io(&e)
-                )
-            )
-        })?;
-    print!("{}", resume(&manifeste, &ecrite));
+    let ecrite = archive::ecrire(
+        &mut manifeste,
+        &a_prendre,
+        &env.home,
+        &dossier,
+        &base,
+        chiffrement.as_ref(),
+    )
+    .map_err(|e| {
+        anyhow::anyhow!(
+            "{}",
+            t.snapshot_ecriture_impossible(&dossier.display().to_string(), &crate::erreur::io(&e))
+        )
+    })?;
+    print!("{}", resume(&manifeste, &ecrite, secrets));
     Ok(())
 }
 
-/// Ce que dit `jdd snapshot` une fois l'archive écrite.
-pub fn resume(m: &Manifeste, ecrite: &archive::Ecrite) -> String {
+/// Ce que dit `jdd snapshot` une fois l'archive écrite ; `secrets` :
+/// `--secrets` était demandé.
+pub fn resume(m: &Manifeste, ecrite: &archive::Ecrite, secrets: bool) -> String {
     use std::fmt::Write;
     let t = crate::textes::t();
     let mut texte = String::new();
@@ -543,9 +561,13 @@ pub fn resume(m: &Manifeste, ecrite: &archive::Ecrite) -> String {
         "{}",
         t.snapshot_contenu(configs, fichiers, reinstaller)
     );
-    let secrets = m.configs.iter().filter(|c| c.secret).count();
-    if secrets > 0 {
-        let _ = writeln!(texte, "{}", t.snapshot_secrets_absents(secrets));
+    let nombre = m.configs.iter().filter(|c| c.secret).count();
+    if m.secrets_inclus {
+        let _ = writeln!(texte, "{}", t.snapshot_secrets_chiffres(nombre));
+    } else if secrets {
+        let _ = writeln!(texte, "{}", t.snapshot_aucun_secret());
+    } else if nombre > 0 {
+        let _ = writeln!(texte, "{}", t.snapshot_secrets_absents(nombre));
     }
     if !m.a_decider.is_empty() {
         let _ = writeln!(texte, "{}", t.snapshot_a_decider_absents(m.a_decider.len()));

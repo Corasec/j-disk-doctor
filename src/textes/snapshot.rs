@@ -2,6 +2,7 @@
 
 use super::{Anglais, Francais};
 use crate::snapshot::Raison;
+use crate::snapshot::phrase::Refus;
 
 /// Les parties de l'inventaire, dans l'ordre de l'affichage.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,13 +28,14 @@ pub trait TextesSnapshot {
     fn cli_snapshot_liste(&self) -> &'static str;
     fn cli_snapshot_secrets(&self) -> &'static str;
     fn cli_snapshot_sortie(&self) -> &'static str;
-    fn snapshot_secrets_a_venir(&self) -> &'static str;
     fn snapshot_dossier_introuvable(&self, dossier: &str) -> String;
     fn snapshot_preparation(&self) -> &'static str;
     fn snapshot_ecriture_impossible(&self, dossier: &str, erreur: &str) -> String;
     fn snapshot_ecrit(&self, chemin: &str, taille: &str) -> String;
     fn snapshot_contenu(&self, configs: usize, fichiers: usize, reinstaller: usize) -> String;
     fn snapshot_secrets_absents(&self, n: usize) -> String;
+    fn snapshot_secrets_chiffres(&self, n: usize) -> String;
+    fn snapshot_aucun_secret(&self) -> &'static str;
     fn snapshot_a_decider_absents(&self, n: usize) -> String;
     fn snapshot_nom_non_utf8(&self) -> &'static str;
     fn snapshot_en_root(&self) -> &'static str;
@@ -63,6 +65,15 @@ pub trait TextesSnapshot {
     fn sauvegarde_plafond_illisible(&self, plafond: &str) -> String;
     fn sauvegarde_hors_du_dossier_personnel(&self, chemin: &str) -> String;
     fn sauvegarde_sans_joker(&self, chemin: &str) -> String;
+
+    // --- Phrase de passe (--secrets) ----------------------------------------------------
+    fn phrase_explication(&self, minimum: usize) -> String;
+    fn phrase_invite(&self) -> &'static str;
+    fn phrase_confirmation(&self) -> &'static str;
+    fn phrase_trop_courte(&self, minimum: usize) -> String;
+    fn phrase_differentes(&self) -> &'static str;
+    fn phrase_non_utf8(&self) -> &'static str;
+    fn phrase_refus(&self, refus: &Refus) -> String;
 }
 
 impl TextesSnapshot for Francais {
@@ -76,7 +87,8 @@ impl TextesSnapshot for Francais {
          jdd snapshot écrit une archive jdd-snapshot-<machine>-<date>.tar.gz (dans le \
          dossier courant, ou --output), lisible par vous seul et qui s'ouvre sans jdd \
          (tar xzf) : les fichiers de configuration, et la liste de ce qui est à \
-         réinstaller. Les secrets n'y sont pas (--secrets, bientôt). --list montre ce \
+         réinstaller. Les secrets (clés SSH, jetons) n'y sont qu'avec --secrets, chiffrés \
+         par une phrase de passe demandée dans le terminal. --list montre ce \
          qui partirait, sans rien écrire. Rien d'autre n'est modifié.\n\n\
          Ce qui part se décide par des règles de sauvegarde ; pour ajouter les \
          siennes, un fichier .toml dans ~/.config/j-disk-doctor/sauvegarde/ :\n\n\
@@ -95,14 +107,10 @@ impl TextesSnapshot for Francais {
         "Montre ce que le snapshot noterait, sans rien écrire"
     }
     fn cli_snapshot_secrets(&self) -> &'static str {
-        "Ajoute les secrets (clés SSH, jetons), chiffrés par une phrase de passe (bientôt)"
+        "Ajoute les secrets (clés SSH, jetons), chiffrés par une phrase de passe"
     }
     fn cli_snapshot_sortie(&self) -> &'static str {
         "Où écrire l'archive : un dossier, ou un nom de fichier (défaut : le dossier courant)"
-    }
-    fn snapshot_secrets_a_venir(&self) -> &'static str {
-        "--secrets n'est pas encore prêt : jdd snapshot, sans lui, écrit l'archive sans les \
-         secrets."
     }
     fn snapshot_dossier_introuvable(&self, dossier: &str) -> String {
         format!("Le dossier {dossier} n'existe pas : rien n'a été écrit.")
@@ -130,10 +138,58 @@ impl TextesSnapshot for Francais {
     }
     fn snapshot_secrets_absents(&self, n: usize) -> String {
         format!(
-            "  {} secret{} non inclus (--secrets, bientôt) : à transporter à part.",
+            "  {} secret{} non inclus : jdd snapshot --secrets les ajoute, chiffrés.",
             crate::format::nombre(n as u64),
             crate::format::pluriel(n)
         )
+    }
+    fn snapshot_secrets_chiffres(&self, n: usize) -> String {
+        format!(
+            "  {} secret{} chiffré{} dans secrets.age : la phrase de passe sera demandée pour \
+             les restaurer.",
+            crate::format::nombre(n as u64),
+            crate::format::pluriel(n),
+            crate::format::pluriel(n)
+        )
+    }
+    fn snapshot_aucun_secret(&self) -> &'static str {
+        "  Aucun secret trouvé : l'archive n'a pas de secrets.age."
+    }
+    fn phrase_explication(&self, minimum: usize) -> String {
+        format!(
+            "Les secrets seront chiffrés par une phrase de passe d'au moins {minimum} caractères\n\
+             (plusieurs mots : plus sûr et plus facile à retenir). Sans elle, ils sont\n\
+             perdus : gardez-la ailleurs que dans l'archive."
+        )
+    }
+    fn phrase_invite(&self) -> &'static str {
+        "Phrase de passe (rien ne s'affiche) : "
+    }
+    fn phrase_confirmation(&self) -> &'static str {
+        "Encore une fois : "
+    }
+    fn phrase_trop_courte(&self, minimum: usize) -> String {
+        format!("Trop courte : au moins {minimum} caractères.")
+    }
+    fn phrase_differentes(&self) -> &'static str {
+        "Les deux saisies diffèrent : on recommence."
+    }
+    fn phrase_non_utf8(&self) -> &'static str {
+        "Des caractères n'ont pas été reconnus (terminal sans UTF-8) : on recommence."
+    }
+    fn phrase_refus(&self, refus: &Refus) -> String {
+        match refus {
+            Refus::SansTerminal => "--secrets demande la phrase de passe dans un terminal : \
+                                    lancez jdd snapshot --secrets depuis un terminal. Rien n'a \
+                                    été écrit."
+                .into(),
+            Refus::Abandon => "Phrase de passe abandonnée : rien n'a été écrit.".into(),
+            Refus::Essais => "Trois essais sans succès : rien n'a été écrit.".into(),
+            Refus::Io(e) => format!(
+                "Lecture de la phrase de passe impossible : {}. Rien n'a été écrit.",
+                crate::erreur::io(e)
+            ),
+        }
     }
     fn snapshot_a_decider_absents(&self, n: usize) -> String {
         format!(
@@ -287,7 +343,8 @@ impl TextesSnapshot for Anglais {
          jdd snapshot writes an archive jdd-snapshot-<machine>-<date>.tar.gz (in the \
          current folder, or --output), readable by you only, that opens without jdd \
          (tar xzf): the configuration files, and the list of what is to be \
-         reinstalled. The secrets are not in it (--secrets, soon). --list shows what \
+         reinstalled. The secrets (SSH keys, tokens) are only in it with --secrets, \
+         encrypted with a passphrase asked in the terminal. --list shows what \
          would be saved, without writing anything. Nothing else is changed.\n\n\
          What is saved is decided by backup rules; to add your own, a .toml file \
          in ~/.config/j-disk-doctor/sauvegarde/ (the keys are in French):\n\n\
@@ -306,14 +363,10 @@ impl TextesSnapshot for Anglais {
         "Shows what the snapshot would record, without writing anything"
     }
     fn cli_snapshot_secrets(&self) -> &'static str {
-        "Adds the secrets (SSH keys, tokens), encrypted with a passphrase (soon)"
+        "Adds the secrets (SSH keys, tokens), encrypted with a passphrase"
     }
     fn cli_snapshot_sortie(&self) -> &'static str {
         "Where to write the archive: a folder, or a file name (default: the current folder)"
-    }
-    fn snapshot_secrets_a_venir(&self) -> &'static str {
-        "--secrets is not ready yet: jdd snapshot, without it, writes the archive without \
-         the secrets."
     }
     fn snapshot_dossier_introuvable(&self, dossier: &str) -> String {
         format!("The folder {dossier} does not exist: nothing was written.")
@@ -341,10 +394,56 @@ impl TextesSnapshot for Anglais {
     }
     fn snapshot_secrets_absents(&self, n: usize) -> String {
         format!(
-            "  {} secret{} not included (--secrets, soon): carry them separately.",
+            "  {} secret{} not included: jdd snapshot --secrets adds them, encrypted.",
             crate::format::nombre(n as u64),
             crate::format::pluriel(n)
         )
+    }
+    fn snapshot_secrets_chiffres(&self, n: usize) -> String {
+        format!(
+            "  {} secret{} encrypted in secrets.age: the passphrase will be asked to restore \
+             them.",
+            crate::format::nombre(n as u64),
+            crate::format::pluriel(n)
+        )
+    }
+    fn snapshot_aucun_secret(&self) -> &'static str {
+        "  No secret found: the archive has no secrets.age."
+    }
+    fn phrase_explication(&self, minimum: usize) -> String {
+        format!(
+            "The secrets will be encrypted with a passphrase of at least {minimum} characters\n\
+             (several words: safer and easier to remember). Without it, they are lost:\n\
+             keep it somewhere other than in the archive."
+        )
+    }
+    fn phrase_invite(&self) -> &'static str {
+        "Passphrase (nothing is shown): "
+    }
+    fn phrase_confirmation(&self) -> &'static str {
+        "Once more: "
+    }
+    fn phrase_trop_courte(&self, minimum: usize) -> String {
+        format!("Too short: at least {minimum} characters.")
+    }
+    fn phrase_differentes(&self) -> &'static str {
+        "The two entries differ: let's start again."
+    }
+    fn phrase_non_utf8(&self) -> &'static str {
+        "Some characters were not recognized (terminal without UTF-8): let's start again."
+    }
+    fn phrase_refus(&self, refus: &Refus) -> String {
+        match refus {
+            Refus::SansTerminal => "--secrets asks for the passphrase in a terminal: run jdd \
+                                    snapshot --secrets from a terminal. Nothing was written."
+                .into(),
+            Refus::Abandon => "Passphrase abandoned: nothing was written.".into(),
+            Refus::Essais => "Three failed attempts: nothing was written.".into(),
+            Refus::Io(e) => format!(
+                "Cannot read the passphrase: {}. Nothing was written.",
+                crate::erreur::io(e)
+            ),
+        }
     }
     fn snapshot_a_decider_absents(&self, n: usize) -> String {
         format!(

@@ -3,17 +3,22 @@
 //! personnel dans un dossier jetable ; la commande `jdd snapshot` est lancée
 //! avec `HOME`, les dossiers XDG et le `PATH` redirigés vers lui : le vrai
 //! dossier personnel n'est jamais lu.
+//!
+//! Les secrets (`--secrets`) : chiffrés dans `secrets.age`, jamais en clair
+//! ailleurs dans l'archive, et rendus intacts au déchiffrement.
 
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::io::Read;
 use std::os::unix::fs::{PermissionsExt, symlink};
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use j_disk_doctor::applis::Sources;
 use j_disk_doctor::regles::{Environnement, Regles};
 use j_disk_doctor::scan::exclusions::Exclusions;
+use j_disk_doctor::snapshot::secrets::{self, Chiffrement, ListeSecrets};
 use j_disk_doctor::snapshot::{self, Contexte, Genre, Manifeste, Raison, archive};
 use tempfile::TempDir;
 
@@ -64,6 +69,15 @@ impl Faux {
 
     /// Inventaire puis archive, dans `sortie`, sous le nom `base`.
     fn archiver(&self, base: &str) -> (Manifeste, archive::Ecrite) {
+        self.archiver_avec(base, None)
+    }
+
+    /// De même, avec les secrets chiffrés si `chiffrement`.
+    fn archiver_avec(
+        &self,
+        base: &str,
+        chiffrement: Option<&Chiffrement>,
+    ) -> (Manifeste, archive::Ecrite) {
         let sources = Sources {
             racine: self.racine().to_path_buf(),
             env: Environnement::depuis(&self.home(), |_| None),
@@ -88,6 +102,7 @@ impl Faux {
             &self.home(),
             &self.sortie(),
             base,
+            chiffrement,
         )
         .unwrap();
         (manifeste, ecrite)
@@ -96,8 +111,12 @@ impl Faux {
 
 /// Le contenu de l'archive : chemin → (genre tar, octets ou cible).
 fn lire_archive(chemin: &Path) -> Vec<(String, tar::EntryType, Vec<u8>)> {
-    let fichier = fs::File::open(chemin).unwrap();
-    let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(fichier));
+    lire_tar_gz(fs::File::open(chemin).unwrap())
+}
+
+/// Le contenu d'un `.tar.gz` lu dans `source`.
+fn lire_tar_gz(source: impl Read) -> Vec<(String, tar::EntryType, Vec<u8>)> {
+    let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(source));
     tar.entries()
         .unwrap()
         .map(|e| {
@@ -315,9 +334,21 @@ fn l_archive_s_ouvre_avec_le_tar_du_systeme_et_se_restaure_a_la_main() {
 
 // --- Ligne de commande -----------------------------------------------------------------
 
-/// `jdd` lancé sur le faux dossier personnel seulement.
+/// `jdd` lancé sur le faux dossier personnel seulement, dans une nouvelle
+/// session : sans terminal, même si les tests sont lancés depuis un
+/// terminal (`--secrets` ne doit jamais attendre une saisie).
 fn jdd(faux: &Faux, arguments: &[&str]) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_jdd"))
+    let mut commande = Command::new(env!("CARGO_BIN_EXE_jdd"));
+    // `pre_exec` : lancé dans le processus enfant juste avant `jdd`.
+    // `unsafe` : seuls des appels sûrs après un `fork` y sont permis ;
+    // `setsid` en est un.
+    unsafe {
+        commande.pre_exec(|| {
+            rustix::process::setsid()?;
+            Ok(())
+        });
+    }
+    commande
         .args(arguments)
         .env_clear()
         .env("HOME", faux.home())
@@ -360,13 +391,17 @@ fn jdd_snapshot_ecrit_l_archive_et_le_dit() {
 }
 
 #[test]
-fn jdd_snapshot_refuse_secrets_et_un_dossier_absent_sans_rien_ecrire() {
+fn jdd_snapshot_refuse_secrets_sans_terminal_et_un_dossier_absent_sans_rien_ecrire() {
     let faux = Faux::nouveau();
     ecrire(&faux.h(".bashrc"), "a\n");
 
     let secrets = jdd(&faux, &["snapshot", "--secrets"]);
     assert_eq!(secrets.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&secrets.stderr).contains("--secrets n'est pas encore prêt"));
+    let erreurs = String::from_utf8_lossy(&secrets.stderr);
+    assert!(
+        erreurs.contains("--secrets demande la phrase de passe dans un terminal"),
+        "{erreurs}"
+    );
 
     let absent = jdd(&faux, &["snapshot", "-o", "absent/essai.tar.gz"]);
     assert_eq!(absent.status.code(), Some(1));
@@ -380,4 +415,142 @@ fn jdd_snapshot_refuse_secrets_et_un_dossier_absent_sans_rien_ecrire() {
     assert_eq!(liste_et_sortie.status.code(), Some(2));
 
     assert_eq!(fs::read_dir(faux.sortie()).unwrap().count(), 0);
+}
+
+// --- Secrets (--secrets) ------------------------------------------------------------
+
+/// Un chiffrement rapide pour les tests (coût de scrypt bas).
+fn chiffrement(phrase: &str) -> Chiffrement {
+    Chiffrement {
+        phrase: phrase.to_string().into(),
+        cout: 10,
+    }
+}
+
+/// Le faux dossier personnel des tests de secrets : un réglage, une clé
+/// SSH et un fichier d'identifiants dans un dossier gardé.
+fn faux_avec_secrets() -> Faux {
+    let faux = Faux::nouveau();
+    ecrire(&faux.h(".bashrc"), "alias ll='ls -l'\n");
+    ecrire(&faux.h(".config/git/config"), "[user]\n");
+    ecrire(
+        &faux.h(".config/git/credentials"),
+        "https://ana:jeton@example.invalid\n",
+    );
+    ecrire(&faux.h(".ssh/id_ed25519"), "CLÉ PRIVÉE\n");
+    fs::set_permissions(faux.h(".ssh"), fs::Permissions::from_mode(0o700)).unwrap();
+    fs::set_permissions(faux.h(".ssh/id_ed25519"), fs::Permissions::from_mode(0o600)).unwrap();
+    faux
+}
+
+#[test]
+fn avec_secrets_ils_sont_chiffres_dans_secrets_age_et_nulle_part_en_clair() {
+    let faux = faux_avec_secrets();
+    let (manifeste, ecrite) = faux.archiver_avec("essai", Some(&chiffrement("cheval agrafe pile")));
+
+    let entrees = lire_archive(&ecrite.chemin);
+    assert_eq!(
+        noms(&entrees),
+        vec![
+            "LISEZMOI.txt",
+            "README.txt",
+            "configs/home/.bashrc",
+            "configs/home/.config/git",
+            "configs/home/.config/git/config",
+            "secrets.age",
+            "manifeste.toml",
+        ]
+    );
+    // Rien des secrets en clair : ni leur contenu, ni les fichiers d'un
+    // dossier secret (le manifeste cite `~/.ssh` et, dans `sauf`, le nom
+    // `credentials`, comme sans `--secrets`).
+    let en_clair: Vec<u8> = entrees
+        .iter()
+        .filter(|(n, _, _)| n != "secrets.age")
+        .flat_map(|(_, _, c)| c.clone())
+        .collect();
+    let en_clair = String::from_utf8_lossy(&en_clair);
+    for absent in ["ana:jeton", "CLÉ PRIVÉE", "id_ed25519"] {
+        assert!(!en_clair.contains(absent), "{absent} : {en_clair}");
+    }
+    assert!(manifeste.secrets_inclus);
+    assert!(
+        manifeste
+            .fichiers
+            .iter()
+            .all(|f| !f.archive.contains(".ssh"))
+    );
+    let lisezmoi = String::from_utf8(entrees[0].2.clone()).unwrap();
+    assert!(
+        lisezmoi.contains("age -d secrets.age | tar xzf -"),
+        "{lisezmoi}"
+    );
+
+    // Déchiffré : les secrets, rangés comme les réglages, avec leurs droits.
+    let chiffre = &entrees[5].2;
+    assert!(chiffre.starts_with(b"age-encryption.org/v1\n"));
+    let clair = secrets::dechiffrer(chiffre, "cheval agrafe pile".to_string().into()).unwrap();
+    let dedans = lire_tar_gz(clair.as_slice());
+    assert_eq!(
+        noms(&dedans),
+        vec![
+            "configs/home/.config/git/credentials",
+            "configs/home/.ssh",
+            "configs/home/.ssh/id_ed25519",
+            "manifeste-secrets.toml",
+        ]
+    );
+    assert_eq!(dedans[2].2, "CLÉ PRIVÉE\n".as_bytes());
+    let liste: ListeSecrets = toml::from_str(std::str::from_utf8(&dedans[3].2).unwrap()).unwrap();
+    let cle = liste
+        .fichiers
+        .iter()
+        .find(|f| f.archive == "configs/home/.ssh/id_ed25519")
+        .unwrap();
+    assert_eq!(cle.vers.as_deref(), Some("~/.ssh/id_ed25519"));
+    assert_eq!(cle.droits.as_deref(), Some("0600"));
+    assert_eq!(cle.empreinte.as_ref().unwrap().len(), 32);
+    let ssh = liste
+        .fichiers
+        .iter()
+        .find(|f| f.archive == "configs/home/.ssh")
+        .unwrap();
+    assert_eq!(ssh.droits.as_deref(), Some("0700"));
+}
+
+#[test]
+fn une_autre_phrase_ne_dechiffre_pas_les_secrets() {
+    let faux = faux_avec_secrets();
+    let (_, ecrite) = faux.archiver_avec("essai", Some(&chiffrement("cheval agrafe pile")));
+    let entrees = lire_archive(&ecrite.chemin);
+    let (_, _, chiffre) = entrees.iter().find(|(n, _, _)| n == "secrets.age").unwrap();
+    assert!(matches!(
+        secrets::dechiffrer(chiffre, "cheval agrafe pila".to_string().into()),
+        Err(secrets::EchecDechiffrement::Phrase)
+    ));
+}
+
+#[test]
+fn avec_secrets_demandes_mais_aucun_trouve_pas_de_secrets_age() {
+    let faux = Faux::nouveau();
+    ecrire(&faux.h(".bashrc"), "a\n");
+    let (manifeste, ecrite) = faux.archiver_avec("essai", Some(&chiffrement("cheval agrafe pile")));
+    let entrees = lire_archive(&ecrite.chemin);
+    assert!(!noms(&entrees).contains(&"secrets.age"));
+    assert!(!manifeste.secrets_inclus);
+    let lisezmoi = String::from_utf8(entrees[0].2.clone()).unwrap();
+    assert!(!lisezmoi.contains("age -d"), "{lisezmoi}");
+    let resume = snapshot::resume(&manifeste, &ecrite, true);
+    assert!(resume.contains("Aucun secret trouvé"), "{resume}");
+}
+
+#[test]
+fn le_resume_dit_combien_de_secrets_sont_chiffres() {
+    let faux = faux_avec_secrets();
+    let (manifeste, ecrite) = faux.archiver_avec("essai", Some(&chiffrement("cheval agrafe pile")));
+    let resume = snapshot::resume(&manifeste, &ecrite, true);
+    assert!(
+        resume.contains("2 secrets chiffrés dans secrets.age"),
+        "{resume}"
+    );
 }

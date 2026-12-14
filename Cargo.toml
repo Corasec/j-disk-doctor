@@ -13,6 +13,7 @@ name = "jdd"
 path = "src/main.rs"
 
 [dependencies]
+age = { version = "0.13.0", default-features = false } # secrets du snapshot (E8-4, D-16) : chiffrés par phrase de passe au format age, que l'outil age ouvre aussi
 anyhow = "1.0.105"                                    # erreurs avec contexte lisible
 clap = { version = "4.6.10", features = ["derive"] }  # ligne de commande
 flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] } # compression gzip de l'archive du snapshot (E8-4), en Rust pur (miniz_oxide)
@@ -27,7 +28,7 @@ nix = { version = "0.32.0", default-features = false, features = ["user", "signa
 ratatui = { version = "0.30.2", default-features = false, features = ["crossterm", "layout-cache", "underline-color", "unstable-rendered-line-info"] }
 rayon = "1.12.0"                                      # parcours du disque en parallèle
 rusqlite = { version = "0.43.0", features = ["bundled"] } # index SQLite (SQLite intégré au binaire)
-rustix = { version = "1.1.6", features = ["fs", "process", "event", "time"] } # appels système sûrs (identité, droits, attente sur le terminal)
+rustix = { version = "1.1.6", features = ["fs", "process", "event", "time", "termios"] } # appels système sûrs (identité, droits, attente sur le terminal, saisie sans écho de la phrase de passe)
 serde = { version = "1.0.230", features = ["derive"] } # lecture des fichiers de règles vers nos types
 serde_json = "1.0.157"                                # lecture des réponses JSON de docker / podman (onglet Docker)
 tar = { version = "0.4.46", default-features = false }   # archive du snapshot (E8-4) : même résultat partout, sans le tar du système ; sans attributs étendus

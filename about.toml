@@ -12,6 +12,7 @@ accepted = [
     "Zlib",         # foldhash
     "BSL-1.0",      # xxhash-rust (Boost Software License)
     "Unicode-3.0",  # unicode-ident (tables Unicode, en plus de MIT OU Apache)
+    "BSD-3-Clause", # curve25519-dalek, x25519-dalek, subtle (cryptographie, par age ; validé le 2026-12-14)
 ]
 
 # Seules les cibles publiées comptent (D-94) : les dépendances propres à
