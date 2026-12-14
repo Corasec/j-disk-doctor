@@ -13,7 +13,10 @@
 # `jdd snapshot --list` doit :
 #   - noter `jq` sous le bon gestionnaire (apt, dnf, zypper, pacman, apk) ;
 #   - ne pas noter la dépendance (paquets installés à la main seulement) ;
-#   - noter le dépôt, avec son adresse **sans** le jeton.
+#   - noter le dépôt, avec son adresse **sans** le jeton ;
+#   - garder les réglages de git (~/.config/git) sans le fichier
+#     d'identifiants qu'il contient (secret, à part), classer ~/.ssh en
+#     secret, et laisser « à décider » un réglage inconnu.
 #
 # Le binaire est le binaire musl statique (tourne partout), monté en lecture
 # seule. Rien ne touche la vraie machine ; les conteneurs disparaissent à la
@@ -80,6 +83,11 @@ else
   printf '[remote "origin"]\n\turl = https://jeton-secret@example.invalid/ana/projet-a.git\n' > .git/config
   echo 'ref: refs/heads/main' > .git/HEAD
 fi
+mkdir -p ~/.config/git ~/.ssh ~/.config/appli-a
+printf '[user]\n\tname = Ana\n' > ~/.config/git/config
+echo 'https://ana:jeton@example.invalid' > ~/.config/git/credentials
+echo 'Host *' > ~/.ssh/config
+echo 'a=1' > ~/.config/appli-a/reglages.ini
 LC_MESSAGES=fr_FR.UTF-8 /jdd snapshot --list
 COMPTE
 chmod 644 /tmp/compte.sh
@@ -103,11 +111,16 @@ for ligne in "${DISTRIBUTIONS[@]}"; do
   echo "$sortie" | grep -q "jeton-secret" && probleme="jeton visible"
   echo "$sortie" | grep -q "~/projets/projet-a  https://example.invalid/ana/projet-a.git" \
     || probleme="${probleme:-dépôt absent ou adresse inattendue}"
+  echo "$sortie" | grep -q "^  Réglages de git : ~/.config/git (1 élément à part)" \
+    || probleme="${probleme:-réglages de git absents}"
+  echo "$sortie" | grep -qE "^  (Clés SSH : ~/.ssh|Identifiants de services : ~/.config/git/credentials)" \
+    || probleme="${probleme:-secrets absents}"
+  echo "$sortie" | grep -qE "^  ~/.config/appli-a  \(" || probleme="${probleme:-réglage inconnu pas « à décider »}"
   if [ -n "$probleme" ]; then
     echo "ÉCHEC : $probleme"; echo "$sortie" | head -30; echecs=$((echecs + 1))
   else
     nombre="$(echo "$ligne_paquets" | sed -E 's/^  [a-z]+ \(([0-9 ]+)\).*/\1/')"
-    echo "ok ($gestionnaire : à la main $nombre, $paquet noté, $dependance écarté, dépôt sans jeton)"
+    echo "ok ($gestionnaire : à la main $nombre, $paquet noté, $dependance écarté, dépôt sans jeton, configs)"
   fi
 done
 

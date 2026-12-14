@@ -6,6 +6,9 @@ use crate::snapshot::Raison;
 /// Les parties de l'inventaire, dans l'ordre de l'affichage.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Partie {
+    Configs,
+    Secrets,
+    ADecider,
     Paquets,
     DepotsFlatpak,
     DepotsGit,
@@ -39,6 +42,17 @@ pub trait TextesSnapshot {
     fn snapshot_tete_detachee(&self) -> &'static str;
     fn snapshot_rien(&self) -> &'static str;
     fn snapshot_raison(&self, raison: &Raison) -> String;
+
+    // --- Configurations (E8-2) -------------------------------------------------------
+    fn snapshot_secrets_a_part(&self) -> &'static str;
+    fn snapshot_en_texte(&self, commande: &str) -> String;
+    fn snapshot_sauf(&self, n: usize) -> String;
+    /// Après la liste « à décider » : comment en garder un.
+    fn snapshot_a_decider_aide(&self, dossier: &str) -> String;
+    fn sauvegarde_texte_reserve(&self) -> &'static str;
+    fn sauvegarde_plafond_illisible(&self, plafond: &str) -> String;
+    fn sauvegarde_hors_du_dossier_personnel(&self, chemin: &str) -> String;
+    fn sauvegarde_sans_joker(&self, chemin: &str) -> String;
 }
 
 impl TextesSnapshot for Francais {
@@ -49,8 +63,22 @@ impl TextesSnapshot for Francais {
         "Prépare la migration vers une autre machine : ce qu'il faut pour retrouver \
          son environnement de travail (réglages, liste des paquets, dépôts git, \
          outils), sans les données.\n\n\
-         Pour l'instant, seule la liste de ce qui est à réinstaller est prête (--list). \
-         Rien n'est copié ni modifié."
+         Pour l'instant, seule la liste est prête (--list) : les fichiers de \
+         configuration qui partiraient, les secrets (qui ne partiront qu'avec \
+         --secrets, chiffrés), ce qui est à décider, et ce qui est à réinstaller. \
+         Rien n'est copié ni modifié.\n\n\
+         Ce qui part se décide par des règles de sauvegarde ; pour ajouter les \
+         siennes, un fichier .toml dans ~/.config/j-disk-doctor/sauvegarde/ :\n\n\
+         [[sauvegarde]]\n\
+         id = \"appli-a\"\n\
+         nom = \"Réglages de l'appli A\"\n\
+         famille = \"Outils\"\n\
+         chemins = [\"~/.config/appli-a\"]\n\
+         decision = \"garder\"        # ou \"secret\", ou \"jamais\"\n\
+         c_est_quoi = \"Thème et raccourcis de l'appli A.\"\n\n\
+         Une règle de même id qu'une règle fournie la remplace : decision = \"jamais\", \
+         sans chemins, l'éteint. Un fichier de plus de 10 Mo ne part pas \
+         (plafond = \"50 Mo\" pour changer)."
     }
     fn cli_snapshot_liste(&self) -> &'static str {
         "Montre ce que le snapshot noterait, sans rien écrire"
@@ -68,7 +96,8 @@ impl TextesSnapshot for Francais {
         "versions d'outils"
     }
     fn snapshot_entete(&self) -> &'static str {
-        "Ce que le snapshot noterait pour tout réinstaller (rien n'est copié ni écrit) :"
+        "Ce que le snapshot garderait et noterait pour tout réinstaller (rien n'est copié \
+         ni écrit) :"
     }
     fn snapshot_systeme(&self, nom: &str, id: &str, architecture: &str, machine: &str) -> String {
         format!("Système d'origine : {nom} ({id}, {architecture}), machine « {machine} »")
@@ -77,6 +106,9 @@ impl TextesSnapshot for Francais {
         let titre = match partie {
             Partie::Paquets => "Paquets installés à la main",
             Partie::DepotsFlatpak => "Dépôts flatpak",
+            Partie::Configs => "Fichiers de configuration",
+            Partie::Secrets => "Secrets",
+            Partie::ADecider => "À décider (ne partent pas)",
             Partie::DepotsGit => "Dépôts git",
             Partie::Outils => "Versions d'outils",
             Partie::Extensions => "Extensions d'éditeur",
@@ -139,7 +171,50 @@ impl TextesSnapshot for Francais {
                 format!("index illisible : {erreur}")
             }
             Raison::MoteurMuet(explication) | Raison::Illisible(explication) => explication.clone(),
+            Raison::TropGros(octets) => format!(
+                "{} : trop gros pour une configuration, ne part pas, à copier à part",
+                crate::format::taille(*octets)
+            ),
+            Raison::SansProgramme(programme) => {
+                format!("{programme} est absent : ces réglages ne sont pas notés")
+            }
         }
+    }
+
+    fn snapshot_secrets_a_part(&self) -> &'static str {
+        "  Ne partent qu'avec jdd snapshot --secrets, chiffrés."
+    }
+    fn snapshot_en_texte(&self, commande: &str) -> String {
+        format!("noté en texte par {commande}")
+    }
+    fn snapshot_sauf(&self, n: usize) -> String {
+        format!(
+            "{} élément{} à part",
+            crate::format::nombre(n as u64),
+            crate::format::pluriel(n)
+        )
+    }
+    fn snapshot_a_decider_aide(&self, dossier: &str) -> String {
+        format!(
+            "  Pour en garder un : une règle [[sauvegarde]] (decision = \"garder\") dans un \
+             fichier .toml de {dossier} ; voir jdd snapshot --help."
+        )
+    }
+    fn sauvegarde_texte_reserve(&self) -> &'static str {
+        "« texte » (une commande lancée pendant le snapshot) est réservé aux règles \
+         fournies avec jdd"
+    }
+    fn sauvegarde_plafond_illisible(&self, plafond: &str) -> String {
+        format!("plafond « {plafond} » illisible (exemple : \"50 Mo\")")
+    }
+    fn sauvegarde_hors_du_dossier_personnel(&self, chemin: &str) -> String {
+        format!(
+            "« {chemin} » : seulement le dossier personnel (~/…) ou un dossier XDG \
+             ($XDG_CONFIG_HOME/…)"
+        )
+    }
+    fn sauvegarde_sans_joker(&self, chemin: &str) -> String {
+        format!("« {chemin} » : ** n'est pas permis dans une règle de sauvegarde")
     }
 }
 
@@ -151,8 +226,22 @@ impl TextesSnapshot for Anglais {
         "Prepares the move to another machine: what you need to get your working \
          environment back (settings, list of packages, git repositories, tools), \
          without the data.\n\n\
-         For now, only the list of what is to be reinstalled is ready (--list). \
-         Nothing is copied or changed."
+         For now, only the list is ready (--list): the configuration files that \
+         would be saved, the secrets (only saved with --secrets, encrypted), what \
+         is to be decided, and what is to be reinstalled. Nothing is copied or \
+         changed.\n\n\
+         What is saved is decided by backup rules; to add your own, a .toml file \
+         in ~/.config/j-disk-doctor/sauvegarde/ (the keys are in French):\n\n\
+         [[sauvegarde]]\n\
+         id = \"app-a\"\n\
+         nom = \"App A settings\"\n\
+         famille = \"Outils\"\n\
+         chemins = [\"~/.config/app-a\"]\n\
+         decision = \"garder\"        # keep; or \"secret\", or \"jamais\" (never)\n\
+         c_est_quoi = \"Theme and shortcuts of app A.\"\n\n\
+         A rule with the same id as a shipped rule replaces it: decision = \"jamais\", \
+         without chemins, turns it off. A file over 10 MB is not saved (plafond = \
+         \"50 MB\" to change it)."
     }
     fn cli_snapshot_liste(&self) -> &'static str {
         "Shows what the snapshot would record, without writing anything"
@@ -169,8 +258,8 @@ impl TextesSnapshot for Anglais {
         "tool versions"
     }
     fn snapshot_entete(&self) -> &'static str {
-        "What the snapshot would record to reinstall everything (nothing is copied or \
-         written):"
+        "What the snapshot would save and record to reinstall everything (nothing is \
+         copied or written):"
     }
     fn snapshot_systeme(&self, nom: &str, id: &str, architecture: &str, machine: &str) -> String {
         format!("Original system: {nom} ({id}, {architecture}), machine \"{machine}\"")
@@ -179,6 +268,9 @@ impl TextesSnapshot for Anglais {
         let titre = match partie {
             Partie::Paquets => "Packages installed by hand",
             Partie::DepotsFlatpak => "Flatpak remotes",
+            Partie::Configs => "Configuration files",
+            Partie::Secrets => "Secrets",
+            Partie::ADecider => "To decide (not saved)",
             Partie::DepotsGit => "Git repositories",
             Partie::Outils => "Tool versions",
             Partie::Extensions => "Editor extensions",
@@ -238,6 +330,46 @@ impl TextesSnapshot for Anglais {
                 format!("index unreadable: {erreur}")
             }
             Raison::MoteurMuet(explication) | Raison::Illisible(explication) => explication.clone(),
+            Raison::TropGros(octets) => format!(
+                "{}: too big for a configuration, not saved, copy it separately",
+                crate::format::taille(*octets)
+            ),
+            Raison::SansProgramme(programme) => {
+                format!("{programme} is missing: these settings are not recorded")
+            }
         }
+    }
+
+    fn snapshot_secrets_a_part(&self) -> &'static str {
+        "  Only saved with jdd snapshot --secrets, encrypted."
+    }
+    fn snapshot_en_texte(&self, commande: &str) -> String {
+        format!("saved as text by {commande}")
+    }
+    fn snapshot_sauf(&self, n: usize) -> String {
+        format!(
+            "{} item{} left out",
+            crate::format::nombre(n as u64),
+            crate::format::pluriel(n)
+        )
+    }
+    fn snapshot_a_decider_aide(&self, dossier: &str) -> String {
+        format!(
+            "  To keep one: a [[sauvegarde]] rule (decision = \"garder\") in a .toml file \
+             in {dossier}; see jdd snapshot --help."
+        )
+    }
+    fn sauvegarde_texte_reserve(&self) -> &'static str {
+        "\"texte\" (a command run during the snapshot) is reserved to the rules shipped \
+         with jdd"
+    }
+    fn sauvegarde_plafond_illisible(&self, plafond: &str) -> String {
+        format!("limit \"{plafond}\" unreadable (example: \"50 MB\")")
+    }
+    fn sauvegarde_hors_du_dossier_personnel(&self, chemin: &str) -> String {
+        format!("\"{chemin}\": only the home folder (~/…) or an XDG folder ($XDG_CONFIG_HOME/…)")
+    }
+    fn sauvegarde_sans_joker(&self, chemin: &str) -> String {
+        format!("\"{chemin}\": ** is not allowed in a backup rule")
     }
 }

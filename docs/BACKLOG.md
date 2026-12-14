@@ -149,7 +149,7 @@ Objectif : transporter son environnement de travail d'un PC à l'autre avec une 
 | ID | Tâche | Prio | Statut |
 |---|---|---|---|
 | E8-1 | Choisir stockage et chiffrement des secrets | P2 | ✅ D-16 : archive `.tar.gz` locale, secrets exclus par défaut, `age` avec `--secrets` |
-| E8-2 | Inventaire « à sauvegarder » : dotfiles, `~/.config` utile, SSH/GPG, systemd/crontab perso, `/etc` modifié | P2 | ⬜ |
+| E8-2 | Inventaire « à sauvegarder » : dotfiles, `~/.config` utile, SSH/GPG, systemd/crontab perso, `/etc` modifié | P2 | 🟡 sans `/etc` : `feat/snapshot-configs` (2026-12-14, D-102) : règles de sauvegarde (`src/snapshot/integrees/sauvegarde.toml`, ~25 règles, et celles de l'utilisateur), `src/snapshot/configs.rs`, parties « Fichiers de configuration », « Secrets » et « À décider » de `jdd snapshot --list`, dconf et crontab en texte, `tests/snapshot_configs.rs`, essai réel sur 9 distributions ; `/etc` dans `feat/snapshot-etc` |
 | E8-3 | Inventaire « à lister » : dépôts git (URL/branche), apt manuel, snap, flatpak, nvm + npm globaux, pipx, extensions VS Code, SDK Android, images Docker | P2 | ✅ D-102 : `jdd snapshot --list`, `src/snapshot/` (manifeste TOML, paquets à la main, dnf/zypper pour rpm, dépôts git par parcours parallèle et sans identifiants, outils de l'index, cargo, extensions, images d'un registre), `tests/snapshot_inventaire.rs` ; `fix/snapshot-portabilite` (D-103) : montages d'après la table (btrfs), zones de logiciels sautées, VS Code en flatpak, essai réel sur 7 distributions (`scripts/essai-distros.sh`) |
 | E8-4 | Création du snapshot (archive des configs + manifeste) | P2 | ⬜ |
 | E8-5 | Détection du nouveau système (distribution, version, architecture) | P2 | ⬜ |

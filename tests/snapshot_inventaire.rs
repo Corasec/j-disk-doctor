@@ -54,6 +54,15 @@ impl Faux {
         };
         fs::create_dir_all(faux.home()).unwrap();
         fs::create_dir_all(faux.racine().join("bin")).unwrap();
+        // Le `PATH` des tests passe aussi par le vrai `/usr/bin` (pour git) :
+        // de faux `crontab` et `dconf`, sans rien à dire, passent avant les
+        // vrais, qui liraient les réglages de la machine.
+        for programme in ["crontab", "dconf"] {
+            executable(
+                &faux.racine().join("bin").join(programme),
+                "#!/bin/sh\nexit 1\n",
+            );
+        }
         faux
     }
 

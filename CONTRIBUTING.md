@@ -312,7 +312,7 @@ src/
 │   ├── arbre.rs       résultat en mémoire : dossiers, totaux, gros fichiers
 │   ├── progression.rs compteurs partagés pendant le scan
 │   └── resume.rs      résumé affiché par `jdd scan`
-├── snapshot/      snapshot & migration (M5, docs/SNAPSHOT.md) : manifeste, inventaire de ce qui se réinstalle (E8-3)
+├── snapshot/      snapshot & migration (M5, docs/SNAPSHOT.md) : manifeste, inventaire de ce qui se réinstalle (E8-3), fichiers de configuration d'après les règles de sauvegarde (`integrees/sauvegarde.toml`, E8-2)
 │   ├── systeme.rs     système d'origine (os-release, architecture, nom de la machine)
 │   ├── paquets.rs     paquets installés à la main (bases d'Applis ; dnf/zypper pour rpm), dépôts flatpak
 │   ├── depots.rs      dépôts git du dossier personnel : parcours parallèle, adresse sans identifiants

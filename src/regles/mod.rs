@@ -397,7 +397,7 @@ pub fn dossier_utilisateur(env: &Environnement) -> PathBuf {
 
 /// Les fichiers `*.toml` du dossier de l'utilisateur, dans l'ordre
 /// alphabétique, avec leur contenu ou la raison pour laquelle ils sont ignorés.
-fn lire_dossier_utilisateur(dossier: &Path) -> Vec<(String, Result<String, String>)> {
+pub(crate) fn lire_dossier_utilisateur(dossier: &Path) -> Vec<(String, Result<String, String>)> {
     if !dossier.exists() {
         return Vec::new();
     }

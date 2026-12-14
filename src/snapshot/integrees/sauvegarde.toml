@@ -1,0 +1,504 @@
+# Règles de sauvegarde fournies (E8-2, docs/SNAPSHOT.md).
+#
+# decision = "garder" : part dans l'archive ; "secret" : ne part qu'avec
+# --secrets, chiffré ; "jamais" : ne part pas et n'est pas cité.
+# Une règle de l'utilisateur (~/.config/j-disk-doctor/sauvegarde/*.toml) de
+# même id remplace celle-ci. Quand plusieurs règles visent un même chemin,
+# la plus précise gagne ; à précision égale, jamais > secret > garder.
+#
+# Seulement des réglages portables d'une distribution à l'autre : pas de
+# données, pas de caches, rien qui ne vaille que pour cette machine.
+
+# --- Shells -----------------------------------------------------------------------
+
+[[sauvegarde]]
+id = "bash"
+nom = "Réglages de bash"
+famille = "Shell"
+chemins = ["~/.bashrc", "~/.bash_profile", "~/.bash_login", "~/.bash_logout", "~/.bash_aliases", "~/.profile", "~/.inputrc"]
+decision = "garder"
+c_est_quoi = "Alias, invite, variables et réglages de la ligne de commande."
+[sauvegarde.en]
+nom = "bash settings"
+c_est_quoi = "Aliases, prompt, variables and command line settings."
+
+[[sauvegarde]]
+id = "zsh"
+nom = "Réglages de zsh"
+famille = "Shell"
+chemins = ["~/.zshrc", "~/.zshenv", "~/.zprofile", "~/.zlogin", "~/.zlogout", "~/.p10k.zsh", "$XDG_CONFIG_HOME/zsh"]
+decision = "garder"
+c_est_quoi = "Alias, invite, variables et réglages de zsh."
+[sauvegarde.en]
+nom = "zsh settings"
+c_est_quoi = "Aliases, prompt, variables and zsh settings."
+
+[[sauvegarde]]
+id = "fish"
+nom = "Réglages de fish"
+famille = "Shell"
+# fish_variables : réglages universels ; l'historique est dans
+# ~/.local/share/fish, qui n'est pas candidat.
+chemins = ["$XDG_CONFIG_HOME/fish"]
+decision = "garder"
+c_est_quoi = "Fonctions, abréviations et réglages de fish."
+[sauvegarde.en]
+nom = "fish settings"
+c_est_quoi = "Functions, abbreviations and fish settings."
+
+[[sauvegarde]]
+id = "invites"
+nom = "Invite du terminal"
+famille = "Shell"
+chemins = ["$XDG_CONFIG_HOME/starship.toml", "$XDG_CONFIG_HOME/oh-my-posh"]
+decision = "garder"
+c_est_quoi = "Apparence de l'invite (starship, oh-my-posh)."
+[sauvegarde.en]
+nom = "Shell prompt"
+c_est_quoi = "Look of the prompt (starship, oh-my-posh)."
+
+# --- Éditeurs ---------------------------------------------------------------------
+
+[[sauvegarde]]
+id = "vim"
+nom = "Réglages de Vim"
+famille = "Éditeurs"
+# Les greffons (~/.vim/plugged, bundle, pack) se réinstallent par le
+# gestionnaire de greffons décrit dans .vimrc.
+chemins = ["~/.vimrc", "~/.gvimrc", "~/.vim/vimrc", "~/.vim/after", "~/.vim/ftplugin", "~/.vim/colors", "~/.vim/spell"]
+decision = "garder"
+c_est_quoi = "Réglages, types de fichiers et couleurs de Vim (pas les greffons, réinstallés par leur gestionnaire)."
+[sauvegarde.en]
+nom = "Vim settings"
+c_est_quoi = "Vim settings, file types and colours (not the plugins, reinstalled by their manager)."
+
+[[sauvegarde]]
+id = "neovim"
+nom = "Réglages de Neovim"
+famille = "Éditeurs"
+chemins = ["$XDG_CONFIG_HOME/nvim"]
+decision = "garder"
+c_est_quoi = "Configuration de Neovim (les greffons, dans ~/.local/share/nvim, se réinstallent)."
+[sauvegarde.en]
+nom = "Neovim settings"
+c_est_quoi = "Neovim configuration (the plugins, in ~/.local/share/nvim, are reinstalled)."
+
+[[sauvegarde]]
+id = "emacs"
+nom = "Réglages d'Emacs"
+famille = "Éditeurs"
+chemins = ["~/.emacs", "~/.emacs.d/init.el", "~/.emacs.d/early-init.el", "~/.emacs.d/lisp", "$XDG_CONFIG_HOME/emacs/init.el", "$XDG_CONFIG_HOME/emacs/early-init.el", "~/.doom.d", "$XDG_CONFIG_HOME/doom", "~/.spacemacs"]
+decision = "garder"
+c_est_quoi = "Configuration d'Emacs, Doom ou Spacemacs (pas les paquets téléchargés)."
+[sauvegarde.en]
+nom = "Emacs settings"
+c_est_quoi = "Emacs, Doom or Spacemacs configuration (not the downloaded packages)."
+
+[[sauvegarde]]
+id = "vscode"
+nom = "Réglages de VS Code"
+famille = "Éditeurs"
+# Seulement les réglages : le reste du dossier (caches d'Electron, état des
+# espaces de travail) ne part pas. Les extensions sont notées à part.
+chemins = [
+    "$XDG_CONFIG_HOME/Code/User/settings.json",
+    "$XDG_CONFIG_HOME/Code/User/keybindings.json",
+    "$XDG_CONFIG_HOME/Code/User/snippets",
+    "$XDG_CONFIG_HOME/Code/User/profiles",
+    "$XDG_CONFIG_HOME/Code - Insiders/User/settings.json",
+    "$XDG_CONFIG_HOME/Code - Insiders/User/keybindings.json",
+    "$XDG_CONFIG_HOME/Code - Insiders/User/snippets",
+    "$XDG_CONFIG_HOME/VSCodium/User/settings.json",
+    "$XDG_CONFIG_HOME/VSCodium/User/keybindings.json",
+    "$XDG_CONFIG_HOME/VSCodium/User/snippets",
+    "~/.var/app/com.visualstudio.code/config/Code/User/settings.json",
+    "~/.var/app/com.visualstudio.code/config/Code/User/keybindings.json",
+    "~/.var/app/com.visualstudio.code/config/Code/User/snippets",
+    "~/.var/app/com.vscodium.codium/config/VSCodium/User/settings.json",
+    "~/.var/app/com.vscodium.codium/config/VSCodium/User/keybindings.json",
+    "~/.var/app/com.vscodium.codium/config/VSCodium/User/snippets",
+]
+decision = "garder"
+c_est_quoi = "Réglages, raccourcis et extraits de VS Code et VSCodium (les extensions sont notées à part)."
+[sauvegarde.en]
+nom = "VS Code settings"
+c_est_quoi = "VS Code and VSCodium settings, shortcuts and snippets (extensions are listed separately)."
+
+# --- Terminaux ---------------------------------------------------------------------
+
+[[sauvegarde]]
+id = "multiplexeurs"
+nom = "Réglages de tmux et screen"
+famille = "Terminaux"
+chemins = ["~/.tmux.conf", "$XDG_CONFIG_HOME/tmux/tmux.conf", "~/.screenrc", "$XDG_CONFIG_HOME/zellij"]
+decision = "garder"
+c_est_quoi = "Raccourcis et apparence de tmux, screen ou zellij (pas les greffons)."
+[sauvegarde.en]
+nom = "tmux and screen settings"
+c_est_quoi = "Shortcuts and look of tmux, screen or zellij (not the plugins)."
+
+[[sauvegarde]]
+id = "terminaux"
+nom = "Réglages du terminal"
+famille = "Terminaux"
+chemins = [
+    "$XDG_CONFIG_HOME/kitty",
+    "$XDG_CONFIG_HOME/alacritty",
+    "$XDG_CONFIG_HOME/foot",
+    "$XDG_CONFIG_HOME/wezterm",
+    "~/.wezterm.lua",
+    "$XDG_CONFIG_HOME/ghostty",
+    "$XDG_CONFIG_HOME/terminator",
+    "$XDG_CONFIG_HOME/xfce4/terminal",
+    "~/.Xresources",
+    "~/.Xdefaults",
+]
+decision = "garder"
+c_est_quoi = "Police, couleurs et raccourcis de l'émulateur de terminal."
+[sauvegarde.en]
+nom = "Terminal settings"
+c_est_quoi = "Font, colours and shortcuts of the terminal emulator."
+
+# --- Bureau ------------------------------------------------------------------------
+
+[[sauvegarde]]
+id = "dconf"
+nom = "Réglages de GNOME, Cinnamon et MATE"
+famille = "Bureau"
+# La base dconf est binaire et liée à la version : elle est notée en texte
+# (`dconf dump /`), relue à la restauration par `dconf load /`.
+chemins = ["$XDG_CONFIG_HOME/dconf"]
+texte = ["dconf", "dump", "/"]
+decision = "garder"
+c_est_quoi = "Réglages du bureau et des applis GNOME (fond d'écran, raccourcis, extensions activées…), notés en texte."
+[sauvegarde.en]
+nom = "GNOME, Cinnamon and MATE settings"
+c_est_quoi = "Settings of the desktop and GNOME apps (wallpaper, shortcuts, enabled extensions…), saved as text."
+
+[[sauvegarde]]
+id = "kde"
+nom = "Réglages de KDE Plasma"
+famille = "Bureau"
+chemins = ["$XDG_CONFIG_HOME/kdeglobals", "$XDG_CONFIG_HOME/k*rc", "$XDG_CONFIG_HOME/plasma*rc", "$XDG_CONFIG_HOME/dolphinrc", "$XDG_CONFIG_HOME/konsolerc", "$XDG_CONFIG_HOME/katerc", "$XDG_CONFIG_HOME/spectaclerc"]
+decision = "garder"
+c_est_quoi = "Réglages du bureau Plasma et de ses applis (fichiers …rc)."
+[sauvegarde.en]
+nom = "KDE Plasma settings"
+c_est_quoi = "Settings of the Plasma desktop and its apps (…rc files)."
+
+[[sauvegarde]]
+id = "gestionnaires-de-fenetres"
+nom = "Gestionnaire de fenêtres"
+famille = "Bureau"
+chemins = [
+    "$XDG_CONFIG_HOME/i3",
+    "$XDG_CONFIG_HOME/i3status",
+    "$XDG_CONFIG_HOME/i3blocks",
+    "$XDG_CONFIG_HOME/sway",
+    "$XDG_CONFIG_HOME/hypr",
+    "$XDG_CONFIG_HOME/niri",
+    "$XDG_CONFIG_HOME/river",
+    "$XDG_CONFIG_HOME/bspwm",
+    "$XDG_CONFIG_HOME/sxhkd",
+    "$XDG_CONFIG_HOME/openbox",
+    "$XDG_CONFIG_HOME/awesome",
+    "$XDG_CONFIG_HOME/qtile",
+    "$XDG_CONFIG_HOME/waybar",
+    "$XDG_CONFIG_HOME/polybar",
+    "$XDG_CONFIG_HOME/rofi",
+    "$XDG_CONFIG_HOME/wofi",
+    "$XDG_CONFIG_HOME/fuzzel",
+    "$XDG_CONFIG_HOME/dunst",
+    "$XDG_CONFIG_HOME/mako",
+    "$XDG_CONFIG_HOME/swaync",
+    "$XDG_CONFIG_HOME/picom",
+    "$XDG_CONFIG_HOME/picom.conf",
+    "~/.xinitrc",
+    "~/.xprofile",
+    "~/.xsession",
+]
+decision = "garder"
+c_est_quoi = "Configuration du gestionnaire de fenêtres, de sa barre, de son lanceur et de ses notifications."
+[sauvegarde.en]
+nom = "Window manager"
+c_est_quoi = "Configuration of the window manager, its bar, launcher and notifications."
+
+[[sauvegarde]]
+id = "bureau-commun"
+nom = "Réglages communs du bureau"
+famille = "Bureau"
+chemins = [
+    "$XDG_CONFIG_HOME/gtk-3.0/settings.ini",
+    "$XDG_CONFIG_HOME/gtk-3.0/bookmarks",
+    "$XDG_CONFIG_HOME/gtk-4.0/settings.ini",
+    "~/.gtkrc-2.0",
+    "$XDG_CONFIG_HOME/fontconfig",
+    "$XDG_CONFIG_HOME/mimeapps.list",
+    "$XDG_CONFIG_HOME/user-dirs.dirs",
+    "$XDG_CONFIG_HOME/autostart",
+    "$XDG_CONFIG_HOME/environment.d",
+    "$XDG_CONFIG_HOME/systemd/user",
+    "$XDG_CONFIG_HOME/xkb",
+    "~/.XCompose",
+    "$XDG_CONFIG_HOME/qt5ct",
+    "$XDG_CONFIG_HOME/qt6ct",
+]
+decision = "garder"
+c_est_quoi = "Thème, polices, signets du gestionnaire de fichiers, applis par défaut, démarrage automatique, services de l'utilisateur, clavier."
+[sauvegarde.en]
+nom = "Common desktop settings"
+c_est_quoi = "Theme, fonts, file manager bookmarks, default apps, autostart, user services, keyboard."
+
+[[sauvegarde]]
+id = "raccourcis-applis"
+nom = "Raccourcis d'applis et scripts personnels"
+famille = "Bureau"
+# Ni ~/.local ni ~/.local/share ne sont candidats : seulement ces deux-là.
+chemins = ["~/.local/bin", "$XDG_DATA_HOME/applications"]
+decision = "garder"
+c_est_quoi = "Scripts et programmes personnels (~/.local/bin) et entrées de menu ajoutées à la main."
+[sauvegarde.en]
+nom = "App shortcuts and personal scripts"
+c_est_quoi = "Personal scripts and programs (~/.local/bin) and menu entries added by hand."
+
+[[sauvegarde]]
+id = "crontab"
+nom = "Tâches planifiées (crontab)"
+famille = "Bureau"
+texte = ["crontab", "-l"]
+decision = "garder"
+c_est_quoi = "Les tâches planifiées de l'utilisateur, notées en texte."
+[sauvegarde.en]
+nom = "Scheduled tasks (crontab)"
+c_est_quoi = "The user's scheduled tasks, saved as text."
+
+# --- Outils ------------------------------------------------------------------------
+
+[[sauvegarde]]
+id = "git"
+nom = "Réglages de git"
+famille = "Dev"
+chemins = ["~/.gitconfig", "~/.gitignore_global", "~/.gitmessage", "$XDG_CONFIG_HOME/git"]
+decision = "garder"
+c_est_quoi = "Nom, adresse, alias et réglages de git."
+[sauvegarde.en]
+nom = "git settings"
+c_est_quoi = "Name, address, aliases and git settings."
+
+[[sauvegarde]]
+id = "outils-dev"
+nom = "Réglages d'outils de développement"
+famille = "Dev"
+chemins = [
+    "~/.cargo/config.toml",
+    "~/.cargo/config",
+    "~/.editorconfig",
+    "~/.clang-format",
+    "~/.gdbinit",
+    "$XDG_CONFIG_HOME/gdb",
+    "~/.psqlrc",
+    "~/.sqliterc",
+    "~/.myclirc",
+    "~/.ripgreprc",
+    "$XDG_CONFIG_HOME/bat",
+    "$XDG_CONFIG_HOME/lazygit",
+    "$XDG_CONFIG_HOME/direnv",
+    "$XDG_CONFIG_HOME/pip/pip.conf",
+    "$XDG_CONFIG_HOME/containers/containers.conf",
+    "$XDG_CONFIG_HOME/containers/registries.conf",
+]
+decision = "garder"
+c_est_quoi = "Réglages de cargo, gdb, psql, ripgrep, bat, lazygit, pip, podman…"
+[sauvegarde.en]
+nom = "Development tool settings"
+c_est_quoi = "Settings of cargo, gdb, psql, ripgrep, bat, lazygit, pip, podman…"
+
+[[sauvegarde]]
+id = "outils-terminal"
+nom = "Réglages d'outils du terminal"
+famille = "Outils"
+chemins = [
+    "$XDG_CONFIG_HOME/htop",
+    "$XDG_CONFIG_HOME/btop",
+    "$XDG_CONFIG_HOME/mpv",
+    "$XDG_CONFIG_HOME/ranger",
+    "$XDG_CONFIG_HOME/yazi",
+    "$XDG_CONFIG_HOME/lf",
+    "$XDG_CONFIG_HOME/nnn",
+    "$XDG_CONFIG_HOME/mc",
+    "$XDG_CONFIG_HOME/fastfetch",
+    "$XDG_CONFIG_HOME/neofetch",
+    "~/.wgetrc",
+    "~/.curlrc",
+    "~/.nanorc",
+    "$XDG_CONFIG_HOME/nano",
+]
+decision = "garder"
+c_est_quoi = "Réglages de htop, btop, mpv, des gestionnaires de fichiers du terminal, de nano, wget et curl."
+[sauvegarde.en]
+nom = "Terminal tool settings"
+c_est_quoi = "Settings of htop, btop, mpv, terminal file managers, nano, wget and curl."
+
+[[sauvegarde]]
+id = "j-disk-doctor"
+nom = "Réglages de J Disk Doctor"
+famille = "Outils"
+# Les préférences, les règles de l'utilisateur et celles-ci ; pas l'index
+# ni le journal (dans ~/.local/share).
+chemins = ["$XDG_CONFIG_HOME/j-disk-doctor"]
+decision = "garder"
+c_est_quoi = "Préférences, exclusions et règles personnelles de jdd."
+[sauvegarde.en]
+nom = "J Disk Doctor settings"
+c_est_quoi = "jdd preferences, exclusions and personal rules."
+
+# --- Secrets (ne partent qu'avec --secrets, chiffrés) ------------------------------
+
+[[sauvegarde]]
+id = "ssh"
+nom = "Clés SSH"
+famille = "Secrets"
+chemins = ["~/.ssh"]
+decision = "secret"
+c_est_quoi = "Clés privées, config et hôtes connus de SSH."
+[sauvegarde.en]
+nom = "SSH keys"
+c_est_quoi = "SSH private keys, config and known hosts."
+
+[[sauvegarde]]
+id = "gnupg"
+nom = "Clés GnuPG"
+famille = "Secrets"
+chemins = ["~/.gnupg"]
+decision = "secret"
+c_est_quoi = "Clés privées et trousseau de GnuPG."
+[sauvegarde.en]
+nom = "GnuPG keys"
+c_est_quoi = "GnuPG private keys and keyring."
+
+[[sauvegarde]]
+id = "identifiants"
+nom = "Identifiants de services"
+famille = "Secrets"
+chemins = [
+    "~/.netrc",
+    "~/.git-credentials",
+    "$XDG_CONFIG_HOME/git/credentials",
+    "$XDG_CONFIG_HOME/gh/hosts.yml",
+    "$XDG_CONFIG_HOME/glab-cli/config.yml",
+    "~/.npmrc",
+    "~/.yarnrc.yml",
+    "~/.pypirc",
+    "~/.cargo/credentials.toml",
+    "~/.cargo/credentials",
+    "~/.gradle/gradle.properties",
+    "~/.m2/settings.xml",
+    "~/.m2/settings-security.xml",
+    "~/.aws/credentials",
+    "~/.aws/config",
+    "$XDG_CONFIG_HOME/gcloud",
+    "~/.azure",
+    "~/.docker/config.json",
+    "~/.kube/config",
+    "$XDG_CONFIG_HOME/rclone/rclone.conf",
+    "~/.pgpass",
+    "~/.my.cnf",
+]
+decision = "secret"
+c_est_quoi = "Jetons et mots de passe d'outils : git, GitHub, GitLab, npm, PyPI, cargo, Maven, Gradle, nuages, Docker, Kubernetes, rclone, bases de données."
+[sauvegarde.en]
+nom = "Service credentials"
+c_est_quoi = "Tool tokens and passwords: git, GitHub, GitLab, npm, PyPI, cargo, Maven, Gradle, clouds, Docker, Kubernetes, rclone, databases."
+
+# --- Jamais : données ou état de cette machine, pas des réglages -------------------
+
+[[sauvegarde]]
+id = "outils-installes"
+nom = "Outils installés"
+famille = "Dev"
+# Réinstallés d'après l'inventaire (versions d'outils, extensions, cargo).
+chemins = [
+    "~/.rustup",
+    "~/.cargo",
+    "~/.nvm",
+    "~/.pyenv",
+    "~/.rbenv",
+    "~/.sdkman",
+    "~/.asdf",
+    "~/.volta",
+    "~/.bun",
+    "~/.deno",
+    "~/.dotnet",
+    "~/.nuget",
+    "~/.conda",
+    "~/.julia",
+    "~/.gradle",
+    "~/.m2",
+    "~/.npm",
+    "~/.yarn",
+    "~/.pnpm-store",
+    "~/.vscode",
+    "~/.vscode-oss",
+    "~/.vscode-insiders",
+    "~/.android",
+    "~/.java",
+    "~/.vim/plugged",
+    "~/.vim/bundle",
+    "~/.vim/pack",
+    "~/.tmux/plugins",
+    "~/.oh-my-zsh",
+    "~/.var",
+]
+decision = "jamais"
+c_est_quoi = "Outils, versions et paquets téléchargés : réinstallés d'après l'inventaire, pas copiés."
+[sauvegarde.en]
+nom = "Installed tools"
+c_est_quoi = "Downloaded tools, versions and packages: reinstalled from the inventory, not copied."
+
+[[sauvegarde]]
+id = "donnees-d-applis"
+nom = "Données d'applis"
+famille = "Bureau"
+chemins = [
+    "~/.thunderbird",
+    "~/.steam",
+    "~/.wine",
+    "~/.local",
+    "~/.pki",
+    "~/.dbus",
+    "~/.Xauthority",
+    "~/.ICEauthority",
+    "~/.xsession-errors",
+    "~/.xsession-errors.old",
+    "~/.bash_history",
+    "~/.zsh_history",
+    "~/.python_history",
+    "~/.node_repl_history",
+    "~/.lesshst",
+    "~/.viminfo",
+    "~/.wget-hsts",
+    "~/.sudo_as_admin_successful",
+    "$XDG_CONFIG_HOME/pulse",
+    "$XDG_CONFIG_HOME/Slack",
+    "$XDG_CONFIG_HOME/discord",
+    "$XDG_CONFIG_HOME/Signal",
+    "$XDG_CONFIG_HOME/Element",
+    "$XDG_CONFIG_HOME/Microsoft",
+    "$XDG_CONFIG_HOME/zoomus.conf",
+    "$XDG_CONFIG_HOME/evolution",
+    "$XDG_CONFIG_HOME/ibus",
+    "$XDG_CONFIG_HOME/session",
+    "$XDG_CONFIG_HOME/gnome-session",
+    "$XDG_CONFIG_HOME/goa-1.0",
+    "$XDG_CONFIG_HOME/libaccounts-glib",
+    "$XDG_CONFIG_HOME/enchant",
+    "$XDG_CONFIG_HOME/procps",
+    "$XDG_CONFIG_HOME/Code",
+    "$XDG_CONFIG_HOME/Code - Insiders",
+    "$XDG_CONFIG_HOME/VSCodium",
+]
+decision = "jamais"
+c_est_quoi = "Messages, historiques, sessions et état d'applis : propres à cette machine, pas des réglages."
+[sauvegarde.en]
+nom = "App data"
+c_est_quoi = "Messages, histories, sessions and app state: specific to this machine, not settings."

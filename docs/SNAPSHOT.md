@@ -50,15 +50,21 @@ c_est_quoi = "Nom, adresse, alias et réglages de git."
 | `secret` | Ne part qu'avec `--secrets`, et alors chiffré dans `secrets.age` ; sinon cité dans le manifeste (« non sauvegardé : secret ») |
 | `jamais` | Ne part pas, cité nulle part |
 
-**Candidats** : ce qui est caché à la racine du dossier personnel (`~/.*`), le contenu de `~/.config/`, `~/.local/bin/`, `~/.local/share/applications/` et la crontab personnelle (`crontab -l`, gardée en texte). Un candidat qu'aucune règle ne couvre est **à décider** : il ne part pas, `--list` le montre avec sa taille, et on l'ajoute par une règle à soi (en attendant la revue à cocher de l'interface).
+**Candidats** : ce qui est caché à la racine du dossier personnel (`~/.*`) et le contenu de `$XDG_CONFIG_HOME` (`~/.config/`). Un candidat prend la décision de la règle la plus précise qui le couvre (à précision égale : jamais, puis secret, puis garder). Une règle peut viser **un sous-dossier** ou un fichier d'un candidat (`~/.config/Code/User/settings.json`, `~/.local/bin`, `~/.cargo/config.toml`) : seule cette partie part, le reste du candidat ne part pas et n'est pas listé ; à l'inverse, un secret dans un dossier gardé (`~/.config/git/credentials`) en est détaché et part à part (`sauf` dans le manifeste). Un candidat qu'aucune règle ne couvre est **à décider** : il ne part pas, `--list` le montre avec sa taille, et on l'ajoute par une règle à soi (en attendant la revue à cocher de l'interface).
 
-**Jamais, sans règle à écrire** : les caches (toute règle de nettoyage `regenerable`), `~/.cache`, la corbeille, les profils de navigateur (mots de passe, cookies), les données de jdd, les sockets, tubes et fichiers spéciaux.
+**En texte** : les réglages de GNOME, Cinnamon et MATE (base dconf binaire, liée à la version) sont notés par `dconf dump /`, relus à la restauration par `dconf load /` (étape à confirmer) ; la crontab personnelle par `crontab -l`. Seules les règles fournies peuvent lancer une commande (`texte`) ; `dconf` absent alors que la base existe est signalé.
 
-**Plafond** : un élément de plus de 10 Mo ne part pas ; il est signalé (« trop gros pour une configuration : à copier à part »). Réglable par règle (`plafond = "50 Mo"`).
+**Règles fournies** (`src/snapshot/integrees/sauvegarde.toml`) : shells (bash, zsh, fish, starship), éditeurs (Vim, Neovim, Emacs, VS Code et VSCodium `User/` seulement), terminaux et multiplexeurs, bureau (dconf, KDE `k*rc`, gestionnaires de fenêtres et leurs barres, GTK, polices, applis par défaut, démarrage automatique, services de l'utilisateur, clavier), `~/.local/bin` et les entrées de menu, crontab, git, outils de développement et du terminal, les réglages de jdd ; en « jamais » : outils installés (`~/.rustup`, `~/.cargo`, `~/.nvm`…, réinstallés d'après l'inventaire), historiques, sessions et données d'applis (messageries, `~/.local`, `~/.var`). Une règle de l'utilisateur de même `id` la remplace ; `decision = "jamais"` sans chemins l'éteint. Une règle de l'utilisateur ne vise que le dossier personnel ou un dossier XDG (`/etc` viendra avec `feat/snapshot-etc`), sans `**`.
+
+**Jamais, quoi que disent les règles** : les caches (toute règle de nettoyage `regenerable`, aussi à l'intérieur d'un dossier gardé), `$XDG_CACHE_HOME`, la corbeille, les profils de navigateur (mots de passe, cookies), les sockets, tubes et fichiers spéciaux. Les données de jdd (index, journal) sont dans `~/.local/share`, qui ne part pas ; ses réglages (`~/.config/j-disk-doctor`) partent.
+
+**Plafond** : un **fichier** de plus de 10 Mo ne part pas ; il est signalé (« trop gros pour une configuration : à copier à part »), le reste de son dossier part. Réglable par règle (`plafond = "50 Mo"`).
 
 **Liens symboliques** gardés comme liens, jamais suivis.
 
 **Secrets fournis** (`decision = "secret"`) : `~/.ssh` (clés privées ; `config` et `known_hosts` vont avec), `~/.gnupg`, `~/.netrc`, `~/.git-credentials`, `~/.config/gh/hosts.yml`, `~/.npmrc`, `~/.pypirc`, `~/.aws/credentials`, `~/.docker/config.json`, `~/.kube/config`.
+
+**Essayé** (2026-12-14) : sur un faux dossier personnel (`tests/snapshot_configs.rs`) ; sur les neuf distributions de `scripts/essai-distros.sh` (réglages de git gardés sans leur fichier d'identifiants, `~/.ssh` en secret, un réglage inconnu à décider) ; sur un vrai dossier personnel, en lecture seule : 15 éléments gardés, 5 secrets, 47 à décider (39 de moins de 100 Ko), 6,6 s en tout avec le reste de l'inventaire, 41 Mo. Non essayés sur un vrai système : dconf (faux `dconf`), KDE, les gestionnaires de fenêtres (simples dossiers, rien de propre à une distribution).
 
 ## Ce qui est seulement listé (`manifeste.toml`)
 
