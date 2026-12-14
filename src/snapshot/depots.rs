@@ -24,7 +24,6 @@ use super::{Contexte, DepotGit, Manifeste, Raison, Signale, relatif_au_home};
 use crate::applis::lire_texte;
 use crate::panier::admissibilite::{Refus, probleme_depot};
 use crate::regles::Methode;
-use crate::regles::motif::Motif;
 use crate::risque::Risque;
 
 /// Des dossiers sans dépôt à chercher dedans, quel que soit l'endroit.
@@ -36,6 +35,7 @@ const SAUTES: &[&str] = &["node_modules", "__pycache__"];
 /// entiers (un `.git` d'image n'est pas un projet) ; les jeux et préfixes
 /// Wine sont rendus par leur lanceur ; les greffons d'éditeur et de shell
 /// sont des clones que leur gestionnaire refait d'après la configuration.
+/// Chemins exacts, sans `*` (`~/` ou `$XDG_DATA_HOME/` en tête).
 pub const ZONES: &[&str] = &[
     "$XDG_DATA_HOME/containers",
     "$XDG_DATA_HOME/docker",
@@ -105,6 +105,21 @@ pub fn lire(contexte: &Contexte, manifeste: &mut Manifeste) {
     manifeste.depots_git.sort_by(|a, b| a.chemin.cmp(&b.chemin));
 }
 
+/// Les [`ZONES`] en chemins exacts : sans `*`, une table suffit, consultée
+/// pour chacun des dizaines de milliers de dossiers parcourus.
+fn zones(env: &crate::regles::Environnement) -> HashSet<PathBuf> {
+    ZONES
+        .iter()
+        .map(
+            |z| match (z.strip_prefix("$XDG_DATA_HOME/"), z.strip_prefix("~/")) {
+                (Some(reste), _) => env.donnees.join(reste),
+                (None, Some(reste)) => env.home.join(reste),
+                (None, None) => PathBuf::from(z),
+            },
+        )
+        .collect()
+}
+
 /// Ce que donne le parcours.
 #[derive(Debug, Default)]
 pub struct Trouves {
@@ -132,10 +147,7 @@ pub fn chercher(contexte: &Contexte, racine: &Path) -> Trouves {
         regles: contexte.regles,
         exclusions: contexte.exclusions,
         points_de_montage: contexte.points_de_montage,
-        zones: ZONES
-            .iter()
-            .filter_map(|z| Motif::analyser(z, env).ok())
-            .collect(),
+        zones: zones(env),
         corbeille: env.donnees.join("Trash"),
     };
     let mut niveau = vec![racine.to_path_buf()];
@@ -158,7 +170,7 @@ struct Parcours<'a> {
     regles: &'a crate::regles::Regles,
     exclusions: &'a crate::scan::exclusions::Exclusions,
     points_de_montage: &'a HashSet<PathBuf>,
-    zones: Vec<Motif>,
+    zones: HashSet<PathBuf>,
     corbeille: PathBuf,
 }
 
@@ -218,10 +230,7 @@ impl Parcours<'_> {
             c.exacte
                 && (c.regle.risque == Risque::Regenerable
                     || c.regle.methode == Methode::Desinstaller)
-        }) || self
-            .zones
-            .iter()
-            .any(|z| z.couverture(chemin).is_some_and(|(exacte, _)| exacte))
+        }) || self.zones.contains(chemin)
     }
 }
 

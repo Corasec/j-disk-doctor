@@ -71,7 +71,7 @@ Rien n'est copié : on note de quoi le réinstaller (E8-3, fait : `jdd snapshot 
 - **Extensions** de VS Code, VS Code Insiders et VSCodium, en paquet, en snap ou en flatpak (`extensions.json`, sinon les noms des dossiers).
 - **Images de conteneurs** (docker ou podman) venues d'un registre ; une image construite sur la machine est signalée, à reconstruire ; un moteur arrêté est signalé.
 
-Mesuré le 2026-12-14 sur un vrai dossier personnel (environ 90 000 dossiers parcourus, 29 dépôts) : 2 à 3 s, 35 Mo.
+Mesuré le 2026-12-14 sur un vrai dossier personnel (environ 90 000 dossiers parcourus, 29 dépôts, 35 versions d'outils) : 4 à 6 s (parcours 2 à 4 s selon le cache disque, versions d'outils lues dans l'index 1,3 s, git 0,3 s), 40 Mo.
 
 **Essayé sur de vraies distributions** (`scripts/essai-distros.sh`, conteneurs Docker, 2026-12-14) : Debian 12, Ubuntu 24.04 (apt), Alma 9 (dnf 4), Fedora (dnf 5), openSUSE Tumbleweed (zypper), Arch (pacman), Alpine (apk, musl) : un paquet installé à la main est noté, sa dépendance écartée, un dépôt noté sans le jeton de son adresse. **Non essayés sur un vrai système** : snap, flatpak et Nix (lus d'après leur documentation et les fichiers de l'onglet Applis), rpm-ostree, Gentoo et Void (pas encore lus : branche suivante), podman (même ligne de commande que docker).
 
