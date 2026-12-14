@@ -175,7 +175,8 @@ pub struct Outil {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Extension {
-    /// La commande de l'éditeur : `code`, `code-insiders`, `codium`.
+    /// L'éditeur : sa commande (`code`, `code-insiders`, `codium`), ou
+    /// `flatpak:<identifiant>` pour une installation flatpak.
     pub editeur: String,
     pub id: String,
 }
@@ -250,6 +251,9 @@ pub struct Contexte<'a> {
     pub regles: &'a Regles,
     /// Les exclusions de l'utilisateur : jamais parcourues.
     pub exclusions: &'a Exclusions,
+    /// Les points de montage (table des montages) : jamais franchis par la
+    /// recherche des dépôts git.
+    pub points_de_montage: &'a std::collections::HashSet<std::path::PathBuf>,
     /// L'index du dernier scan, pour les versions d'outils.
     pub index: Option<Result<&'a Index, String>>,
     /// Les variables d'environnement (`CARGO_HOME`…).
@@ -351,10 +355,16 @@ pub fn lancer(liste: bool) -> anyhow::Result<()> {
         .exists()
         .then(|| Index::ouvrir(&fichier_index).map_err(|e| crate::erreur::chaine(&e)));
     let variable = |nom: &str| std::env::var(nom).ok();
+    // Une table des montages illisible (rare : `/proc` absent) : aucun
+    // point de montage connu, le parcours peut alors en franchir.
+    let points_de_montage = crate::scan::montages::lire()
+        .map(|m| m.into_iter().map(|m| m.point).collect())
+        .unwrap_or_default();
     let contexte = Contexte {
         sources: &sources,
         regles: &regles,
         exclusions: &exclusions,
+        points_de_montage: &points_de_montage,
         index: index.as_ref().map(|i| i.as_ref().map_err(String::clone)),
         variable: &variable,
         moteur: crate::docker::moteur(&path),

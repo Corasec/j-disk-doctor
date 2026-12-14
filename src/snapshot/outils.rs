@@ -124,12 +124,22 @@ pub fn crates(texte: &str) -> (Vec<Crate>, Vec<String>) {
     (crates, locales)
 }
 
-/// Les éditeurs de la famille VS Code : leur commande, leur dossier
-/// d'extensions.
+/// Les éditeurs de la famille VS Code : leur nom (la commande, ou
+/// `flatpak:<identifiant>` pour une installation flatpak, qui range ses
+/// extensions dans son bac à sable), leur dossier d'extensions. Le snap de
+/// VS Code utilise `~/.vscode`, comme le paquet.
 const EDITEURS: &[(&str, &str)] = &[
     ("code", ".vscode/extensions"),
     ("code-insiders", ".vscode-insiders/extensions"),
     ("codium", ".vscode-oss/extensions"),
+    (
+        "flatpak:com.visualstudio.code",
+        ".var/app/com.visualstudio.code/data/vscode/extensions",
+    ),
+    (
+        "flatpak:com.vscodium.codium",
+        ".var/app/com.vscodium.codium/data/codium/extensions",
+    ),
 ];
 
 fn extensions(home: &Path) -> Vec<Extension> {
