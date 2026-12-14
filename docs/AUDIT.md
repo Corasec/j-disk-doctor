@@ -581,7 +581,9 @@ licence permissive, compatible avec MIT OU Apache-2.0, mention reprise
 dans `LICENCES-TIERCES.md` ; ajoutée à `about.toml`, validé par
 l'utilisateur le 2026-12-14. Choix de `age` plutôt qu'un format écrit à
 la main sur les briques RustCrypto (24 paquets seulement) : validé le même
-jour (moins de risque d'erreur de sécurité que de paquets).
+jour (moins de risque d'erreur de sécurité que de paquets). Avis
+RUSTSEC-2026-0374 (`basic-toml` plus maintenu, amené par `age` pour la
+compilation seulement) accepté dans `.cargo/audit.toml`, validé le même jour.
 
 ## Réécriture de l'historique git (faite le 2026-12-11, D-96)
 
