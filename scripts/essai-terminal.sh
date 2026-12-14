@@ -1513,6 +1513,95 @@ scenario_snapshot_secrets() {
   echo "----- jdd snapshot --secrets : OK"
 }
 
+# --- Scénario : plan et script de restauration (E8-5, E8-6, D-17)
+# Une archive faite à la main (noms inventés : rien de la machine ne
+# s'affiche) : un .bashrc et un dépôt git, cloné depuis un dépôt nu local.
+# jdd restore montre le plan aux trois tailles ; le script écrit est lancé
+# dans un vrai terminal : « o » pose le .bashrc (l'ancien à la corbeille),
+# « q » arrête ; relancé, le .bashrc est identique et le dépôt est cloné.
+archive_factice() {
+  git init -q --bare "$T/depot.git"
+  git clone -q "file://$T/depot.git" "$T/travail" 2>/dev/null
+  git -C "$T/travail" -c user.name=Test -c user.email=test@example.invalid commit -q --allow-empty -m debut
+  git -C "$T/travail" push -q origin HEAD 2>/dev/null
+  mkdir -p "$T/archive/configs/home"
+  echo "alias ll='ls -l'  # snapshot" > "$T/archive/configs/home/.bashrc"
+  cat > "$T/archive/manifeste.toml" <<EOF
+format = 1
+cree = 1800000000
+machine = "portable-a"
+
+[systeme]
+id = "debian"
+nom = "Debian 12 (essai)"
+architecture = "$(uname -m)"
+
+[[fichiers]]
+archive = "configs/home/.bashrc"
+vers = "~/.bashrc"
+genre = "fichier"
+droits = "0644"
+taille = 30
+
+[[depots_git]]
+chemin = "~/projets/projet-a"
+distant = "file://$T/depot.git"
+EOF
+  tar -C "$T/archive" -czf "$T/snap.tar.gz" manifeste.toml configs
+}
+restauration_dans_un_shell() { # largeur hauteur commande
+  tmux new-session -d -s "$SESSION" -x "$1" -y "$2" \
+    env -i HOME="$H" PATH="/usr/bin:/bin" TERM=xterm-256color LANG=C.UTF-8 LC_MESSAGES=fr_FR.UTF-8 \
+    XDG_CONFIG_HOME="$T/config" XDG_DATA_HOME="$T/donnees" XDG_CACHE_HOME="$T/cache" \
+    /bin/sh -c 'cd "$1" && eval "$2"; echo "code=$?"; echo JDD-FINI; exec sleep 600' sh "$T" "$3"
+}
+scenario_restauration_plan() {
+  preparer
+  archive_factice
+  echo "ancien" > "$H/.bashrc"
+  local taille
+  for taille in "80 24" "120 32" "200 50"; do
+    restauration_dans_un_shell $taille "\"$J\" restore snap.tar.gz"
+    attendre "JDD-FINI"; ecran "restore $taille : plan"
+    attendre "1. Fichiers de configuration (rien n'est écrasé)"
+    attendre "2. Dépôts git (un dossier déjà là est laissé)"
+    attendre "Rien n'a été lancé."
+    tmux kill-session -t "$SESSION"
+  done
+  sortie=$(env_jdd "$J" restore "$T/snap.tar.gz" --script "$T/r.sh" 2>&1) \
+    || { echo "!!! ÉCHEC : --script : $sortie"; exit 1; }
+  echo "$sortie" | grep -q "Script écrit : .*r.sh (2 étapes)" || { echo "!!! ÉCHEC : $sortie"; exit 1; }
+  sortie=$(env_jdd "$J" restore "$T/snap.tar.gz" --script "$T/r.sh" 2>&1) && { echo "!!! ÉCHEC : script remplacé"; exit 1; }
+  echo "$sortie" | grep -q "existe déjà : il n'est pas remplacé" || { echo "!!! ÉCHEC : $sortie"; exit 1; }
+  # Première fois : « o » pour les fichiers, « q » avant le dépôt.
+  restauration_dans_un_shell 80 24 "sh r.sh"
+  attendre "Étape 1/2 · Fichiers de configuration"; attendre "[q]uitter :"
+  envoyer "o" 200; touches Enter
+  attendre "posés : 1, déjà identiques : 0, anciens à la corbeille : 1"
+  attendre "Étape 2/2 · Dépôts git"
+  envoyer "q" 200; touches Enter
+  attendre "Arrêté. Étapes faites : 1, sautées : 0."; ecran "script : arrêté avant le dépôt"
+  tmux kill-session -t "$SESSION"
+  grep -q "# snapshot" "$H/.bashrc" || { echo "!!! ÉCHEC : .bashrc pas posé"; exit 1; }
+  [ "$(cat "$T/donnees/Trash/files/.bashrc")" = ancien ] || { echo "!!! ÉCHEC : ancien .bashrc pas à la corbeille"; exit 1; }
+  grep -q "^Path=$H/.bashrc$" "$T/donnees/Trash/info/.bashrc.trashinfo" || { echo "!!! ÉCHEC : .trashinfo"; exit 1; }
+  # Deuxième fois, « t » : le .bashrc est identique, le dépôt est cloné.
+  restauration_dans_un_shell 120 32 "sh r.sh"
+  attendre "[q]uitter :"
+  envoyer "t" 200; touches Enter
+  attendre "Restauration finie. Étapes faites : 2, sautées : 0." 30
+  attendre "posés : 0, déjà identiques : 1, anciens à la corbeille : 0"
+  ecran "script : relancé, tout"
+  tmux kill-session -t "$SESSION"
+  [ "$(git -C "$H/projets/projet-a" log --oneline | wc -l)" = 1 ] || { echo "!!! ÉCHEC : dépôt pas cloné"; exit 1; }
+  # Une autre archive à la place : le script refuse.
+  echo x >> "$T/snap.tar.gz"
+  restauration_dans_un_shell 80 24 "sh r.sh"
+  attendre "Ce n'est pas l'archive pour laquelle ce script a été écrit"; attendre "code=1"
+  tmux kill-session -t "$SESSION"
+  echo "----- jdd restore : OK"
+}
+
 # --- Scénario : terminal rendu en bon état (AUDIT L2-1, L2-4)
 # jdd tourne dans un petit shell qui, à sa sortie, note les réglages du
 # terminal (`stty`) ; tmux dit si l'écran secondaire et la souris sont encore

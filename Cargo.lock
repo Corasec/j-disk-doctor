@@ -1419,6 +1419,7 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tar",
  "tempfile",
  "toml 1.2.3+spec-1.1.0",
