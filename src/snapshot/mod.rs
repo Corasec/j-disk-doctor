@@ -10,6 +10,7 @@
 //! Le résultat est un [`Manifeste`] : le contenu de `manifeste.toml` dans
 //! l'archive, et ce que montre `jdd snapshot --list`.
 
+pub mod configs;
 pub mod depots;
 pub mod images;
 pub mod outils;
@@ -42,6 +43,12 @@ pub struct Manifeste {
     /// Le nom de la machine d'origine.
     pub machine: String,
     pub systeme: Systeme,
+    /// Les fichiers de configuration (et secrets) qui partent.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub configs: Vec<Config>,
+    /// Les candidats qu'aucune règle ne couvre : ils ne partent pas.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub a_decider: Vec<Candidat>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub paquets: Vec<Paquet>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -211,6 +218,37 @@ pub struct ImageDocker {
     pub nom: String,
 }
 
+/// Un fichier ou dossier de configuration qui part (E8-2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Config {
+    /// L'`id` de la règle de sauvegarde.
+    pub regle: String,
+    /// Son nom, dans la langue de l'inventaire.
+    pub nom: String,
+    /// `~/…` ; pour une règle sans chemin (`crontab`), son `id`.
+    pub chemin: String,
+    /// Ne part qu'avec `--secrets`, chiffré.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub secret: bool,
+    /// Octets qui partiraient.
+    pub taille: u64,
+    /// La commande dont la sortie est gardée à la place des fichiers.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub texte: Vec<String>,
+    /// Ce qui, à l'intérieur, ne part pas avec lui (chemins relatifs).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sauf: Vec<String>,
+}
+
+/// Un candidat qu'aucune règle de sauvegarde ne couvre.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Candidat {
+    pub chemin: String,
+    pub taille: u64,
+}
+
 /// Quelque chose à signaler, avec sa raison.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -249,6 +287,11 @@ pub enum Raison {
     MoteurMuet(String),
     /// Une lecture impossible (l'explication).
     Illisible(String),
+    /// Un fichier au-dessus du plafond de sa règle (sa taille) : à copier à
+    /// part.
+    TropGros(u64),
+    /// Le programme qui note un réglage en texte manque (`dconf`).
+    SansProgramme(String),
 }
 
 /// Ce qu'il faut pour faire l'inventaire.
@@ -284,6 +327,7 @@ pub fn inventorier(contexte: &Contexte) -> Manifeste {
         systeme: systeme::lire(sources),
         ..Manifeste::default()
     };
+    configs::lire(contexte, &mut manifeste);
     paquets::lire(sources, &mut manifeste);
     depots::lire(contexte, &mut manifeste);
     outils::lire(contexte, &mut manifeste);
@@ -409,6 +453,66 @@ pub fn afficher(m: &Manifeste) -> String {
         let _ = writeln!(texte, "\n{}", t.snapshot_partie(quelle, nombre));
     };
     let mut vide = true;
+    // Les configurations, par règle : « Réglages de bash : ~/.bashrc,
+    // ~/.profile (4 Ko) ».
+    for (secret, quelle) in [(false, Partie::Configs), (true, Partie::Secrets)] {
+        let configs: Vec<&Config> = m.configs.iter().filter(|c| c.secret == secret).collect();
+        if configs.is_empty() {
+            continue;
+        }
+        vide = false;
+        partie(&mut texte, quelle, configs.len());
+        if secret {
+            let _ = writeln!(texte, "{}", t.snapshot_secrets_a_part());
+        }
+        let mut regles: Vec<&str> = configs.iter().map(|c| c.regle.as_str()).collect();
+        regles.dedup();
+        for regle in regles {
+            let de_la_regle: Vec<&&Config> = configs.iter().filter(|c| c.regle == regle).collect();
+            let chemins: Vec<String> = de_la_regle
+                .iter()
+                .map(|c| {
+                    let mut details = Vec::new();
+                    if !c.texte.is_empty() {
+                        details.push(t.snapshot_en_texte(&c.texte.join(" ")));
+                    }
+                    if !c.sauf.is_empty() {
+                        details.push(t.snapshot_sauf(c.sauf.len()));
+                    }
+                    if details.is_empty() {
+                        c.chemin.clone()
+                    } else {
+                        format!("{} ({})", c.chemin, details.join(", "))
+                    }
+                })
+                .collect();
+            let taille: u64 = de_la_regle.iter().map(|c| c.taille).sum();
+            let _ = writeln!(
+                texte,
+                "  {}{}{} ({})",
+                de_la_regle[0].nom,
+                t.deux_points(),
+                chemins.join(", "),
+                crate::format::taille(taille)
+            );
+        }
+    }
+    if !m.a_decider.is_empty() {
+        partie(&mut texte, Partie::ADecider, m.a_decider.len());
+        for c in &m.a_decider {
+            let _ = writeln!(
+                texte,
+                "  {}  ({})",
+                c.chemin,
+                crate::format::taille(c.taille)
+            );
+        }
+        let _ = writeln!(
+            texte,
+            "{}",
+            t.snapshot_a_decider_aide("~/.config/j-disk-doctor/sauvegarde/")
+        );
+    }
     if !m.paquets.is_empty() {
         vide = false;
         partie(&mut texte, Partie::Paquets, m.paquets.len());
