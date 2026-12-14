@@ -41,6 +41,25 @@ pub fn lire(
     inventaire: &mut Inventaire,
     installes: &mut super::restes::Installes,
 ) -> Bases {
+    let (bases, paquets) = lire_tous(sources, lanceurs, inventaire);
+    // Les dépendances ne sont pas listées : elles partent avec
+    // `autoremove` (ou équivalent) quand plus rien n'en dépend.
+    // Leurs noms comptent pour les restes : un dossier au nom d'une
+    // dépendance installée n'est pas un reste.
+    for p in &paquets {
+        installes.ajouter(&p.id);
+    }
+    inventaire.paquets = paquets.into_iter().filter(|p| p.demande).collect();
+    bases
+}
+
+/// Tous les paquets installés, dépendances comprises (la restauration s'en
+/// sert pour n'installer que ce qui manque, D-17).
+pub fn lire_tous(
+    sources: &Sources,
+    lanceurs: &[Lanceur],
+    inventaire: &mut Inventaire,
+) -> (Bases, Vec<Appli>) {
     let bases = Bases {
         proprietaires: Proprietaires::lire(sources),
     };
@@ -108,15 +127,7 @@ pub fn lire(
         inventaire.gestionnaires.push("nix");
     }
     paquets.extend(nix);
-    // Les dépendances ne sont pas listées : elles partent avec
-    // `autoremove` (ou équivalent) quand plus rien n'en dépend.
-    // Leurs noms comptent pour les restes : un dossier au nom d'une
-    // dépendance installée n'est pas un reste.
-    for p in &paquets {
-        installes.ajouter(&p.id);
-    }
-    inventaire.paquets = paquets.into_iter().filter(|p| p.demande).collect();
-    bases
+    (bases, paquets)
 }
 
 /// Des blocs `Clé: valeur` séparés par une ligne vide (dpkg, apt). Les

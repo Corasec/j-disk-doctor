@@ -35,6 +35,7 @@ mod messages;
 mod panier;
 mod preferences;
 mod regles;
+mod restauration;
 mod scan;
 mod snapshot;
 mod surveillance;
@@ -59,6 +60,7 @@ pub use messages::Messages;
 pub use panier::TextesPanier;
 pub use preferences::{Entete, TextesPreferences};
 pub use regles::TextesRegles;
+pub use restauration::TextesRestauration;
 pub use scan::TextesScan;
 pub use snapshot::{Partie, TextesSnapshot};
 pub use surveillance::TextesSurveillance;
@@ -234,6 +236,7 @@ pub trait Textes:
     + TextesPanier
     + TextesPreferences
     + TextesRegles
+    + TextesRestauration
     + TextesScan
     + TextesSnapshot
     + TextesSurveillance

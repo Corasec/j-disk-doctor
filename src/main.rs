@@ -5,7 +5,9 @@ use std::process::ExitCode;
 use clap::error::ErrorKind;
 use j_disk_doctor::cli::{self, Commande};
 use j_disk_doctor::regles::motif::Environnement;
-use j_disk_doctor::{erreur, planification, preferences, scan, snapshot, surveillance, textes, ui};
+use j_disk_doctor::{
+    erreur, planification, preferences, restauration, scan, snapshot, surveillance, textes, ui,
+};
 
 // `ExitCode` : le code de sortie rendu au shell (0 : réussi ; 1 : erreur ;
 // 2 : ligne de commande incorrecte, comme le veut l'usage).
@@ -63,6 +65,9 @@ fn main() -> ExitCode {
             secrets,
             sortie,
         }) => snapshot::lancer(liste, secrets, sortie.as_deref()),
+        Some(Commande::Restore { archive, script }) => {
+            restauration::lancer(&archive, script.as_deref())
+        }
     };
     match resultat {
         Ok(()) => ExitCode::SUCCESS,

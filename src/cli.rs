@@ -91,6 +91,17 @@ pub enum Commande {
         )]
         sortie: Option<std::path::PathBuf>,
     },
+
+    /// Montre le plan de restauration d'un snapshot sur cette machine
+    /// (module 8, D-17), ou l'écrit en script `sh`.
+    Restore {
+        /// L'archive écrite par `jdd snapshot`.
+        #[arg(value_name = "ARCHIVE")]
+        archive: std::path::PathBuf,
+        /// Écrit le plan en script, sans rien lancer.
+        #[arg(long = "script", value_name = "FILE")]
+        script: Option<std::path::PathBuf>,
+    },
 }
 
 /// La ligne de commande, avec son aide dans la langue de l'interface
@@ -133,6 +144,13 @@ pub fn commande() -> Command {
                 .mut_arg("liste", |a| a.help(t.cli_snapshot_liste()))
                 .mut_arg("secrets", |a| a.help(t.cli_snapshot_secrets()))
                 .mut_arg("sortie", |a| a.help(t.cli_snapshot_sortie()))
+        })
+        .mut_subcommand("restore", |restore| {
+            restore
+                .about(t.cli_restore_a_propos())
+                .long_about(t.cli_restore_a_propos_long())
+                .mut_arg("archive", |a| a.help(t.cli_restore_archive()))
+                .mut_arg("script", |a| a.help(t.cli_restore_script()))
         });
     traduire(commande).disable_version_flag(true).arg(
         Arg::new("version")
