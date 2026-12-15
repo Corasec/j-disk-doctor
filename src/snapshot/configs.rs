@@ -222,9 +222,13 @@ pub fn analyser(
         };
         let mut motifs = Vec::new();
         for chemin in &ecrite.chemins {
-            // Seulement le dossier personnel et les dossiers XDG : les
-            // fichiers du système (`/etc`) viendront à part.
-            if !(chemin == "~" || chemin.starts_with("~/") || chemin.starts_with("$XDG_")) {
+            // Le dossier personnel, les dossiers XDG, et `/etc` (lu à part,
+            // `super::etc`).
+            if !(chemin == "~"
+                || chemin.starts_with("~/")
+                || chemin.starts_with("$XDG_")
+                || chemin.starts_with("/etc/"))
+            {
                 return Err(erreur(t().sauvegarde_hors_du_dossier_personnel(chemin)));
             }
             let motif = Motif::analyser(chemin, env).map_err(erreur)?;
@@ -276,7 +280,8 @@ struct Trouve<'a> {
 fn deplier<'a>(regles: &'a ReglesSauvegarde) -> Vec<Trouve<'a>> {
     let mut trouves: Vec<Trouve> = Vec::new();
     for regle in regles.iter() {
-        for motif in &regle.motifs {
+        // Les règles de `/etc` ne désignent rien ici : `/etc` est lu à part.
+        for motif in regle.motifs.iter().filter(|m| !m.sous_etc()) {
             let mut courants = vec![PathBuf::from("/")];
             for composant in motif.composants() {
                 let mut suivants = Vec::new();
@@ -447,6 +452,10 @@ pub enum Contenu {
     Entrees(Vec<PathBuf>),
     /// La sortie d'une commande (`dconf dump /`).
     Texte(String),
+    /// Des fichiers du système (`/etc`) : (chemin réel, chemin logique
+    /// `/etc/…`). Le chemin logique dit où il va dans l'archive
+    /// (`configs/etc/…`) ; il diffère du réel sous une autre racine (tests).
+    Systeme(Vec<(PathBuf, String)>),
 }
 
 /// Une configuration et ce qui en part, dans l'ordre de `manifeste.configs`.
@@ -644,6 +653,8 @@ pub fn lire(contexte: &Contexte, manifeste: &mut Manifeste) -> Vec<APrendre> {
             });
         }
     }
+    // Les fichiers de `/etc` modifiés ou ajoutés.
+    a_prendre.extend(super::etc::lire(contexte.sources, &regles, manifeste));
     a_prendre.sort_by(|a, b| {
         let cle = |p: &APrendre| {
             (
@@ -715,7 +726,8 @@ mod tests {
     }
 
     #[test]
-    fn une_regle_de_l_utilisateur_ne_lance_pas_de_commande_ni_ne_sort_du_dossier_personnel() {
+    fn une_regle_de_l_utilisateur_ne_lance_pas_de_commande_ni_ne_sort_du_dossier_personnel_ou_de_etc()
+     {
         let texte = |corps: &str| {
             format!(
                 "[[sauvegarde]]\nid = \"a\"\nnom = \"A\"\nfamille = \"Outils\"\nc_est_quoi = \"x\"\n{corps}"
@@ -740,6 +752,8 @@ mod tests {
             )
             .is_err()
         );
+        // `/etc/…` est permis (lu à part, `super::etc`) ; le reste du système
+        // non.
         assert!(
             analyser(
                 &texte("chemins = [\"/etc/a\"]\ndecision = \"garder\""),
@@ -747,8 +761,22 @@ mod tests {
                 &e,
                 false
             )
-            .is_err()
+            .is_ok()
         );
+        for ailleurs in ["/usr/a", "/etc", "/var/lib/a"] {
+            assert!(
+                analyser(
+                    &texte(&format!(
+                        "chemins = [\"{ailleurs}\"]\ndecision = \"garder\""
+                    )),
+                    "a.toml",
+                    &e,
+                    false
+                )
+                .is_err(),
+                "{ailleurs}"
+            );
+        }
         assert!(
             analyser(
                 &texte("chemins = [\"~/**/a\"]\ndecision = \"garder\""),

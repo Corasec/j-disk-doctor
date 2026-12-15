@@ -143,6 +143,11 @@ impl Motif {
         self.joker.is_some()
     }
 
+    /// Le motif vise-t-il `/etc` (les règles de sauvegarde de `/etc`) ?
+    pub fn sous_etc(&self) -> bool {
+        self.composants.first().is_some_and(|c| c == "etc")
+    }
+
     /// Les noms qui composent le motif (sans la racine), `*` compris.
     pub fn composants(&self) -> &[OsString] {
         &self.composants

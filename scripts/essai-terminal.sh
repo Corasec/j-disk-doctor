@@ -1459,12 +1459,14 @@ scenario_ligne_de_commande() {
 # PATH réduit à stty et sleep : l'inventaire n'interroge ni docker, ni git, ni
 # dconf de la machine qui fait l'essai (rien d'elle à l'écran ni dans les traces).
 snapshot_dans_un_shell() { # largeur hauteur
-  mkdir -p "$T/bin"
+  # Un faux système vide (JDD_RACINE_SYSTEME) : rien du vrai /etc ni des
+  # vrais paquets à l'écran.
+  mkdir -p "$T/bin" "$T/systeme-vide"
   ln -sf "$(command -v stty)" "$T/bin/stty"; ln -sf "$(command -v sleep)" "$T/bin/sleep"
   tmux new-session -d -s "$SESSION" -x "$1" -y "$2" \
     env -i HOME="$H" PATH="$T/bin" TERM=xterm-256color LANG=C.UTF-8 LC_MESSAGES=fr_FR.UTF-8 \
     XDG_CONFIG_HOME="$H/.config" XDG_DATA_HOME="$T/donnees" \
-    XDG_CACHE_HOME="$T/cache" XDG_STATE_HOME="$T/etat" \
+    XDG_CACHE_HOME="$T/cache" XDG_STATE_HOME="$T/etat" JDD_RACINE_SYSTEME="$T/systeme-vide" \
     /bin/sh -c 'cd "$2" && "$0" snapshot --secrets -o essai.tar.gz; echo "code=$?"; stty -a > "$1"; echo JDD-FINI; exec sleep 600' \
     "$J" "$T/stty.txt" "$T/sortie"
   attendre "Phrase de passe (rien ne s'affiche)"
@@ -1655,6 +1657,69 @@ scenario_restauration_execution() {
   ecran "journal : restauration"
   arreter_jdd
   echo "----- jdd restore (exécution) : OK"
+}
+
+# --- Scénario : /etc dans le snapshot (fin de E8-2, D-16)
+# Un faux système (JDD_RACINE_SYSTEME) : une base dpkg dont un fichier de
+# /etc est modifié, un dépôt ajouté, un fstab modifié, un fichier hors
+# paquets. --list aux trois tailles ; l'archive contient configs/etc/ sans
+# le fstab ; jdd restore dépose les fichiers dans ~/etc-de-portable-a/,
+# jamais dans /etc.
+systeme_factice() {
+  local s="$T/systeme" origine
+  mkdir -p "$s/etc/apt/sources.list.d" "$s/var/lib/dpkg/info"
+  origine=$(printf 'origine\n' | md5sum | cut -d' ' -f1)
+  printf 'Package: paquet-a\nStatus: install ok installed\nVersion: 1\nConffiles:\n /etc/appli-a.conf %s\n /etc/fstab %s\n\n' \
+    "$origine" "$origine" > "$s/var/lib/dpkg/status"
+  printf '/etc/appli-a.conf\n/etc/fstab\n' > "$s/var/lib/dpkg/info/paquet-a.list"
+  : > "$s/var/lib/dpkg/info/paquet-a.md5sums"
+  echo "reglage = modifie" > "$s/etc/appli-a.conf"
+  echo "UUID=inventee / ext4 defaults 0 1" > "$s/etc/fstab"
+  echo "deb https://depot-a.example stable main" > "$s/etc/apt/sources.list.d/depot-a.list"
+  echo "fabrique" > "$s/etc/genere.cache"
+  printf 'ID=debian\nPRETTY_NAME="Debian (essai)"\n' > "$s/etc/os-release"
+  echo "portable-a" > "$s/etc/hostname"
+}
+scenario_snapshot_etc() {
+  preparer
+  systeme_factice
+  # Un PATH vide : ni docker ni autre vrai programme (rien de la machine).
+  mkdir -p "$T/sortie" "$T/vide"
+  local taille
+  for taille in "80 24" "120 32" "200 50"; do
+    restauration_dans_un_shell $taille "PATH=\"$T/vide\" JDD_RACINE_SYSTEME=\"$T/systeme\" \"$J\" snapshot --list"
+    attendre "JDD-FINI" 60; ecran "snapshot --list $taille : /etc"
+    attendre "Dépôts de paquets ajoutés : /etc/apt/sources.list.d/depot-a.list"
+    attendre "Fichiers de /etc modifiés : /etc/appli-a.conf"
+    attendre "2 autres fichiers hors paquets, non suivis"
+    if tmux capture-pane -p -S - -t "$SESSION" | grep -q fstab; then
+      echo "!!! ÉCHEC : le fstab est cité"; exit 1
+    fi
+    tmux kill-session -t "$SESSION"
+  done
+  sortie=$(cd "$T/sortie" && env_jdd JDD_RACINE_SYSTEME="$T/systeme" PATH="$T/vide" "$J" snapshot -o snap.tar.gz 2>&1) \
+    || { echo "!!! ÉCHEC : snapshot : $sortie"; exit 1; }
+  tar -tzf "$T/sortie/snap.tar.gz" | grep -qx "configs/etc/appli-a.conf" || { echo "!!! ÉCHEC : configs/etc absent"; exit 1; }
+  if tar -tzf "$T/sortie/snap.tar.gz" | grep -q "fstab"; then echo "!!! ÉCHEC : fstab dans l'archive"; exit 1; fi
+  restauration_dans_un_shell 120 32 "\"$J\" restore sortie/snap.tar.gz --plan"
+  attendre "JDD-FINI" 30; ecran "restore --plan : /etc à part"
+  attendre "Fichiers de /etc, déposés à part (rien n'est écrit dans /etc)"
+  attendre "diff -ru ~/etc-de-portable-a /etc"
+  tmux kill-session -t "$SESSION"
+  # Réponses une à une : « n » aux paquets (rien d'installé sur la vraie
+  # machine), « o » à /etc.
+  restauration_dans_un_shell 80 24 "\"$J\" restore sortie/snap.tar.gz"
+  attendre "Étape 1/2 · Paquets de la distribution" 30; attendre "[q]uitter :"
+  envoyer "n" 200; touches Enter
+  attendre "Étape 2/2 · Fichiers de /etc, déposés à part"
+  envoyer "o" 200; touches Enter
+  attendre "posés : 2, déjà identiques : 0, anciens à la corbeille : 0"
+  attendre "code=0" 30; ecran "jdd restore : /etc à part"
+  tmux kill-session -t "$SESSION"
+  [ "$(cat "$H/etc-de-portable-a/appli-a.conf")" = "reglage = modifie" ] || { echo "!!! ÉCHEC : appli-a.conf pas déposé"; exit 1; }
+  [ -f "$H/etc-de-portable-a/apt/sources.list.d/depot-a.list" ] || { echo "!!! ÉCHEC : dépôt pas déposé"; exit 1; }
+  [ "$(stat -c %a "$H/etc-de-portable-a")" = 700 ] || { echo "!!! ÉCHEC : dossier pas en 700"; exit 1; }
+  echo "----- jdd snapshot /etc : OK"
 }
 
 # --- Scénario : terminal rendu en bon état (AUDIT L2-1, L2-4)

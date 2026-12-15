@@ -39,6 +39,9 @@ pub enum Sorte {
     Flatpaks,
     Snaps,
     Configs,
+    /// Les fichiers de `/etc`, déposés à part (`~/etc-de-<machine>/`),
+    /// jamais dans `/etc`.
+    Etc,
     Secrets,
     Dconf,
     Crontab,
@@ -77,6 +80,17 @@ pub enum Pourquoi {
     SansProgramme(&'static str),
     /// Un nom ou un chemin du manifeste refusé (caractères inattendus).
     Refuse,
+    /// Les fichiers de `/etc` déposés à part : à comparer, puis à reporter
+    /// avec sudo ce qui convient. `autre_famille` : ils viennent d'une
+    /// autre famille de distributions (chemins et formats peuvent
+    /// différer).
+    Etc { autre_famille: bool },
+}
+
+/// Le dossier, dans le dossier personnel, où sont déposés les fichiers de
+/// `/etc` de l'ancienne machine.
+pub fn dossier_etc(machine: &str) -> String {
+    format!("etc-de-{}", crate::snapshot::archive::machine_sure(machine))
 }
 
 /// Qui fera le plan : jdd lui-même, ou le script `sh`. Seuls les secrets
@@ -545,6 +559,34 @@ fn configs(manifeste: &Manifeste, machine: &Machine, par: Par, plan: &mut Plan) 
             toujours_demander: false,
         });
     }
+    // `/etc` : déposé à part, à comparer ; les secrets de `/etc` (réseau)
+    // rejoignent ce dossier à l'étape des secrets.
+    let dossier = dossier_etc(&manifeste.machine);
+    let etc = fichiers("configs/etc/");
+    if etc > 0 {
+        plan.etapes.push(Etape {
+            sorte: Sorte::Etc,
+            montre: vec![format!("configs/etc/ → ~/{dossier}/ ({etc})")],
+            code: format!(
+                "mkdir -p -m 700 \"$HOME/{dossier}\" || return 1\n\
+                 poser_arbre \"$X/configs/etc\" \"$HOME/{dossier}\"\n"
+            ),
+            sudo: false,
+            toujours_demander: false,
+        });
+    }
+    let etc_secrets = manifeste.secrets_inclus
+        && manifeste
+            .configs
+            .iter()
+            .any(|c| c.secret && c.chemin.starts_with("/etc/"));
+    if etc > 0 || etc_secrets {
+        let autre_famille = Famille::de(&manifeste.systeme, false) != machine.famille;
+        plan.a_la_main.push(AFaire {
+            pourquoi: Pourquoi::Etc { autre_famille },
+            quoi: vec![format!("diff -ru ~/{dossier} /etc")],
+        });
+    }
     if manifeste.secrets_inclus && par == Par::Jdd {
         plan.etapes.push(Etape {
             sorte: Sorte::Secrets,
@@ -561,9 +603,13 @@ fn configs(manifeste: &Manifeste, machine: &Machine, par: Par, plan: &mut Plan) 
                 "age -d secrets.age | tar xzf -".into(),
                 "configs/home/ → ~/".into(),
             ],
-            code: "mkdir -p \"$X/secrets\" && age -d \"$X/secrets.age\" | (cd \"$X/secrets\" && tar -xzf -) || return 1\n\
-                   poser_arbre \"$X/secrets/configs/home\" \"$HOME\"\n"
-                .into(),
+            code: format!(
+                "mkdir -p \"$X/secrets\" && age -d \"$X/secrets.age\" | (cd \"$X/secrets\" && tar -xzf -) || return 1\n\
+                 poser_arbre \"$X/secrets/configs/home\" \"$HOME\"\n\
+                 if [ -d \"$X/secrets/configs/etc\" ]; then\n\
+                 \x20 mkdir -p -m 700 \"$HOME/{dossier}\" && jdd_poser_arbre \"$X/secrets/configs/etc\" \"$HOME/{dossier}\"\n\
+                 fi\n"
+            ),
             sudo: false,
             toujours_demander: false,
         });

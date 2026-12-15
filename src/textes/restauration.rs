@@ -237,6 +237,7 @@ impl TextesRestauration for Francais {
             Sorte::Flatpaks => "Flatpaks".into(),
             Sorte::Snaps => "Snaps".into(),
             Sorte::Configs => "Fichiers de configuration (rien n'est écrasé)".into(),
+            Sorte::Etc => "Fichiers de /etc, déposés à part (rien n'est écrit dans /etc)".into(),
             Sorte::Secrets => "Secrets (phrase de passe du snapshot)".into(),
             Sorte::Dconf => "Réglages du bureau (dconf)".into(),
             Sorte::Crontab => "Crontab (remplace la crontab actuelle)".into(),
@@ -262,6 +263,14 @@ impl TextesRestauration for Francais {
             Pourquoi::Nix => "paquets Nix (nix profile install)".into(),
             Pourquoi::SansProgramme(p) => format!("installer {p}, puis relancer"),
             Pourquoi::Refuse => "noms refusés (caractères inattendus dans le manifeste)".into(),
+            Pourquoi::Etc { autre_famille } => format!(
+                "/etc de l'ancienne machine, à comparer puis reporter avec sudo{}",
+                if *autre_famille {
+                    " (autre famille : chemins et formats peuvent différer)"
+                } else {
+                    ""
+                }
+            ),
         }
     }
     fn restauration_rien_a_faire(&self) -> &'static str {
@@ -490,6 +499,7 @@ impl TextesRestauration for Anglais {
             Sorte::Flatpaks => "Flatpaks".into(),
             Sorte::Snaps => "Snaps".into(),
             Sorte::Configs => "Configuration files (nothing is overwritten)".into(),
+            Sorte::Etc => "Files of /etc, set aside (nothing is written into /etc)".into(),
             Sorte::Secrets => "Secrets (passphrase of the snapshot)".into(),
             Sorte::Dconf => "Desktop settings (dconf)".into(),
             Sorte::Crontab => "Crontab (replaces the current crontab)".into(),
@@ -515,6 +525,14 @@ impl TextesRestauration for Anglais {
             Pourquoi::Nix => "Nix packages (nix profile install)".into(),
             Pourquoi::SansProgramme(p) => format!("install {p}, then run again"),
             Pourquoi::Refuse => "names refused (unexpected characters in the manifest)".into(),
+            Pourquoi::Etc { autre_famille } => format!(
+                "/etc of the old machine, compare then carry over with sudo{}",
+                if *autre_famille {
+                    " (another family: paths and formats may differ)"
+                } else {
+                    ""
+                }
+            ),
         }
     }
     fn restauration_rien_a_faire(&self) -> &'static str {

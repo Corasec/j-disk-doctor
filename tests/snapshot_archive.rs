@@ -357,6 +357,8 @@ fn jdd(faux: &Faux, arguments: &[&str]) -> std::process::Output {
         .env("XDG_CACHE_HOME", faux.h(".cache"))
         .env("XDG_STATE_HOME", faux.h(".local/state"))
         .env("PATH", faux.racine().join("bin"))
+        // Le faux système, pas le vrai `/etc` ni les vrais paquets.
+        .env("JDD_RACINE_SYSTEME", faux.racine())
         .env("LC_MESSAGES", "fr_FR.UTF-8")
         .current_dir(faux.sortie())
         .output()
