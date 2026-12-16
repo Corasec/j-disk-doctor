@@ -18,7 +18,7 @@ use std::ffi::{CString, OsStr};
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 
-use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags, Stat, StatxAttributes, StatxFlags};
+use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags, Stat};
 use rustix::io::Errno;
 
 use super::emplacement::Corbeille;
@@ -76,6 +76,7 @@ pub fn supprimer_selon(
     identite: Option<Identite>,
     montages: &[Montage],
 ) -> Result<Bilan, String> {
+    super::disponible(crate::plateforme::CORBEILLE_DISPONIBLE)?;
     // S-5, d'abord par la table : un montage *bind* du même système de
     // fichiers a le même numéro de disque, seul son point le trahit. On
     // refuse avant d'avoir rien supprimé. Le chemin de la corbeille est
@@ -96,7 +97,8 @@ pub fn supprimer_selon(
         Err(e) => return Err(crate::textes::t().lecture_impossible(&e.texte())),
     };
     if let Some(identite) = identite
-        && (infos.st_dev, infos.st_ino) != (identite.peripherique, identite.inode)
+        && (crate::plateforme::peripherique(&infos), infos.st_ino)
+            != (identite.peripherique, identite.inode)
     {
         return Err(crate::textes::t().plus_le_meme_rien_supprime().into());
     }
@@ -105,7 +107,13 @@ pub fn supprimer_selon(
         instantanes_possibles: a_instantanes(&corbeille.fichiers),
         ..Bilan::default()
     };
-    supprimer_entree(&corbeille.fichiers, nom, &infos, infos.st_dev, &mut bilan)?;
+    supprimer_entree(
+        &corbeille.fichiers,
+        nom,
+        &infos,
+        crate::plateforme::peripherique(&infos),
+        &mut bilan,
+    )?;
 
     let mut nom_info = nom.to_os_string();
     nom_info.push(".trashinfo");
@@ -189,7 +197,9 @@ impl Niveau {
     ) -> Result<Self, String> {
         // S-5, ensuite en chemin (un montage apparu pendant la suppression) :
         // autre numéro de disque, ou racine d'un montage selon le noyau.
-        if infos.st_dev != peripherique || est_point_de_montage(parent, nom) == Some(true) {
+        if crate::plateforme::peripherique(infos) != peripherique
+            || est_point_de_montage(parent, nom) == Some(true)
+        {
             return Err(crate::textes::t().monte_pendant_suppression(
                 &crate::format::nom_affichable(&nom.to_string_lossy()),
             ));
@@ -235,11 +245,16 @@ fn ouvrir_pour_vider(parent: &OwnedFd, nom: &OsStr, infos: &Stat) -> Result<Owne
     // s'y repérer ») ne demande aucun droit.
     let (fd, lisible) = match ouvrir(OFlags::RDONLY) {
         Ok(fd) => (fd, true),
-        Err(Errno::ACCESS) => (ouvrir(OFlags::PATH).map_err(|e| erreur(nom, e))?, false),
+        Err(Errno::ACCESS) => (
+            ouvrir(crate::plateforme::REPERE_SEUL).map_err(|e| erreur(nom, e))?,
+            false,
+        ),
         Err(e) => return Err(erreur(nom, e)),
     };
     let ouvert = rustix::fs::fstat(&fd).map_err(|e| erreur(nom, e))?;
-    if (ouvert.st_dev, ouvert.st_ino) != (infos.st_dev, infos.st_ino) {
+    if (crate::plateforme::peripherique(&ouvert), ouvert.st_ino)
+        != (crate::plateforme::peripherique(infos), infos.st_ino)
+    {
         return Err(crate::textes::t()
             .change_pendant_suppression(&crate::format::nom_affichable(&nom.to_string_lossy())));
     }
@@ -272,7 +287,9 @@ fn ouvrir_pour_vider(parent: &OwnedFd, nom: &OsStr, infos: &Stat) -> Result<Owne
 /// compris ? Le noyau le dit depuis Linux 5.8 (`statx`, attribut
 /// `MOUNT_ROOT`) ; `None` s'il ne sait pas le dire, la table des montages
 /// lue au début reste alors la seule garde.
+#[cfg(target_os = "linux")]
 pub(super) fn est_point_de_montage(parent: &OwnedFd, nom: &OsStr) -> Option<bool> {
+    use rustix::fs::{StatxAttributes, StatxFlags};
     let infos = rustix::fs::statx(
         parent,
         nom,
@@ -285,6 +302,12 @@ pub(super) fn est_point_de_montage(parent: &OwnedFd, nom: &OsStr) -> Option<bool
         .stx_attributes_mask
         .contains(StatxAttributes::MOUNT_ROOT)
         .then(|| infos.stx_attributes.contains(StatxAttributes::MOUNT_ROOT))
+}
+
+/// Ailleurs que sur Linux, `statx` n'existe pas : on ne sait pas le dire.
+#[cfg(not(target_os = "linux"))]
+pub(super) fn est_point_de_montage(_parent: &OwnedFd, _nom: &OsStr) -> Option<bool> {
+    None
 }
 
 /// Le système de fichiers sait-il faire des instantanés (btrfs, ZFS) ?

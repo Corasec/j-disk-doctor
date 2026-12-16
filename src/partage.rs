@@ -79,12 +79,16 @@ impl Blocs {
 
 // --- Lecture des étendues ----------------------------------------------------
 
-/// Numéros des systèmes de fichiers (`f_type` de `statfs`), 32 bits bas.
-const BTRFS: u32 = 0x9123_683e;
-const XFS: u32 = 0x5846_5342;
-const BCACHEFS: u32 = 0xca45_1a4e;
-const OCFS2: u32 = 0x7461_636f;
-const ZFS: u32 = 0x2fc1_2fc1;
+/// Numéros des systèmes de fichiers de Linux (`f_type` de `statfs`), 32
+/// bits bas. macOS numérote autrement.
+#[cfg(target_os = "linux")]
+mod numeros {
+    pub const BTRFS: u32 = 0x9123_683e;
+    pub const XFS: u32 = 0x5846_5342;
+    pub const BCACHEFS: u32 = 0xca45_1a4e;
+    pub const OCFS2: u32 = 0x7461_636f;
+    pub const ZFS: u32 = 0x2fc1_2fc1;
+}
 
 /// Au-delà, un fichier est trop morcelé pour que la mesure vaille la peine.
 const ETENDUES_MAX: usize = 100_000;
@@ -93,6 +97,8 @@ const PAR_APPEL: usize = 128;
 
 /// Que peut-on savoir du partage sur ce système de fichiers ?
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+// Hors de Linux, seul `SansPartage` sert (pas de `FIEMAP`).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 enum Genre {
     /// Pas de blocs partagés possibles.
     SansPartage,
@@ -102,7 +108,9 @@ enum Genre {
     Illisible,
 }
 
+#[cfg(target_os = "linux")]
 fn genre(numero: u32) -> Genre {
+    use numeros::*;
     match numero {
         BTRFS | XFS | BCACHEFS | OCFS2 => Genre::Mesurable,
         ZFS => Genre::Illisible,
@@ -113,6 +121,7 @@ fn genre(numero: u32) -> Genre {
 /// Le système de fichiers d'un fichier ouvert.
 // Le type de `f_type` dépend de l'architecture (`i64` ici, `i32` ou `u32`
 // ailleurs) : la conversion est inutile sur x86_64 mais pas partout (D-23).
+#[cfg(target_os = "linux")]
 #[allow(clippy::useless_conversion)]
 fn genre_de(fichier: &File) -> Genre {
     match rustix::fs::fstatfs(fichier) {
@@ -123,13 +132,26 @@ fn genre_de(fichier: &File) -> Genre {
     }
 }
 
+/// Ailleurs que sur Linux, `FIEMAP` n'existe pas : aucun partage connu
+/// (APFS : `feat/macos-socle`, D-105).
+#[cfg(not(target_os = "linux"))]
+fn genre_de(_fichier: &File) -> Genre {
+    Genre::SansPartage
+}
+
 /// Des blocs partagés sont-ils possibles sous ce dossier ? Sinon (ext4,
 /// f2fs…), inutile d'ouvrir chaque fichier : tous ont [`Blocs::Prives`].
+#[cfg(target_os = "linux")]
 #[allow(clippy::useless_conversion)]
 pub fn possible(dossier: &std::path::Path) -> bool {
     rustix::fs::statfs(dossier).map_or(true, |s| {
         genre(i64::from(s.f_type) as u32) != Genre::SansPartage
     })
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn possible(_dossier: &std::path::Path) -> bool {
+    false
 }
 
 /// Les blocs d'un fichier ouvert. Ne lit pas le contenu : une seule
@@ -538,7 +560,9 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn les_systemes_de_fichiers_sont_reconnus() {
+        use numeros::*;
         assert_eq!(genre(BTRFS), Genre::Mesurable);
         assert_eq!(genre(XFS), Genre::Mesurable);
         assert_eq!(genre(ZFS), Genre::Illisible);

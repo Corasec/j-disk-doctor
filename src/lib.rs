@@ -26,6 +26,7 @@ pub mod ouvrir;
 pub mod panier;
 pub mod partage;
 pub mod planification;
+pub mod plateforme;
 pub mod preferences;
 pub mod presse_papiers;
 pub mod regles;

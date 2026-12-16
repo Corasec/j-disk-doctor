@@ -99,10 +99,14 @@ pub fn lister(emplacements: &[Emplacement]) -> Vec<EntreeCorbeille> {
                 .unwrap_or((None, None));
             entrees.push(EntreeCorbeille {
                 corbeille: emplacement.dossier.clone(),
-                taille: mesurer(&corbeille.fichiers, &nom, infos.st_dev),
+                taille: mesurer(
+                    &corbeille.fichiers,
+                    &nom,
+                    crate::plateforme::peripherique(&infos),
+                ),
                 est_dossier: FileType::from_raw_mode(infos.st_mode) == FileType::Directory,
                 identite: crate::panier::Identite {
-                    peripherique: infos.st_dev,
+                    peripherique: crate::plateforme::peripherique(&infos),
                     inode: infos.st_ino,
                     // Les entrées de la corbeille gardent leur propre
                     // vérification (L1-2) ; la naissance n'y sert pas.
@@ -122,6 +126,7 @@ pub fn lister(emplacements: &[Emplacement]) -> Vec<EntreeCorbeille> {
 /// Remet un élément à son emplacement d'origine. Refuse d'écraser quoi que
 /// ce soit : si un élément y porte déjà ce nom, rien ne bouge.
 pub fn restaurer(entree: &EntreeCorbeille) -> Result<PathBuf, String> {
+    super::disponible(crate::plateforme::CORBEILLE_DISPONIBLE)?;
     let origine = entree
         .origine
         .clone()
@@ -259,7 +264,7 @@ fn mesurer(parent: &OwnedFd, nom: &OsStr, peripherique: u64) -> u64 {
         };
         total += u64::try_from(infos.st_blocks).unwrap_or(0) * 512;
         if FileType::from_raw_mode(infos.st_mode) == FileType::Directory
-            && infos.st_dev == peripherique
+            && crate::plateforme::peripherique(&infos) == peripherique
             && super::vidage::est_point_de_montage(&dossier, &nom) != Some(true)
             && let Ok(sous) = rustix::fs::openat(
                 &*dossier,

@@ -95,7 +95,7 @@ cargo install cargo-about --locked --features cli
 rustup toolchain install 1.89 --profile minimal
 # Rust des binaires, version de scripts/rust-binaires.txt :
 rustup toolchain install "$(grep -v '^#' scripts/rust-binaires.txt)" --profile minimal \
-  --target x86_64-unknown-linux-musl,aarch64-unknown-linux-gnu,aarch64-unknown-linux-musl
+  --target x86_64-unknown-linux-musl,aarch64-unknown-linux-gnu,aarch64-unknown-linux-musl,aarch64-apple-darwin,x86_64-apple-darwin
 # Zig et cargo-zigbuild, versions et empreintes épinglées :
 python3 -m venv ~/.local/share/jdd-zig
 ~/.local/share/jdd-zig/bin/pip install --require-hashes -r scripts/outils-binaires.txt
@@ -169,7 +169,7 @@ python3 -m venv ~/.local/share/jdd-zig     # paquet python3-venv sur Debian/Ubun
 ~/.local/share/jdd-zig/bin/pip install --require-hashes -r scripts/outils-binaires.txt
 # Rust des binaires et ses cibles, à côté du Rust par défaut (qui n'en a pas besoin) :
 rustup toolchain install "$(grep -v '^#' scripts/rust-binaires.txt)" --profile minimal \
-  --target x86_64-unknown-linux-musl,aarch64-unknown-linux-gnu,aarch64-unknown-linux-musl
+  --target x86_64-unknown-linux-musl,aarch64-unknown-linux-gnu,aarch64-unknown-linux-musl,aarch64-apple-darwin,x86_64-apple-darwin
 cargo install cargo-about --locked --features cli
 ```
 
@@ -180,7 +180,15 @@ n'est pas cette version, `compiler-binaires.sh` s'arrête et donne la
 commande pour l'installer à côté, sans changer le Rust par défaut
 (`rustup toolchain install <version> --profile minimal --target …`).
 
-Compter environ 400 Mo pour Zig et 550 Mo pour les trois cibles Rust.
+Compter environ 400 Mo pour Zig, 550 Mo pour les trois cibles Rust de Linux
+et 300 Mo pour les deux cibles macOS.
+
+**macOS (D-105)** : `scripts/compiler-macos.sh` vérifie que jdd se compile
+pour les Mac à puce Apple et les Mac Intel, avec les mêmes outils (Zig
+fournit ce qu'il faut du système d'Apple). Le binaire n'est jamais lancé :
+pas de Mac. Ce qui ne peut pas être vérifié sans Mac est refusé sur Mac
+(`src/plateforme.rs`, la corbeille par exemple). La CI locale complète le
+lance (tâche `macos`).
 
 ```bash
 scripts/compiler-binaires.sh              # les 4 archives dans dist/ (≈ 2 min chacune)
@@ -480,7 +488,7 @@ Trois niveaux, du plus rapide au plus complet :
 |---|---|
 | **Pendant le travail** | les tests du module touché (`cargo test <nom>`), `cargo clippy` |
 | **Avant de pousser une branche** | `scripts/ci-locale.sh` (niveau rapide) ; dans `scripts/essai-terminal.sh`, les scénarios de la fonction touchée et de ses voisines (`--seul …`), à toutes les tailles |
-| **Avant chaque fusion dans `main`** | `scripts/ci-locale.sh --complete` sur le commit de fusion : tout, script d'essai complet, essais en root et binaires compris |
+| **Avant chaque fusion dans `main`** | `scripts/ci-locale.sh --complete` sur le commit de fusion : tout, script d'essai complet, essais en root, binaires et compilation pour macOS compris |
 
 La CI complète lance le script d'essai **complet** : une régression d'interface ailleurs que dans la fonction touchée se voit avant d'arriver sur `main`.
 
