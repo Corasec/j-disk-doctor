@@ -29,6 +29,9 @@ Première version publiée.
   chacun, d'après des règles que l'on peut compléter.
 - **Doublons** : fichiers et dossiers identiques ou presque, petits fichiers,
   images similaires (même photo redimensionnée, recompressée ou convertie).
+  Sur btrfs et XFS, une copie qui partage ses blocs avec l'original (copie
+  « reflink », que `cp` fait de lui-même depuis coreutils 9) est reconnue :
+  le gain annoncé est celui qui sera vraiment libéré.
 - **Environnement de développement** : SDK, chaînes d'outils et caches des
   projets, avec la commande officielle de nettoyage et la façon de
   réinstaller.

@@ -30,9 +30,10 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use super::dossiers::{self, Genre};
-use super::{Avancement, Projets, comparer, empreinte_fichier, exclu, zone_exclue};
+use super::{Avancement, Projets, comparer, empreinte_fichier, exclu, ouvrir_verifie, zone_exclue};
 use crate::index::Index;
 use crate::panier::{ExemplaireGarde, Identite};
+use crate::partage::{self, Blocs, Exemplaire, Mesure};
 use crate::regles::Regles;
 use crate::risque::Risque;
 
@@ -223,11 +224,20 @@ pub struct Cote {
     pub chemin: PathBuf,
     pub identite: Identite,
     pub fichiers: Vec<FichierCompare>,
+    /// Ce que libère sa suppression, l'autre dossier gardé : ses fichiers
+    /// peuvent partager leurs blocs avec ceux de l'autre (copie « reflink »
+    /// d'un dossier puis retouchée, D-105).
+    pub partage: Mesure,
 }
 
 impl Cote {
     pub fn total(&self) -> u64 {
         self.fichiers.iter().map(|f| f.taille).sum()
+    }
+
+    /// Ce que sa suppression libère vraiment.
+    pub fn liberable(&self) -> u64 {
+        self.total().saturating_sub(self.partage.commun)
     }
 
     /// Taille du contenu qui se retrouve dans l'autre dossier.
@@ -310,6 +320,17 @@ impl Arbre {
 
     fn total(&self) -> u64 {
         self.fichiers.iter().map(|f| f.1).sum()
+    }
+
+    /// Les blocs de tous ses fichiers (D-105).
+    fn blocs(&self) -> Blocs {
+        if !partage::possible(&self.racine) {
+            return Blocs::Prives;
+        }
+        Blocs::reunir(self.fichiers.iter().map(|(relatif, taille, identite)| {
+            ouvrir_verifie(&self.racine.join(relatif), *identite, *taille)
+                .map_or(Blocs::NonVerifiables, |f| partage::relever(&f))
+        }))
     }
 
     /// Plafond du contenu commun, sans rien lire : les fichiers dont la
@@ -427,16 +448,29 @@ pub fn mesurer(
     }
     let fichiers_a = classer(&mut x, &mut y, avancement)?;
     let fichiers_b = classer(&mut y, &mut x, avancement)?;
+    let (blocs_x, blocs_y) = (x.blocs(), y.blocs());
+    let (ex, ey) = (
+        Exemplaire {
+            disque: tx,
+            blocs: &blocs_x,
+        },
+        Exemplaire {
+            disque: ty,
+            blocs: &blocs_y,
+        },
+    );
     let rapprochement = Rapprochement {
         a: Cote {
             chemin: a.to_path_buf(),
             identite: identite_a,
             fichiers: fichiers_a,
+            partage: partage::mesurer(&[ex], &[ey]),
         },
         b: Cote {
             chemin: b.to_path_buf(),
             identite: identite_b,
             fichiers: fichiers_b,
+            partage: partage::mesurer(&[ey], &[ex]),
         },
     };
     Ok((rapprochement.recouvrement() >= RECOUVREMENT_MIN).then_some(rapprochement))

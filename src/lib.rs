@@ -24,6 +24,7 @@ pub mod index;
 pub mod journal;
 pub mod ouvrir;
 pub mod panier;
+pub mod partage;
 pub mod planification;
 pub mod preferences;
 pub mod presse_papiers;

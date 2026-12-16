@@ -434,7 +434,8 @@ impl OngletDoublons {
                 None => groupe.copies.clear(),
             }
         }
-        self.groupes.retain(|g| g.copies.len() >= 2 && g.gain() > 0);
+        self.groupes
+            .retain(|g| g.copies.len() >= 2 && g.gain_brut() > 0);
     }
 
     /// Une image déjà proposée comme copie exacte (doublon) ne l'est pas
@@ -511,7 +512,8 @@ impl OngletDoublons {
                 .position(|c| c.chemin == garde)
                 .unwrap_or(0);
         }
-        self.groupes.retain(|g| g.copies.len() >= 2 && g.gain() > 0);
+        self.groupes
+            .retain(|g| g.copies.len() >= 2 && g.gain_brut() > 0);
         self.deplies.clear();
         // Une paire dont un dossier est parti n'a plus lieu d'être.
         self.presque
@@ -535,6 +537,7 @@ mod tests {
             chemin: PathBuf::from(chemin),
             identite: Identite::default(),
             fichiers: Vec::new(),
+            partage: Default::default(),
         };
         Rapprochement {
             a: cote(a),
@@ -548,6 +551,7 @@ mod tests {
             identite: Identite::default(),
             taille: 10,
             taille_disque: 10,
+            blocs: crate::partage::Blocs::Prives,
             modifie: 0,
             protegee: false,
             dossier: None,

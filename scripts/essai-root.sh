@@ -1,7 +1,19 @@
 #!/usr/bin/env bash
-# Essais qui demandent root (vrais montages : tests/vidage_montages.rs),
-# lancés dans un conteneur Docker jetable : rien ne se monte sur la vraie
-# machine, le conteneur disparaît à la fin (`--rm`).
+# Essais qui demandent root, lancés dans des conteneurs Docker jetables :
+# rien ne se monte sur la vraie machine, le conteneur disparaît à la fin
+# (`--rm`).
+#
+# 1. Vrais montages dans la corbeille : tests/vidage_montages.rs.
+# 2. Copies qui partagent leurs blocs (D-105) : tests/copies_partagees.rs,
+#    sur un btrfs et un XFS créés dans des fichiers image **à l'intérieur**
+#    du conteneur. Le montage d'une image passe par un périphérique
+#    « loop » de la machine : le conteneur est donc `--privileged` ; le
+#    montage disparaît avec lui et le périphérique est rendu (`autoclear`).
+#    L'image `jdd-essai-partage` (Ubuntu + btrfs-progs, xfsprogs, tmux,
+#    procps, et un utilisateur ordinaire `essai`) est construite au premier
+#    lancement, puis gardée par Docker.
+# 3. Le scénario « copies_partagees » de scripts/essai-terminal.sh, dans un
+#    vrai terminal (tmux), son dossier jetable sur ce btrfs puis sur ce XFS.
 #
 # - Le binaire de test est compilé ici, puis lancé dans le conteneur
 #   (lecture seule) ; l'image doit avoir une glibc au moins aussi récente
@@ -20,9 +32,46 @@ command -v jq >/dev/null || { echo "jq est nécessaire (CONTRIBUTING.md § Prér
 IMAGE="${IMAGE:-ubuntu:24.04}"
 
 # `--message-format=json` : cargo dit où il a rangé le binaire de test.
-BINAIRE="$(cargo test --test vidage_montages --no-run --message-format=json \
-  | jq -r 'select(.profile.test == true and .target.name == "vidage_montages") | .executable')"
-[ -x "$BINAIRE" ] || { echo "binaire de test introuvable"; exit 1; }
+binaire() {
+  local b
+  b="$(cargo test --test "$1" --no-run --message-format=json \
+    | jq -r --arg n "$1" 'select(.profile.test == true and .target.name == $n) | .executable')"
+  [ -x "$b" ] || { echo "binaire de test $1 introuvable" >&2; exit 1; }
+  echo "$b"
+}
 
+echo "== Vrais montages dans la corbeille"
 docker run --rm --cap-add SYS_ADMIN --security-opt apparmor=unconfined \
-  -v "$BINAIRE:/essai:ro" "$IMAGE" /essai --ignored --test-threads=1
+  -v "$(binaire vidage_montages):/essai:ro" "$IMAGE" /essai --ignored --test-threads=1
+
+echo "== Copies qui partagent leurs blocs (btrfs, XFS)"
+docker build --quiet -t jdd-essai-partage - >/dev/null <<FIN
+FROM $IMAGE
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends btrfs-progs xfsprogs tmux procps \
+ && rm -rf /var/lib/apt/lists/* \
+ && useradd -m essai
+FIN
+JDD="$(cargo build --release --message-format=json \
+  | jq -r 'select(.target.name == "jdd" and .executable != null) | .executable')"
+[ -x "$JDD" ] || { echo "binaire jdd introuvable" >&2; exit 1; }
+# XFS : 300 Mo au moins ; les images sont creuses (rien n'est écrit d'avance).
+# Le dépôt est prêté en lecture seule (scripts et données des essais).
+docker run --rm --privileged \
+  -v "$(binaire copies_partagees):/essai:ro" -v "$JDD:/jdd:ro" -v "$PWD:/depot:ro" \
+  -w /depot jdd-essai-partage bash -euc '
+    for fs in btrfs xfs; do
+      truncate -s 512M /image-$fs
+      mkfs.$fs -q /image-$fs
+      mkdir -p /mnt/$fs
+      mount -o loop /image-$fs /mnt/$fs
+    done
+    trap "umount /mnt/btrfs /mnt/xfs" EXIT
+    JDD_ESSAI_PARTAGE=/mnt/btrfs:/mnt/xfs /essai --ignored --test-threads=1
+    # Interface jamais en root (D-11) : un utilisateur ordinaire.
+    for fs in btrfs xfs; do
+      echo "== Essai dans un vrai terminal, sur $fs"
+      chown essai /mnt/$fs
+      runuser -u essai -- env TMPDIR=/mnt/$fs \
+        scripts/essai-terminal.sh --seul copies_partagees -j 1 /jdd
+    done
+  '

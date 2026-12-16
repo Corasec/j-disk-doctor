@@ -31,6 +31,7 @@ use super::{
 };
 use crate::index::Index;
 use crate::panier::{ExemplaireGarde, Identite};
+use crate::partage::{self, Blocs};
 use crate::regles::{Environnement, Regles};
 use crate::risque::Risque;
 
@@ -191,6 +192,7 @@ pub fn candidats(index: &Index, regles: &Regles) -> anyhow::Result<Vec<Vec<Copie
             },
             taille: s.taille_apparente,
             taille_disque: s.taille_disque,
+            blocs: crate::partage::Blocs::Prives,
             modifie: s.plus_recent,
             dossier: Some(InfosDossier {
                 id: s.id,
@@ -298,11 +300,25 @@ fn former_groupe(
     let copies: Vec<Copie> = identiques
         .into_iter()
         .map(|(mut copie, entrees)| {
-            copie.taille_disque = entrees
-                .iter()
-                .filter(|e| nombre_par_identite[&e.identite] == 1)
-                .map(|e| e.disque)
-                .sum();
+            let propres = || {
+                entrees
+                    .iter()
+                    .filter(|e| nombre_par_identite[&e.identite] == 1)
+            };
+            copie.taille_disque = propres().map(|e| e.disque).sum();
+            // Les blocs de tous ses fichiers (copies « reflink », D-105).
+            if !partage::possible(&copie.chemin) {
+                return copie;
+            }
+            copie.blocs = Blocs::reunir(propres().filter_map(|e| {
+                match e.genre {
+                    Genre::Fichier { taille } => Some(
+                        ouvrir_verifie(&copie.chemin.join(&e.relatif), e.identite, taille)
+                            .map_or(Blocs::NonVerifiables, |f| partage::relever(&f)),
+                    ),
+                    _ => None,
+                }
+            }));
             copie
         })
         .collect();
@@ -316,7 +332,7 @@ fn former_groupe(
         raison,
         petit: false,
     };
-    (groupe.gain() > 0).then_some(groupe)
+    (groupe.gain_brut() > 0).then_some(groupe)
 }
 
 /// S-14 pour un dossier, juste avant la corbeille : les deux dossiers sont
@@ -398,6 +414,7 @@ mod tests {
             identite: Identite::de(&m),
             taille: 0,
             taille_disque: 0,
+            blocs: crate::partage::Blocs::Prives,
             modifie: 0,
             protegee: false,
             dossier: Some(InfosDossier {

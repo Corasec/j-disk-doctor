@@ -770,6 +770,7 @@ mod tests {
                 },
                 taille,
                 taille_disque: taille,
+                blocs: crate::partage::Blocs::Prives,
                 modifie: 0,
                 protegee: false,
                 dossier: None,

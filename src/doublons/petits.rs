@@ -173,6 +173,7 @@ pub fn candidats(
                 identite: Identite::de(&infos),
                 taille: infos.len(),
                 taille_disque: occupe,
+                blocs: crate::partage::Blocs::Prives,
                 modifie: infos.mtime(),
                 protegee: regle.is_some(),
                 dossier: None,
