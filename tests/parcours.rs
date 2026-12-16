@@ -220,14 +220,12 @@ fn liens_et_tubes_nommes_ne_comptent_pas_comme_petits_fichiers() {
     let tmp = TempDir::new().unwrap();
     fichier(&tmp.path().join("vrai.txt"), 10);
     symlink("vrai.txt", tmp.path().join("lien")).unwrap();
-    rustix::fs::mknodat(
-        rustix::fs::CWD,
-        tmp.path().join("tube"),
-        rustix::fs::FileType::Fifo,
-        rustix::fs::Mode::from_raw_mode(0o600),
-        0,
-    )
-    .unwrap();
+    // `mkfifo` existe sous Linux et macOS (`mknodat` de rustix, non).
+    let cree = std::process::Command::new("mkfifo")
+        .arg(tmp.path().join("tube"))
+        .status()
+        .unwrap();
+    assert!(cree.success());
 
     let rapport = scanner_defaut(tmp.path());
 

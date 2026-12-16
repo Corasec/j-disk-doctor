@@ -48,10 +48,22 @@ impl Contexte {
         let env = crate::regles::Environnement::actuel()
             .ok_or_else(|| anyhow::anyhow!(crate::textes::t().home_introuvable()))?;
         Ok(Self {
-            personnelle: env.donnees.join("Trash"),
+            personnelle: corbeille_personnelle(crate::plateforme::ICI, &env),
             montages: crate::scan::montages::lire()?,
             regles: crate::regles::Regles::integrees(&env),
         })
+    }
+}
+
+/// La corbeille personnelle : `$XDG_DATA_HOME/Trash` sous Linux, celle du
+/// Finder (`~/.Trash`) sur macOS.
+pub fn corbeille_personnelle(
+    systeme: crate::plateforme::Systeme,
+    env: &crate::regles::Environnement,
+) -> PathBuf {
+    match systeme {
+        crate::plateforme::Systeme::Linux => env.donnees.join("Trash"),
+        crate::plateforme::Systeme::Mac => env.home.join(".Trash"),
     }
 }
 
@@ -170,7 +182,9 @@ struct Verifie {
 }
 
 /// Numéros (`statfs`) de vfat et d'exFAT.
+#[cfg(not(target_os = "macos"))]
 const MSDOS: u32 = 0x4d44;
+#[cfg(not(target_os = "macos"))]
 const EXFAT: u32 = 0x2011_bab0;
 
 /// Ce système de fichiers redonne-t-il de nouveaux numéros d'inode à chaque
@@ -179,15 +193,39 @@ const EXFAT: u32 = 0x2011_bab0;
 /// NTFS dont les numéros sont stables : on ne peut pas les distinguer, le
 /// message général reste alors.) Les 32 bits bas suffisent (voir
 /// `vidage::a_instantanes`).
+#[cfg(not(target_os = "macos"))]
 fn numeros_instables(type_fs: u32) -> bool {
     matches!(type_fs, MSDOS | EXFAT)
+}
+
+/// Le disque du dossier ouvert redonne-t-il de nouveaux numéros à chaque
+/// montage ?
+#[cfg(not(target_os = "macos"))]
+fn numeros_instables_ici(fd: &OwnedFd) -> bool {
+    // `i64::from` : `f_type` est `i64` ici, `i32` ou `u32` ailleurs (D-23).
+    #[allow(clippy::useless_conversion)]
+    rustix::fs::fstatfs(fd).is_ok_and(|s| numeros_instables(i64::from(s.f_type) as u32))
+}
+
+/// macOS : d'après le nom du type, les numéros étant propres à Linux.
+#[cfg(target_os = "macos")]
+fn numeros_instables_ici(fd: &OwnedFd) -> bool {
+    rustix::fs::fstatfs(fd).is_ok_and(|s| {
+        let nom: String = s
+            .f_fstypename
+            .iter()
+            .take_while(|c| **c != 0)
+            .map(|c| *c as u8 as char)
+            .collect();
+        matches!(nom.as_str(), "msdos" | "exfat")
+    })
 }
 
 /// Les vérifications de dernière minute, communes à l'exécution et à la
 /// simulation : identité (S-4), montages (S-5), programmes (S-9), dépôts
 /// git, doublons (S-14). Ne modifie rien.
 fn verifier(element: &Element, ctx: &Contexte) -> Result<Verifie, Blocage> {
-    disponible(crate::plateforme::CORBEILLE_DISPONIBLE).map_err(Blocage::Corbeille)?;
+    disponible(crate::plateforme::corbeille_disponible()).map_err(Blocage::Corbeille)?;
     let chemin = &element.chemin;
     let (Some(parent), Some(nom)) = (chemin.parent(), chemin.file_name()) else {
         return Err(Blocage::Erreur(
@@ -220,11 +258,7 @@ fn verifier(element: &Element, ctx: &Contexte) -> Result<Verifie, Blocage> {
     if (crate::plateforme::peripherique(&infos), infos.st_ino)
         != (element.identite.peripherique, element.identite.inode)
     {
-        // `i64::from` : `f_type` est `i64` ici, `i32` ou `u32` ailleurs (D-23).
-        #[allow(clippy::useless_conversion)]
-        let instable = rustix::fs::fstatfs(&fd_parent)
-            .is_ok_and(|s| numeros_instables(i64::from(s.f_type) as u32));
-        return Err(if instable {
+        return Err(if numeros_instables_ici(&fd_parent) {
             Blocage::Remonte
         } else {
             Blocage::Change(crate::textes::t().plus_le_meme_element().into())
@@ -256,11 +290,14 @@ fn verifier(element: &Element, ctx: &Contexte) -> Result<Verifie, Blocage> {
         return Err(Blocage::Montage(point));
     }
     // S-9
-    let lances = verifications::programmes_lances(&element.fermer_avant);
+    // Une vérification impossible (macOS : `ps` ou `lsof` muet) laisse
+    // l'élément en place (choix 4 de D-110).
+    let lances =
+        verifications::programmes_lances(&element.fermer_avant).map_err(Blocage::Erreur)?;
     if !lances.is_empty() {
         return Err(Blocage::ProgrammesLances(lances));
     }
-    let utilisateurs = verifications::programmes_utilisant(chemin);
+    let utilisateurs = verifications::programmes_utilisant(chemin).map_err(Blocage::Erreur)?;
     if !utilisateurs.is_empty() {
         return Err(Blocage::FichiersOuverts(utilisateurs));
     }
@@ -360,11 +397,16 @@ fn deplacer(
     corbeille: &Corbeille,
 ) -> Result<PathBuf, Blocage> {
     let remplace = || Blocage::Change(crate::textes::t().remplace_pendant_verifications().into());
-    let info = contenu_trashinfo(
+    let mut info = contenu_trashinfo(
         chemin,
         corbeille.racine.as_deref(),
         &crate::date::maintenant_trashinfo(),
     );
+    // macOS : l'identité, pour ne jamais prendre pour le sien un élément du
+    // Finder arrivé sous le même nom (un renommage garde l'inode).
+    if corbeille.seulement_decrits {
+        info.push_str(&ligne_identite(identite));
+    }
     for n in 1..10_000 {
         let candidat = nom_candidat(nom, n);
         let mut nom_info = candidat.clone();
@@ -406,7 +448,7 @@ fn deplacer(
         }
         match renommer(fd_parent, nom, &corbeille.fichiers, &candidat) {
             Ok(()) if a_l_identite(&corbeille.fichiers, &candidat, identite) => {
-                return Ok(corbeille.dossier.join("files").join(&candidat));
+                return Ok(corbeille.chemin_fichiers.join(&candidat));
             }
             Ok(()) => {
                 // Remplacé dans l'instant entre les deux : on le remet en
@@ -478,7 +520,7 @@ pub(super) fn renommer(
 /// vérifiés, restent alors la garde. `false` si l'entrée a changé d'inode
 /// entre les deux lectures.
 #[cfg(target_os = "linux")]
-fn meme_naissance(parent: &OwnedFd, nom: &OsStr, identite: &Identite) -> bool {
+pub(super) fn meme_naissance(parent: &OwnedFd, nom: &OsStr, identite: &Identite) -> bool {
     use rustix::fs::StatxFlags;
     let Some(attendue) = identite.naissance else {
         return true;
@@ -503,10 +545,26 @@ fn meme_naissance(parent: &OwnedFd, nom: &OsStr, identite: &Identite) -> bool {
     i64::try_from(lue).ok() == Some(attendue)
 }
 
-/// Sans `statx` (macOS) : on ne peut pas le savoir, le disque et l'inode
-/// restent la garde (même repli que D-99).
-#[cfg(not(target_os = "linux"))]
-fn meme_naissance(_parent: &OwnedFd, _nom: &OsStr, _identite: &Identite) -> bool {
+/// macOS : `stat` donne la date de naissance (`st_birthtime`). Même repli
+/// que sous Linux si elle manque.
+#[cfg(target_os = "macos")]
+pub(super) fn meme_naissance(parent: &OwnedFd, nom: &OsStr, identite: &Identite) -> bool {
+    let Some(attendue) = identite.naissance else {
+        return true;
+    };
+    let Ok(infos) = rustix::fs::statat(parent, nom, AtFlags::SYMLINK_NOFOLLOW) else {
+        return true;
+    };
+    if infos.st_ino != identite.inode {
+        return false;
+    }
+    // Même calcul que `panier::naissance` : secondes × 10⁹ + nanosecondes.
+    let lue = i128::from(infos.st_birthtime) * 1_000_000_000 + i128::from(infos.st_birthtime_nsec);
+    i64::try_from(lue).ok() == Some(attendue)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+pub(super) fn meme_naissance(_parent: &OwnedFd, _nom: &OsStr, _identite: &Identite) -> bool {
     true
 }
 
@@ -572,6 +630,23 @@ fn contenu_trashinfo(chemin: &Path, racine: Option<&Path>, date: &str) -> String
         "[Trash Info]\nPath={}\nDeletionDate={date}\n",
         encoder(chemin.as_os_str().as_bytes())
     )
+}
+
+/// La ligne d'identité d'une description macOS :
+/// `X-Jdd-Identite=<disque>:<inode>[:<naissance>]` (les clés `X-` sont
+/// libres dans ce format). La naissance compte : un inode libéré est vite
+/// redonné à un autre fichier (E4-17).
+fn ligne_identite(identite: Identite) -> String {
+    match identite.naissance {
+        Some(n) => format!(
+            "X-Jdd-Identite={}:{}:{n}\n",
+            identite.peripherique, identite.inode
+        ),
+        None => format!(
+            "X-Jdd-Identite={}:{}\n",
+            identite.peripherique, identite.inode
+        ),
+    }
 }
 
 /// Encode les octets d'un chemin « à la manière d'une URL » : lettres,
@@ -735,6 +810,8 @@ mod tests {
         }
     }
 
+    // Numéros de Linux (macOS reconnaît ces systèmes par leur nom).
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn vfat_et_exfat_redonnent_de_nouveaux_numeros_les_autres_non() {
         assert!(numeros_instables(0x4d44)); // vfat, msdos
@@ -754,5 +831,160 @@ mod tests {
             "{texte}"
         );
         assert!(!texte.contains("a changé"), "{texte}");
+    }
+
+    // --- macOS, joué sous Linux (D-110) --------------------------------------
+
+    /// Une corbeille « à la macOS » dans un dossier jetable : `.Trash` du
+    /// Finder, avec un élément du Finder dedans, et le dossier des
+    /// descriptions de jdd.
+    struct CorbeilleMac {
+        _tmp: TempDir,
+        racine: PathBuf,
+        trash: PathBuf,
+        descriptions: PathBuf,
+    }
+
+    impl CorbeilleMac {
+        fn nouvelle() -> Self {
+            let tmp = TempDir::new().unwrap();
+            let racine = std::fs::canonicalize(tmp.path()).unwrap();
+            let trash = racine.join("Users/ana/.Trash");
+            std::fs::create_dir_all(&trash).unwrap();
+            std::fs::write(trash.join("vieux.txt"), "du Finder").unwrap();
+            let descriptions = racine.join("donnees/jdd/corbeille-macos");
+            let d =
+                emplacement::disposition(crate::plateforme::Systeme::Mac, &trash, &descriptions);
+            std::fs::create_dir_all(&d.infos).unwrap();
+            CorbeilleMac {
+                _tmp: tmp,
+                racine,
+                trash,
+                descriptions,
+            }
+        }
+
+        fn ouvrir(&self) -> Corbeille {
+            emplacement::ouvrir_existante_sur(
+                crate::plateforme::Systeme::Mac,
+                &self.descriptions,
+                &self.trash,
+                None,
+            )
+            .unwrap()
+        }
+
+        fn lister(&self) -> Vec<contenu::EntreeCorbeille> {
+            contenu::lister_sur(
+                crate::plateforme::Systeme::Mac,
+                &self.descriptions,
+                &[contenu::Emplacement {
+                    dossier: self.trash.clone(),
+                    racine: None,
+                }],
+            )
+        }
+
+        /// Met `nom` (créé dans `Documents/`) à la corbeille.
+        fn mettre(&self, nom: &str) -> (PathBuf, Identite, PathBuf) {
+            let dossier = self.racine.join("Users/ana/Documents");
+            std::fs::create_dir_all(&dossier).unwrap();
+            let chemin = dossier.join(nom);
+            std::fs::write(&chemin, "à jeter").unwrap();
+            let identite = Identite::de(&std::fs::metadata(&chemin).unwrap());
+            let arrivee = deplacer(
+                &ouvrir_sans_lien(&dossier).unwrap(),
+                OsStr::new(nom),
+                &chemin,
+                identite,
+                &self.ouvrir(),
+            )
+            .unwrap();
+            (chemin, identite, arrivee)
+        }
+    }
+
+    #[test]
+    fn macos_l_element_va_dans_la_corbeille_du_finder_avec_son_identite() {
+        let mac = CorbeilleMac::nouvelle();
+
+        let (origine, identite, arrivee) = mac.mettre("rapport.pdf");
+
+        // Directement dans `.Trash` (pas de `files/`), visible du Finder.
+        assert_eq!(arrivee, mac.trash.join("rapport.pdf"));
+        assert!(!origine.exists());
+        let entrees = mac.lister();
+        assert_eq!(entrees.len(), 1, "l'élément du Finder n'est pas listé");
+        assert_eq!(entrees[0].nom, OsStr::new("rapport.pdf"));
+        assert_eq!(entrees[0].origine.as_deref(), Some(origine.as_path()));
+        assert_eq!(entrees[0].identite.inode, identite.inode);
+    }
+
+    #[test]
+    fn macos_la_restauration_remet_l_element_et_retire_sa_description() {
+        let mac = CorbeilleMac::nouvelle();
+        let (origine, _, _) = mac.mettre("rapport.pdf");
+        let entree = mac.lister().remove(0);
+
+        let remis =
+            contenu::restaurer_sur(crate::plateforme::Systeme::Mac, &mac.descriptions, &entree)
+                .unwrap();
+
+        assert_eq!(remis, origine);
+        assert_eq!(std::fs::read_to_string(&origine).unwrap(), "à jeter");
+        assert!(mac.lister().is_empty());
+        assert!(
+            mac.trash.join("vieux.txt").exists(),
+            "le Finder garde le sien"
+        );
+    }
+
+    #[test]
+    fn macos_un_element_du_finder_arrive_sous_le_meme_nom_n_est_jamais_pris() {
+        // Le Finder a vidé la corbeille (la description de jdd reste), puis
+        // y a mis un autre « rapport.pdf ».
+        let mac = CorbeilleMac::nouvelle();
+        let (origine, identite, arrivee) = mac.mettre("rapport.pdf");
+        if identite.naissance.is_none() {
+            // Sans date de naissance (vieux tmpfs…), un inode redonné tout
+            // de suite ne se distingue pas : limite connue (D-99).
+            eprintln!("sauté : pas de date de naissance sur ce système de fichiers");
+            return;
+        }
+        let entree = mac.lister().remove(0);
+        std::fs::remove_file(&arrivee).unwrap();
+        std::fs::write(&arrivee, "celui du Finder").unwrap();
+
+        assert!(mac.lister().is_empty());
+        assert!(
+            contenu::restaurer_sur(crate::plateforme::Systeme::Mac, &mac.descriptions, &entree)
+                .is_err()
+        );
+        assert!(!origine.exists());
+        assert_eq!(
+            std::fs::read_to_string(&arrivee).unwrap(),
+            "celui du Finder"
+        );
+    }
+
+    #[test]
+    fn macos_vider_ne_supprime_que_l_element_de_jdd() {
+        let mac = CorbeilleMac::nouvelle();
+        let (_, identite, arrivee) = mac.mettre("rapport.pdf");
+        let corbeille = mac.ouvrir();
+
+        vidage::supprimer_selon(&corbeille, OsStr::new("rapport.pdf"), Some(identite), &[])
+            .unwrap_or_else(|e| {
+                // Hors de l'essai Mac, la corbeille n'est disponible que
+                // sous Linux : ce test tourne sous Linux.
+                panic!("{e}")
+            });
+
+        assert!(!arrivee.exists());
+        assert!(mac.lister().is_empty());
+        assert_eq!(
+            std::fs::read_to_string(mac.trash.join("vieux.txt")).unwrap(),
+            "du Finder"
+        );
     }
 }

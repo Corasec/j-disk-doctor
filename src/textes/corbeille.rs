@@ -131,6 +131,12 @@ pub trait TextesCorbeille {
     fn pas_de_corbeille_sur(&self, partition: &str) -> String;
     /// macOS (D-105) : la corbeille du Mac n'est pas encore écrite.
     fn corbeille_pas_sur_ce_systeme(&self) -> &'static str;
+    /// macOS (D-110) : pas de `.Trashes` créé par le Finder sur ce disque.
+    fn pas_de_corbeille_finder(&self, disque: &str) -> String;
+    /// macOS : l'accès à la corbeille est refusé par le système (TCC).
+    fn acces_complet_au_disque(&self) -> &'static str;
+    /// macOS : `lsof` ou `ps` n'a pas pu répondre.
+    fn programmes_inverifiables(&self, outil: &str, raison: &str) -> String;
     fn ouverture_vrai_dossier(&self, dossier: &str) -> String;
     fn appartient_a(&self, dossier: &str, uid: u32) -> String;
 
@@ -464,7 +470,24 @@ impl TextesCorbeille for Francais {
         format!("pas de corbeille possible sur la partition {partition} (droits insuffisants ?)")
     }
     fn corbeille_pas_sur_ce_systeme(&self) -> &'static str {
-        "la corbeille de jdd n'est pas encore disponible sur macOS : rien n'a été déplacé ni supprimé"
+        "la corbeille de jdd n'a pas encore été essayée sur macOS : rien n'a été déplacé ni \
+         supprimé (pour l'essayer : docs/ESSAI-MACOS.md)"
+    }
+    fn pas_de_corbeille_finder(&self, disque: &str) -> String {
+        format!(
+            "pas de corbeille du Finder sur {disque} : mettez d'abord un fichier de ce disque à \
+             la corbeille depuis le Finder, puis recommencez"
+        )
+    }
+    fn acces_complet_au_disque(&self) -> &'static str {
+        "macOS refuse l'accès à la corbeille : donnez à votre terminal l'« Accès complet au \
+         disque » (Réglages Système › Confidentialité et sécurité), puis relancez jdd"
+    }
+    fn programmes_inverifiables(&self, outil: &str, raison: &str) -> String {
+        format!(
+            "impossible de vérifier quels programmes l'utilisent ({outil} : {raison}) : laissé \
+             en place par prudence"
+        )
     }
     fn ouverture_vrai_dossier(&self, dossier: &str) -> String {
         format!("ouverture de {dossier} impossible (ce doit être un vrai dossier, pas un lien)")
@@ -828,7 +851,21 @@ impl TextesCorbeille for Anglais {
         format!("no trash possible on the partition {partition} (insufficient permissions?)")
     }
     fn corbeille_pas_sur_ce_systeme(&self) -> &'static str {
-        "jdd's trash is not available on macOS yet: nothing was moved or deleted"
+        "jdd's trash has not been tried on macOS yet: nothing was moved or deleted (to try \
+         it: docs/ESSAI-MACOS.md)"
+    }
+    fn pas_de_corbeille_finder(&self, disque: &str) -> String {
+        format!(
+            "no Finder trash on {disque}: first move a file of this disk to the trash from the \
+             Finder, then try again"
+        )
+    }
+    fn acces_complet_au_disque(&self) -> &'static str {
+        "macOS denies access to the trash: give your terminal \"Full Disk Access\" (System \
+         Settings › Privacy & Security), then restart jdd"
+    }
+    fn programmes_inverifiables(&self, outil: &str, raison: &str) -> String {
+        format!("cannot check which programs use it ({outil}: {raison}): left in place to be safe")
     }
     fn ouverture_vrai_dossier(&self, dossier: &str) -> String {
         format!("cannot open {dossier} (it must be a real folder, not a link)")

@@ -160,14 +160,15 @@ pub fn liberer(compte_rendu: &CompteRendu, journal: &Journal) -> Liberation {
     liberation
 }
 
-/// `destination` est `<corbeille>/files/<nom>` : on retrouve la corbeille et le nom.
+/// `destination` est `<corbeille>/files/<nom>` (macOS : `<corbeille>/<nom>`) :
+/// on retrouve la corbeille et le nom.
 fn supprimer_de_la_corbeille(
     destination: &std::path::Path,
     issue: &Issue,
 ) -> Result<Bilan, String> {
     let (Some(nom), Some(dossier)) = (
         destination.file_name(),
-        destination.parent().and_then(std::path::Path::parent),
+        emplacement::dossier_de_ici(destination),
     ) else {
         return Err(crate::textes::t().emplacement_corbeille_inconnu().into());
     };

@@ -3,9 +3,9 @@
 # aarch64-apple-darwin (Mac à puce Apple) et x86_64-apple-darwin (Mac Intel).
 #
 # Zig fournit les en-têtes et les bibliothèques système du Mac nécessaires à
-# l'édition des liens et au SQLite intégré (du C). Le binaire produit n'est
-# **jamais lancé** ici : compiler ne veut pas dire marcher. L'essai réel se
-# fera sur un Mac (docs/ESSAI-MACOS.md, à venir).
+# l'édition des liens et au SQLite intégré (du C). Le binaire produit, et
+# les tests, compilés aussi, ne sont **jamais lancés** ici : compiler ne veut
+# pas dire marcher. L'essai réel se fait sur un Mac (docs/ESSAI-MACOS.md).
 #
 # Échoue si la compilation échoue ou si notre code donne un avertissement
 # (la CI locale met -D warnings). L'avertissement « invoking xcrun … failed »
@@ -51,4 +51,8 @@ for c in "${CIBLES[@]}"; do
   esac
   file "$binaire" | grep -qF "$attendu" || { echo "$binaire : pas un « $attendu »" >&2; file "$binaire" >&2; exit 1; }
   echo "   $attendu, $(du -h "$binaire" | cut -f1)"
+  # Les tests aussi doivent compiler : un contributeur sur Mac lance
+  # `cargo test` (docs/ESSAI-MACOS.md). Compilés, jamais lancés ici.
+  cargo "+$RUST_BINAIRES" zigbuild --release --locked --tests --target "$c"
+  echo "   tests compilés"
 done

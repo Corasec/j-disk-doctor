@@ -9,7 +9,7 @@
 //! Sur macOS, jdd se compile mais n'est **jamais essayé** pour l'instant
 //! (pas de Mac) : chaque version Mac est écrite d'après la documentation
 //! d'Apple, à vérifier avec docs/ESSAI-MACOS.md. Ce qui ne peut pas être
-//! fait sans risque est refusé ([`CORBEILLE_DISPONIBLE`]) plutôt que fait de
+//! fait sans risque est refusé ([`corbeille_disponible`]) plutôt que fait de
 //! travers ; sur un système ni Linux ni macOS, [`disponible`] refuse aussi.
 //!
 //! # Carte des coutures (D-105)
@@ -26,9 +26,9 @@
 //! | Scans planifiés : `planification::lancer` | minuteries systemd, ou `crontab` | tâches launchd `jdd.check`, `jdd.scan` (`~/Library/LaunchAgents`) | — |
 //! | Presse-papiers : `presse_papiers::moyens` | `wl-copy`, `xclip`, `xsel`, OSC 52 | `pbcopy`, OSC 52 | — |
 //! | Notification : `surveillance::notifier` | `notify-send` | `osascript` | — |
-//! | Corbeille : `corbeille` | freedesktop.org, `/proc` (programmes ouverts, droits par `/proc/self/fd`) | refus ([`CORBEILLE_DISPONIBLE`]) | `~/.Trash`, `.Trashes/<uid>`, `lsof` (`feat/macos-corbeille`) |
+//! | Corbeille : `corbeille` | freedesktop.org, `/proc` (programmes ouverts, droits par `/proc/self/fd`) | `~/.Trash`, `.Trashes/<uid>` du Finder, descriptions dans les données de jdd, `lsof` et `ps` ; **seulement avec `JDD_ESSAI_MACOS=1`** ([`corbeille_disponible`]) | essai réel, puis retrait du verrou |
 //! | Date d'ouverture : `atime::ouvrir_sans_trace` | `O_NOATIME` | lecture normale | — |
-//! | Identité, montages : `corbeille` | `statx` (naissance, racine d'un montage) | disque et inode seuls | `getattrlist` (`feat/macos-corbeille`) |
+//! | Identité, montages : `corbeille` | `statx` (naissance, racine d'un montage) | disque, inode, naissance (`st_birthtime`) ; racine d'un montage par la table seule | — |
 //! | Blocs partagés : `partage` | `FIEMAP` | place privée d'APFS (`ATTR_CMNEXT_PRIVATESIZE`) | — |
 //! | Nom de la machine : `snapshot::systeme::machine` | `/proc/sys/kernel/hostname` | « machine » | (snapshot propre à Linux) |
 
@@ -65,12 +65,21 @@ pub const SANS_DATE_D_OUVERTURE: Option<OFlags> = Some(OFlags::NOATIME);
 #[cfg(not(target_os = "linux"))]
 pub const SANS_DATE_D_OUVERTURE: Option<OFlags> = None;
 
-/// La corbeille (mettre, vider, restaurer) suit la spécification
-/// freedesktop.org, celle des bureaux Linux. Sur macOS, elle est refusée
-/// tant que la corbeille du Mac n'est pas écrite et essayée
-/// (`feat/macos-corbeille`) : rien n'est jamais supprimé par du code qui n'a
-/// pas tourné sur le système.
-pub const CORBEILLE_DISPONIBLE: bool = cfg!(target_os = "linux");
+/// La corbeille (mettre, vider, restaurer) marche-t-elle ici ? Sous Linux,
+/// oui. Sur macOS, elle est écrite (`feat/macos-corbeille`, D-110) mais
+/// **jamais essayée** : rien n'est supprimé par du code qui n'a pas tourné
+/// sur le système, sauf pour l'essai, demandé par `JDD_ESSAI_MACOS=1`
+/// (docs/ESSAI-MACOS.md).
+pub fn corbeille_disponible() -> bool {
+    corbeille_disponible_sur(ICI, std::env::var_os("JDD_ESSAI_MACOS").as_deref())
+}
+
+fn corbeille_disponible_sur(systeme: Systeme, essai: Option<&std::ffi::OsStr>) -> bool {
+    match systeme {
+        Systeme::Linux => cfg!(target_os = "linux"),
+        Systeme::Mac => essai.is_some_and(|v| v == "1"),
+    }
+}
 
 /// Le système, pour choisir les programmes externes (`open` ou
 /// `xdg-open`…). Les fonctions qui en dépendent le prennent en paramètre :
@@ -153,5 +162,20 @@ mod tests {
     fn sur_macos_les_volumes_et_le_scan_complet_sont_ecrits() {
         assert_eq!(disponible_sur(Fonction::Volumes, "macos"), Ok(()));
         assert_eq!(disponible_sur(Fonction::ScanComplet, "macos"), Ok(()));
+    }
+
+    #[test]
+    fn sur_macos_la_corbeille_ne_marche_qu_a_l_essai_demande() {
+        use std::ffi::OsStr;
+        assert!(!corbeille_disponible_sur(Systeme::Mac, None));
+        assert!(!corbeille_disponible_sur(
+            Systeme::Mac,
+            Some(OsStr::new("oui"))
+        ));
+        assert!(corbeille_disponible_sur(
+            Systeme::Mac,
+            Some(OsStr::new("1"))
+        ));
+        assert!(corbeille_disponible_sur(Systeme::Linux, None));
     }
 }
