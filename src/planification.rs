@@ -188,6 +188,9 @@ pub fn lancer(demande: Demande) -> anyhow::Result<()> {
     if rustix::process::geteuid().is_root() {
         bail!("{}", t().planifier_en_root());
     }
+    // Couture (voir `plateforme`) : launchd sur macOS, à écrire.
+    crate::plateforme::disponible(crate::plateforme::Fonction::ScansPlanifies)
+        .map_err(anyhow::Error::msg)?;
     let env = crate::regles::Environnement::actuel().context(t().dossier_personnel_inconnu())?;
     let dossier = dossier_unites(&env.config);
     match demande {
