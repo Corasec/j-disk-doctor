@@ -493,6 +493,56 @@ Trois niveaux, du plus rapide au plus complet :
 
 La CI complète lance le script d'essai **complet** : une régression d'interface ailleurs que dans la fonction touchée se voit avant d'arriver sur `main`.
 
+### Ressources de la machine pendant les tests
+
+Les compilations Rust sont gourmandes : un `rustc` en mode optimisé prend
+souvent près de 1 Go, et `cargo` lance par défaut autant de compilations
+que de cœurs. La CI complète compile **plusieurs chaînes en même temps**
+(stable, binaires publiés, macOS). Sur une machine où la mémoire manque, le
+noyau ou `systemd-oomd` tue alors **le terminal entier**, sans message, avec
+tout ce qui y tourne (session de travail comprise). Ces règles valent sur
+n'importe quelle machine : elles ne supposent ni un nombre de cœurs ni une
+taille de mémoire.
+
+1. **Avant** : fermer les applications lourdes (navigateurs, messageries,
+   machines virtuelles) et regarder la mémoire libre (`free -h`). Si
+   l'échange (swap) est déjà très occupé, la marge est plus faible
+   qu'elle n'en a l'air.
+2. **Limiter le parallélisme** d'après la machine, pas une valeur fixe :
+   `scripts/surveiller-machine.sh --conseil <chaînes>` propose
+   `CARGO_BUILD_JOBS` d'après les cœurs et la mémoire disponible (compter
+   1 chaîne pour `cargo test`, 2 pour `scripts/ci-locale.sh`, 3 pour
+   `scripts/ci-locale.sh --complete`). `cargo` et les scripts du dépôt
+   respectent cette variable ; `RUST_TEST_THREADS` limite les tests lancés
+   en même temps.
+3. **Une étape lourde à la fois** : ne pas enchaîner dans une même commande
+   les tests, la compilation des binaires et celle pour macOS ; ne pas
+   lancer deux CI ou deux scripts d'essai en même temps.
+4. **Surveiller** pendant les étapes longues :
+   `scripts/surveiller-machine.sh <journal>` en arrière-plan relève toutes
+   les 10 s la mémoire disponible, l'échange, la charge et la température.
+   Il arrête les compilations (`cargo`, `rustc`, `zig`) si la mémoire
+   disponible passe sous un seuil (10 % de la mémoire, au moins 1,5 Go),
+   **avant** que le système ne tue le terminal. Si le garde-fou s'est
+   déclenché, baisser `CARGO_BUILD_JOBS` et relancer.
+5. **Garder les résultats dans des fichiers** : les sorties longues vont
+   dans un journal, et pas seulement à l'écran, pour qu'une coupure ne
+   fasse pas perdre ce qui est déjà vérifié.
+6. **Température** (portables surtout) : des pics brefs à la fin de
+   l'édition des liens sont normaux. Si le processeur reste longtemps près
+   de sa limite, le système ralentit ; baisser `CARGO_BUILD_JOBS`.
+7. **Après** : arrêter le relevé, vérifier qu'il ne reste aucun processus
+   lancé par les essais (`pgrep -a -u "$USER" -f 'cargo|rustc|tmux|jdd'`)
+   ni de dossier jetable, et supprimer les gros dossiers de compilation
+   temporaires qui ne servent plus.
+
+**Après une coupure sans avertissement**, chercher la cause dans le journal
+du système avant de relancer :
+`journalctl --since "<heure>" | grep -iE "oom|out of memory|killed"`. Une
+ligne « systemd-oomd … Killed … vte-spawn » ou « Out of memory: Killed
+process » montre un manque de mémoire. Relancer alors avec moins de tâches
+en parallèle, et non à l'identique.
+
 ### Essai dans un vrai terminal
 
 Les tests d'interface dessinent l'écran en mémoire. Pour voir l'application telle qu'elle tourne vraiment (touches, rafraîchissement, messages), `scripts/essai-terminal.sh` la lance dans `tmux`, lui envoie des touches et vérifie l'écran à chaque étape :
