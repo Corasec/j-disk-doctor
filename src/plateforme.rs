@@ -7,27 +7,29 @@
 //! que le programme tourne.
 //!
 //! Sur macOS, jdd se compile mais n'est **jamais essayé** pour l'instant
-//! (pas de Mac) : ce qui ne peut pas être vérifié est refusé
-//! ([`CORBEILLE_DISPONIBLE`], [`disponible`]) plutôt que fait de travers.
+//! (pas de Mac) : chaque version Mac est écrite d'après la documentation
+//! d'Apple, à vérifier avec docs/ESSAI-MACOS.md. Ce qui ne peut pas être
+//! fait sans risque est refusé ([`CORBEILLE_DISPONIBLE`]) plutôt que fait de
+//! travers ; sur un système ni Linux ni macOS, [`disponible`] refuse aussi.
 //!
 //! # Carte des coutures (D-105)
 //!
-//! Chaque endroit où jdd parle au système d'une façon propre à Linux, et ce
-//! qu'il y faut sur macOS (`feat/macos-socle`, `feat/macos-corbeille`).
+//! Chaque endroit où jdd parle au système d'une façon propre à Linux, et sa
+//! version macOS (`feat/macos-socle`) ou ce qui y reste à faire.
 //! `tests/coutures.rs` échoue si un appel propre à Linux apparaît ailleurs.
 //!
-//! | Couture | Linux | macOS aujourd'hui | macOS à faire |
+//! | Couture | Linux | macOS (écrit, jamais essayé) | macOS à faire |
 //! |---|---|---|---|
-//! | Volumes : `scan::montages::lire` | `/proc/self/mountinfo` | refus ([`Fonction::Volumes`]) | `getmntinfo` |
-//! | Scan de tout le disque : `scan::planifier` | partitions de la table | refus ([`Fonction::ScanComplet`]) ; `jdd scan <dossier>` marche | volumes de `getmntinfo`, `/System/Volumes/Data` |
-//! | Ouvrir, montrer dans le dossier : `ouvrir::preparer`, `ouvrir::desinstaller_steam` | `xdg-open`, `gio`, `dbus-send` | refus ([`Fonction::Ouvrir`]) | `open`, `open -R` |
-//! | Scans planifiés : `planification::lancer` | minuteries systemd, ou `crontab` | refus ([`Fonction::ScansPlanifies`]) | launchd (`~/Library/LaunchAgents`) |
-//! | Presse-papiers : `presse_papiers::moyens` | `wl-copy`, `xclip`, `xsel`, OSC 52 | OSC 52 seul (ni Wayland ni X11) | `pbcopy` |
-//! | Notification : `surveillance::notifier` | `notify-send` | « impossible » (absent) | `osascript` |
-//! | Corbeille : `corbeille` | freedesktop.org, `/proc` (programmes ouverts, droits par `/proc/self/fd`) | refus ([`CORBEILLE_DISPONIBLE`]) | `~/.Trash`, `.Trashes/<uid>`, `lsof` |
+//! | Volumes : `scan::montages::lire` | `/proc/self/mountinfo` | `getfsstat` | — |
+//! | Scan de tout le disque : `scan::planifier` | partitions de la table | `/` ; `/System/Volumes/*` écartés (déjà vus sous `/` par les « firmlinks ») | — |
+//! | Ouvrir, montrer dans le dossier : `ouvrir::preparer`, `ouvrir::desinstaller_steam` | `xdg-open`, `gio`, `dbus-send` | `open`, `open -R` ; applications (`.app`…) jamais ouvertes | — |
+//! | Scans planifiés : `planification::lancer` | minuteries systemd, ou `crontab` | tâches launchd `jdd.check`, `jdd.scan` (`~/Library/LaunchAgents`) | — |
+//! | Presse-papiers : `presse_papiers::moyens` | `wl-copy`, `xclip`, `xsel`, OSC 52 | `pbcopy`, OSC 52 | — |
+//! | Notification : `surveillance::notifier` | `notify-send` | `osascript` | — |
+//! | Corbeille : `corbeille` | freedesktop.org, `/proc` (programmes ouverts, droits par `/proc/self/fd`) | refus ([`CORBEILLE_DISPONIBLE`]) | `~/.Trash`, `.Trashes/<uid>`, `lsof` (`feat/macos-corbeille`) |
 //! | Date d'ouverture : `atime::ouvrir_sans_trace` | `O_NOATIME` | lecture normale | — |
-//! | Identité, montages : `corbeille` | `statx` (naissance, racine d'un montage) | disque et inode seuls | `getattrlist` |
-//! | Blocs partagés : `partage` | `FIEMAP` | aucun partage connu | clones APFS |
+//! | Identité, montages : `corbeille` | `statx` (naissance, racine d'un montage) | disque et inode seuls | `getattrlist` (`feat/macos-corbeille`) |
+//! | Blocs partagés : `partage` | `FIEMAP` | place privée d'APFS (`ATTR_CMNEXT_PRIVATESIZE`) | — |
 //! | Nom de la machine : `snapshot::systeme::machine` | `/proc/sys/kernel/hostname` | « machine » | (snapshot propre à Linux) |
 
 use rustix::fs::{AtFlags, OFlags, Stat};
@@ -70,8 +72,24 @@ pub const SANS_DATE_D_OUVERTURE: Option<OFlags> = None;
 /// pas tourné sur le système.
 pub const CORBEILLE_DISPONIBLE: bool = cfg!(target_os = "linux");
 
-/// Ce qui n'est pas encore écrit pour macOS, et que jdd refuse donc d'y
-/// faire (voir la carte en tête du module).
+/// Le système, pour choisir les programmes externes (`open` ou
+/// `xdg-open`…). Les fonctions qui en dépendent le prennent en paramètre :
+/// leurs tests couvrent ainsi macOS aussi, sous Linux.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Systeme {
+    Linux,
+    Mac,
+}
+
+/// Le système pour lequel jdd est compilé.
+pub const ICI: Systeme = if cfg!(target_os = "macos") {
+    Systeme::Mac
+} else {
+    Systeme::Linux
+};
+
+/// Les fonctions qui demandent une version par système ; sur un système
+/// pour lequel elle n'est pas écrite, jdd refuse de les faire.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fonction {
     /// La liste des volumes (table des montages).
@@ -86,14 +104,25 @@ pub enum Fonction {
 
 /// `Ok` si `fonction` marche sur ce système ; sinon le message à montrer.
 pub fn disponible(fonction: Fonction) -> Result<(), String> {
-    disponible_sur(fonction, cfg!(target_os = "linux"))
+    disponible_sur(fonction, std::env::consts::OS)
 }
 
-fn disponible_sur(fonction: Fonction, linux: bool) -> Result<(), String> {
-    if linux {
+/// `systeme` : `std::env::consts::OS` (« linux », « macos »…), en
+/// paramètre pour que les tests couvrent chaque système.
+fn disponible_sur(fonction: Fonction, systeme: &str) -> Result<(), String> {
+    let ecrite = match systeme {
+        "linux" => true,
+        // `feat/macos-socle` (D-105) : écrites, jamais essayées sur un Mac.
+        "macos" => matches!(
+            fonction,
+            Fonction::Volumes | Fonction::ScanComplet | Fonction::Ouvrir | Fonction::ScansPlanifies
+        ),
+        _ => false,
+    };
+    if ecrite {
         Ok(())
     } else {
-        Err(crate::textes::t().pas_encore_sur_macos(fonction))
+        Err(crate::textes::t().pas_encore_ici(fonction))
     }
 }
 
@@ -103,7 +132,7 @@ mod tests {
     use crate::textes::{Langue, pour_ce_test};
 
     #[test]
-    fn hors_de_linux_chaque_fonction_est_refusee_en_la_nommant() {
+    fn une_fonction_non_ecrite_est_refusee_en_la_nommant() {
         let _fr = pour_ce_test(Langue::Francais);
         for (fonction, nom) in [
             (Fonction::Volumes, "liste des volumes"),
@@ -111,13 +140,18 @@ mod tests {
             (Fonction::Ouvrir, "ouverture"),
             (Fonction::ScansPlanifies, "scans planifiés"),
         ] {
-            let refus = disponible_sur(fonction, false).unwrap_err();
+            let refus = disponible_sur(fonction, "freebsd").unwrap_err();
             assert!(refus.contains(nom), "{refus}");
-            assert!(refus.contains("macOS"), "{refus}");
-            assert_eq!(disponible_sur(fonction, true), Ok(()));
+            assert_eq!(disponible_sur(fonction, "linux"), Ok(()));
         }
         let _en = pour_ce_test(Langue::Anglais);
-        let refus = disponible_sur(Fonction::Ouvrir, false).unwrap_err();
-        assert!(refus.contains("not available on macOS yet"), "{refus}");
+        let refus = disponible_sur(Fonction::Ouvrir, "freebsd").unwrap_err();
+        assert!(refus.contains("not available"), "{refus}");
+    }
+
+    #[test]
+    fn sur_macos_les_volumes_et_le_scan_complet_sont_ecrits() {
+        assert_eq!(disponible_sur(Fonction::Volumes, "macos"), Ok(()));
+        assert_eq!(disponible_sur(Fonction::ScanComplet, "macos"), Ok(()));
     }
 }

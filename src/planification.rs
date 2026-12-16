@@ -14,6 +14,12 @@
 //! `jdd schedule` affiche les lignes `crontab` à ajouter soi-même : `jdd`
 //! ne modifie jamais la crontab.
 //!
+//! Sur macOS (D-105, jamais essayé sur un Mac) : deux **tâches launchd de
+//! l'utilisateur**, `jdd.check` et `jdd.scan`, mêmes rythmes, écrites dans
+//! `~/Library/LaunchAgents/` et chargées par `launchctl bootstrap`. launchd
+//! ne sait pas attendre le secteur : le scan tourne aussi sur batterie, en
+//! priorité basse.
+//!
 //! Rien n'est activé tant que l'utilisateur ne le demande pas.
 
 use std::fs::File;
@@ -109,6 +115,56 @@ impl Minuterie {
         )
     }
 
+    /// Le nom de la tâche launchd (macOS) : unique, sans nom de domaine
+    /// (le projet n'en a pas).
+    pub fn etiquette(self) -> &'static str {
+        match self {
+            Minuterie::Verifier => "jdd.check",
+            Minuterie::Scan => "jdd.scan",
+        }
+    }
+
+    /// Le fichier `.plist` de la tâche launchd (macOS). `binaire` : déjà
+    /// échappé pour XML ([`binaire_pour_plist`]). Une échéance manquée
+    /// pendant la veille est lancée au réveil.
+    pub fn plist(self, binaire: &str) -> String {
+        let (arguments, quand, priorite) = match self {
+            Minuterie::Verifier => (
+                "<string>check</string>",
+                "<key>StartInterval</key>\n  <integer>3600</integer>",
+                "<key>Nice</key>\n  <integer>10</integer>",
+            ),
+            // Dimanche, 3 h 30, comme la ligne `crontab`.
+            Minuterie::Scan => (
+                "<string>scan</string>\n    <string>--scheduled</string>",
+                "<key>StartCalendarInterval</key>\n  <dict>\n    \
+                 <key>Weekday</key>\n    <integer>0</integer>\n    \
+                 <key>Hour</key>\n    <integer>3</integer>\n    \
+                 <key>Minute</key>\n    <integer>30</integer>\n  </dict>",
+                "<key>Nice</key>\n  <integer>19</integer>\n  \
+                 <key>LowPriorityIO</key>\n  <true/>",
+            ),
+        };
+        format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+             <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \
+             \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
+             <!-- {entete} -->\n\
+             <plist version=\"1.0\">\n\
+             <dict>\n  \
+             <key>Label</key>\n  <string>{etiquette}</string>\n  \
+             <key>ProgramArguments</key>\n  <array>\n    \
+             <string>{binaire}</string>\n    {arguments}\n  </array>\n  \
+             {quand}\n  \
+             <key>ProcessType</key>\n  <string>Background</string>\n  \
+             {priorite}\n\
+             </dict>\n\
+             </plist>\n",
+            entete = echapper_xml(t().fichier_ecrit_par_jdd()).replace("--", "-"),
+            etiquette = self.etiquette(),
+        )
+    }
+
     /// La ligne `crontab` équivalente, pour les systèmes sans systemd.
     pub fn ligne_crontab(self, binaire_shell: &str) -> String {
         match self {
@@ -136,6 +192,24 @@ pub fn binaire_pour_systemd(chemin: &Path) -> Option<String> {
     Some(format!("\"{echappe}\""))
 }
 
+/// Le chemin du binaire pour un `.plist` (macOS) : `&`, `<`, `>` échappés.
+/// `None` : chemin qui n'est pas de l'UTF-8 ou contient un caractère de
+/// contrôle (interdit en XML).
+pub fn binaire_pour_plist(chemin: &Path) -> Option<String> {
+    let texte = chemin.to_str()?;
+    if texte.chars().any(char::is_control) {
+        return None;
+    }
+    Some(echapper_xml(texte))
+}
+
+fn echapper_xml(texte: &str) -> String {
+    texte
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
 /// Le chemin du binaire pour un shell (`crontab`), entre apostrophes.
 pub fn binaire_pour_shell(chemin: &Path) -> Option<String> {
     let texte = chemin.to_str()?;
@@ -144,6 +218,11 @@ pub fn binaire_pour_shell(chemin: &Path) -> Option<String> {
         return None;
     }
     Some(format!("'{}'", texte.replace('\'', "'\\''")))
+}
+
+/// Le dossier des tâches launchd de l'utilisateur (macOS).
+pub fn dossier_taches_mac(home: &Path) -> PathBuf {
+    home.join("Library").join("LaunchAgents")
 }
 
 /// Le dossier des unités de l'utilisateur : `$XDG_CONFIG_HOME/systemd/user`.
@@ -188,11 +267,15 @@ pub fn lancer(demande: Demande) -> anyhow::Result<()> {
     if rustix::process::geteuid().is_root() {
         bail!("{}", t().planifier_en_root());
     }
-    // Couture (voir `plateforme`) : launchd sur macOS, à écrire.
+    // Couture (voir `plateforme`) : refus sur un système non prévu.
     crate::plateforme::disponible(crate::plateforme::Fonction::ScansPlanifies)
         .map_err(anyhow::Error::msg)?;
     let env = crate::regles::Environnement::actuel().context(t().dossier_personnel_inconnu())?;
+    #[cfg(target_os = "macos")]
+    return launchd::lancer(demande, &dossier_taches_mac(&env.home));
+    #[cfg(not(target_os = "macos"))]
     let dossier = dossier_unites(&env.config);
+    #[cfg(not(target_os = "macos"))]
     match demande {
         Demande::Activer => activer(&dossier),
         Demande::Arreter => arreter(&dossier),
@@ -200,6 +283,8 @@ pub fn lancer(demande: Demande) -> anyhow::Result<()> {
     }
 }
 
+// systemd : inutilisée sur macOS (launchd).
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 fn activer(dossier: &Path) -> anyhow::Result<()> {
     let binaire = binaire_actuel()?;
     let chemin = binaire.display().to_string();
@@ -247,6 +332,8 @@ fn activer(dossier: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
+// systemd : inutilisée sur macOS (launchd).
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 fn arreter(dossier: &Path) -> anyhow::Result<()> {
     let presentes: Vec<Minuterie> = Minuterie::TOUTES
         .into_iter()
@@ -292,6 +379,8 @@ fn arreter(dossier: &Path) -> anyhow::Result<()> {
 }
 
 /// Une valeur de `systemctl show` : `n/a` ou vide → `None`.
+// systemd : inutilisée sur macOS (launchd).
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 fn propriete<'a>(sortie: &'a str, nom: &str) -> Option<&'a str> {
     sortie
         .lines()
@@ -300,6 +389,8 @@ fn propriete<'a>(sortie: &'a str, nom: &str) -> Option<&'a str> {
         .filter(|v| !v.is_empty() && *v != "n/a")
 }
 
+// systemd : inutilisée sur macOS (launchd).
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 fn etat(dossier: &Path) -> anyhow::Result<()> {
     let systemd = systemd_utilisateur();
     for m in Minuterie::TOUTES {
@@ -337,6 +428,120 @@ fn etat(dossier: &Path) -> anyhow::Result<()> {
         println!("{}", t().sans_systemd_etat());
     }
     Ok(())
+}
+
+// --- macOS : launchd ---------------------------------------------------------
+
+/// Les tâches launchd (D-105). Jamais essayé sur un Mac : voir
+/// docs/ESSAI-MACOS.md.
+#[cfg(target_os = "macos")]
+mod launchd {
+    use super::*;
+
+    /// `launchctl …`, 30 secondes au plus.
+    fn launchctl(arguments: &[&str]) -> Result<crate::externe::Sortie, String> {
+        let mut commande = Command::new("/bin/launchctl");
+        commande.args(arguments);
+        match crate::externe::interroger(&mut commande, Duration::from_secs(30)) {
+            Ok(sortie) if sortie.statut.success() => Ok(sortie),
+            Ok(sortie) => Err(String::from_utf8_lossy(&sortie.erreurs).trim().to_string()),
+            Err(crate::externe::Echec::Lancement(e)) => Err(crate::erreur::io(&e)),
+            Err(crate::externe::Echec::Delai) => Err(t().systemctl_sans_reponse().into()),
+        }
+    }
+
+    /// Le domaine de la session graphique de l'utilisateur.
+    fn domaine() -> String {
+        format!("gui/{}", rustix::process::getuid().as_raw())
+    }
+
+    fn fichier(dossier: &Path, m: Minuterie) -> PathBuf {
+        dossier.join(format!("{}.plist", m.etiquette()))
+    }
+
+    pub fn lancer(demande: Demande, dossier: &Path) -> anyhow::Result<()> {
+        match demande {
+            Demande::Activer => activer(dossier),
+            Demande::Arreter => arreter(dossier),
+            Demande::Etat => etat(dossier),
+        }
+    }
+
+    fn activer(dossier: &Path) -> anyhow::Result<()> {
+        let binaire = binaire_actuel()?;
+        let chemin = binaire.display().to_string();
+        if binaire.components().any(|c| c.as_os_str() == "target") {
+            eprintln!("{}", t().binaire_de_compilation(&chemin));
+        }
+        let Some(exec) = binaire_pour_plist(&binaire) else {
+            bail!("{}", t().chemin_inutilisable(&chemin));
+        };
+        std::fs::create_dir_all(dossier).with_context(|| t().creation_impossible(dossier))?;
+        for m in Minuterie::TOUTES {
+            let plist = fichier(dossier, m);
+            std::fs::write(&plist, m.plist(&exec))
+                .with_context(|| t().fichier_non_ecrit(&plist.display().to_string()))?;
+            // Déjà chargée (jdd schedule relancé) : on la décharge d'abord,
+            // pour que la nouvelle version soit prise.
+            let _ = launchctl(&["bootout", &format!("{}/{}", domaine(), m.etiquette())]);
+            let plist = plist.display().to_string();
+            launchctl(&["bootstrap", &domaine(), &plist])
+                .map_err(|e| anyhow::anyhow!("{}", t().launchctl_refus(&e)))?;
+        }
+        println!(
+            "{}",
+            t().taches_launchd_activees(&dossier.display().to_string(), &chemin)
+        );
+        Ok(())
+    }
+
+    fn arreter(dossier: &Path) -> anyhow::Result<()> {
+        if !Minuterie::TOUTES
+            .iter()
+            .any(|m| fichier(dossier, *m).exists())
+        {
+            println!("{}", t().aucune_minuterie());
+            return Ok(());
+        }
+        for m in Minuterie::TOUTES {
+            // Une tâche déjà déchargée n'empêche pas de retirer le fichier.
+            let _ = launchctl(&["bootout", &format!("{}/{}", domaine(), m.etiquette())]);
+            let plist = fichier(dossier, m);
+            match std::fs::remove_file(&plist) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => {
+                    return Err(e)
+                        .with_context(|| t().fichier_non_retire(&plist.display().to_string()));
+                }
+            }
+        }
+        println!("{}", t().minuteries_retirees());
+        Ok(())
+    }
+
+    fn etat(dossier: &Path) -> anyhow::Result<()> {
+        for m in Minuterie::TOUTES {
+            let ligne = if !fichier(dossier, m).exists() {
+                t().minuterie_absente().to_string()
+            } else {
+                // `launchctl print` répond si la tâche est chargée.
+                let chargee =
+                    launchctl(&["print", &format!("{}/{}", domaine(), m.etiquette())]).is_ok();
+                t().minuterie_etat(chargee, None, None)
+            };
+            println!("{} : {ligne}", m.description());
+        }
+        let seuil = crate::surveillance::seuil_des_preferences();
+        println!(
+            "{}",
+            t().seuil_alerte(
+                seuil.pourcent,
+                &crate::format::taille(seuil.go.saturating_mul(1024 * 1024 * 1024))
+            )
+        );
+        Ok(())
+    }
 }
 
 // --- L'interface ouverte -----------------------------------------------------
@@ -393,6 +598,47 @@ pub fn raison_de_sauter(dossier_donnees: &Path) -> Option<&'static str> {
 mod tests {
     use super::*;
     use crate::textes::{self, Langue};
+
+    #[test]
+    fn sur_macos_les_taches_launchd_lancent_jdd_avec_un_chemin_echappe() {
+        let _fr = textes::pour_ce_test(Langue::Francais);
+        let exec = binaire_pour_plist(Path::new("/Users/ana/outils & co/<jdd>")).unwrap();
+        assert_eq!(exec, "/Users/ana/outils &amp; co/&lt;jdd&gt;");
+        let verifier = Minuterie::Verifier.plist(&exec);
+        assert!(
+            verifier.contains("<string>jdd.check</string>"),
+            "{verifier}"
+        );
+        assert!(verifier.contains(
+            "<string>/Users/ana/outils &amp; co/&lt;jdd&gt;</string>\n    <string>check</string>"
+        ));
+        assert!(verifier.contains("<integer>3600</integer>"));
+        // Un commentaire XML ne peut pas contenir « -- ».
+        let commentaire = verifier.lines().find(|l| l.starts_with("<!--")).unwrap();
+        assert!(
+            !commentaire[4..commentaire.len() - 3].contains("--"),
+            "{commentaire}"
+        );
+
+        let scan = Minuterie::Scan.plist(&exec);
+        assert!(scan.contains("<string>jdd.scan</string>"));
+        assert!(scan.contains("<string>scan</string>\n    <string>--scheduled</string>"));
+        assert!(scan.contains("<key>Weekday</key>\n    <integer>0</integer>"));
+        assert!(scan.contains("<key>LowPriorityIO</key>\n  <true/>"));
+        // Chaque balise ouverte est refermée.
+        for balise in ["dict", "array", "plist"] {
+            assert_eq!(
+                scan.matches(&format!("<{balise}")).count(),
+                scan.matches(&format!("</{balise}>")).count(),
+                "{balise}"
+            );
+        }
+        assert_eq!(binaire_pour_plist(Path::new("/a\nb")), None);
+        assert_eq!(
+            dossier_taches_mac(Path::new("/Users/ana")),
+            Path::new("/Users/ana/Library/LaunchAgents")
+        );
+    }
 
     #[test]
     fn le_service_du_scan_tourne_en_priorite_minimale_et_sur_secteur() {

@@ -954,13 +954,23 @@ fn lignes_partage(
     let attention = Style::new().fg(app.palette.couleur_risque(crate::risque::Risque::AVerifier));
     let mut lignes = Vec::new();
     if mesure.commun > 0 {
+        let taille = format::taille(mesure.commun);
         lignes.push(Line::from(Span::styled(
-            t.partage_commun(&format::taille(mesure.commun), avec_dossier),
+            if mesure.apfs {
+                t.partage_commun_apfs(&taille)
+            } else {
+                t.partage_commun(&taille, avec_dossier)
+            },
             attention,
         )));
     }
     if mesure.incertain {
-        lignes.push(Line::from(Span::styled(t.partage_incertain(), attention)));
+        let texte = if mesure.apfs {
+            t.partage_incertain_apfs()
+        } else {
+            t.partage_incertain()
+        };
+        lignes.push(Line::from(Span::styled(texte, attention)));
     }
     if mesure.non_verifiable {
         lignes.push(Line::from(Span::styled(

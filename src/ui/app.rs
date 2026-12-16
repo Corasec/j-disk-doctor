@@ -1033,8 +1033,11 @@ impl App {
                     self.message = Some(t.retire_du_panier(&nom));
                 } else {
                     let partagee = groupe.ne_libere_rien(c);
+                    let apfs = groupe.clones_apfs();
                     self.message = Some(match self.ajouter_copie(g, c) {
-                        Ok(Ajout::Ajoute { .. }) if partagee => t.copie_ajoutee_partagee(&nom),
+                        Ok(Ajout::Ajoute { .. }) if partagee => {
+                            t.copie_ajoutee_partagee(&nom, apfs)
+                        }
                         Ok(Ajout::Ajoute { .. }) => t.copie_ajoutee(&nom),
                         Ok(Ajout::GardeMenace(_)) => t.garde_dans_le_panier().into(),
                         Ok(_) => t.deja_dans_le_panier(&nom),
@@ -1058,7 +1061,11 @@ impl App {
                     .filter(|&c| !groupe.ne_libere_rien(c))
                     .collect();
                 if supprimables.is_empty() {
-                    self.message = Some(crate::textes::t().copies_toutes_partagees().into());
+                    self.message = Some(
+                        crate::textes::t()
+                            .copies_toutes_partagees(groupe.clones_apfs())
+                            .into(),
+                    );
                     return;
                 }
                 let au_panier = self.copies_au_panier(g);
@@ -1229,7 +1236,10 @@ impl App {
             .partition(|&(g, c)| self.doublons.groupes[g].ne_libere_rien(c));
         if copies.is_empty() {
             if !partagees.is_empty() {
-                self.message = Some(crate::textes::t().copies_toutes_partagees().into());
+                let apfs = partagees
+                    .iter()
+                    .any(|&(g, _)| self.doublons.groupes[g].clones_apfs());
+                self.message = Some(crate::textes::t().copies_toutes_partagees(apfs).into());
             }
             return;
         }

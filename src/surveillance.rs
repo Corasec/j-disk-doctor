@@ -4,7 +4,8 @@
 //! `df` : un appel `statvfs` par partition, **aucun fichier lu**) et prévient
 //! quand l'une d'elles passe sous le seuil :
 //!
-//! - par une **notification de bureau** (`notify-send`) ;
+//! - par une **notification de bureau** (`notify-send` ; sur macOS,
+//!   `osascript`, D-105, jamais essayé sur un Mac) ;
 //! - sinon (pas de bureau, serveur, `cron`) par un message sur la sortie
 //!   d'erreur, que le journal du système garde ;
 //! - et, dans tous les cas, au **prochain lancement de l'interface**.
@@ -239,18 +240,52 @@ pub fn decider(pleines: &[Espace], memoire: &Memoire, maintenant: i64) -> (Vec<E
 /// joignable, ou `notify-send` absent (le paquet `libnotify-bin` ou
 /// `libnotify`).
 pub fn notifier(titre: &str, corps: &str) -> bool {
-    let mut commande = Command::new("notify-send");
-    commande
-        .arg("--app-name=jdd")
-        .arg("--icon=drive-harddisk")
-        .arg("--urgency=critical")
-        .arg("--")
-        .arg(titre)
-        .arg(corps);
+    let (programme, arguments) = commande_notification(crate::plateforme::ICI, titre, corps);
+    let mut commande = Command::new(programme);
+    commande.args(arguments);
     matches!(
         crate::externe::interroger(&mut commande, Duration::from_secs(10)),
         Ok(sortie) if sortie.statut.success()
     )
+}
+
+/// Le programme et ses arguments. Sur macOS, `osascript` (livré avec le
+/// système) : le titre et le texte lui sont donnés **en arguments**, lus
+/// par le script (`item 1 of argv`), jamais recopiés dedans : aucun
+/// guillemet ne peut en sortir.
+fn commande_notification(
+    systeme: crate::plateforme::Systeme,
+    titre: &str,
+    corps: &str,
+) -> (&'static str, Vec<String>) {
+    match systeme {
+        crate::plateforme::Systeme::Linux => (
+            "notify-send",
+            vec![
+                "--app-name=jdd".into(),
+                "--icon=drive-harddisk".into(),
+                "--urgency=critical".into(),
+                "--".into(),
+                titre.into(),
+                corps.into(),
+            ],
+        ),
+        crate::plateforme::Systeme::Mac => (
+            "/usr/bin/osascript",
+            vec![
+                "-e".into(),
+                "on run argv".into(),
+                "-e".into(),
+                "display notification (item 2 of argv) with title (item 1 of argv)".into(),
+                "-e".into(),
+                "end run".into(),
+                // Le titre est un texte de jdd, qui ne commence jamais par
+                // « - » ; après lui, `osascript` ne lit plus d'options.
+                titre.into(),
+                corps.into(),
+            ],
+        ),
+    }
 }
 
 /// `jdd check` : l'espace de chaque partition, et l'alerte s'il le faut.
@@ -333,6 +368,22 @@ pub fn seuil_des_preferences() -> Seuil {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sur_macos_le_texte_de_la_notification_reste_hors_du_script() {
+        use crate::plateforme::Systeme;
+        let piege = "Disque \"plein\" » end run";
+        let (programme, arguments) = commande_notification(Systeme::Mac, "jdd", piege);
+        assert_eq!(programme, "/usr/bin/osascript");
+        // Le script ne contient que nos trois lignes fixes.
+        let script: Vec<&str> = arguments.chunks(2).take(3).map(|p| p[1].as_str()).collect();
+        assert!(script.iter().all(|l| !l.contains("plein")), "{script:?}");
+        assert_eq!(arguments[6..], ["jdd", piege]);
+
+        let (programme, arguments) = commande_notification(Systeme::Linux, "jdd", "-x");
+        assert_eq!(programme, "notify-send");
+        assert_eq!(&arguments[3..], ["--", "jdd", "-x"]);
+    }
 
     fn espace(point: &str, libre_go: u64, capacite_go: u64) -> Espace {
         Espace {

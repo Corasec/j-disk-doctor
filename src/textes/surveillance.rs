@@ -36,6 +36,9 @@ pub trait TextesSurveillance {
     fn sans_systemd_retirer(&self) -> &'static str;
     fn sans_systemd_etat(&self) -> &'static str;
     fn minuteries_activees(&self, dossier: &str, binaire: &str) -> String;
+    /// macOS (D-105) : tâches launchd.
+    fn taches_launchd_activees(&self, dossier: &str, binaire: &str) -> String;
+    fn launchctl_refus(&self, erreur: &str) -> String;
     fn aucune_minuterie(&self) -> &'static str;
     fn minuteries_retirees(&self) -> &'static str;
     fn minuterie_absente(&self) -> &'static str;
@@ -154,6 +157,18 @@ impl TextesSurveillance for Francais {
              Fichiers : {dossier} (jdd-check, jdd-scan). Binaire lancé : {binaire}.\n\
              État : jdd schedule --status. Pour tout retirer : jdd schedule --stop."
         )
+    }
+    fn taches_launchd_activees(&self, dossier: &str, binaire: &str) -> String {
+        format!(
+            "Tâches activées : espace libre vérifié toutes les heures, disque scanné chaque \
+             semaine (priorité basse). Une échéance manquée pendant la veille est rattrapée \
+             au réveil.\n\
+             Fichiers : {dossier} (jdd.check, jdd.scan). Binaire lancé : {binaire}.\n\
+             État : jdd schedule --status. Pour tout retirer : jdd schedule --stop."
+        )
+    }
+    fn launchctl_refus(&self, erreur: &str) -> String {
+        format!("launchctl a refusé : {erreur}")
     }
     fn aucune_minuterie(&self) -> &'static str {
         "Aucune minuterie jdd en place : rien à retirer."
@@ -287,6 +302,17 @@ impl TextesSurveillance for Anglais {
              Files: {dossier} (jdd-check, jdd-scan). Program run: {binaire}.\n\
              Status: jdd schedule --status. To remove everything: jdd schedule --stop."
         )
+    }
+    fn taches_launchd_activees(&self, dossier: &str, binaire: &str) -> String {
+        format!(
+            "Tasks enabled: free space checked every hour, disk scanned every week (low \
+             priority). A run missed during sleep is caught up on wake.\n\
+             Files: {dossier} (jdd.check, jdd.scan). Program run: {binaire}.\n\
+             Status: jdd schedule --status. To remove everything: jdd schedule --stop."
+        )
+    }
+    fn launchctl_refus(&self, erreur: &str) -> String {
+        format!("launchctl refused: {erreur}")
     }
     fn aucune_minuterie(&self) -> &'static str {
         "No jdd timer in place: nothing to remove."

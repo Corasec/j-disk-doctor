@@ -43,6 +43,11 @@ xxhash-rust = { version = "0.8.21", features = ["xxh3"] } # empreintes rapides d
 zune-core = "0.5.4"                                   # options de zune-jpeg
 zune-jpeg = "0.5.15"                                  # JPEG décodé directement en niveaux de gris : 4 fois plus rapide pour les images similaires (E7-5) ; déjà le décodeur JPEG d'`image`
 
+# macOS seulement (D-105) : getfsstat et getattrlist, absents de rustix.
+# Déjà compilée sous Linux par d'autres dépendances : rien de nouveau.
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2.191"
+
 [profile.release]
 lto = true          # optimisation sur tout le programme : binaire plus petit et plus rapide
 codegen-units = 1

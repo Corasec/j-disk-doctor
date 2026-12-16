@@ -22,6 +22,14 @@
 //! - sur btrfs, une étendue compressée est décrite par sa longueur avant
 //!   compression : la part commune est donc comptée **en proportion** de la
 //!   place occupée par le fichier.
+//!
+//! Sur macOS (APFS, D-105, jamais essayé sur un Mac), le Finder et `cp -c`
+//! font des « clones » qui partagent leurs blocs de même. APFS ne donne pas
+//! les étendues, seulement la **place que le fichier est seul à occuper**
+//! (`ATTR_CMNEXT_PRIVATESIZE`, macOS 10.15 et plus) : c'est ce que libère
+//! sa suppression ([`Blocs::Privee`]). Quand plusieurs copies qui partent
+//! partagent des blocs, peut-être entre elles, le gain peut être plus grand
+//! que compté ([`Mesure::incertain`]).
 
 use std::fs::File;
 use std::mem::size_of;
@@ -39,6 +47,9 @@ pub enum Blocs {
     NonVerifiables,
     /// Les étendues du fichier.
     Etendues(Vec<Etendue>),
+    /// APFS : la place que le fichier (ou le dossier) est seul à occuper,
+    /// en octets ; le reste est partagé avec un clone ou un instantané.
+    Privee(u64),
 }
 
 /// Une étendue : un morceau continu du fichier sur le disque.
@@ -55,24 +66,26 @@ pub struct Etendue {
 
 impl Blocs {
     /// Les blocs de plusieurs fichiers réunis (le contenu d'un dossier) :
-    /// non vérifiables dès qu'un seul l'est.
+    /// non vérifiables dès qu'un seul l'est. Les places privées d'APFS
+    /// s'additionnent ; mêlées à autre chose (un fichier d'un autre volume),
+    /// elles ne disent plus rien de sûr.
     pub fn reunir(tous: impl IntoIterator<Item = Blocs>) -> Blocs {
         let mut etendues = Vec::new();
-        let mut aucun = true;
+        let mut privee: Option<u64> = None;
+        let mut prives = false;
         for blocs in tous {
             match blocs {
-                Blocs::Prives => {}
+                Blocs::Prives => prives = true,
                 Blocs::NonVerifiables => return Blocs::NonVerifiables,
-                Blocs::Etendues(e) => {
-                    aucun = false;
-                    etendues.extend(e);
-                }
+                Blocs::Etendues(e) => etendues.extend(e),
+                Blocs::Privee(p) => privee = Some(privee.unwrap_or(0).saturating_add(p)),
             }
         }
-        if aucun {
-            Blocs::Prives
-        } else {
-            Blocs::Etendues(etendues)
+        match privee {
+            Some(_) if prives || !etendues.is_empty() => Blocs::NonVerifiables,
+            Some(p) => Blocs::Privee(p),
+            None if etendues.is_empty() => Blocs::Prives,
+            None => Blocs::Etendues(etendues),
         }
     }
 }
@@ -97,8 +110,8 @@ const PAR_APPEL: usize = 128;
 
 /// Que peut-on savoir du partage sur ce système de fichiers ?
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-// Hors de Linux, seul `SansPartage` sert (pas de `FIEMAP`).
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+// Chaque système n'en construit qu'une partie.
+#[allow(dead_code)]
 enum Genre {
     /// Pas de blocs partagés possibles.
     SansPartage,
@@ -106,6 +119,8 @@ enum Genre {
     Mesurable,
     /// Blocs partagés possibles, illisibles.
     Illisible,
+    /// APFS (macOS) : place privée de chaque fichier.
+    Apfs,
 }
 
 #[cfg(target_os = "linux")]
@@ -132,9 +147,27 @@ fn genre_de(fichier: &File) -> Genre {
     }
 }
 
-/// Ailleurs que sur Linux, `FIEMAP` n'existe pas : aucun partage connu
-/// (APFS : `feat/macos-socle`, D-105).
-#[cfg(not(target_os = "linux"))]
+/// macOS : seul APFS fait des clones.
+#[cfg(target_os = "macos")]
+fn genre_de(fichier: &File) -> Genre {
+    match rustix::fs::fstatfs(fichier) {
+        Ok(s) if nom_du_type(&s.f_fstypename) == "apfs" => Genre::Apfs,
+        Ok(_) => Genre::SansPartage,
+        Err(_) => Genre::Illisible,
+    }
+}
+
+/// Le nom du type (`f_fstypename`), une chaîne C terminée par un zéro.
+#[cfg(target_os = "macos")]
+fn nom_du_type(champ: &[libc::c_char]) -> String {
+    champ
+        .iter()
+        .take_while(|c| **c != 0)
+        .map(|c| *c as u8 as char)
+        .collect()
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn genre_de(_fichier: &File) -> Genre {
     Genre::SansPartage
 }
@@ -149,7 +182,12 @@ pub fn possible(dossier: &std::path::Path) -> bool {
     })
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
+pub fn possible(dossier: &std::path::Path) -> bool {
+    rustix::fs::statfs(dossier).map_or(true, |s| nom_du_type(&s.f_fstypename) == "apfs")
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub fn possible(_dossier: &std::path::Path) -> bool {
     false
 }
@@ -164,8 +202,73 @@ pub fn relever(fichier: &File) -> Blocs {
             Some(etendues) => Blocs::Etendues(etendues),
             None => Blocs::NonVerifiables,
         },
+        Genre::Apfs => match taille_privee(fichier) {
+            Some(privee) => Blocs::Privee(privee),
+            None => Blocs::NonVerifiables,
+        },
     }
 }
+
+/// APFS : la place que ce fichier est seul à occuper
+/// (`ATTR_CMNEXT_PRIVATESIZE`, demandé par `fgetattrlist`). `None` : non
+/// fournie (macOS avant 10.15, appel refusé).
+#[cfg(target_os = "macos")]
+fn taille_privee(fichier: &File) -> Option<u64> {
+    use std::os::fd::AsRawFd;
+    let mut demande = libc::attrlist {
+        bitmapcount: libc::ATTR_BIT_MAP_COUNT,
+        reserved: 0,
+        // Le système dit en retour lesquels il a vraiment fournis.
+        commonattr: libc::ATTR_CMN_RETURNED_ATTRS,
+        volattr: 0,
+        dirattr: 0,
+        fileattr: 0,
+        // Avec `FSOPT_ATTR_CMN_EXTENDED`, ce champ porte les attributs
+        // communs « étendus ».
+        forkattr: libc::ATTR_CMNEXT_PRIVATESIZE,
+    };
+    // Réponse : longueur (u32), attributs fournis (5 × u32), taille (i64).
+    let mut reponse = [0u8; 4 + 20 + 8];
+    // `unsafe` : appel à la bibliothèque C ; les deux zones passées ont la
+    // taille annoncée.
+    let code = unsafe {
+        libc::fgetattrlist(
+            fichier.as_raw_fd(),
+            (&mut demande as *mut libc::attrlist).cast(),
+            reponse.as_mut_ptr().cast(),
+            reponse.len(),
+            libc::FSOPT_ATTR_CMN_EXTENDED,
+        )
+    };
+    if code != 0 {
+        return None;
+    }
+    lire_reponse_privee(&reponse)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn taille_privee(_fichier: &File) -> Option<u64> {
+    None
+}
+
+/// Lit la réponse de `fgetattrlist` (séparé de l'appel pour être testé
+/// sous Linux) : `None` si la taille privée n'y est pas.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn lire_reponse_privee(reponse: &[u8; 32]) -> Option<u64> {
+    const PRIVATESIZE: u32 = 0x0000_0008;
+    let u32_a = |i: usize| u32::from_ne_bytes(reponse[i..i + 4].try_into().unwrap());
+    // Les attributs fournis : commonattr, volattr, dirattr, fileattr,
+    // forkattr (où sont les étendus).
+    let fournis_etendus = u32_a(4 + 16);
+    if fournis_etendus & PRIVATESIZE == 0 {
+        return None;
+    }
+    let taille = i64::from_ne_bytes(reponse[24..32].try_into().unwrap());
+    u64::try_from(taille).ok()
+}
+
+#[cfg(target_os = "macos")]
+const _: () = assert!(libc::ATTR_CMNEXT_PRIVATESIZE == 0x0000_0008);
 
 // Les structures du noyau (`linux/fiemap.h`), à l'octet près : `#[repr(C)]`
 // demande à Rust de ranger les champs dans l'ordre écrit, comme le C.
@@ -292,6 +395,9 @@ pub struct Mesure {
     pub incertain: bool,
     /// Le partage n'a pas pu être vérifié pour l'un d'eux (ZFS…).
     pub non_verifiable: bool,
+    /// Mesuré par APFS : on sait combien est partagé, pas avec quoi ; et
+    /// `incertain` veut dire que le gain peut être **plus grand**.
+    pub apfs: bool,
 }
 
 impl Mesure {
@@ -317,6 +423,22 @@ pub fn mesurer(partent: &[Exemplaire], restent: &[Exemplaire]) -> Mesure {
     for x in partent.iter().chain(restent) {
         mesure.non_verifiable |= *x.blocs == Blocs::NonVerifiables;
     }
+
+    // APFS : chaque copie qui part libère sa place privée.
+    let mut partagees = 0;
+    for x in partent {
+        if let Blocs::Privee(privee) = x.blocs {
+            mesure.apfs = true;
+            let privee = (*privee).min(x.disque);
+            mesure.commun += x.disque - privee;
+            if privee < x.disque {
+                partagees += 1;
+            }
+        }
+    }
+    // Deux copies qui partent et partagent des blocs : peut-être entre
+    // elles, et ces blocs-là seraient libérés aussi.
+    mesure.incertain |= partagees >= 2;
 
     // Ce qui part, mesuré (étendues connues) et le reste.
     let mut connus_disque = 0u64;
@@ -579,6 +701,68 @@ mod tests {
         match relever(&fichier) {
             Blocs::Prives | Blocs::NonVerifiables => {}
             Blocs::Etendues(e) => assert!(!e.is_empty()),
+            // APFS : un fichier tout juste écrit n'est partagé avec rien.
+            Blocs::Privee(p) => assert!(p > 0),
         }
+    }
+
+    #[test]
+    fn apfs_une_copie_clonee_ne_libere_que_sa_place_privee() {
+        // Un clone intact : rien à lui seul ; puis un clone modifié sur
+        // 30 Ko de ses 100.
+        let (gardee, clone, modifie) = (Blocs::Privee(0), Blocs::Privee(0), Blocs::Privee(30));
+        let m = mesurer(&[x(100, &clone)], &[x(100, &gardee)]);
+        assert_eq!((m.brut, m.commun, m.libere()), (100, 100, 0));
+        assert!(m.apfs && !m.incertain);
+        let m = mesurer(&[x(100, &modifie)], &[x(100, &gardee)]);
+        assert_eq!(m.libere(), 30);
+        // Une vraie copie : tout est privé.
+        let copie = Blocs::Privee(100);
+        assert_eq!(mesurer(&[x(100, &copie)], &[x(100, &gardee)]).libere(), 100);
+    }
+
+    #[test]
+    fn apfs_deux_clones_qui_partent_rendent_le_gain_incertain_vers_le_haut() {
+        let (a, b, c) = (Blocs::Privee(100), Blocs::Privee(0), Blocs::Privee(0));
+        let m = mesurer(&[x(100, &b), x(100, &c)], &[x(100, &a)]);
+        // Peut-être clones l'un de l'autre : leurs blocs partiraient aussi.
+        assert_eq!(m.libere(), 0);
+        assert!(m.incertain && m.apfs);
+        // Une seule copie partagée parmi celles qui partent : certain.
+        let d = Blocs::Privee(100);
+        assert!(!mesurer(&[x(100, &b), x(100, &d)], &[x(100, &a)]).incertain);
+    }
+
+    #[test]
+    fn apfs_une_place_privee_plus_grande_que_la_taille_est_bornee() {
+        let (a, b) = (Blocs::Privee(4096), Blocs::Privee(8192));
+        assert_eq!(mesurer(&[x(4096, &b)], &[x(4096, &a)]).libere(), 4096);
+    }
+
+    #[test]
+    fn apfs_les_places_privees_d_un_dossier_s_additionnent() {
+        assert_eq!(
+            Blocs::reunir([Blocs::Privee(10), Blocs::Privee(5)]),
+            Blocs::Privee(15)
+        );
+        // Mêlées à un fichier d'un autre système : rien de sûr.
+        assert_eq!(
+            Blocs::reunir([Blocs::Privee(10), Blocs::Prives]),
+            Blocs::NonVerifiables
+        );
+        assert_eq!(Blocs::reunir([Blocs::Prives, Blocs::Prives]), Blocs::Prives);
+    }
+
+    #[test]
+    fn apfs_la_reponse_de_fgetattrlist_est_lue_seulement_si_fournie() {
+        let mut reponse = [0u8; 32];
+        reponse[0..4].copy_from_slice(&32u32.to_ne_bytes());
+        reponse[24..32].copy_from_slice(&12_288i64.to_ne_bytes());
+        // Taille présente, mais non signalée comme fournie.
+        assert_eq!(lire_reponse_privee(&reponse), None);
+        reponse[20..24].copy_from_slice(&8u32.to_ne_bytes());
+        assert_eq!(lire_reponse_privee(&reponse), Some(12_288));
+        reponse[24..32].copy_from_slice(&(-1i64).to_ne_bytes());
+        assert_eq!(lire_reponse_privee(&reponse), None);
     }
 }

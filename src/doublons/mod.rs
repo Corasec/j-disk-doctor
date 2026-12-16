@@ -183,6 +183,14 @@ impl Groupe {
         self.copies[rang].taille_disque > 0 && self.gain_copie(rang) == 0
     }
 
+    /// Le partage a-t-il été mesuré par APFS (macOS) ? On sait alors
+    /// combien chaque copie partage, pas avec quoi.
+    pub fn clones_apfs(&self) -> bool {
+        self.copies
+            .iter()
+            .any(|c| matches!(c.blocs, crate::partage::Blocs::Privee(_)))
+    }
+
     fn mesurer(&self, partent: &[usize]) -> Mesure {
         // Une fonction plutôt qu'une fermeture : sa signature dit que le
         // résultat emprunte la copie (même durée de vie `'a`), ce qu'une

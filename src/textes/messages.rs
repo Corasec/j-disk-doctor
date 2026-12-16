@@ -38,8 +38,9 @@ pub trait Messages {
     fn seul_un_dossier_s_exclut(&self) -> &'static str;
     fn exclu_par_motif(&self, motif: &str) -> String;
     fn ni_racine_ni_home(&self) -> &'static str;
-    /// Une fonction pas encore écrite pour macOS (D-105).
-    fn pas_encore_sur_macos(&self, fonction: crate::plateforme::Fonction) -> String;
+    /// Une fonction pas encore écrite pour ce système (seuls Linux et macOS le
+    /// sont, D-105).
+    fn pas_encore_ici(&self, fonction: crate::plateforme::Fonction) -> String;
     fn nom_non_representable(&self) -> &'static str;
     fn sera_exclu(&self, dossier: &str) -> String;
     fn reglage_non_enregistre(&self, erreur: &str) -> String;
@@ -167,20 +168,20 @@ impl Messages for Francais {
     fn ni_racine_ni_home(&self) -> &'static str {
         "Ni la racine ni le dossier personnel entier ne peuvent être exclus : le scan serait vide."
     }
-    fn pas_encore_sur_macos(&self, fonction: crate::plateforme::Fonction) -> String {
+    fn pas_encore_ici(&self, fonction: crate::plateforme::Fonction) -> String {
         use crate::plateforme::Fonction;
         match fonction {
             Fonction::Volumes => {
-                "La liste des volumes n'est pas encore disponible sur macOS.".into()
+                "La liste des volumes n'est pas encore disponible sur ce système.".into()
             }
             Fonction::ScanComplet => "Le scan de tout le disque n'est pas encore disponible sur \
-                                      macOS ; jdd scan <dossier> scanne un dossier."
+                                      ce système ; jdd scan <dossier> scanne un dossier."
                 .into(),
             Fonction::Ouvrir => {
-                "L'ouverture des fichiers n'est pas encore disponible sur macOS.".into()
+                "L'ouverture des fichiers n'est pas encore disponible sur ce système.".into()
             }
             Fonction::ScansPlanifies => {
-                "Les scans planifiés ne sont pas encore disponibles sur macOS.".into()
+                "Les scans planifiés ne sont pas encore disponibles sur ce système.".into()
             }
         }
     }
@@ -341,15 +342,19 @@ impl Messages for Anglais {
     fn ni_racine_ni_home(&self) -> &'static str {
         "Neither the root nor the whole home folder can be excluded: the scan would be empty."
     }
-    fn pas_encore_sur_macos(&self, fonction: crate::plateforme::Fonction) -> String {
+    fn pas_encore_ici(&self, fonction: crate::plateforme::Fonction) -> String {
         use crate::plateforme::Fonction;
         match fonction {
-            Fonction::Volumes => "The volume list is not available on macOS yet.".into(),
-            Fonction::ScanComplet => "Scanning the whole disk is not available on macOS yet; \
+            Fonction::Volumes => "The volume list is not available on this system yet.".into(),
+            Fonction::ScanComplet => {
+                "Scanning the whole disk is not available on this system yet; \
                                       jdd scan <folder> scans a folder."
-                .into(),
-            Fonction::Ouvrir => "Opening files is not available on macOS yet.".into(),
-            Fonction::ScansPlanifies => "Scheduled scans are not available on macOS yet.".into(),
+                    .into()
+            }
+            Fonction::Ouvrir => "Opening files is not available on this system yet.".into(),
+            Fonction::ScansPlanifies => {
+                "Scheduled scans are not available on this system yet.".into()
+            }
         }
     }
     fn nom_non_representable(&self) -> &'static str {

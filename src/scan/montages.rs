@@ -61,6 +61,11 @@ pub enum Categorie {
     /// Un fichier monté seul, et non un dossier (`/etc/hostname` dans les
     /// conteneurs Docker et Podman, toolbox, distrobox) : rien à parcourir.
     FichierMonte,
+    /// Volume du système macOS sous `/System/Volumes` (données, mémoire
+    /// virtuelle, démarrage…) : son contenu utile apparaît déjà sous `/`
+    /// (`/Users`, `/Applications`… par des « firmlinks ») ; le scanner
+    /// compterait tout deux fois (D-105).
+    SystemeMac,
 }
 
 impl Categorie {
@@ -75,6 +80,8 @@ impl Categorie {
 const FS_DISQUE: &[&str] = &[
     "ext2", "ext3", "ext4", "btrfs", "xfs", "zfs", "f2fs", "bcachefs", "jfs", "reiserfs", "nilfs2",
     "vfat", "msdos", "exfat", "ntfs", "ntfs3", "fuseblk", "hfs", "hfsplus", "ufs", "minix",
+    // macOS (D-105).
+    "apfs",
 ];
 
 const FS_VIRTUEL: &[&str] = &[
@@ -102,6 +109,8 @@ const FS_VIRTUEL: &[&str] = &[
     "rpc_pipefs",
     "selinuxfs",
     "nfsd",
+    // macOS.
+    "devfs",
     "fuse.gvfsd-fuse",
     "fuse.portal",
     "fuse.xdg-document-portal",
@@ -115,6 +124,8 @@ const FS_IMAGE: &[&str] = &[
     "cramfs",
     "fuse.squashfuse",
     "fuse.appimage",
+    // macOS : CD et DVD.
+    "cd9660",
 ];
 
 const FS_CONTENEUR: &[&str] = &["overlay", "aufs", "fuse-overlayfs", "fuse.fuse-overlayfs"];
@@ -136,15 +147,122 @@ const FS_RESEAU: &[&str] = &[
     "fuse.rclone",
     "afs",
     "lustre",
+    // macOS.
+    "afpfs",
+    "webdav",
 ];
 
 /// Lit la table des montages du processus courant.
+#[cfg(target_os = "linux")]
 pub fn lire() -> std::io::Result<Vec<Montage>> {
-    // Couture (voir `plateforme`) : macOS n'a pas `/proc`.
-    crate::plateforme::disponible(crate::plateforme::Fonction::Volumes)
-        .map_err(std::io::Error::other)?;
     let texte = std::fs::read_to_string("/proc/self/mountinfo")?;
     Ok(analyser(&texte))
+}
+
+/// Lit la liste des volumes montés (macOS : `getfsstat`, D-105). Jamais
+/// essayée sur un Mac : voir docs/ESSAI-MACOS.md.
+#[cfg(target_os = "macos")]
+pub fn lire() -> std::io::Result<Vec<Montage>> {
+    use std::ffi::CStr;
+    use std::os::unix::ffi::OsStrExt;
+    // Un premier appel sans tableau donne le nombre de volumes ; un de plus
+    // par prudence (un volume monté entre les deux appels).
+    // `unsafe` : appels à la bibliothèque C du système ; le tableau passé a
+    // bien la taille annoncée.
+    let nombre = unsafe { libc::getfsstat(std::ptr::null_mut(), 0, libc::MNT_NOWAIT) };
+    if nombre < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let mut tableau: Vec<libc::statfs> = Vec::with_capacity(nombre as usize + 1);
+    let taille = (tableau.capacity() * std::mem::size_of::<libc::statfs>()) as libc::c_int;
+    let lus = unsafe { libc::getfsstat(tableau.as_mut_ptr(), taille, libc::MNT_NOWAIT) };
+    if lus < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // Le système a rempli `lus` éléments.
+    unsafe { tableau.set_len(lus as usize) };
+    let texte = |champ: &[libc::c_char]| {
+        // Les champs sont des chaînes C terminées par un zéro.
+        let c = unsafe { CStr::from_ptr(champ.as_ptr()) };
+        std::ffi::OsStr::from_bytes(c.to_bytes()).to_os_string()
+    };
+    Ok(tableau
+        .iter()
+        .map(|s| {
+            depuis_volume_mac(
+                PathBuf::from(texte(&s.f_mntonname)),
+                texte(&s.f_mntfromname).to_string_lossy().into_owned(),
+                texte(&s.f_fstypename).to_string_lossy().into_owned(),
+                s.f_flags,
+            )
+        })
+        .collect())
+}
+
+/// Ailleurs : pas encore écrit (couture, voir `plateforme`).
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+pub fn lire() -> std::io::Result<Vec<Montage>> {
+    crate::plateforme::disponible(crate::plateforme::Fonction::Volumes)
+        .map_err(std::io::Error::other)?;
+    Ok(Vec::new())
+}
+
+/// Drapeaux d'un volume macOS (`<sys/mount.h>`), recopiés ici pour que la
+/// traduction se teste aussi sur Linux.
+mod drapeaux_mac {
+    pub const RDONLY: u32 = 0x0000_0001;
+    pub const LOCAL: u32 = 0x0000_1000;
+    pub const DONTBROWSE: u32 = 0x0010_0000;
+    pub const NOATIME: u32 = 0x1000_0000;
+    /// Absent de la crate `libc` : valeur de `<sys/mount.h>`, à vérifier
+    /// sur un Mac (docs/ESSAI-MACOS.md).
+    pub const STRICTATIME: u32 = 0x8000_0000;
+}
+
+// Sur Mac, les valeurs recopiées doivent être celles du système : sinon la
+// compilation échoue (`const _` : une vérification faite à la compilation).
+#[cfg(target_os = "macos")]
+const _: () = assert!(
+    drapeaux_mac::RDONLY == libc::MNT_RDONLY as u32
+        && drapeaux_mac::LOCAL == libc::MNT_LOCAL as u32
+        && drapeaux_mac::DONTBROWSE == libc::MNT_DONTBROWSE as u32
+        && drapeaux_mac::NOATIME == libc::MNT_NOATIME as u32
+);
+
+/// Un volume macOS (champs de `statfs`) décrit comme un montage Linux :
+/// tout le volume est monté (`racine` « / ») ; sa source (`/dev/disk3s1`,
+/// unique pour chaque volume) tient lieu de numéro de périphérique ; les drapeaux deviennent des options
+/// (`ro`/`rw`, `noatime`, `nobrowse` pour un volume caché du Finder).
+/// Sans `noatime` ni `strictatime`, macOS ne met la date d'ouverture à
+/// jour que si elle est plus ancienne que la modification : le `relatime`
+/// de Linux (E1-10).
+pub fn depuis_volume_mac(
+    point: PathBuf,
+    source: String,
+    type_fs: String,
+    drapeaux: u32,
+) -> Montage {
+    use drapeaux_mac::*;
+    let mut options = vec![if drapeaux & RDONLY != 0 { "ro" } else { "rw" }];
+    if drapeaux & NOATIME != 0 {
+        options.push("noatime");
+    } else if drapeaux & STRICTATIME == 0 {
+        options.push("relatime");
+    }
+    if drapeaux & DONTBROWSE != 0 {
+        options.push("nobrowse");
+    }
+    if drapeaux & LOCAL != 0 {
+        options.push("local");
+    }
+    Montage {
+        peripherique: source.clone(),
+        racine: PathBuf::from("/"),
+        point,
+        type_fs,
+        source,
+        options: options.join(","),
+    }
 }
 
 /// Analyse le texte de `/proc/self/mountinfo`. Les lignes mal formées sont ignorées.
@@ -201,10 +319,16 @@ pub fn categorie(montage: &Montage) -> Categorie {
     let t = montage.type_fs.as_str();
     let point = &montage.point;
 
-    if FS_DISQUE.contains(&t) {
+    if point.starts_with("/System/Volumes") {
+        Categorie::SystemeMac
+    } else if FS_DISQUE.contains(&t) {
         if est_instantane(point) {
             Categorie::Instantane
-        } else if point.starts_with("/media") || point.starts_with("/run/media") {
+        } else if point.starts_with("/media")
+            || point.starts_with("/run/media")
+            // macOS : disques externes et images disque ouvertes.
+            || point.starts_with("/Volumes")
+        {
             Categorie::Amovible
         } else {
             Categorie::DisqueLocal
@@ -563,5 +687,62 @@ mod tests {
         assert!(!est_un_dossier(&fichier));
         // Disparu : le scan le dira lui-même, sans s'arrêter.
         assert!(est_un_dossier(&dossier.path().join("absent")));
+    }
+
+    /// Volume macOS inventé, à la manière de `getfsstat`.
+    fn volume_mac(point: &str, type_fs: &str, drapeaux: u32, numero: i32) -> Montage {
+        depuis_volume_mac(
+            PathBuf::from(point),
+            format!("/dev/disk3s{numero}"),
+            type_fs.into(),
+            drapeaux,
+        )
+    }
+
+    #[test]
+    fn un_volume_mac_devient_un_montage_avec_ses_options() {
+        use drapeaux_mac::*;
+        let m = volume_mac("/", "apfs", RDONLY | LOCAL | DONTBROWSE, 1);
+        assert_eq!(m.racine, PathBuf::from("/"));
+        assert_eq!(m.peripherique, "/dev/disk3s1");
+        assert_eq!(m.options, "ro,relatime,nobrowse,local");
+        assert_eq!(volume_mac("/x", "apfs", NOATIME, 2).options, "rw,noatime");
+        assert_eq!(volume_mac("/x", "apfs", STRICTATIME, 2).options, "rw");
+    }
+
+    #[test]
+    fn sur_macos_seul_le_volume_racine_est_scanne() {
+        use drapeaux_mac::*;
+        // Une table typique : système scellé en lecture seule à `/`, ses
+        // volumes annexes, une clé USB, un partage réseau, `/dev`.
+        let table = vec![
+            volume_mac("/", "apfs", RDONLY | LOCAL, 1),
+            volume_mac("/dev", "devfs", LOCAL | DONTBROWSE, 2),
+            volume_mac("/System/Volumes/Data", "apfs", LOCAL | DONTBROWSE, 3),
+            volume_mac("/System/Volumes/VM", "apfs", LOCAL | DONTBROWSE, 4),
+            volume_mac("/System/Volumes/Preboot", "apfs", LOCAL | DONTBROWSE, 5),
+            volume_mac("/System/Volumes/Data/home", "autofs", DONTBROWSE, 6),
+            volume_mac("/Volumes/CLE", "msdos", LOCAL, 7),
+            volume_mac("/Volumes/partage", "smbfs", 0, 8),
+            volume_mac("/Volumes/CD", "cd9660", LOCAL | RDONLY, 9),
+        ];
+        let selection = selectionner(&table);
+        assert_eq!(points(&selection.a_scanner), vec!["/"]);
+        let raison = |point: &str| {
+            selection
+                .ignores
+                .iter()
+                .find(|(m, _)| m.point == Path::new(point))
+                .map(|(_, c)| *c)
+        };
+        assert_eq!(raison("/System/Volumes/Data"), Some(Categorie::SystemeMac));
+        assert_eq!(
+            raison("/System/Volumes/Data/home"),
+            Some(Categorie::SystemeMac)
+        );
+        assert_eq!(raison("/dev"), Some(Categorie::Virtuel));
+        assert_eq!(raison("/Volumes/CLE"), Some(Categorie::Amovible));
+        assert_eq!(raison("/Volumes/partage"), Some(Categorie::Reseau));
+        assert_eq!(raison("/Volumes/CD"), Some(Categorie::Image));
     }
 }
