@@ -502,3 +502,157 @@ c_est_quoi = "Messages, historiques, sessions et état d'applis : propres à cet
 [sauvegarde.en]
 nom = "App data"
 c_est_quoi = "Messages, histories, sessions and app state: specific to this machine, not settings."
+
+# --- /etc (lu à part : src/snapshot/etc.rs) ---------------------------------------
+#
+# Dans /etc, un fichier livré par un paquet et modifié part toujours, sauf
+# règle « jamais » ou « secret » ; un fichier qu'aucun paquet ne livre ne
+# part que s'il est sous un endroit « garder » ci-dessous. Seuls les
+# fichiers ordinaires comptent (pas les liens). À la restauration, rien
+# n'est écrit dans /etc : ils sont déposés à part, à comparer.
+
+[[sauvegarde]]
+id = "etc-depots"
+nom = "Dépôts de paquets ajoutés"
+famille = "Système"
+chemins = [
+    "/etc/apt/sources.list",
+    "/etc/apt/sources.list.d",
+    "/etc/apt/preferences.d",
+    "/etc/apt/keyrings",
+    "/etc/apt/trusted.gpg.d",
+    "/etc/yum.repos.d",
+    "/etc/zypp/repos.d",
+    "/etc/pacman.d",
+    "/etc/apk/repositories",
+    "/etc/xbps.d",
+    "/etc/portage",
+]
+decision = "garder"
+c_est_quoi = "Les dépôts ajoutés à la main, leurs clés et leurs priorités (Gentoo : make.conf, USE)."
+[sauvegarde.en]
+nom = "Added package repositories"
+c_est_quoi = "Repositories added by hand, their keys and priorities (Gentoo: make.conf, USE)."
+
+[[sauvegarde]]
+id = "etc-materiel"
+nom = "Réglages du matériel"
+famille = "Système"
+chemins = [
+    "/etc/udev/rules.d",
+    "/etc/modprobe.d",
+    "/etc/modules-load.d",
+    "/etc/X11/xorg.conf.d",
+    "/etc/X11/xorg.conf",
+    "/etc/libinput",
+]
+decision = "garder"
+c_est_quoi = "Règles udev, options des pilotes, modules chargés, réglages de X11 et des pavés tactiles."
+[sauvegarde.en]
+nom = "Hardware settings"
+c_est_quoi = "udev rules, driver options, loaded modules, X11 and touchpad settings."
+
+[[sauvegarde]]
+id = "etc-systeme"
+nom = "Réglages du système"
+famille = "Système"
+chemins = [
+    "/etc/sysctl.d",
+    "/etc/sysctl.conf",
+    "/etc/systemd/system",
+    "/etc/systemd/user",
+    "/etc/systemd/logind.conf.d",
+    "/etc/systemd/journald.conf.d",
+    "/etc/systemd/resolved.conf.d",
+    "/etc/systemd/sleep.conf.d",
+    "/etc/environment",
+    "/etc/environment.d",
+    "/etc/profile.d",
+    "/etc/security/limits.d",
+    "/etc/cron.d",
+    "/etc/hosts",
+    "/etc/fonts/local.conf",
+    "/etc/sudoers.d",
+    "/etc/ssh/sshd_config.d",
+    "/etc/ssh/ssh_config.d",
+    "/etc/docker/daemon.json",
+    "/etc/containers/registries.conf.d",
+    "/etc/default/grub.d",
+]
+decision = "garder"
+c_est_quoi = "Services écrits à la main, réglages du noyau, variables, limites, tâches planifiées, hôtes, sudo, SSH, conteneurs."
+[sauvegarde.en]
+nom = "System settings"
+c_est_quoi = "Hand-written services, kernel settings, variables, limits, scheduled tasks, hosts, sudo, SSH, containers."
+
+[[sauvegarde]]
+id = "etc-reseau-secret"
+nom = "Connexions réseau du système"
+famille = "Secrets"
+chemins = [
+    "/etc/NetworkManager/system-connections",
+    "/etc/wireguard",
+    "/etc/ppp/chap-secrets",
+    "/etc/ppp/pap-secrets",
+    "/etc/wpa_supplicant",
+]
+decision = "secret"
+c_est_quoi = "Connexions Wi-Fi, VPN et WireGuard, avec leurs mots de passe et clés."
+[sauvegarde.en]
+nom = "System network connections"
+c_est_quoi = "Wi-Fi, VPN and WireGuard connections, with their passwords and keys."
+
+[[sauvegarde]]
+id = "etc-propre-a-la-machine"
+nom = "Propre à cette machine"
+famille = "Système"
+chemins = [
+    "/etc/fstab",
+    "/etc/crypttab",
+    "/etc/passwd",
+    "/etc/passwd-",
+    "/etc/shadow",
+    "/etc/shadow-",
+    "/etc/group",
+    "/etc/group-",
+    "/etc/gshadow",
+    "/etc/gshadow-",
+    "/etc/subuid",
+    "/etc/subuid-",
+    "/etc/subgid",
+    "/etc/subgid-",
+    "/etc/machine-id",
+    "/etc/machine-info",
+    "/etc/hostname",
+    "/etc/adjtime",
+    "/etc/resolv.conf",
+    "/etc/ld.so.cache",
+    "/etc/mtab",
+    "/etc/.pwd.lock",
+    "/etc/ssh/ssh_host_rsa_key",
+    "/etc/ssh/ssh_host_rsa_key.pub",
+    "/etc/ssh/ssh_host_ecdsa_key",
+    "/etc/ssh/ssh_host_ecdsa_key.pub",
+    "/etc/ssh/ssh_host_ed25519_key",
+    "/etc/ssh/ssh_host_ed25519_key.pub",
+    "/etc/ssl/private",
+    "/etc/ssl/certs",
+    "/etc/pki",
+    "/etc/alternatives",
+    "/etc/docker/key.json",
+    "/etc/default/grub",
+    "/etc/kernel/cmdline",
+    "/etc/mkinitcpio.conf",
+    "/etc/dracut.conf.d",
+    "/etc/initramfs-tools",
+    "/etc/X11/xorg.conf.backup",
+    # Trousseaux des gestionnaires de paquets, fabriqués sur la machine
+    # (pacman-key, getuto) : à refaire, pas à copier.
+    "/etc/pacman.d/gnupg",
+    "/etc/portage/gnupg",
+]
+decision = "jamais"
+c_est_quoi = "Disques, comptes et mots de passe, identité et clés de la machine, démarrage : les copier sur une autre machine la casserait."
+[sauvegarde.en]
+nom = "Specific to this machine"
+c_est_quoi = "Disks, accounts and passwords, machine identity and keys, boot: copying them to another machine would break it."

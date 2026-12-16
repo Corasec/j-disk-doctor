@@ -47,6 +47,12 @@ pub struct Ecrite {
 /// `jdd-snapshot-<machine>-<AAAA-MM-JJ>` : le nom de la machine réduit à
 /// des caractères sûrs dans un nom de fichier.
 pub fn nom_de_base(machine: &str, date: &str) -> String {
+    format!("jdd-snapshot-{}-{date}", machine_sure(machine))
+}
+
+/// Le nom de la machine, sûr dans un nom de fichier : lettres, chiffres,
+/// `.`, `-`, `_` ; ni vide, ni caché, ni `..`.
+pub fn machine_sure(machine: &str) -> String {
     let mut sur: String = machine
         .chars()
         .map(|c| {
@@ -61,7 +67,7 @@ pub fn nom_de_base(machine: &str, date: &str) -> String {
     if sur.trim_matches('.').is_empty() || sur.starts_with('.') {
         sur = format!("machine{sur}");
     }
-    format!("jdd-snapshot-{sur}-{date}")
+    sur
 }
 
 /// Le dossier et le nom de base de l'archive : `--output` peut être un
@@ -118,6 +124,8 @@ pub fn lisezmoi(anglais: bool, machine: &str, date: &str, archive: &str, secrets
              \x20                  tools, extensions, images) and the list of the files below\n\
              \x20 configs/home/    the configuration files, laid out as in the home folder\n\
              \x20 configs/texte/   settings saved as text (dconf, crontab)\n\
+             \x20 configs/etc/     the modified or added files of /etc, if any: to compare\n\
+             \x20                  (diff -ru configs/etc /etc), not to copy as they are (sudo)\n\
              \n\
              Restore with jdd (on the new machine)\n\
              \x20 jdd restore {archive}\n\
@@ -142,6 +150,9 @@ pub fn lisezmoi(anglais: bool, machine: &str, date: &str, archive: &str, secrets
              \x20 configs/home/    les fichiers de configuration, rangés comme dans le\n\
              \x20                  dossier personnel\n\
              \x20 configs/texte/   des réglages notés en texte (dconf, crontab)\n\
+             \x20 configs/etc/     les fichiers de /etc modifiés ou ajoutés, s'il y en a :\n\
+             \x20                  à comparer (diff -ru configs/etc /etc), à ne pas copier\n\
+             \x20                  tels quels (sudo)\n\
              \n\
              Restaurer avec jdd (sur la nouvelle machine)\n\
              \x20 jdd restore {archive}\n\
@@ -171,6 +182,8 @@ fn lisezmoi_avec_secrets(anglais: bool, machine: &str, date: &str, archive: &str
              \x20                  tools, extensions, images) and the list of the files below\n\
              \x20 configs/home/    the configuration files, laid out as in the home folder\n\
              \x20 configs/texte/   settings saved as text (dconf, crontab)\n\
+             \x20 configs/etc/     the modified or added files of /etc, if any: to compare\n\
+             \x20                  (diff -ru configs/etc /etc), not to copy as they are (sudo)\n\
              \x20 secrets.age      the secrets (SSH keys, tokens), encrypted with the\n\
              \x20                  passphrase chosen when the snapshot was made\n\
              \n\
@@ -197,6 +210,9 @@ fn lisezmoi_avec_secrets(anglais: bool, machine: &str, date: &str, archive: &str
              \x20 configs/home/    les fichiers de configuration, rangés comme dans le\n\
              \x20                  dossier personnel\n\
              \x20 configs/texte/   des réglages notés en texte (dconf, crontab)\n\
+             \x20 configs/etc/     les fichiers de /etc modifiés ou ajoutés, s'il y en a :\n\
+             \x20                  à comparer (diff -ru configs/etc /etc), à ne pas copier\n\
+             \x20                  tels quels (sudo)\n\
              \x20 secrets.age      les secrets (clés SSH, jetons), chiffrés par la phrase\n\
              \x20                  de passe choisie à la création du snapshot\n\
              \n\
@@ -230,13 +246,14 @@ fn entete(genre: tar::EntryType, droits: u32, date: i64, taille: u64) -> tar::He
     h
 }
 
-/// Ajoute un élément gardé à l'archive ; `Err` : illisible, sauté.
+/// Ajoute un élément gardé à l'archive, rangé à `archive`, qui ira à
+/// `vers` ; `Err` : illisible, sauté.
 fn ajouter<W: Write>(
     tar: &mut tar::Builder<W>,
     chemin: &Path,
-    home: &Path,
+    archive: &Path,
+    vers: String,
 ) -> io::Result<Option<Fichier>> {
-    let archive = dans_l_archive(chemin, home);
     let (Some(texte_archive), Some(_)) = (archive.to_str(), chemin.to_str()) else {
         // Le manifeste est en TOML, qui n'écrit que de l'UTF-8.
         return Err(io::Error::new(
@@ -248,7 +265,7 @@ fn ajouter<W: Write>(
     let droits = infos.mode() & 0o7777;
     let mut fichier = Fichier {
         archive: texte_archive.to_string(),
-        vers: Some(relatif_au_home(chemin, home)),
+        vers: Some(vers),
         genre: Genre::Fichier,
         droits: Some(format!("{droits:04o}")),
         taille: 0,
@@ -258,12 +275,12 @@ fn ajouter<W: Write>(
     let genre = infos.file_type();
     if genre.is_dir() {
         let mut h = entete(tar::EntryType::Directory, droits, infos.mtime(), 0);
-        tar.append_data(&mut h, &archive, io::empty())?;
+        tar.append_data(&mut h, archive, io::empty())?;
         fichier.genre = Genre::Dossier;
     } else if genre.is_symlink() {
         let cible = fs::read_link(chemin)?;
         let mut h = entete(tar::EntryType::Symlink, 0o777, infos.mtime(), 0);
-        tar.append_link(&mut h, &archive, &cible)?;
+        tar.append_link(&mut h, archive, &cible)?;
         fichier.genre = Genre::Lien;
         fichier.droits = None;
         fichier.cible = Some(cible.to_string_lossy().into_owned());
@@ -278,7 +295,7 @@ fn ajouter<W: Write>(
             infos.mtime(),
             contenu.len() as u64,
         );
-        tar.append_data(&mut h, &archive, contenu.as_slice())?;
+        tar.append_data(&mut h, archive, contenu.as_slice())?;
         fichier.taille = contenu.len() as u64;
         fichier.empreinte = Some(format!("{:032x}", xxh3_128(&contenu)));
     } else {
@@ -398,22 +415,49 @@ fn ajouter_tout<'a, W: Write>(
             }
             Contenu::Entrees(entrees) => {
                 for chemin in entrees {
-                    match ajouter(tar, chemin, home) {
-                        Ok(Some(f)) => fichiers.push(f),
-                        Ok(None) => {}
-                        // Un fichier disparu entre l'inventaire et l'écriture :
-                        // rien à dire.
-                        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                        Err(e) => signales.push(Signale {
-                            quoi: relatif_au_home(chemin, home),
-                            raison: Raison::Illisible(crate::erreur::io(&e)),
-                        }),
-                    }
+                    let resultat = ajouter(
+                        tar,
+                        chemin,
+                        &dans_l_archive(chemin, home),
+                        relatif_au_home(chemin, home),
+                    );
+                    noter(
+                        resultat,
+                        relatif_au_home(chemin, home),
+                        &mut fichiers,
+                        signales,
+                    );
+                }
+            }
+            Contenu::Systeme(entrees) => {
+                for (chemin, logique) in entrees {
+                    let archive = Path::new("configs").join(logique.trim_start_matches('/'));
+                    let resultat = ajouter(tar, chemin, &archive, logique.clone());
+                    noter(resultat, logique.clone(), &mut fichiers, signales);
                 }
             }
         }
     }
     Ok(fichiers)
+}
+
+/// Le résultat de [`ajouter`] : le fichier noté, ou l'erreur signalée.
+fn noter(
+    resultat: io::Result<Option<Fichier>>,
+    quoi: String,
+    fichiers: &mut Vec<Fichier>,
+    signales: &mut Vec<Signale>,
+) {
+    match resultat {
+        Ok(Some(f)) => fichiers.push(f),
+        Ok(None) => {}
+        // Un fichier disparu entre l'inventaire et l'écriture : rien à dire.
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => signales.push(Signale {
+            quoi,
+            raison: Raison::Illisible(crate::erreur::io(&e)),
+        }),
+    }
 }
 
 /// Les secrets dans un `.tar.gz` en mémoire (quelques Ko : des clés et des

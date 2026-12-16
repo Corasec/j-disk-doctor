@@ -431,6 +431,53 @@ fn l_etape_des_fichiers_pose_par_jdd_et_compte_un_echec() {
     assert_eq!(journal[1].action, "corbeille");
 }
 
+#[test]
+fn les_fichiers_de_etc_sont_deposes_a_part_jamais_dans_etc() {
+    let banc = Banc::new();
+    let source = banc.ouverte().join("configs/etc");
+    ecrire(&source.join("apt/sources.list.d/depot-a.list"), "deb a\n");
+    ecrire(&source.join("hosts"), "127.0.0.1 a\n");
+    // Une première restauration a déjà déposé l'ancien hosts.
+    ecrire(&banc.home().join("etc-de-portable-a/hosts"), "ancien\n");
+    let etape = Etape {
+        sorte: Sorte::Etc,
+        montre: vec!["configs/etc/ → ~/etc-de-portable-a/ (2)".into()],
+        code: String::new(),
+        sudo: false,
+        toujours_demander: false,
+    };
+    let (bilan, sortie) = banc.executer(&plan(vec![etape]), "o\n", &mut vec![]);
+    assert_eq!(bilan.faites, 1, "{sortie}");
+    let dossier = banc.home().join("etc-de-portable-a");
+    assert_eq!(
+        lire(&dossier.join("apt/sources.list.d/depot-a.list")),
+        "deb a\n"
+    );
+    assert_eq!(lire(&dossier.join("hosts")), "127.0.0.1 a\n");
+    assert_eq!(dans_la_corbeille(&banc), vec!["hosts".to_string()]);
+    // Le journal ne montre pas de commande pour une pose de fichiers.
+    assert_eq!(banc.journal.dernieres(1).unwrap()[0].commande, None);
+}
+
+#[test]
+fn le_dossier_de_etc_est_cree_prive() {
+    let banc = Banc::new();
+    ecrire(&banc.ouverte().join("configs/etc/hosts"), "127.0.0.1 a\n");
+    let etape = Etape {
+        sorte: Sorte::Etc,
+        montre: Vec::new(),
+        code: String::new(),
+        sudo: false,
+        toujours_demander: false,
+    };
+    banc.executer(&plan(vec![etape]), "o\n", &mut vec![]);
+    let mode = fs::metadata(banc.home().join("etc-de-portable-a"))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o700);
+}
+
 // --- Secrets -----------------------------------------------------------------------
 
 /// `secrets.age` : un tar.gz chiffré avec `configs/home/.ssh/id_essai`.
@@ -449,6 +496,12 @@ fn secrets_chiffres(banc: &Banc, phrase: &str) {
         tar.append(&h, contenu).unwrap();
     };
     ajouter("configs/home/.ssh", tar::EntryType::Directory, 0o700, b"");
+    ajouter(
+        "configs/etc/wireguard/wg0.conf",
+        tar::EntryType::Regular,
+        0o600,
+        b"PrivateKey = inventee\n",
+    );
     ajouter(
         "configs/home/.ssh/id_essai",
         tar::EntryType::Regular,
@@ -498,6 +551,11 @@ fn les_secrets_sont_dechiffres_par_jdd_apres_une_mauvaise_phrase() {
             .mode()
             & 0o777,
         0o700
+    );
+    // Ceux de /etc rejoignent le dossier à part, jamais /etc.
+    assert_eq!(
+        lire(&banc.home().join("etc-de-portable-a/wireguard/wg0.conf")),
+        "PrivateKey = inventee\n"
     );
     // Les secrets en clair ne restent pas dans le dossier temporaire.
     assert!(!banc.ouverte().join("secrets").exists());

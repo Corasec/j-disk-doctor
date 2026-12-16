@@ -17,9 +17,16 @@
 #   - garder les réglages de git (~/.config/git) sans le fichier
 #     d'identifiants qu'il contient (secret, à part), classer ~/.ssh en
 #     secret, et laisser « à décider » un réglage inconnu ;
+#   - dans /etc (modifié en root avant) : noter le réglage de bash ou de sh
+#     du système (/etc/bash.bashrc, /etc/bashrc, /etc/bash/bashrc ou
+#     /etc/profile selon la distribution), livré par un paquet et modifié
+#     (empreinte d'origine lue dans la base du gestionnaire ; Void : xbps
+#     non lu, c'est dit), et un fichier ajouté dans /etc/sysctl.d ; ne pas
+#     citer /etc/shadow ni les trousseaux gnupg de pacman et portage ;
 #   - puis `jdd snapshot` doit écrire l'archive (droits 600), que le `tar`
-#     de la distribution (GNU ou BusyBox) ouvre : réglages de git dedans,
-#     identifiants et ~/.ssh absents.
+#     de la distribution (GNU ou BusyBox) ouvre : réglages de git et
+#     fichiers de /etc (configs/etc/) dedans, identifiants et ~/.ssh
+#     absents.
 #
 # Le binaire est le binaire musl statique (tourne partout), monté en lecture
 # seule. Rien ne touche la vraie machine ; les conteneurs disparaissent à la
@@ -73,6 +80,14 @@ sh -c "$INSTALLER"
 # `useradd` presque partout ; `adduser` de BusyBox sur Alpine. Un UID libre
 # (Ubuntu a déjà un compte 1000).
 if command -v useradd >/dev/null; then useradd -m -u 1500 ana; else adduser -D -u 1500 ana; fi
+# /etc : un fichier livré par un paquet modifié, un fichier ajouté là où
+# les règles suivent.
+# (Sur Debian et Ubuntu, /etc/profile est copié par un script
+# d'installation : à aucun paquet.)
+for f in /etc/bash.bashrc /etc/bashrc /etc/bash/bashrc /etc/profile; do
+  [ -f "$f" ] && echo "# essai jdd" >> "$f"
+done
+mkdir -p /etc/sysctl.d && echo "vm.swappiness = 10" > /etc/sysctl.d/90-essai.conf
 cat > /tmp/compte.sh <<'COMPTE'
 set -eu
 export HOME=/home/ana
@@ -123,14 +138,29 @@ for ligne in "${DISTRIBUTIONS[@]}"; do
     || probleme="${probleme:-secrets absents}"
   echo "$sortie" | grep -qE "^  ~/.config/appli-a  \(" || probleme="${probleme:-réglage inconnu pas « à décider »}"
   echo "$sortie" | grep -qx "ARCHIVE droits 600" || probleme="${probleme:-archive absente ou pas en 600}"
-  echo "$sortie" | grep -qx "ARCHIVE configs/home/.config/git/config" || probleme="${probleme:-réglages de git absents de l'archive}"
-  echo "$sortie" | grep -qx "ARCHIVE manifeste.toml" || probleme="${probleme:-manifeste absent de l'archive}"
+  echo "$sortie" | grep -qx "ARCHIVE configs/home/.config/git/config" || probleme=${probleme:-"réglages de git absents de l'archive"}
+  echo "$sortie" | grep -qx "ARCHIVE manifeste.toml" || probleme=${probleme:-"manifeste absent de l'archive"}
   echo "$sortie" | grep -qE "^ARCHIVE .*(credentials|\.ssh)" && probleme="secret dans l'archive"
+  echo "$sortie" | grep -q "^  Réglages du système : .*/etc/sysctl.d/90-essai.conf" \
+    || probleme="${probleme:-fichier ajouté de /etc/sysctl.d absent}"
+  echo "$sortie" | grep -qx "ARCHIVE configs/etc/sysctl.d/90-essai.conf" \
+    || probleme=${probleme:-"configs/etc absent de l'archive"}
+  echo "$sortie" | grep -q "/etc/shadow" && probleme="/etc/shadow cité"
+  echo "$sortie" | grep -qE "/etc/(pacman\.d|portage)/gnupg" && probleme="trousseau gnupg cité"
+  if [ "$gestionnaire" = xbps ]; then
+    echo "$sortie" | grep -q "^  /etc : aucune base de paquets lue" || probleme="${probleme:-xbps : « non lu » pas dit}"
+  else
+    echo "$sortie" | grep -qE "^  Fichiers de /etc modifiés : .*/etc/(bash\.bashrc|bashrc|bash/bashrc|profile)" \
+      || probleme="${probleme:-réglage de bash modifié pas vu}"
+  fi
   if [ -n "$probleme" ]; then
     echo "ÉCHEC : $probleme"; echo "$sortie" | head -30; echecs=$((echecs + 1))
   else
     nombre="$(echo "$ligne_paquets" | sed -E 's/^  [a-z]+ \(([0-9 ]+)\).*/\1/')"
-    echo "ok ($gestionnaire : à la main $nombre, $paquet noté, $dependance écarté, dépôt sans jeton, configs, archive)"
+    modifies="$(echo "$sortie" | grep -c "^  Fichiers de /etc modifiés : " || true)"
+    non_suivis="$(echo "$sortie" | sed -nE 's/^\/etc : ([0-9 ]+) autres? fichiers? hors paquets.*/\1/p')"
+    illisibles="$(echo "$sortie" | grep -c "illisible sous votre compte" || true)"
+    echo "ok ($gestionnaire : à la main $nombre, $paquet noté, $dependance écarté, dépôt sans jeton, configs, archive ; /etc : $modifies ligne(s) de modifiés, ${non_suivis:-0} non suivi(s), $illisibles illisible(s))"
   fi
 done
 

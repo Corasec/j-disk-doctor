@@ -177,6 +177,23 @@ impl<'a, W: Write> Pose<'a, W> {
     /// absent, posé ; identique, laissé ; différent, l'ancien à la corbeille
     /// de jdd, puis le nouveau posé. Un dossier absent est copié d'un coup,
     /// avec ses droits (`~/.ssh` en 700) ; les liens restent des liens.
+    /// Les fichiers de `/etc` de l'archive, déposés dans
+    /// `~/etc-de-<machine>/` (créé en 700 : ils peuvent contenir des
+    /// réglages privés), jamais dans `/etc`.
+    pub fn vers_etc(&mut self, source: &Path, home: &Path, machine: &str) {
+        if !source.is_dir() {
+            return;
+        }
+        let destination = home.join(super::dossier_etc(machine));
+        let creation = fs::DirBuilder::new().mode(0o700).create(&destination);
+        match creation {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && destination.is_dir() => {}
+            Err(e) => return self.echec(&destination, &crate::erreur::io(&e)),
+        }
+        self.arbre(source, &destination);
+    }
+
     pub fn arbre(&mut self, source: &Path, destination: &Path) {
         let Ok(lecture) = fs::read_dir(source) else {
             return;
@@ -570,7 +587,7 @@ fn noter_au_journal(ctx: &Contexte, etape: &Etape, issue: &Result<(), String>) {
     );
     // Les fichiers sont posés par jdd : pas de commande à montrer (leurs
     // mises à la corbeille ont chacune leur ligne).
-    if !matches!(etape.sorte, Sorte::Configs | Sorte::Secrets) {
+    if !matches!(etape.sorte, Sorte::Configs | Sorte::Etc | Sorte::Secrets) {
         entree.commande = Some(etape.montre.join(" ; "));
     }
     let _ = ctx.journal.noter(&entree);
@@ -586,6 +603,21 @@ fn lancer<W: Write>(ctx: &mut Contexte, etape: &Etape, sortie: &mut W) -> Result
             let mut pose = Pose::new(ctx.corbeille, ctx.journal, sortie);
             pose.arbre(&ctx.ouverte.join("configs/home"), ctx.home);
             pose.arbre(&ctx.ouverte.join("configs/absolu"), Path::new("/"));
+            pose.bilan();
+            if pose.echecs == 0 {
+                Ok(())
+            } else {
+                Err(String::new())
+            }
+        }
+        Sorte::Etc => {
+            let _garde = crate::commande::IgnorerInterruptions::installer();
+            let mut pose = Pose::new(ctx.corbeille, ctx.journal, sortie);
+            pose.vers_etc(
+                &ctx.ouverte.join("configs/etc"),
+                ctx.home,
+                &ctx.plan.machine_origine,
+            );
             pose.bilan();
             if pose.echecs == 0 {
                 Ok(())
@@ -639,6 +671,11 @@ fn secrets<W: Write>(ctx: &mut Contexte, sortie: &mut W) -> Result<(), String> {
     let _garde = crate::commande::IgnorerInterruptions::installer();
     let mut pose = Pose::new(ctx.corbeille, ctx.journal, sortie);
     pose.arbre(&dossier.join("configs/home"), ctx.home);
+    pose.vers_etc(
+        &dossier.join("configs/etc"),
+        ctx.home,
+        &ctx.plan.machine_origine,
+    );
     pose.bilan();
     let echecs = pose.echecs;
     // Les secrets en clair ne restent pas dans le dossier temporaire.

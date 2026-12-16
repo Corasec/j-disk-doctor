@@ -13,6 +13,7 @@
 pub mod archive;
 pub mod configs;
 pub mod depots;
+pub mod etc;
 pub mod images;
 pub mod outils;
 pub mod paquets;
@@ -20,7 +21,7 @@ pub mod phrase;
 pub mod secrets;
 pub mod systeme;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -53,6 +54,10 @@ pub struct Manifeste {
     /// liste est à l'intérieur, pas ici.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub secrets_inclus: bool,
+    /// Fichiers de `/etc` qu'aucun paquet ne livre, hors des endroits que
+    /// suivent les règles : comptés, pas sauvegardés.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub etc_non_suivis: u64,
     /// Les candidats qu'aucune règle ne couvre : ils ne partent pas.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub a_decider: Vec<Candidat>,
@@ -343,6 +348,12 @@ pub enum Raison {
     TropGros(u64),
     /// Le programme qui note un réglage en texte manque (`dconf`).
     SansProgramme(String),
+    /// Des fichiers de `/etc` illisibles sous le compte de l'utilisateur
+    /// (une seule ligne pour tous : il y en a souvent une dizaine).
+    IllisiblesSansRoot(Vec<String>),
+    /// Aucune base de paquets lue : impossible de savoir ce qui, dans
+    /// `/etc`, a été modifié.
+    EtcSansBase,
 }
 
 /// Ce qu'il faut pour faire l'inventaire.
@@ -469,8 +480,13 @@ pub fn lancer(liste: bool, secrets: bool, sortie: Option<&Path>) -> anyhow::Resu
     let env = crate::regles::Environnement::actuel()
         .ok_or_else(|| anyhow::anyhow!("{}", t.dossier_personnel_inconnu()))?;
     let path = std::env::var_os("PATH").unwrap_or_default();
+    // `JDD_RACINE_SYSTEME` (essais) : un faux système à la place de `/`
+    // (bases de paquets, `/etc`), comme `JDD_RACINE_SCAN` pour le scan.
+    let racine = std::env::var_os("JDD_RACINE_SYSTEME")
+        .filter(|r| !r.is_empty())
+        .map_or_else(|| PathBuf::from("/"), PathBuf::from);
     let sources = Sources {
-        racine: "/".into(),
+        racine,
         env: env.clone(),
         path: path.clone(),
     };
@@ -657,6 +673,9 @@ pub fn afficher(m: &Manifeste) -> String {
                 crate::format::taille(taille)
             );
         }
+    }
+    if m.etc_non_suivis > 0 {
+        let _ = writeln!(texte, "\n{}", t.snapshot_etc_non_suivis(m.etc_non_suivis));
     }
     if !m.a_decider.is_empty() {
         partie(&mut texte, Partie::ADecider, m.a_decider.len());

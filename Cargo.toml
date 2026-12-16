@@ -32,6 +32,9 @@ rustix = { version = "1.1.6", features = ["fs", "process", "event", "time", "ter
 serde = { version = "1.0.230", features = ["derive"] } # lecture des fichiers de règles vers nos types
 serde_json = "1.0.157"                                # lecture des réponses JSON de docker / podman (onglet Docker)
 sha2 = "0.10.9"                                     # empreinte SHA-256 de l'archive, vérifiée par le script de restauration (sha256sum) ; déjà compilé pour age
+md-5 = "0.10.6"                                     # empreintes MD5 d'origine des fichiers de /etc (dpkg, portage), pour voir ce qui a été modifié (E8-2)
+sha1 = "0.10.6"                                     # empreintes SHA-1 d'origine des fichiers de /etc (apk)
+base64 = "0.22.1"                                   # empreintes d'apk, en base64 (déjà compilé pour d'autres dépendances)
 tar = { version = "0.4.46", default-features = false }   # archive du snapshot (E8-4) : même résultat partout, sans le tar du système ; sans attributs étendus
 tempfile = "3.27.0"                                   # dossiers jetables (tests, brouillon de l'index)
 toml = "1.2.3"                                        # format des fichiers de règles (D-24)

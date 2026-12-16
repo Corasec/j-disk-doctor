@@ -528,7 +528,8 @@ fn rpm(sources: &Sources, c: &mut Proprietaires) {
     let Some(programme) = crate::commande::trouver("rpm", &sources.path) else {
         return;
     };
-    let Some(sortie) = super::executer(&programme, &["-qa", "--qf", "[%{NAME}\\t%{FILENAMES}\\n]"])
+    let Some(sortie) =
+        super::executer(&programme, &["-qa", "--qf", "[%{=NAME}\\t%{FILENAMES}\\n]"])
     else {
         c.avertissements
             .push(crate::textes::t().rpm_muet_fichiers().into());

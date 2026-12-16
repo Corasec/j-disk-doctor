@@ -83,8 +83,8 @@ echo "$sortie" | grep -E "^(ARCHIVE|CLE|DROITS|LISTE|MAUVAISE|AGE|EN CLAIR)"
 probleme=""
 echo "$sortie" | grep -qx "ARCHIVE droits 600" || probleme="archive absente ou pas en 600"
 echo "$sortie" | grep -qx "ARCHIVE secrets.age" || probleme="${probleme:-secrets.age absent}"
-echo "$sortie" | grep -qE "^ARCHIVE .*\.ssh" && probleme="${probleme:-~/.ssh en clair dans l'archive}"
-echo "$sortie" | grep -qx "EN CLAIR" && probleme="${probleme:-clé en clair dans l'archive}"
+echo "$sortie" | grep -qE "^ARCHIVE .*\.ssh" && probleme=${probleme:-"~/.ssh en clair dans l'archive"}
+echo "$sortie" | grep -qx "EN CLAIR" && probleme=${probleme:-"clé en clair dans l'archive"}
 echo "$sortie" | grep -qx "CLE CLE-FACTICE-0123456789" || probleme="${probleme:-age -d ne rend pas la clé}"
 echo "$sortie" | grep -qx "DROITS cle 600 dossier 700" || probleme="${probleme:-droits de la clé perdus}"
 echo "$sortie" | grep -qx "LISTE manifeste-secrets.toml" || probleme="${probleme:-liste des secrets absente}"

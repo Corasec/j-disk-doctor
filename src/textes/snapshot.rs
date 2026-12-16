@@ -61,6 +61,8 @@ pub trait TextesSnapshot {
     fn snapshot_sauf(&self, n: usize) -> String;
     /// Après la liste « à décider » : comment en garder un.
     fn snapshot_a_decider_aide(&self, dossier: &str) -> String;
+    fn snapshot_etc_modifies(&self) -> &'static str;
+    fn snapshot_etc_non_suivis(&self, n: u64) -> String;
     fn sauvegarde_texte_reserve(&self) -> &'static str;
     fn sauvegarde_plafond_illisible(&self, plafond: &str) -> String;
     fn sauvegarde_hors_du_dossier_personnel(&self, chemin: &str) -> String;
@@ -285,6 +287,20 @@ impl TextesSnapshot for Francais {
                 format!("index illisible : {erreur}")
             }
             Raison::MoteurMuet(explication) | Raison::Illisible(explication) => explication.clone(),
+            Raison::IllisiblesSansRoot(fichiers) => {
+                let n = fichiers.len();
+                let s = crate::format::pluriel(n);
+                format!(
+                    "{n} fichier{s} illisible{s} sous votre compte (droits de root), ne part{} \
+                     pas : {}",
+                    if n > 1 { "ent" } else { "" },
+                    quelques(fichiers, "et")
+                )
+            }
+            Raison::EtcSansBase => "aucune base de paquets lue : on ne peut pas savoir ce qui y \
+                                    a été modifié, seuls les endroits suivis par les règles \
+                                    partent"
+                .into(),
             Raison::TropGros(octets) => format!(
                 "{} : trop gros pour une configuration, ne part pas, à copier à part",
                 crate::format::taille(*octets)
@@ -312,6 +328,18 @@ impl TextesSnapshot for Francais {
         format!(
             "  Pour en garder un : une règle [[sauvegarde]] (decision = \"garder\") dans un \
              fichier .toml de {dossier} ; voir jdd snapshot --help."
+        )
+    }
+    fn snapshot_etc_modifies(&self) -> &'static str {
+        "Fichiers de /etc modifiés"
+    }
+    fn snapshot_etc_non_suivis(&self, n: u64) -> String {
+        let s = crate::format::pluriel(n);
+        format!(
+            "/etc : {} autre{s} fichier{s} hors paquets, non suivi{s}, ne part{} pas (une règle \
+             [[sauvegarde]] peut en ajouter).",
+            crate::format::nombre(n),
+            if n > 1 { "ent" } else { "" }
         )
     }
     fn sauvegarde_texte_reserve(&self) -> &'static str {
@@ -535,6 +563,17 @@ impl TextesSnapshot for Anglais {
                 format!("index unreadable: {erreur}")
             }
             Raison::MoteurMuet(explication) | Raison::Illisible(explication) => explication.clone(),
+            Raison::IllisiblesSansRoot(fichiers) => {
+                let n = fichiers.len();
+                format!(
+                    "{n} file{} unreadable under your account (root only), not kept: {}",
+                    if n == 1 { "" } else { "s" },
+                    quelques(fichiers, "and")
+                )
+            }
+            Raison::EtcSansBase => "no package database read: what was modified there cannot \
+                                    be known, only the places followed by the rules are kept"
+                .into(),
             Raison::TropGros(octets) => format!(
                 "{}: too big for a configuration, not saved, copy it separately",
                 crate::format::taille(*octets)
@@ -564,6 +603,17 @@ impl TextesSnapshot for Anglais {
              in {dossier}; see jdd snapshot --help."
         )
     }
+    fn snapshot_etc_modifies(&self) -> &'static str {
+        "Modified files in /etc"
+    }
+    fn snapshot_etc_non_suivis(&self, n: u64) -> String {
+        let s = if n == 1 { "" } else { "s" };
+        format!(
+            "/etc: {} other file{s} outside packages, not followed, not kept (a [[sauvegarde]] \
+             rule can add some).",
+            crate::format::nombre(n)
+        )
+    }
     fn sauvegarde_texte_reserve(&self) -> &'static str {
         "\"texte\" (a command run during the snapshot) is reserved to the rules shipped \
          with jdd"
@@ -577,4 +627,25 @@ impl TextesSnapshot for Anglais {
     fn sauvegarde_sans_joker(&self, chemin: &str) -> String {
         format!("\"{chemin}\": ** is not allowed in a backup rule")
     }
+}
+
+/// Les cinq premiers noms, puis « et N autres » (`et` dans la langue).
+fn quelques(noms: &[String], et: &str) -> String {
+    const MONTRES: usize = 5;
+    let mut texte = noms
+        .iter()
+        .take(MONTRES)
+        .map(|n| n.trim_start_matches("/etc/"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    if noms.len() > MONTRES {
+        let autres = noms.len() - MONTRES;
+        let (mot, s) = if et == "et" {
+            ("autre", crate::format::pluriel(autres))
+        } else {
+            ("other", if autres == 1 { "" } else { "s" })
+        };
+        texte.push_str(&format!(" {et} {autres} {mot}{s}"));
+    }
+    texte
 }

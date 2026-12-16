@@ -310,7 +310,7 @@ fn une_regle_de_l_utilisateur_fautive_est_signalee_et_le_reste_est_lu() {
     ecrire(&faux.h(".bashrc"), "alias a=b\n");
     ecrire(
         &faux.h(".config/j-disk-doctor/sauvegarde/fautive.toml"),
-        "[[sauvegarde]]\nid = \"a\"\nnom = \"A\"\nfamille = \"Outils\"\nchemins = [\"/etc/a\"]\ndecision = \"garder\"\nc_est_quoi = \"x\"\n",
+        "[[sauvegarde]]\nid = \"a\"\nnom = \"A\"\nfamille = \"Outils\"\nchemins = [\"/usr/a\"]\ndecision = \"garder\"\nc_est_quoi = \"x\"\n",
     );
 
     let _fr = textes::pour_ce_test(Langue::Francais);
@@ -324,7 +324,7 @@ fn une_regle_de_l_utilisateur_fautive_est_signalee_et_le_reste_est_lu() {
         .map(|s| format!("{:?}", s.raison))
         .collect();
     assert_eq!(raisons.len(), 1, "{:?}", m.signales);
-    assert!(raisons[0].contains("/etc/a"), "{}", raisons[0]);
+    assert!(raisons[0].contains("/usr/a"), "{}", raisons[0]);
 }
 
 #[test]

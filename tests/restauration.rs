@@ -306,6 +306,107 @@ fn les_secrets_demandent_age_au_script_mais_pas_a_jdd() {
     assert_eq!(jdd.etapes[0].montre, vec!["secrets.age → ~/".to_string()]);
 }
 
+/// Un fichier de l'archive, d'après le manifeste.
+fn fichier(archive: &str, vers: &str) -> Fichier {
+    Fichier {
+        archive: archive.into(),
+        vers: Some(vers.into()),
+        genre: Genre::Fichier,
+        droits: None,
+        taille: 1,
+        empreinte: None,
+        cible: None,
+    }
+}
+
+#[test]
+fn les_fichiers_de_etc_sont_deposes_a_part_et_la_comparaison_est_a_la_main() {
+    let faux = Faux::ubuntu(&[], &["sudo"]);
+    let mut m = manifeste();
+    m.fichiers = vec![
+        fichier("configs/home/.bashrc", "~/.bashrc"),
+        fichier("configs/etc/hosts", "/etc/hosts"),
+        fichier(
+            "configs/etc/apt/sources.list.d/depot-a.list",
+            "/etc/apt/sources.list.d/depot-a.list",
+        ),
+    ];
+    for par in [Par::Jdd, Par::Script] {
+        let plan = construire(&m, &faux.machine(), par);
+        assert_eq!(sortes(&plan), vec![Sorte::Configs, Sorte::Etc]);
+        let etc = &plan.etapes[1];
+        assert_eq!(
+            etc.montre,
+            vec!["configs/etc/ → ~/etc-de-portable-a/ (2)".to_string()]
+        );
+        assert!(!etc.sudo);
+        // Aucune destination dans /etc.
+        assert!(
+            !etc.code.contains("\"/etc") && !etc.code.contains(" /etc"),
+            "{}",
+            etc.code
+        );
+        let note = a_la_main(
+            &plan,
+            &Pourquoi::Etc {
+                autre_famille: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            note.quoi,
+            vec!["diff -ru ~/etc-de-portable-a /etc".to_string()]
+        );
+    }
+    // Venus d'une autre famille : c'est dit.
+    m.systeme = systeme("arch", &[], std::env::consts::ARCH);
+    let plan = construire(&m, &faux.machine(), Par::Jdd);
+    assert!(
+        a_la_main(
+            &plan,
+            &Pourquoi::Etc {
+                autre_famille: true
+            }
+        )
+        .is_some()
+    );
+    // Un nom de machine douteux ne sort pas du dossier personnel.
+    m.machine = "../..".into();
+    let plan = construire(&m, &faux.machine(), Par::Jdd);
+    let etc = plan.etapes.iter().find(|e| e.sorte == Sorte::Etc).unwrap();
+    assert!(
+        etc.code.contains("$HOME/etc-de-machine.._..\""),
+        "{}",
+        etc.code
+    );
+}
+
+#[test]
+fn le_script_depose_les_fichiers_de_etc_dans_le_dossier_a_part() {
+    let faux = Faux::ubuntu(&[], &["sudo"]);
+    let mut m = manifeste();
+    m.fichiers = vec![fichier("configs/etc/hosts", "/etc/hosts")];
+    let plan = construire(&m, &faux.machine(), Par::Script);
+    let code = &plan.etapes[0].code;
+    for shell in shells() {
+        let d = TempDir::new().unwrap();
+        let (home, x) = (d.path().join("home"), d.path().join("x"));
+        ecrire(&x.join("configs/etc/hosts"), "127.0.0.1 a\n");
+        fs::create_dir_all(&home).unwrap();
+        let sortie = sh(&shell, &home, &x, &format!("etape() {{\n{code}}}\netape"));
+        assert!(sortie.status.success(), "{shell:?} : {sortie:?}");
+        let dossier = home.join("etc-de-portable-a");
+        assert_eq!(
+            fs::read_to_string(dossier.join("hosts")).unwrap(),
+            "127.0.0.1 a\n"
+        );
+        assert_eq!(
+            fs::metadata(&dossier).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+    }
+}
+
 #[test]
 fn ordre_des_etapes_configurations_avant_outils_et_depots() {
     let faux = Faux::ubuntu(&[], &["sudo", "git", "age", "dconf", "crontab"]);
