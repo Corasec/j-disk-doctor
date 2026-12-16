@@ -10,7 +10,8 @@
 #   --complete avant toute fusion dans `main` et toute étiquette de version :
 #              le niveau rapide, plus les essais en root (vrais montages, dans
 #              Docker), les quatre binaires et leur essai sur plusieurs
-#              distributions (aarch64 émulé par qemu), l'essai dans un vrai
+#              distributions (aarch64 émulé par qemu), la compilation pour
+#              macOS (jamais lancée : pas de Mac), l'essai dans un vrai
 #              terminal (scripts/essai-terminal.sh) et la préparation de la
 #              publication à blanc
 #
@@ -42,7 +43,7 @@ while [ $# -gt 0 ]; do
     --complete) NIVEAU=complete ;;
     --commit) [ $# -ge 2 ] || { echo "--commit demande une référence" >&2; exit 2; }; REF="$2"; shift ;;
     --prerequis) PREREQUIS_SEULS=oui ;;
-    -h|--aide|--help) sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--aide|--help) sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "option inconnue : $1 (voir $0 --aide)" >&2; exit 2 ;;
   esac
   shift
@@ -51,7 +52,8 @@ done
 RUST_MIN="$(sed -n 's/^rust-version = "\([^"]*\)".*/\1/p' Cargo.toml | head -1)"
 RUST_BINAIRES="$(grep -v '^#' scripts/rust-binaires.txt | tr -d '[:space:]')"
 OUTILS_ZIG="${OUTILS_ZIG:-$HOME/.local/share/jdd-zig}"
-CIBLES_RUST=(x86_64-unknown-linux-musl aarch64-unknown-linux-gnu aarch64-unknown-linux-musl)
+# Les binaires publiés, puis la compilation pour macOS (tâche `macos`, D-105).
+CIBLES_RUST=(x86_64-unknown-linux-musl aarch64-unknown-linux-gnu aarch64-unknown-linux-musl aarch64-apple-darwin x86_64-apple-darwin)
 
 # --- Prérequis -------------------------------------------------------------------
 # Chaque outil manquant est nommé avec la commande qui l'installe ; rien
@@ -167,6 +169,7 @@ t_binaires() {
   rm -rf dist
   CARGO_TARGET_DIR="$CACHE/cibles/binaires" scripts/compiler-binaires.sh
 }
+t_macos() { CARGO_TARGET_DIR="$CACHE/cibles/macos" scripts/compiler-macos.sh; }
 t_tests() { cargo test --locked; }
 t_root() { scripts/essai-root.sh; }
 t_essai_binaires() { ESSAI_ARM=obligatoire scripts/essai-binaires.sh dist/*.tar.gz; }
@@ -203,7 +206,7 @@ echo "CI locale $NIVEAU de $COURT ($(git log -1 --format=%s "$COMMIT"))"
 DEBUT=$SECONDS
 
 COMPILATIONS=(verifications_compilation rust_minimal audit licences install)
-[ "$NIVEAU" = complete ] && COMPILATIONS+=(binaires)
+[ "$NIVEAU" = complete ] && COMPILATIONS+=(binaires macos)
 echo "1. Compilations et vérifications en parallèle : ${COMPILATIONS[*]}"
 for n in "${COMPILATIONS[@]}"; do lancer_fond "$n"; done
 wait

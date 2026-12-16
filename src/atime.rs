@@ -105,7 +105,11 @@ pub fn ouvrir_sans_trace(chemin: &Path) -> io::Result<File> {
             .custom_flags(drapeaux.bits() as i32)
             .open(chemin)
     };
-    match ouvrir(OFlags::NOFOLLOW | OFlags::NOATIME) {
+    // Sans `O_NOATIME` (macOS) : la lecture normale, tout de suite.
+    let Some(sans_date) = crate::plateforme::SANS_DATE_D_OUVERTURE else {
+        return ouvrir(OFlags::NOFOLLOW);
+    };
+    match ouvrir(OFlags::NOFOLLOW | sans_date) {
         // `EPERM` : nous ne sommes pas propriétaires du fichier ; on le lit
         // quand même, la date d'ouverture changera.
         Err(e) if e.raw_os_error() == Some(rustix::io::Errno::PERM.raw_os_error()) => {

@@ -186,6 +186,7 @@ ci-dessous.
 | `cargo-about` 0.9.3 | 16 Mo | tâches `licences` et `binaires` | `cargo uninstall cargo-about` |
 | Rust 1.89 (`rust-version`) | 561 Mo | tâche `rust_minimal` | `rustup toolchain remove 1.89` |
 | Rust des binaires (`scripts/rust-binaires.txt`, 1.100.1) et ses cibles musl et aarch64 | 1,2 Go | tâche `binaires` | `rustup toolchain remove 1.100.1` |
+| Cibles macOS de ce Rust, `aarch64-apple-darwin` et `x86_64-apple-darwin` (téléchargées le 2026-12-16, D-105) | 295 Mo | tâche `macos` | `rustup target remove --toolchain 1.100.1 aarch64-apple-darwin x86_64-apple-darwin` |
 | Zig 0.15.2 et cargo-zigbuild (`~/.local/share/jdd-zig`) | 401 Mo | tâche `binaires` | `rm -rf ~/.local/share/jdd-zig` |
 | Images Docker `almalinux:8`, `almalinux:9`, `debian:12`, `ubuntu:latest`, `alpine:latest`, `busybox:latest` | ≈ 620 Mo | essais des binaires et d'`install.sh` | `docker rmi almalinux:8 almalinux:9 debian:12 ubuntu:latest alpine:latest busybox:latest` |
 | Image Docker `ubuntu:24.04` | 78 Mo | essais en root | `docker rmi ubuntu:24.04` |

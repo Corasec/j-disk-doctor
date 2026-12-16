@@ -25,7 +25,7 @@ use anyhow::Context;
 use rusqlite::{Connection, Transaction, params};
 use rustix::fs::{AtFlags, Gid, Mode, OFlags, Uid};
 
-use super::emplacement::{self, MODE_FICHIER, Proprietaire};
+use super::emplacement::{self, Proprietaire};
 use super::{INDEX_SQL, SCHEMA, VERSION_SCHEMA};
 use crate::scan::arbre::Dossier;
 use crate::scan::montages::Selection;
@@ -146,7 +146,9 @@ pub(super) fn copier_puis_remplacer(
         dossier,
         temporaire,
         OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-        Mode::from_raw_mode(MODE_FICHIER),
+        // 0600, écrit avec les noms de rustix : `RawMode` est `u32` sur Linux,
+        // `u16` sur macOS.
+        Mode::RUSR | Mode::WUSR,
     )
     .context(crate::textes::t().temporaire_index_impossible())?;
     let mut destination = File::from(fd);

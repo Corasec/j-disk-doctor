@@ -129,6 +129,8 @@ pub trait TextesCorbeille {
     fn deplacement_impossible(&self, erreur: &str) -> String;
     fn aucun_nom_libre(&self) -> &'static str;
     fn pas_de_corbeille_sur(&self, partition: &str) -> String;
+    /// macOS (D-105) : la corbeille du Mac n'est pas encore écrite.
+    fn corbeille_pas_sur_ce_systeme(&self) -> &'static str;
     fn ouverture_vrai_dossier(&self, dossier: &str) -> String;
     fn appartient_a(&self, dossier: &str, uid: u32) -> String;
 
@@ -460,6 +462,9 @@ impl TextesCorbeille for Francais {
     }
     fn pas_de_corbeille_sur(&self, partition: &str) -> String {
         format!("pas de corbeille possible sur la partition {partition} (droits insuffisants ?)")
+    }
+    fn corbeille_pas_sur_ce_systeme(&self) -> &'static str {
+        "la corbeille de jdd n'est pas encore disponible sur macOS : rien n'a été déplacé ni supprimé"
     }
     fn ouverture_vrai_dossier(&self, dossier: &str) -> String {
         format!("ouverture de {dossier} impossible (ce doit être un vrai dossier, pas un lien)")
@@ -821,6 +826,9 @@ impl TextesCorbeille for Anglais {
     }
     fn pas_de_corbeille_sur(&self, partition: &str) -> String {
         format!("no trash possible on the partition {partition} (insufficient permissions?)")
+    }
+    fn corbeille_pas_sur_ce_systeme(&self) -> &'static str {
+        "jdd's trash is not available on macOS yet: nothing was moved or deleted"
     }
     fn ouverture_vrai_dossier(&self, dossier: &str) -> String {
         format!("cannot open {dossier} (it must be a real folder, not a link)")

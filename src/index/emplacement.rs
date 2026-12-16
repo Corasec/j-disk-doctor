@@ -203,7 +203,7 @@ pub fn ouvrir_dossier_prive(
         );
     }
     if infos.st_mode & 0o077 != 0 {
-        rustix::fs::fchmod(&fd, Mode::from_raw_mode(MODE_DOSSIER))
+        rustix::fs::fchmod(&fd, Mode::RWXU)
             .with_context(|| crate::textes::t().rendre_prive_impossible(dossier))?;
     }
     Ok(fd)

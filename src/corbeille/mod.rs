@@ -122,6 +122,18 @@ impl Blocage {
     }
 }
 
+/// La corbeille marche-t-elle sur ce système ? Refus avant tout le reste
+/// sinon (macOS, D-105 : jamais de suppression par du code qui n'a pas
+/// tourné sur le système). Mettre, simuler, restaurer et vider passent par
+/// ici.
+pub(crate) fn disponible(sur_ce_systeme: bool) -> Result<(), String> {
+    if sur_ce_systeme {
+        Ok(())
+    } else {
+        Err(crate::textes::t().corbeille_pas_sur_ce_systeme().into())
+    }
+}
+
 /// Met un élément du panier à la corbeille, après les vérifications de
 /// dernière minute. Renvoie où il se trouve maintenant.
 pub fn mettre(element: &Element, ctx: &Contexte) -> Result<PathBuf, Blocage> {
@@ -175,6 +187,7 @@ fn numeros_instables(type_fs: u32) -> bool {
 /// simulation : identité (S-4), montages (S-5), programmes (S-9), dépôts
 /// git, doublons (S-14). Ne modifie rien.
 fn verifier(element: &Element, ctx: &Contexte) -> Result<Verifie, Blocage> {
+    disponible(crate::plateforme::CORBEILLE_DISPONIBLE).map_err(Blocage::Corbeille)?;
     let chemin = &element.chemin;
     let (Some(parent), Some(nom)) = (chemin.parent(), chemin.file_name()) else {
         return Err(Blocage::Erreur(
@@ -204,7 +217,9 @@ fn verifier(element: &Element, ctx: &Contexte) -> Result<Verifie, Blocage> {
         }
     };
     let est_dossier = FileType::from_raw_mode(infos.st_mode) == FileType::Directory;
-    if (infos.st_dev, infos.st_ino) != (element.identite.peripherique, element.identite.inode) {
+    if (crate::plateforme::peripherique(&infos), infos.st_ino)
+        != (element.identite.peripherique, element.identite.inode)
+    {
         // `i64::from` : `f_type` est `i64` ici, `i32` ou `u32` ailleurs (D-23).
         #[allow(clippy::useless_conversion)]
         let instable = rustix::fs::fstatfs(&fd_parent)
@@ -275,7 +290,7 @@ fn verifier(element: &Element, ctx: &Contexte) -> Result<Verifie, Blocage> {
     Ok(Verifie {
         fd_parent,
         nom: nom.to_os_string(),
-        peripherique: infos.st_dev,
+        peripherique: crate::plateforme::peripherique(&infos),
     })
 }
 
@@ -304,7 +319,7 @@ pub(crate) fn ouvrir_sans_lien(chemin: &Path) -> Result<OwnedFd, Errno> {
         if dernier {
             OFlags::RDONLY
         } else {
-            OFlags::PATH
+            crate::plateforme::REPERE_SEUL
         }
     };
     let mut fd = rustix::fs::open(
@@ -462,6 +477,7 @@ pub(super) fn renommer(
 /// la donne pas maintenant, `statx` absent ; le disque et l'inode, déjà
 /// vérifiés, restent alors la garde. `false` si l'entrée a changé d'inode
 /// entre les deux lectures.
+#[cfg(target_os = "linux")]
 fn meme_naissance(parent: &OwnedFd, nom: &OsStr, identite: &Identite) -> bool {
     use rustix::fs::StatxFlags;
     let Some(attendue) = identite.naissance else {
@@ -470,7 +486,7 @@ fn meme_naissance(parent: &OwnedFd, nom: &OsStr, identite: &Identite) -> bool {
     let Ok(infos) = rustix::fs::statx(
         parent,
         nom,
-        AtFlags::SYMLINK_NOFOLLOW | AtFlags::NO_AUTOMOUNT,
+        AtFlags::SYMLINK_NOFOLLOW | crate::plateforme::SANS_AUTOMONTAGE,
         StatxFlags::INO | StatxFlags::BTIME,
     ) else {
         return true;
@@ -487,10 +503,18 @@ fn meme_naissance(parent: &OwnedFd, nom: &OsStr, identite: &Identite) -> bool {
     i64::try_from(lue).ok() == Some(attendue)
 }
 
+/// Sans `statx` (macOS) : on ne peut pas le savoir, le disque et l'inode
+/// restent la garde (même repli que D-99).
+#[cfg(not(target_os = "linux"))]
+fn meme_naissance(_parent: &OwnedFd, _nom: &OsStr, _identite: &Identite) -> bool {
+    true
+}
+
 /// L'entrée `nom` de `dossier` a-t-elle cette identité (disque, inode) ?
 fn a_l_identite(dossier: &OwnedFd, nom: &OsStr, identite: Identite) -> bool {
-    rustix::fs::statat(dossier, nom, AtFlags::SYMLINK_NOFOLLOW)
-        .is_ok_and(|i| (i.st_dev, i.st_ino) == (identite.peripherique, identite.inode))
+    rustix::fs::statat(dossier, nom, AtFlags::SYMLINK_NOFOLLOW).is_ok_and(|i| {
+        (crate::plateforme::peripherique(&i), i.st_ino) == (identite.peripherique, identite.inode)
+    })
 }
 
 /// Longueur maximale d'un nom dans `files/` : `nom.trashinfo` doit tenir
@@ -568,6 +592,15 @@ pub(crate) fn encoder(octets: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn la_corbeille_est_refusee_sur_un_systeme_ou_elle_n_est_pas_ecrite() {
+        let _fr = crate::textes::pour_ce_test(crate::textes::Langue::Francais);
+        let refus = disponible(false).unwrap_err();
+        assert!(refus.contains("macOS"), "{refus}");
+        assert!(refus.contains("rien n'a été déplacé"), "{refus}");
+        assert_eq!(disponible(true), Ok(()));
+    }
 
     #[test]
     fn les_caracteres_speciaux_sont_encodes() {
