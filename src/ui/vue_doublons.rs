@@ -611,7 +611,7 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
                 if groupe.est_dossier() {
                     nom.push('/');
                 }
-                let gain = textes::t().gain(&format::taille(groupe.gain()));
+                let gain = texte_gain(groupe);
                 let place = largeur.saturating_sub(5 + 2 + gain.chars().count() + 7);
                 (
                     vec![
@@ -932,6 +932,45 @@ fn lignes_copie(
     lignes
 }
 
+/// Le gain d'un groupe dans la liste ; « partagé, gain 0 » quand ses copies
+/// partagent tous leurs blocs avec l'exemplaire gardé (D-105).
+fn texte_gain(groupe: &crate::doublons::Groupe) -> String {
+    let gain = groupe.gain();
+    if gain == 0 && groupe.gain_brut() > 0 {
+        textes::t().gain_partage().to_string()
+    } else {
+        textes::t().gain(&format::taille(gain))
+    }
+}
+
+/// Ce que la fiche dit des blocs partagés (D-105) : rien quand il n'y a
+/// rien à dire.
+fn lignes_partage(
+    mesure: &crate::partage::Mesure,
+    avec_dossier: bool,
+    app: &App,
+) -> Vec<Line<'static>> {
+    let t = textes::t();
+    let attention = Style::new().fg(app.palette.couleur_risque(crate::risque::Risque::AVerifier));
+    let mut lignes = Vec::new();
+    if mesure.commun > 0 {
+        lignes.push(Line::from(Span::styled(
+            t.partage_commun(&format::taille(mesure.commun), avec_dossier),
+            attention,
+        )));
+    }
+    if mesure.incertain {
+        lignes.push(Line::from(Span::styled(t.partage_incertain(), attention)));
+    }
+    if mesure.non_verifiable {
+        lignes.push(Line::from(Span::styled(
+            t.partage_non_verifiable(),
+            Style::new().dim(),
+        )));
+    }
+    lignes
+}
+
 /// La fiche d'un groupe : l'exemplaire gardé, puis **toutes les copies à
 /// supprimer**, chemins complets (renvoyés à la ligne, jamais coupés), pour
 /// les consulter avant de les mettre au panier.
@@ -975,12 +1014,15 @@ pub(super) fn lignes_fiche(app: &App, g: usize, largeur: usize) -> Vec<Line<'sta
             "{quoi} · {}",
             t.gain(&format::taille(groupe.gain()))
         )),
+    ];
+    lignes.extend(lignes_partage(&groupe.mesure(), false, app));
+    lignes.extend([
         Line::default(),
         Line::from(vec![
             Span::styled(t.garde(), Style::new().fg(app.palette.accent())),
             Span::raw(groupe.raison.explication().to_string()),
         ]),
-    ];
+    ]);
     lignes.extend(
         colonne::avec_retrait(&chemin(garde), 2, largeur)
             .into_iter()
@@ -1318,6 +1360,7 @@ pub(super) fn lignes_fiche_paire(
                     format::taille(c.total()),
                     perte(c)
                 )));
+                lignes.extend(lignes_partage(&c.partage, true, app));
             }
             lignes.push(Line::default());
             lignes.push(Line::from(Span::styled(
@@ -1331,6 +1374,7 @@ pub(super) fn lignes_fiche_paire(
                 Span::styled(chemin(cote), Style::new().bold()),
                 Span::raw(format!(" · {}", format::taille(cote.total()))),
             ]));
+            lignes.extend(lignes_partage(&cote.partage, true, app));
             for etat in [
                 EtatFichier::Identique,
                 EtatFichier::Deplace,

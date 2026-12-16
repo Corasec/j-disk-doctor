@@ -523,7 +523,7 @@ Moins d'une minute ; la CI locale le lance à chaque passage (tâche `install`).
 
 ### Essais en root (vrais montages)
 
-Quelques garanties ne s'essaient qu'avec de vrais montages, qui demandent root : un dossier monté (*bind*) dans la corbeille ne doit jamais être vidé (S-5, `tests/vidage_montages.rs`). Ces tests sont marqués `#[ignore]` : `cargo test` ne les lance pas. En local, on ne les lance **jamais avec `sudo` sur sa machine**, mais dans un conteneur Docker jetable :
+Quelques garanties ne s'essaient qu'avec de vrais montages, qui demandent root : un dossier monté (*bind*) dans la corbeille ne doit jamais être vidé (S-5, `tests/vidage_montages.rs`) ; une copie qui partage ses blocs (« reflink ») ne doit pas compter comme de la place libérée (D-105, `tests/copies_partagees.rs`, sur un vrai btrfs et un vrai XFS créés dans des fichiers image, puis le scénario `copies_partagees` de `scripts/essai-terminal.sh` dans un vrai terminal sur chacun). Ces tests sont marqués `#[ignore]` : `cargo test` ne les lance pas. En local, on ne les lance **jamais avec `sudo` sur sa machine**, mais dans des conteneurs Docker jetables (celui des copies partagées est `--privileged`, pour monter les images par un périphérique « loop » ; le montage disparaît avec lui) :
 
 ```bash
 scripts/essai-root.sh

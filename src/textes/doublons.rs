@@ -71,6 +71,17 @@ pub trait TextesDoublons {
     fn n_groupes_images(&self, n: u64) -> String;
     fn aucun_doublon(&self) -> &'static str;
     fn gain(&self, taille: &str) -> String;
+    // --- Blocs partagés (copies « reflink », D-105) ---------------------------
+    /// Dans la liste, à la place du gain : rien à libérer.
+    fn gain_partage(&self) -> &'static str;
+    /// Fiche : part de la place commune avec ce qui reste (★ ou l'autre
+    /// dossier).
+    fn partage_commun(&self, taille: &str, avec_dossier: bool) -> String;
+    fn partage_incertain(&self) -> &'static str;
+    fn partage_non_verifiable(&self) -> &'static str;
+    fn copie_ajoutee_partagee(&self, nom: &str) -> String;
+    fn copies_toutes_partagees(&self) -> &'static str;
+    fn copies_partagees_laissees(&self, n: usize) -> String;
     fn section_presque(&self, n: usize) -> String;
     fn section_petits(&self, n: usize) -> String;
     fn section_images(&self, n: usize) -> String;
@@ -378,6 +389,39 @@ impl TextesDoublons for Francais {
     }
     fn gain(&self, taille: &str) -> String {
         format!("gain {taille}")
+    }
+    fn gain_partage(&self) -> &'static str {
+        "partagé, gain 0"
+    }
+    fn partage_commun(&self, taille: &str, avec_dossier: bool) -> String {
+        let avec = if avec_dossier {
+            "l'autre dossier"
+        } else {
+            "l'exemplaire gardé ★"
+        };
+        format!("▲ {taille} partagés avec {avec} (copie « reflink ») : ne seront pas libérés.")
+    }
+    fn partage_incertain(&self) -> &'static str {
+        "▲ Une partie des blocs est partagée ailleurs (instantané, autre copie) : \
+         le gain peut être moindre."
+    }
+    fn partage_non_verifiable(&self) -> &'static str {
+        "Partage des blocs non vérifiable sur ce système de fichiers (ZFS…) : \
+         le gain peut être moindre."
+    }
+    fn copie_ajoutee_partagee(&self, nom: &str) -> String {
+        format!(
+            "« {nom} » ajouté au panier, mais il partage ses blocs avec l'exemplaire ★ : \
+             sa suppression ne libère rien."
+        )
+    }
+    fn copies_toutes_partagees(&self) -> &'static str {
+        "Ces copies partagent leurs blocs avec l'exemplaire ★ : les supprimer ne libère rien. \
+         Espace sur une copie pour l'ajouter quand même."
+    }
+    fn copies_partagees_laissees(&self, n: usize) -> String {
+        let s = s_fr(n as u64);
+        format!(" {n} copie{s} partagée{s} laissée{s} (rien à libérer).")
     }
     fn section_presque(&self, n: usize) -> String {
         format!(" ── Dossiers presque identiques ({n}) · 10 Mo et plus ")
@@ -1012,6 +1056,40 @@ impl TextesDoublons for Anglais {
     }
     fn gain(&self, taille: &str) -> String {
         format!("gain {taille}")
+    }
+    fn gain_partage(&self) -> &'static str {
+        "shared, gain 0"
+    }
+    fn partage_commun(&self, taille: &str, avec_dossier: bool) -> String {
+        let avec = if avec_dossier {
+            "the other folder"
+        } else {
+            "the kept copy ★"
+        };
+        format!("▲ {taille} shared with {avec} (reflink copy): will not be freed.")
+    }
+    fn partage_incertain(&self) -> &'static str {
+        "▲ Some blocks are shared elsewhere (snapshot, other copy): the gain may be smaller."
+    }
+    fn partage_non_verifiable(&self) -> &'static str {
+        "Shared blocks cannot be checked on this file system (ZFS…): the gain may be smaller."
+    }
+    fn copie_ajoutee_partagee(&self, nom: &str) -> String {
+        format!(
+            "\"{nom}\" added to the basket, but it shares its blocks with the kept copy ★: \
+             deleting it frees nothing."
+        )
+    }
+    fn copies_toutes_partagees(&self) -> &'static str {
+        "These copies share their blocks with the kept copy ★: deleting them frees nothing. \
+         Space on a copy to add it anyway."
+    }
+    fn copies_partagees_laissees(&self, n: usize) -> String {
+        let s = s_en(n as u64);
+        format!(
+            " {n} shared cop{} left out (nothing to free).",
+            if s.is_empty() { "y" } else { "ies" }
+        )
     }
     fn section_presque(&self, n: usize) -> String {
         format!(" ── Near-identical folders ({n}) · 10 MB and over ")

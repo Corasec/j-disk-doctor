@@ -36,6 +36,7 @@ pub mod presque;
 
 use crate::index::Index;
 use crate::panier::{ExemplaireGarde, Identite};
+use crate::partage::{self, Blocs, Exemplaire, Mesure};
 use crate::regles::{Environnement, Regles};
 use crate::risque::Risque;
 use crate::scan::arbre::Fichier;
@@ -52,8 +53,12 @@ pub struct Copie {
     pub identite: Identite,
     /// Taille du contenu (ce que dit `ls -l`), la même pour tout le groupe.
     pub taille: u64,
-    /// Place réellement occupée : ce que la suppression libère.
+    /// Place réellement occupée, comme si rien n'était partagé.
     pub taille_disque: u64,
+    /// Ses blocs sur le disque : relevés une fois le contenu reconnu
+    /// identique, pour savoir ce que sa suppression libère vraiment (copies
+    /// « reflink », D-105).
+    pub blocs: crate::partage::Blocs,
     pub modifie: i64,
     /// Dans un emplacement protégé : toujours gardée, jamais proposée (elle
     /// peut servir d'exemplaire gardé).
@@ -145,9 +150,58 @@ impl Groupe {
             .map(|(_, c)| c)
     }
 
+    /// La place occupée par les copies supprimables, comme si rien n'était
+    /// partagé : un groupe où elle est nulle (liens physiques) n'a rien à
+    /// proposer.
+    pub fn gain_brut(&self) -> u64 {
+        self.copies_supprimables().map(|c| c.taille_disque).sum()
+    }
+
+    /// Ce que libère la suppression de toutes les copies supprimables, et ce
+    /// qui reste partagé (copies « reflink », D-105).
+    pub fn mesure(&self) -> Mesure {
+        let partent: Vec<usize> = (0..self.copies.len())
+            .filter(|&i| i != self.garde && self.copies[i].supprimable())
+            .collect();
+        self.mesurer(&partent)
+    }
+
     /// Ce que libère la suppression de toutes les copies supprimables.
     pub fn gain(&self) -> u64 {
-        self.copies_supprimables().map(|c| c.taille_disque).sum()
+        self.mesure().libere()
+    }
+
+    /// Ce que libère la suppression de la copie `rang` seule.
+    pub fn gain_copie(&self, rang: usize) -> u64 {
+        self.mesurer(&[rang]).libere()
+    }
+
+    /// La copie `rang` partage tous ses blocs avec ce qui reste : la
+    /// supprimer ne libère rien. Elle n'entre pas au panier avec son groupe
+    /// ni avec « Tout au panier », seulement si on la choisit elle-même.
+    pub fn ne_libere_rien(&self, rang: usize) -> bool {
+        self.copies[rang].taille_disque > 0 && self.gain_copie(rang) == 0
+    }
+
+    fn mesurer(&self, partent: &[usize]) -> Mesure {
+        // Une fonction plutôt qu'une fermeture : sa signature dit que le
+        // résultat emprunte la copie (même durée de vie `'a`), ce qu'une
+        // fermeture ne sait pas exprimer.
+        fn exemplaire<'a>(c: &'a Copie) -> Exemplaire<'a> {
+            Exemplaire {
+                disque: c.taille_disque,
+                blocs: &c.blocs,
+            }
+        }
+        let (mut parties, mut restantes) = (Vec::new(), Vec::new());
+        for (i, c) in self.copies.iter().enumerate() {
+            if partent.contains(&i) {
+                parties.push(exemplaire(c));
+            } else {
+                restantes.push(exemplaire(c));
+            }
+        }
+        partage::mesurer(&parties, &restantes)
     }
 
     /// Change l'exemplaire gardé (une copie protégée reste toujours gardée
@@ -497,6 +551,7 @@ impl<'a> Selection<'a> {
             },
             taille: f.taille_apparente,
             taille_disque: f.taille_disque,
+            blocs: crate::partage::Blocs::Prives,
             modifie: f.modifie,
             dossier: None,
         }))
@@ -587,8 +642,11 @@ pub fn rechercher(
             } else {
                 regrouper(partiel, |c| empreinte_complete(c, avancement))
             };
-            for copies in identiques {
+            for mut copies in identiques {
                 if copies.iter().any(Copie::supprimable) {
+                    for copie in &mut copies {
+                        copie.blocs = relever_blocs(copie);
+                    }
                     let (garde, raison) = choisir_garde(&copies, preferences);
                     let groupe = Groupe {
                         copies,
@@ -596,7 +654,7 @@ pub fn rechercher(
                         raison,
                         petit: false,
                     };
-                    if groupe.gain() > 0 {
+                    if groupe.gain_brut() > 0 {
                         groupes.push(groupe);
                         avancement.groupes.fetch_add(1, Ordering::Relaxed);
                     }
@@ -607,8 +665,24 @@ pub fn rechercher(
             .fichiers_faits
             .fetch_add(nombre, Ordering::Relaxed);
     }
-    groupes.sort_by_key(|g| std::cmp::Reverse(g.gain()));
+    trier(&mut groupes);
     groupes
+}
+
+/// Du plus gros gain réel au plus petit : les copies qui partagent leurs
+/// blocs avec l'exemplaire gardé (rien à libérer) finissent la liste.
+pub fn trier(groupes: &mut [Groupe]) {
+    // `sort_by_cached_key` : le gain n'est calculé qu'une fois par groupe.
+    groupes.sort_by_cached_key(|g| std::cmp::Reverse(g.gain()));
+}
+
+/// Les blocs d'une copie, lus sur le disque (D-105). Fichier changé ou
+/// illisible : non vérifiables.
+fn relever_blocs(copie: &Copie) -> Blocs {
+    match ouvrir_verifie(&copie.chemin, copie.identite, copie.taille) {
+        Ok(fichier) => partage::relever(&fichier),
+        Err(_) => Blocs::NonVerifiables,
+    }
 }
 
 /// Répartit des copies selon une empreinte ; ne garde que les paquets d'au
@@ -833,7 +907,7 @@ pub fn tout_rechercher(
             }
         }
     }
-    groupes.retain(|g| g.copies.len() >= 2 && g.gain() > 0);
+    groupes.retain(|g| g.copies.len() >= 2 && g.gain_brut() > 0);
 
     let home = Environnement::actuel().map(|e| e.home);
     let alignements = presque::candidats(index, regles, home.as_deref())?;
@@ -852,7 +926,7 @@ pub fn tout_rechercher(
     });
 
     groupes.extend(groupes_dossiers);
-    groupes.sort_by_key(|g| std::cmp::Reverse(g.gain()));
+    trier(&mut groupes);
     Ok(Resultats { groupes, presque })
 }
 
@@ -881,6 +955,7 @@ mod tests {
             identite: Identite::de(&m),
             taille: m.len(),
             taille_disque: m.blocks() * 512,
+            blocs: crate::partage::Blocs::Prives,
             modifie: m.mtime(),
             protegee: false,
             dossier: None,
@@ -990,6 +1065,7 @@ mod tests {
             identite: Identite::default(),
             taille: 10,
             taille_disque: 10,
+            blocs: crate::partage::Blocs::Prives,
             modifie,
             protegee: false,
             dossier: None,

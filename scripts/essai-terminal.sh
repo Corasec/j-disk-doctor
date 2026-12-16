@@ -1937,6 +1937,44 @@ scenario_terminaux() {
   done
 }
 
+# --- Scénario : copies qui partagent leurs blocs (D-105)
+# Une copie « reflink » d'une vidéo et une vraie copie d'un rapport. Le groupe
+# de la vidéo finit la liste avec « partagé, gain 0 », sa fiche dit pourquoi ;
+# Espace sur lui n'ajoute rien ; « Tout au panier » (A) ne prend que la vraie
+# copie. Seulement sur un système de fichiers qui partage ses blocs (btrfs,
+# XFS) : scripts/essai-root.sh le lance dans un conteneur ; ailleurs, sauté.
+scenario_copies_partagees() {
+  # Un reflink ne se fait qu'à l'intérieur d'un même système de fichiers.
+  echo essai > "$T/essai-a"
+  if ! cp --reflink=always "$T/essai-a" "$T/essai-b" 2>/dev/null; then
+    echo ">>> copies partagées : sauté, $(stat -f -c %T "$T") ne partage pas ses blocs (essayé par scripts/essai-root.sh)"
+    return 0
+  fi
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    head -c 3145728 /dev/urandom > "$H/photos/vacances.mkv"
+    cp --reflink=always "$H/photos/vacances.mkv" "$H/archives/vacances.mkv"
+    head -c 2097152 /dev/urandom > "$H/photos/rapport.pdf"
+    cp --reflink=never "$H/photos/rapport.pdf" "$H/archives/2019/rapport.pdf"
+    sync
+    # shellcheck disable=SC2086
+    lancer_jdd $taille
+    touches r;      attendre "Scan terminé"
+    touches 7;      touches Enter; attendre "Relancer"
+    attendre "partagé, gain 0"
+    ecran "partage 1. liste ${taille/ /×}"
+    touches End;    attendre "reflink"
+    ecran "partage 2. fiche du groupe partagé ${taille/ /×}"
+    touches Space;  attendre "Ces copies partagent"
+    tmux capture-pane -p -t "$SESSION" | grep -qF "Panier :" \
+      && { echo "!!! ÉCHEC ($taille) : une copie partagée est entrée au panier"; ecran "état"; exit 1; }
+    touches A;      attendre "Panier : 2,0 Mo (1)"
+    ecran "partage 3. tout au panier ${taille/ /×}"
+    arreter_jdd
+    echo "----- copies partagées ${taille/ /×} : OK"
+  done
+}
+
 # --- Lancement -------------------------------------------------------------------
 
 # Les scénarios, dans l'ordre du fichier, avec leur titre.

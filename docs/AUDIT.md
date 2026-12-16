@@ -189,6 +189,7 @@ ci-dessous.
 | Zig 0.15.2 et cargo-zigbuild (`~/.local/share/jdd-zig`) | 401 Mo | tâche `binaires` | `rm -rf ~/.local/share/jdd-zig` |
 | Images Docker `almalinux:8`, `almalinux:9`, `debian:12`, `ubuntu:latest`, `alpine:latest`, `busybox:latest` | ≈ 620 Mo | essais des binaires et d'`install.sh` | `docker rmi almalinux:8 almalinux:9 debian:12 ubuntu:latest alpine:latest busybox:latest` |
 | Image Docker `ubuntu:24.04` | 78 Mo | essais en root | `docker rmi ubuntu:24.04` |
+| Image Docker `jdd-essai-partage` (construite le 2026-12-16 depuis `ubuntu:24.04` : btrfs-progs, xfsprogs, tmux, procps ; paquets téléchargés une fois) | 163 Mo | essais en root des copies partagées (D-105) | `docker rmi jdd-essai-partage` |
 | Images Docker `fedora:latest`, `opensuse/tumbleweed:latest`, `archlinux:latest`, `ghcr.io/void-linux/void-glibc-full:latest`, `gentoo/stage3:latest` (téléchargées le 2026-12-14, D-103) | ≈ 2 Go | essais réels par famille de distributions (dnf 5, zypper, pacman), à commencer par `jdd snapshot --list` | `docker rmi fedora:latest opensuse/tumbleweed:latest archlinux:latest ghcr.io/void-linux/void-glibc-full:latest gentoo/stage3:latest` |
 | Cache de la CI (`~/.cache/j-disk-doctor-ci` : compilations par chaîne Rust, arbre du commit vérifié) | ≈ 11 Go | CI rapide en 2 min au lieu de 13 | `rm -rf ~/.cache/j-disk-doctor-ci` (se reconstruit au passage suivant) |
 | Émulation ARM (`qemu-user-static`, `binfmt-support`, installés par l'utilisateur avec `sudo`) | — | essais des binaires aarch64 | `sudo apt remove qemu-user-static binfmt-support` |
@@ -656,3 +657,11 @@ Parcours de l'interface en anglais aux trois tailles (80×24, 120×32, 200×50, 
 | EN-D2 | Doublons à 80×24 : la fin de l'accueil passait sous les boutons (dans les deux langues) | Le texte se serre (sans lignes vides) quand il ne tient pas ; test à 80×24 dans les deux langues (fait) |
 
 Gardés tels quels (décidé le 2026-12-13) : orthographe britannique (colour, recognised, cancelled), cohérente partout ; le dernier message garde la langue où il a été écrit après un changement de langue, comme le Journal ; le « . » visible à côté de la confirmation à 80×24 est la fiche en arrière-plan.
+
+## E11-5 · Constats à relire (portabilité des fonctions déjà faites)
+
+Notés au fil des branches, à traiter pendant la relecture E11-5 (D-103).
+
+| # | Constat | Vu le |
+|---|---|---|
+| P-1 | **Instantanés btrfs et ZFS** (snapper par défaut sur openSUSE, Timeshift sur Fedora ou Ubuntu en btrfs) : **toute** suppression peut ne rien libérer tant qu'un instantané garde les données, pas seulement les doublons. Seul le vidage de la corbeille le dit (`corbeille/vidage.rs`) ; le panier, « libérer » et l'Explorateur annoncent la place entière. Piste : `FIEMAP` dit « partagé » pour les blocs gardés par un instantané (même mesure que D-105), à essayer avec un instantané btrfs dans `scripts/essai-root.sh` | 2026-12-16 (`fix/copies-partagees`) |

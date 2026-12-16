@@ -886,7 +886,8 @@ impl App {
         let candidat = Candidat {
             chemin: copie.chemin.clone(),
             identite: Some(copie.identite),
-            taille: copie.taille_disque,
+            // Ce que sa suppression libère vraiment (blocs partagés, D-105).
+            taille: groupe.gain_copie(c),
             // Un dossier identique entre au panier en entier.
             est_dossier: copie.dossier.is_some(),
             id_dossier: copie.dossier.map(|d| d.id),
@@ -1031,7 +1032,9 @@ impl App {
                     self.panier.retirer(&chemin);
                     self.message = Some(t.retire_du_panier(&nom));
                 } else {
+                    let partagee = groupe.ne_libere_rien(c);
                     self.message = Some(match self.ajouter_copie(g, c) {
+                        Ok(Ajout::Ajoute { .. }) if partagee => t.copie_ajoutee_partagee(&nom),
                         Ok(Ajout::Ajoute { .. }) => t.copie_ajoutee(&nom),
                         Ok(Ajout::GardeMenace(_)) => t.garde_dans_le_panier().into(),
                         Ok(_) => t.deja_dans_le_panier(&nom),
@@ -1052,7 +1055,12 @@ impl App {
                 let groupe = &self.doublons.groupes[g];
                 let supprimables: Vec<usize> = (0..groupe.copies.len())
                     .filter(|&c| c != groupe.garde && groupe.copies[c].supprimable())
+                    .filter(|&c| !groupe.ne_libere_rien(c))
                     .collect();
+                if supprimables.is_empty() {
+                    self.message = Some(crate::textes::t().copies_toutes_partagees().into());
+                    return;
+                }
                 let au_panier = self.copies_au_panier(g);
                 if supprimables.iter().all(|c| au_panier.contains(c)) {
                     for c in supprimables {
@@ -1103,7 +1111,7 @@ impl App {
         let candidat = Candidat {
             chemin: part.chemin.clone(),
             identite: Some(part.identite),
-            taille: part.total(),
+            taille: part.liberable(),
             est_dossier: true,
             id_dossier: None,
             est_partition: false,
@@ -1215,7 +1223,14 @@ impl App {
                     .map(move |c| (g, c))
             })
             .collect();
+        // Les copies qui ne libèrent rien (blocs partagés, D-105) restent.
+        let (partagees, copies): (Vec<_>, Vec<_>) = copies
+            .into_iter()
+            .partition(|&(g, c)| self.doublons.groupes[g].ne_libere_rien(c));
         if copies.is_empty() {
+            if !partagees.is_empty() {
+                self.message = Some(crate::textes::t().copies_toutes_partagees().into());
+            }
             return;
         }
         let au_panier = |app: &Self, (g, c): (usize, usize)| {
@@ -1239,17 +1254,18 @@ impl App {
             match self.ajouter_copie(g, c) {
                 Ok(Ajout::Ajoute { .. }) => {
                     ajoutees += 1;
-                    octets += self.doublons.groupes[g].copies[c].taille_disque;
+                    octets += self.doublons.groupes[g].gain_copie(c);
                 }
                 Ok(Ajout::GardeMenace(_)) | Err(_) => refusees += 1,
                 Ok(_) => {}
             }
         }
-        self.message = Some(crate::textes::t().copies_ajoutees_tout(
-            ajoutees,
-            &format::taille(octets),
-            refusees,
-        ));
+        let mut message =
+            crate::textes::t().copies_ajoutees_tout(ajoutees, &format::taille(octets), refusees);
+        if !partagees.is_empty() {
+            message.push_str(&crate::textes::t().copies_partagees_laissees(partagees.len()));
+        }
+        self.message = Some(message);
     }
 
     /// `Entrée` sur une copie : la garder à la place de l'exemplaire actuel.
