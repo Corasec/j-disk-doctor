@@ -130,5 +130,5 @@ Reconnaître ce qui est installé et proposer **la bonne méthode** pour l'enlev
 L'identification est une déduction : l'outil affiche toujours ce qu'il a compris et pourquoi (« un lanceur du menu pointe vers ce dossier »).
 
 ## Hors périmètre (pour l'instant)
-- Windows / macOS.
+- Windows. macOS : préparé sans Mac (D-105), essai réel à venir.
 - Nettoyage de machines distantes.
