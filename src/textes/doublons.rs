@@ -78,9 +78,12 @@ pub trait TextesDoublons {
     /// dossier).
     fn partage_commun(&self, taille: &str, avec_dossier: bool) -> String;
     fn partage_incertain(&self) -> &'static str;
+    /// APFS (macOS) : on sait combien est partagé, pas avec quoi.
+    fn partage_commun_apfs(&self, taille: &str) -> String;
+    fn partage_incertain_apfs(&self) -> &'static str;
     fn partage_non_verifiable(&self) -> &'static str;
-    fn copie_ajoutee_partagee(&self, nom: &str) -> String;
-    fn copies_toutes_partagees(&self) -> &'static str;
+    fn copie_ajoutee_partagee(&self, nom: &str, apfs: bool) -> String;
+    fn copies_toutes_partagees(&self, apfs: bool) -> &'static str;
     fn copies_partagees_laissees(&self, n: usize) -> String;
     fn section_presque(&self, n: usize) -> String;
     fn section_petits(&self, n: usize) -> String;
@@ -405,19 +408,40 @@ impl TextesDoublons for Francais {
         "▲ Une partie des blocs est partagée ailleurs (instantané, autre copie) : \
          le gain peut être moindre."
     }
+    fn partage_commun_apfs(&self, taille: &str) -> String {
+        format!(
+            "▲ {taille} partagés avec un clone APFS (autre copie, instantané…) : ne seront pas libérés."
+        )
+    }
+    fn partage_incertain_apfs(&self) -> &'static str {
+        "▲ Plusieurs de ces copies partagent des blocs, peut-être entre elles : le gain peut \
+         être plus grand."
+    }
     fn partage_non_verifiable(&self) -> &'static str {
         "Partage des blocs non vérifiable sur ce système de fichiers (ZFS…) : \
          le gain peut être moindre."
     }
-    fn copie_ajoutee_partagee(&self, nom: &str) -> String {
-        format!(
-            "« {nom} » ajouté au panier, mais il partage ses blocs avec l'exemplaire ★ : \
-             sa suppression ne libère rien."
-        )
+    fn copie_ajoutee_partagee(&self, nom: &str, apfs: bool) -> String {
+        if apfs {
+            format!(
+                "« {nom} » ajouté au panier, mais tous ses blocs sont partagés (clone APFS) : \
+                 sa suppression seule ne libère rien."
+            )
+        } else {
+            format!(
+                "« {nom} » ajouté au panier, mais il partage ses blocs avec l'exemplaire ★ : \
+                 sa suppression ne libère rien."
+            )
+        }
     }
-    fn copies_toutes_partagees(&self) -> &'static str {
-        "Ces copies partagent leurs blocs avec l'exemplaire ★ : les supprimer ne libère rien. \
-         Espace sur une copie pour l'ajouter quand même."
+    fn copies_toutes_partagees(&self, apfs: bool) -> &'static str {
+        if apfs {
+            "Ces copies sont des clones APFS : les supprimer une à une ne libère rien. \
+             Espace sur une copie pour l'ajouter quand même."
+        } else {
+            "Ces copies partagent leurs blocs avec l'exemplaire ★ : les supprimer ne libère \
+             rien. Espace sur une copie pour l'ajouter quand même."
+        }
     }
     fn copies_partagees_laissees(&self, n: usize) -> String {
         let s = s_fr(n as u64);
@@ -1071,18 +1095,38 @@ impl TextesDoublons for Anglais {
     fn partage_incertain(&self) -> &'static str {
         "▲ Some blocks are shared elsewhere (snapshot, other copy): the gain may be smaller."
     }
+    fn partage_commun_apfs(&self, taille: &str) -> String {
+        format!(
+            "▲ {taille} shared with an APFS clone (another copy, a snapshot…): will not be freed."
+        )
+    }
+    fn partage_incertain_apfs(&self) -> &'static str {
+        "▲ Several of these copies share blocks, maybe with each other: the gain may be larger."
+    }
     fn partage_non_verifiable(&self) -> &'static str {
         "Shared blocks cannot be checked on this file system (ZFS…): the gain may be smaller."
     }
-    fn copie_ajoutee_partagee(&self, nom: &str) -> String {
-        format!(
-            "\"{nom}\" added to the basket, but it shares its blocks with the kept copy ★: \
-             deleting it frees nothing."
-        )
+    fn copie_ajoutee_partagee(&self, nom: &str, apfs: bool) -> String {
+        if apfs {
+            format!(
+                "\"{nom}\" added to the basket, but all its blocks are shared (APFS clone): \
+                 deleting it alone frees nothing."
+            )
+        } else {
+            format!(
+                "\"{nom}\" added to the basket, but it shares its blocks with the kept copy ★: \
+                 deleting it frees nothing."
+            )
+        }
     }
-    fn copies_toutes_partagees(&self) -> &'static str {
-        "These copies share their blocks with the kept copy ★: deleting them frees nothing. \
-         Space on a copy to add it anyway."
+    fn copies_toutes_partagees(&self, apfs: bool) -> &'static str {
+        if apfs {
+            "These copies are APFS clones: deleting them one by one frees nothing. Space on a \
+             copy to add it anyway."
+        } else {
+            "These copies share their blocks with the kept copy ★: deleting them frees nothing. \
+             Space on a copy to add it anyway."
+        }
     }
     fn copies_partagees_laissees(&self, n: usize) -> String {
         let s = s_en(n as u64);

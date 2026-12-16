@@ -1413,6 +1413,7 @@ dependencies = [
  "flate2",
  "image",
  "jiff",
+ "libc",
  "md-5",
  "nix 0.32.0",
  "ratatui",

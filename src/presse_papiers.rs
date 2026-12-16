@@ -4,7 +4,8 @@
 //! il les montre, et `C` les copie pour les coller dans un terminal. Trois
 //! moyens, essayés dans l'ordre :
 //!
-//! 1. Wayland (`WAYLAND_DISPLAY`) : `wl-copy` ;
+//! 1. Wayland (`WAYLAND_DISPLAY`) : `wl-copy` ; macOS : `pbcopy` (D-105,
+//!    livré avec le système, jamais essayé sur un Mac) ;
 //! 2. X11 (`DISPLAY`) : `xclip`, sinon `xsel` ;
 //! 3. la séquence **OSC 52**, envoyée au terminal, qui la range dans le
 //!    presse-papiers de la machine où se trouve l'écran (à travers SSH
@@ -40,6 +41,8 @@ pub struct Environnement {
     pub ssh: bool,
     /// Terminal VTE (GNOME Terminal, Tilix…) : il ignore OSC 52 (E3-12).
     pub vte: bool,
+    /// macOS : `pbcopy` (pas de variable de session à regarder).
+    pub mac: bool,
     /// Les dossiers où chercher les programmes (la variable `PATH`).
     pub path: OsString,
 }
@@ -53,6 +56,7 @@ impl Environnement {
             x11: defini("DISPLAY"),
             ssh: defini("SSH_CONNECTION") || defini("SSH_TTY"),
             vte: defini("VTE_VERSION"),
+            mac: cfg!(target_os = "macos"),
             path: std::env::var_os("PATH").unwrap_or_default(),
         }
     }
@@ -78,7 +82,8 @@ type Programme = (
     fn(&Environnement) -> bool,
 );
 
-const PROGRAMMES: [Programme; 3] = [
+const PROGRAMMES: [Programme; 4] = [
+    ("pbcopy", &[], |e| e.mac),
     ("wl-copy", &[], |e| e.wayland),
     ("xclip", &["-selection", "clipboard", "-in"], |e| e.x11),
     ("xsel", &["--clipboard", "--input"], |e| e.x11),
@@ -277,6 +282,7 @@ mod tests {
             x11,
             ssh,
             vte: false,
+            mac: false,
             path: dossier.path().as_os_str().to_owned(),
         }
     }
@@ -574,5 +580,23 @@ mod tests {
             message(&Err("nothing to copy".into()), &une),
             "Cannot copy: nothing to copy."
         );
+    }
+
+    #[test]
+    fn sur_macos_pbcopy_passe_en_premier_et_osc52_reste_le_secours() {
+        let dossier = TempDir::new().unwrap();
+        for nom in ["pbcopy", "xclip"] {
+            faux_programme(&dossier, nom, "cat > /dev/null");
+        }
+        let mut e = env(false, false, false, &dossier);
+        e.mac = true;
+        assert_eq!(noms(&moyens(&e)), vec!["pbcopy", "osc52"]);
+        // Sous SSH, le presse-papiers du Mac distant ne servirait à rien.
+        e.ssh = true;
+        assert_eq!(noms(&moyens(&e)), vec!["osc52", "pbcopy"]);
+        // Sous Linux, un `pbcopy` du PATH n'est jamais pris.
+        e.mac = false;
+        e.ssh = false;
+        assert_eq!(noms(&moyens(&e)), vec!["osc52"]);
     }
 }

@@ -5,7 +5,9 @@
 //! Comme pour les commandes (S-10), rien ne passe par un shell : un programme
 //! (chemin absolu trouvé dans le `PATH`) et une liste d'arguments. Les
 //! programmes utilisés existent sur toutes les distributions de bureau :
-//! `xdg-open` (xdg-utils), sinon `gio open` (GLib), sinon `kde-open`.
+//! `xdg-open` (xdg-utils), sinon `gio open` (GLib), sinon `kde-open`. Sur
+//! macOS (D-105, jamais essayé sur un Mac) : `open`, et `open -R` qui montre
+//! l'élément sélectionné dans le Finder.
 //!
 //! **Ouvrir n'exécute jamais rien (S-16)** : un fichier exécutable, un script
 //! ou un lanceur (`.desktop`, `.exe` via Wine…) n'est pas ouvert, seulement
@@ -23,6 +25,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use crate::commande::trouver;
+use crate::plateforme::{ICI, Systeme};
 use crate::textes::t;
 
 /// Ce que l'on veut voir.
@@ -44,7 +47,9 @@ pub struct Ouverture {
 }
 
 /// Extensions de fichiers qu'une application par défaut pourrait exécuter.
-const LANCABLES: [&str; 22] = [
+/// Celles de macOS (`command`, `scpt`…) sont refusées partout : un tel
+/// fichier n'a rien à faire ouvert sous Linux non plus.
+const LANCABLES: &[&str] = &[
     "desktop",
     "sh",
     "bash",
@@ -67,6 +72,33 @@ const LANCABLES: [&str; 22] = [
     "php",
     "js",
     "flatpakref",
+    // macOS : script lancé par Terminal, AppleScript, Automator, paquet
+    // d'installation.
+    "command",
+    "tool",
+    "terminal",
+    "scpt",
+    "applescript",
+    "workflow",
+    "pkg",
+    "mpkg",
+];
+
+/// Sur macOS, ces **dossiers** sont des programmes (« paquets ») : `open`
+/// les lancerait au lieu de montrer leur contenu.
+const PAQUETS_MAC: &[&str] = &[
+    "app",
+    "appex",
+    "pkg",
+    "mpkg",
+    "prefpane",
+    "saver",
+    "workflow",
+    "action",
+    "bundle",
+    "plugin",
+    "kext",
+    "framework",
 ];
 
 /// Prépare l'ouverture de `chemin`. `path` : où chercher les programmes ;
@@ -78,8 +110,18 @@ pub fn preparer(
     path: &OsStr,
     graphique: bool,
 ) -> Result<Ouverture, String> {
-    // Couture (voir `plateforme`) : `open` sur macOS, à écrire.
+    // Couture (voir `plateforme`) : refus sur un système non prévu.
     crate::plateforme::disponible(crate::plateforme::Fonction::Ouvrir)?;
+    preparer_sur(ICI, chemin, mode, path, graphique)
+}
+
+fn preparer_sur(
+    systeme: Systeme,
+    chemin: &Path,
+    mode: Mode,
+    path: &OsStr,
+    graphique: bool,
+) -> Result<Ouverture, String> {
     if !graphique {
         return Err(t().pas_de_session_graphique().into());
     }
@@ -97,13 +139,27 @@ pub fn preparer(
             if !infos.is_file() && !infos.is_dir() {
                 return Err(t().ni_fichier_ni_dossier().into());
             }
-            ouvreur(chemin, path)
+            if systeme == Systeme::Mac && infos.is_dir() && extension_parmi(chemin, PAQUETS_MAC) {
+                return Err(t().programme_non_ouvert().into());
+            }
+            ouvreur(systeme, chemin, path)
+        }
+        Mode::MontrerDansLeDossier if systeme == Systeme::Mac => {
+            // `open -R` : le Finder ouvre le dossier et sélectionne
+            // l'élément ; secours : le dossier seul.
+            let parent = chemin
+                .parent()
+                .ok_or_else(|| t().pas_de_parent().to_string())?;
+            let mut selectionne = ouvreur(systeme, chemin, path)?;
+            selectionne.arguments.insert(0, OsString::from("-R"));
+            selectionne.secours = Some(Box::new(ouvreur(systeme, parent, path)?));
+            Ok(selectionne)
         }
         Mode::MontrerDansLeDossier => {
             let parent = chemin
                 .parent()
                 .ok_or_else(|| t().pas_de_parent().to_string())?;
-            let dans_le_dossier = ouvreur(parent, path)?;
+            let dans_le_dossier = ouvreur(systeme, parent, path)?;
             // Le gestionnaire de fichiers sélectionne l'élément s'il connaît
             // l'interface D-Bus standard `org.freedesktop.FileManager1`
             // (Nautilus, Dolphin, Nemo, Caja, Thunar…) ; sinon on ouvre
@@ -136,11 +192,17 @@ pub fn preparer(
 
 /// Le fichier pourrait-il être exécuté par l'application qui l'ouvre ?
 fn pourrait_s_executer(chemin: &Path, mode: u32) -> bool {
+    mode & 0o111 != 0 || extension_parmi(chemin, LANCABLES)
+}
+
+/// L'extension du nom (sans tenir compte des majuscules) est-elle dans la
+/// liste ?
+fn extension_parmi(chemin: &Path, liste: &[&str]) -> bool {
     let extension = chemin
         .extension()
         .map(|e| e.to_string_lossy().to_lowercase())
         .unwrap_or_default();
-    mode & 0o111 != 0 || LANCABLES.contains(&extension.as_str())
+    liste.contains(&extension.as_str())
 }
 
 /// Prépare l'ouverture de `steam://uninstall/<id>` (D-35) : Steam demande
@@ -148,20 +210,40 @@ fn pourrait_s_executer(chemin: &Path, mode: u32) -> bool {
 /// chiffres) : rien d'autre ne peut se glisser dans le lien.
 pub fn desinstaller_steam(id: &str, path: &OsStr, graphique: bool) -> Result<Ouverture, String> {
     crate::plateforme::disponible(crate::plateforme::Fonction::Ouvrir)?;
+    steam_sur(ICI, id, path, graphique)
+}
+
+fn steam_sur(
+    systeme: Systeme,
+    id: &str,
+    path: &OsStr,
+    graphique: bool,
+) -> Result<Ouverture, String> {
     if id.is_empty() || id.len() > 10 || !id.bytes().all(|b| b.is_ascii_digit()) {
         return Err(t().pas_un_jeu_steam(id));
     }
     if !graphique {
         return Err(t().steam_sans_session().into());
     }
-    ouvreur(OsStr::new(&format!("steam://uninstall/{id}")), path)
+    ouvreur(
+        systeme,
+        OsStr::new(&format!("steam://uninstall/{id}")),
+        path,
+    )
 }
 
 /// Le programme qui ouvre un chemin absolu (ou un lien `steam://`) avec
 /// l'application par défaut.
-fn ouvreur(chemin: impl AsRef<OsStr>, path: &OsStr) -> Result<Ouverture, String> {
+fn ouvreur(systeme: Systeme, chemin: impl AsRef<OsStr>, path: &OsStr) -> Result<Ouverture, String> {
     let chemin = chemin.as_ref();
-    let (programme, mut arguments) = if let Some(p) = trouver("xdg-open", path) {
+    let (programme, mut arguments) = if systeme == Systeme::Mac {
+        // Livré avec macOS, dans `/usr/bin`. Sous Linux, un `open` du PATH
+        // est un tout autre programme (`openvt`) : jamais cherché ici.
+        match trouver("open", path) {
+            Some(p) => (p, Vec::new()),
+            None => return Err(t().aucun_programme_d_ouverture().into()),
+        }
+    } else if let Some(p) = trouver("xdg-open", path) {
         (p, Vec::new())
     } else if let Some(p) = trouver("gio", path) {
         (p, vec![OsString::from("open")])
@@ -218,9 +300,13 @@ pub fn lancer(ouverture: Ouverture) {
 
 /// Une session graphique est-elle disponible ?
 pub fn session_graphique() -> bool {
-    ["DISPLAY", "WAYLAND_DISPLAY"]
-        .iter()
-        .any(|v| std::env::var_os(v).is_some_and(|x| !x.is_empty()))
+    let variable = |v: &str| std::env::var_os(v).is_some_and(|x| !x.is_empty());
+    match ICI {
+        Systeme::Linux => variable("DISPLAY") || variable("WAYLAND_DISPLAY"),
+        // macOS n'a ni l'une ni l'autre : le bureau est là, sauf depuis
+        // une connexion SSH.
+        Systeme::Mac => !variable("SSH_CONNECTION") && !variable("SSH_TTY"),
+    }
 }
 
 #[cfg(test)]
@@ -387,5 +473,70 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         assert_eq!(fs::read_to_string(&trace).unwrap(), "/un dossier");
+    }
+
+    #[test]
+    fn sur_macos_open_ouvre_et_open_r_montre_dans_le_finder() {
+        let tmp = TempDir::new().unwrap();
+        let photo = fichier(tmp.path(), "photo.jpg");
+        let outils = bin(&["open", "xdg-open"]);
+        let path = outils.path().as_os_str();
+
+        let o = preparer_sur(Systeme::Mac, &photo, Mode::Ouvrir, path, true).unwrap();
+        assert_eq!(o.programme, outils.path().join("open"));
+        assert_eq!(o.arguments, vec![photo.clone().into_os_string()]);
+
+        let o = preparer_sur(Systeme::Mac, &photo, Mode::MontrerDansLeDossier, path, true).unwrap();
+        assert_eq!(o.programme, outils.path().join("open"));
+        assert_eq!(
+            o.arguments,
+            vec![OsString::from("-R"), photo.clone().into_os_string()]
+        );
+        let secours = o.secours.unwrap();
+        assert_eq!(
+            secours.arguments,
+            vec![tmp.path().as_os_str().to_os_string()]
+        );
+
+        // Sous Linux, l'`open` du PATH n'est jamais pris.
+        let o = preparer_sur(Systeme::Linux, &photo, Mode::Ouvrir, path, true).unwrap();
+        assert_eq!(o.programme, outils.path().join("xdg-open"));
+    }
+
+    #[test]
+    fn sur_macos_une_application_ou_un_script_n_est_jamais_ouvert() {
+        let tmp = TempDir::new().unwrap();
+        let outils = bin(&["open"]);
+        let path = outils.path().as_os_str();
+        let appli = tmp.path().join("Calculette.app");
+        fs::create_dir(&appli).unwrap();
+        let script = fichier(tmp.path(), "nettoyer.command");
+        for chemin in [&appli, &script] {
+            let refus = preparer_sur(Systeme::Mac, chemin, Mode::Ouvrir, path, true).unwrap_err();
+            assert!(refus.contains("programme"), "{refus}");
+            assert!(
+                preparer_sur(Systeme::Mac, chemin, Mode::MontrerDansLeDossier, path, true).is_ok()
+            );
+        }
+        // Sous Linux, un dossier « .app » n'est qu'un dossier.
+        let outils_linux = bin(&["xdg-open"]);
+        assert!(
+            preparer_sur(
+                Systeme::Linux,
+                &appli,
+                Mode::Ouvrir,
+                outils_linux.path().as_os_str(),
+                true
+            )
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn sur_macos_steam_s_ouvre_par_open() {
+        let outils = bin(&["open"]);
+        let o = steam_sur(Systeme::Mac, "440", outils.path().as_os_str(), true).unwrap();
+        assert_eq!(o.programme, outils.path().join("open"));
+        assert_eq!(o.arguments, vec![OsString::from("steam://uninstall/440")]);
     }
 }

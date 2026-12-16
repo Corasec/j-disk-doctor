@@ -177,6 +177,7 @@ impl TextesScan for Francais {
             Categorie::Instantane => "instantanés",
             Categorie::Inconnu => "type inconnu",
             Categorie::FichierMonte => "fichier monté seul",
+            Categorie::SystemeMac => "volume du système macOS",
         }
     }
     fn montage_en_double(&self) -> &'static str {
@@ -363,6 +364,7 @@ impl TextesScan for Anglais {
             Categorie::Instantane => "snapshots",
             Categorie::Inconnu => "unknown type",
             Categorie::FichierMonte => "single mounted file",
+            Categorie::SystemeMac => "macOS system volume",
         }
     }
     fn montage_en_double(&self) -> &'static str {
