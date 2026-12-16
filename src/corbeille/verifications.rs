@@ -9,7 +9,13 @@
 //!   un autre disque, une clé USB, un partage réseau…) ;
 //! - **S-9** : aucun programme n'y a de fichier ouvert, et les programmes que
 //!   la règle demande de fermer (« fermer avant ») ne tournent pas.
+//!
+//! Sous Linux, les programmes se lisent dans `/proc`. macOS n'a pas `/proc` :
+//! `lsof` et `ps`, livrés avec le système (D-110, jamais essayé sur un Mac).
+//! S'ils ne répondent pas, la vérification est impossible et l'élément
+//! reste en place.
 
+#[cfg(not(target_os = "macos"))]
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
@@ -33,12 +39,18 @@ pub fn montages_dedans(chemin: &Path, montages: &[Montage]) -> Vec<PathBuf> {
 }
 
 /// Les programmes qui ont un fichier ouvert dans `chemin`, ou qui y ont leur
-/// dossier de travail.
+/// dossier de travail. `Err` : impossible de le savoir (macOS).
 ///
 /// On lit `/proc/<pid>/fd/*` et `/proc/<pid>/cwd`. Sans droits root, on ne
 /// voit que nos propres programmes : ce sont justement ceux qui utilisent nos
 /// fichiers. Un programme qu'on ne peut pas lire est ignoré.
-pub fn programmes_utilisant(chemin: &Path) -> Vec<Processus> {
+#[cfg(not(target_os = "macos"))]
+pub fn programmes_utilisant(chemin: &Path) -> Result<Vec<Processus>, String> {
+    Ok(par_proc(chemin))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn par_proc(chemin: &Path) -> Vec<Processus> {
     let mut trouves = Vec::new();
     let moi = std::process::id();
     for (pid, dossier) in processus() {
@@ -66,19 +78,121 @@ pub fn programmes_utilisant(chemin: &Path) -> Vec<Processus> {
 ///
 /// Le noyau tronque les noms à 15 octets : « thunderbird-bin » vaut pour
 /// « thunderbird-bin-esr ». On compare donc les 15 premiers octets.
-pub fn programmes_lances(noms: &[String]) -> Vec<String> {
+#[cfg(not(target_os = "macos"))]
+pub fn programmes_lances(noms: &[String]) -> Result<Vec<String>, String> {
     if noms.is_empty() {
-        return Vec::new();
+        return Ok(Vec::new());
     }
     let en_cours: Vec<String> = processus()
         .map(|(_, dossier)| nom_du_processus(&dossier))
         .collect();
+    Ok(parmi(noms, &en_cours))
+}
+
+/// Les `noms` présents parmi les programmes `en_cours` (15 octets comparés).
+fn parmi(noms: &[String], en_cours: &[String]) -> Vec<String> {
     noms.iter()
         .filter(|nom| {
             let court = tronquer(nom);
-            en_cours.iter().any(|c| c == court)
+            en_cours.iter().any(|c| tronquer(c) == court)
         })
         .cloned()
+        .collect()
+}
+
+// --- macOS : lsof et ps ------------------------------------------------------
+
+/// macOS : `lsof`, 30 secondes au plus. Un dossier est examiné en entier
+/// (`+D`), dossiers de travail compris.
+#[cfg(target_os = "macos")]
+pub fn programmes_utilisant(chemin: &Path) -> Result<Vec<Processus>, String> {
+    let mut commande = std::process::Command::new("/usr/sbin/lsof");
+    commande.args(["-n", "-P", "-w", "-F", "pc"]);
+    if chemin.is_dir() {
+        commande.arg("+D");
+    } else {
+        commande.arg("--");
+    }
+    commande.arg(chemin);
+    let sortie = interroger(&mut commande, "lsof")?;
+    // `lsof` répond 1 quand il ne trouve rien, mais aussi en cas d'erreur :
+    // seule une sortie d'erreur vide dit « personne ».
+    if !sortie.statut.success() && !sortie.erreurs.is_empty() {
+        return Err(crate::textes::t()
+            .programmes_inverifiables("lsof", String::from_utf8_lossy(&sortie.erreurs).trim()));
+    }
+    Ok(analyser_lsof(
+        &String::from_utf8_lossy(&sortie.sortie),
+        std::process::id(),
+    ))
+}
+
+/// macOS : `ps`, la commande de chaque programme (chemin complet).
+#[cfg(target_os = "macos")]
+pub fn programmes_lances(noms: &[String]) -> Result<Vec<String>, String> {
+    if noms.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut commande = std::process::Command::new("/bin/ps");
+    commande.args(["-A", "-o", "comm="]);
+    let sortie = interroger(&mut commande, "ps")?;
+    if !sortie.statut.success() {
+        return Err(crate::textes::t()
+            .programmes_inverifiables("ps", String::from_utf8_lossy(&sortie.erreurs).trim()));
+    }
+    Ok(parmi(
+        noms,
+        &noms_ps(&String::from_utf8_lossy(&sortie.sortie)),
+    ))
+}
+
+#[cfg(target_os = "macos")]
+fn interroger(
+    commande: &mut std::process::Command,
+    outil: &str,
+) -> Result<crate::externe::Sortie, String> {
+    use crate::erreur::Traduite;
+    crate::externe::interroger(commande, std::time::Duration::from_secs(30)).map_err(|e| {
+        let raison = match e {
+            crate::externe::Echec::Lancement(e) => e.texte(),
+            crate::externe::Echec::Delai => "30 s".to_string(),
+        };
+        crate::textes::t().programmes_inverifiables(outil, &raison)
+    })
+}
+
+/// Lit la sortie de `lsof -F pc` : une ligne `p<pid>` par programme, suivie
+/// de `c<nom>` ; les autres lignes (`f…`, descripteurs) sont ignorées. Notre
+/// propre programme (`moi`) ne compte pas.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn analyser_lsof(sortie: &str, moi: u32) -> Vec<Processus> {
+    let mut trouves: Vec<Processus> = Vec::new();
+    for ligne in sortie.lines() {
+        if let Some(pid) = ligne.strip_prefix('p').and_then(|p| p.parse().ok()) {
+            trouves.push(Processus {
+                pid,
+                nom: String::new(),
+            });
+        } else if let Some(nom) = ligne.strip_prefix('c')
+            && let Some(dernier) = trouves.last_mut()
+        {
+            dernier.nom = nom.to_string();
+        }
+    }
+    trouves.retain(|p| p.pid != moi);
+    trouves.dedup_by_key(|p| p.pid);
+    trouves
+}
+
+/// Lit la sortie de `ps -o comm=` (macOS : chemin complet de chaque
+/// programme) : les noms seuls.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn noms_ps(sortie: &str) -> Vec<String> {
+    sortie
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(|l| l.rsplit('/').next().unwrap_or(l).to_string())
         .collect()
 }
 
@@ -91,6 +205,7 @@ fn tronquer(nom: &str) -> &str {
 }
 
 /// Les dossiers `/proc/<pid>` des programmes en cours.
+#[cfg(not(target_os = "macos"))]
 fn processus() -> impl Iterator<Item = (u32, PathBuf)> {
     std::fs::read_dir("/proc")
         .into_iter()
@@ -104,6 +219,7 @@ fn processus() -> impl Iterator<Item = (u32, PathBuf)> {
         })
 }
 
+#[cfg(not(target_os = "macos"))]
 fn nom_du_processus(dossier: &Path) -> String {
     std::fs::read_to_string(dossier.join("comm"))
         .map(|s| s.trim_end().to_string())
@@ -165,7 +281,7 @@ mod tests {
         let pid = enfant.id();
 
         // Agir
-        let trouves = programmes_utilisant(tmp.path());
+        let trouves = programmes_utilisant(tmp.path()).unwrap();
 
         // Nettoyer avant de vérifier (le programme ne doit pas survivre au test)
         enfant.kill().unwrap();
@@ -192,7 +308,7 @@ mod tests {
         // Laisser à `tail` le temps d'ouvrir le fichier.
         let mut trouves = Vec::new();
         for _ in 0..50 {
-            trouves = programmes_utilisant(tmp.path());
+            trouves = programmes_utilisant(tmp.path()).unwrap();
             if trouves.iter().any(|p| p.pid == pid) {
                 break;
             }
@@ -208,14 +324,15 @@ mod tests {
     fn un_dossier_que_personne_n_utilise_est_libre() {
         let tmp = TempDir::new().unwrap();
 
-        assert!(programmes_utilisant(tmp.path()).is_empty());
+        assert!(programmes_utilisant(tmp.path()).unwrap().is_empty());
     }
 
     #[test]
     fn un_programme_a_fermer_qui_tourne_est_signale() {
         let mut enfant = Command::new("sleep").arg("30").spawn().unwrap();
 
-        let lances = programmes_lances(&["sleep".into(), "programme-qui-n-existe-pas".into()]);
+        let lances =
+            programmes_lances(&["sleep".into(), "programme-qui-n-existe-pas".into()]).unwrap();
 
         enfant.kill().unwrap();
         enfant.wait().unwrap();
@@ -228,5 +345,36 @@ mod tests {
         assert_eq!(tronquer("code"), "code");
         // Pas de coupure au milieu d'un caractère accentué.
         assert_eq!(tronquer("ééééééééé"), "ééééééé");
+    }
+
+    #[test]
+    fn macos_la_sortie_de_lsof_donne_les_programmes_sauf_jdd() {
+        let sortie = "p412\ncPreview\nf12\nf13\np999\ncjdd\nfcwd\np87\ncTerminal\nf3\n";
+        assert_eq!(
+            analyser_lsof(sortie, 999),
+            vec![
+                Processus {
+                    pid: 412,
+                    nom: "Preview".into()
+                },
+                Processus {
+                    pid: 87,
+                    nom: "Terminal".into()
+                },
+            ]
+        );
+        assert!(analyser_lsof("", 1).is_empty());
+    }
+
+    #[test]
+    fn macos_les_noms_de_ps_sont_compares_sans_leur_chemin() {
+        let en_cours = noms_ps(
+            "/sbin/launchd\n/Applications/Firefox.app/Contents/MacOS/firefox\n  \n/usr/libexec/x\n",
+        );
+        assert_eq!(en_cours, vec!["launchd", "firefox", "x"]);
+        assert_eq!(
+            parmi(&["firefox".into(), "thunderbird".into()], &en_cours),
+            vec!["firefox".to_string()]
+        );
     }
 }

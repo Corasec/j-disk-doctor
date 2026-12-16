@@ -17,6 +17,12 @@ export XDG_DATA_HOME="$BROUILLON/donnees" XDG_CONFIG_HOME="$BROUILLON/config"
 Pour chaque point : noter « ✅ », ou ce qui s'est passé (message exact,
 capture d'écran), la version de macOS et le type de Mac (Intel ou Apple).
 
+## 0. Compiler et lancer les tests
+
+- [ ] `cargo build --release` puis `cargo test` : noter **chaque test qui
+  échoue** (nom et message). Certains sont propres à Linux et peuvent
+  échouer pour une bonne raison : ils seront marqués comme tels.
+
 ## 1. Volumes et scan (`feat/macos-socle`)
 
 - [ ] `jdd scan` (tout le disque) : le résumé dit **une** partition scannée,
@@ -84,9 +90,52 @@ jdd scan "$BROUILLON/copies"
 - [ ] Si le gain affiché ne correspond pas : noter ce que donne
   `stat -f '%z %b' *.bin` (taille et blocs de 512 octets).
 
+## 6. Corbeille (`feat/macos-corbeille`, D-110)
+
+La corbeille de jdd sur Mac est **désactivée tant que cet essai n'est pas
+fait**. Elle ne marche qu'avec la variable `JDD_ESSAI_MACOS=1`, à n'utiliser
+**que pour cet essai**, sur le dossier jetable.
+
+- [ ] Sans la variable : mettre un élément à la corbeille est refusé (« la
+  corbeille de jdd n'a pas encore été essayée sur macOS »), rien ne bouge.
+
+Ensuite, avec la variable (`export JDD_ESSAI_MACOS=1`), dans le dossier
+jetable :
+
+```sh
+mkdir -p "$BROUILLON/essai/a" && cd "$BROUILLON/essai"
+head -c 3000000 /dev/urandom > a/gros.bin
+echo bonjour > a/petit.txt
+jdd scan "$BROUILLON/essai" && jdd
+```
+
+- [ ] Mettre `a/gros.bin` au panier, puis à la corbeille : il apparaît dans
+  la corbeille du **Finder**, et a disparu de `a/`.
+- [ ] Si macOS refuse (« donnez à votre terminal l'Accès complet au
+  disque ») : noter le message, accorder l'accès (Réglages Système ›
+  Confidentialité et sécurité › Accès complet au disque), relancer, refaire.
+- [ ] Onglet Corbeille de jdd : `gros.bin` y est, avec son origine ; les
+  éléments que le Finder avait déjà dans sa corbeille **n'y sont pas**.
+- [ ] Restaurer `gros.bin` depuis jdd : il revient dans `a/`, et quitte la
+  corbeille du Finder. (« Remettre » du Finder ne sait pas le faire : c'est
+  attendu.)
+- [ ] Le remettre à la corbeille, puis le **vider** depuis jdd : il
+  disparaît ; les autres éléments de la corbeille du Finder sont intacts.
+- [ ] Ouvrir `a/petit.txt` dans TextEdit, le laisser ouvert, et le mettre à
+  la corbeille par jdd : refusé (« des programmes l'utilisent »), il reste
+  en place. Si le refus dit que `lsof` n'a pas pu répondre, noter le
+  message.
+- [ ] Clé USB (ou image disque) jamais utilisée avec la corbeille : y
+  copier un fichier, le scanner, le mettre à la corbeille par jdd : refusé
+  (« pas de corbeille du Finder sur … »). Mettre un autre fichier de la clé
+  à la corbeille **depuis le Finder**, puis recommencer : accepté, il va
+  dans `/Volumes/<clé>/.Trashes/<uid>`.
+- [ ] Simulation (avant la mise à la corbeille) : elle annonce la bonne
+  corbeille (`~/.Trash` ou `.Trashes/<uid>`).
+
+À la fin : `unset JDD_ESSAI_MACOS`, vider le dossier jetable.
+
 ## Hors de cette fiche pour l'instant
 
-- La **corbeille** est refusée sur macOS (« pas encore disponible sur
-  macOS ») : `feat/macos-corbeille`.
 - Règles de nettoyage propres au Mac (`~/Library/Caches`…) :
   `feat/macos-regles`. Onglet Applis : `feat/macos-applis`.

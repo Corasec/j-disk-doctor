@@ -25,8 +25,10 @@ use super::emplacement::Corbeille;
 use crate::panier::Identite;
 use crate::scan::montages::{self, Montage};
 
-/// Systèmes de fichiers à instantanés (numéros donnés par `statfs`).
+/// Systèmes de fichiers à instantanés (numéros donnés par `statfs`, Linux).
+#[cfg(not(target_os = "macos"))]
 const BTRFS: u32 = 0x9123_683E;
+#[cfg(not(target_os = "macos"))]
 const ZFS: u32 = 0x2FC1_2FC1;
 
 /// L'espace rendu par une suppression.
@@ -76,14 +78,14 @@ pub fn supprimer_selon(
     identite: Option<Identite>,
     montages: &[Montage],
 ) -> Result<Bilan, String> {
-    super::disponible(crate::plateforme::CORBEILLE_DISPONIBLE)?;
+    super::disponible(crate::plateforme::corbeille_disponible())?;
     // S-5, d'abord par la table : un montage *bind* du même système de
     // fichiers a le même numéro de disque, seul son point le trahit. On
     // refuse avant d'avoir rien supprimé. Le chemin de la corbeille est
     // rendu canonique, comme les points de la table (sans lien).
-    let dossier = std::fs::canonicalize(&corbeille.dossier)
+    let dossier = std::fs::canonicalize(&corbeille.chemin_fichiers)
         .map_err(|e| crate::textes::t().corbeille_introuvable_court(&e.texte()))?;
-    let chemin = dossier.join("files").join(nom);
+    let chemin = dossier.join(nom);
     if let Some(point) = super::verifications::montages_dedans(&chemin, montages).first() {
         return Err(
             crate::textes::t().monte_dedans_rien_supprime(&crate::format::nom_affichable(
@@ -313,11 +315,24 @@ pub(super) fn est_point_de_montage(_parent: &OwnedFd, _nom: &OsStr) -> Option<bo
 /// Le système de fichiers sait-il faire des instantanés (btrfs, ZFS) ?
 // Le type de `f_type` dépend de l'architecture (`i64` ici, `i32` ou `u32`
 // ailleurs) : la conversion est inutile sur x86_64 mais pas partout (D-23).
+#[cfg(not(target_os = "macos"))]
 #[allow(clippy::useless_conversion)]
 fn a_instantanes(dossier: &OwnedFd) -> bool {
     // Les numéros tiennent sur 32 bits ; sur une machine 32 bits, celui de btrfs
     // arrive négatif dans un `i32` : on compare donc les 32 bits bas.
     rustix::fs::fstatfs(dossier).is_ok_and(|s| matches!(i64::from(s.f_type) as u32, BTRFS | ZFS))
+}
+
+/// macOS : APFS fait des instantanés (Time Machine en garde sur le disque).
+#[cfg(target_os = "macos")]
+fn a_instantanes(dossier: &OwnedFd) -> bool {
+    rustix::fs::fstatfs(dossier).is_ok_and(|s| {
+        s.f_fstypename
+            .iter()
+            .take_while(|c| **c != 0)
+            .map(|c| *c as u8)
+            .eq(*b"apfs")
+    })
 }
 
 /// Ajoute au bilan la place qu'occupe une entrée sur le disque.
