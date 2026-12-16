@@ -8,7 +8,27 @@
 //!
 //! Sur macOS, jdd se compile mais n'est **jamais essayé** pour l'instant
 //! (pas de Mac) : ce qui ne peut pas être vérifié est refusé
-//! ([`CORBEILLE_DISPONIBLE`]).
+//! ([`CORBEILLE_DISPONIBLE`], [`disponible`]) plutôt que fait de travers.
+//!
+//! # Carte des coutures (D-105)
+//!
+//! Chaque endroit où jdd parle au système d'une façon propre à Linux, et ce
+//! qu'il y faut sur macOS (`feat/macos-socle`, `feat/macos-corbeille`).
+//! `tests/coutures.rs` échoue si un appel propre à Linux apparaît ailleurs.
+//!
+//! | Couture | Linux | macOS aujourd'hui | macOS à faire |
+//! |---|---|---|---|
+//! | Volumes : `scan::montages::lire` | `/proc/self/mountinfo` | refus ([`Fonction::Volumes`]) | `getmntinfo` |
+//! | Scan de tout le disque : `scan::planifier` | partitions de la table | refus ([`Fonction::ScanComplet`]) ; `jdd scan <dossier>` marche | volumes de `getmntinfo`, `/System/Volumes/Data` |
+//! | Ouvrir, montrer dans le dossier : `ouvrir::preparer`, `ouvrir::desinstaller_steam` | `xdg-open`, `gio`, `dbus-send` | refus ([`Fonction::Ouvrir`]) | `open`, `open -R` |
+//! | Scans planifiés : `planification::lancer` | minuteries systemd, ou `crontab` | refus ([`Fonction::ScansPlanifies`]) | launchd (`~/Library/LaunchAgents`) |
+//! | Presse-papiers : `presse_papiers::moyens` | `wl-copy`, `xclip`, `xsel`, OSC 52 | OSC 52 seul (ni Wayland ni X11) | `pbcopy` |
+//! | Notification : `surveillance::notifier` | `notify-send` | « impossible » (absent) | `osascript` |
+//! | Corbeille : `corbeille` | freedesktop.org, `/proc` (programmes ouverts, droits par `/proc/self/fd`) | refus ([`CORBEILLE_DISPONIBLE`]) | `~/.Trash`, `.Trashes/<uid>`, `lsof` |
+//! | Date d'ouverture : `atime::ouvrir_sans_trace` | `O_NOATIME` | lecture normale | — |
+//! | Identité, montages : `corbeille` | `statx` (naissance, racine d'un montage) | disque et inode seuls | `getattrlist` |
+//! | Blocs partagés : `partage` | `FIEMAP` | aucun partage connu | clones APFS |
+//! | Nom de la machine : `snapshot::systeme::machine` | `/proc/sys/kernel/hostname` | « machine » | (snapshot propre à Linux) |
 
 use rustix::fs::{AtFlags, OFlags, Stat};
 
@@ -49,3 +69,55 @@ pub const SANS_DATE_D_OUVERTURE: Option<OFlags> = None;
 /// (`feat/macos-corbeille`) : rien n'est jamais supprimé par du code qui n'a
 /// pas tourné sur le système.
 pub const CORBEILLE_DISPONIBLE: bool = cfg!(target_os = "linux");
+
+/// Ce qui n'est pas encore écrit pour macOS, et que jdd refuse donc d'y
+/// faire (voir la carte en tête du module).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fonction {
+    /// La liste des volumes (table des montages).
+    Volumes,
+    /// Le scan de tout le disque (un dossier donné marche).
+    ScanComplet,
+    /// Ouvrir un fichier, le montrer dans son dossier.
+    Ouvrir,
+    /// Les scans planifiés (`jdd schedule`).
+    ScansPlanifies,
+}
+
+/// `Ok` si `fonction` marche sur ce système ; sinon le message à montrer.
+pub fn disponible(fonction: Fonction) -> Result<(), String> {
+    disponible_sur(fonction, cfg!(target_os = "linux"))
+}
+
+fn disponible_sur(fonction: Fonction, linux: bool) -> Result<(), String> {
+    if linux {
+        Ok(())
+    } else {
+        Err(crate::textes::t().pas_encore_sur_macos(fonction))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::textes::{Langue, pour_ce_test};
+
+    #[test]
+    fn hors_de_linux_chaque_fonction_est_refusee_en_la_nommant() {
+        let _fr = pour_ce_test(Langue::Francais);
+        for (fonction, nom) in [
+            (Fonction::Volumes, "liste des volumes"),
+            (Fonction::ScanComplet, "jdd scan <dossier>"),
+            (Fonction::Ouvrir, "ouverture"),
+            (Fonction::ScansPlanifies, "scans planifiés"),
+        ] {
+            let refus = disponible_sur(fonction, false).unwrap_err();
+            assert!(refus.contains(nom), "{refus}");
+            assert!(refus.contains("macOS"), "{refus}");
+            assert_eq!(disponible_sur(fonction, true), Ok(()));
+        }
+        let _en = pour_ce_test(Langue::Anglais);
+        let refus = disponible_sur(Fonction::Ouvrir, false).unwrap_err();
+        assert!(refus.contains("not available on macOS yet"), "{refus}");
+    }
+}

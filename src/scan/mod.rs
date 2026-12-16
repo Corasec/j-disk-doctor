@@ -105,6 +105,10 @@ pub fn planifier(chemin: Option<&Path>) -> anyhow::Result<Plan> {
             }
         }
         None => {
+            // Couture (voir `plateforme`) : sans la table des montages, `/`
+            // mènerait sur macOS aux disques externes et réseau.
+            crate::plateforme::disponible(crate::plateforme::Fonction::ScanComplet)
+                .map_err(anyhow::Error::msg)?;
             let mut selection = montages::selectionner(&tous_les_montages);
             montages::ecarter_fichiers(&mut selection, montages::est_un_dossier);
             let mut racines: Vec<PathBuf> = selection

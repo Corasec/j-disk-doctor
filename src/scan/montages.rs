@@ -140,6 +140,9 @@ const FS_RESEAU: &[&str] = &[
 
 /// Lit la table des montages du processus courant.
 pub fn lire() -> std::io::Result<Vec<Montage>> {
+    // Couture (voir `plateforme`) : macOS n'a pas `/proc`.
+    crate::plateforme::disponible(crate::plateforme::Fonction::Volumes)
+        .map_err(std::io::Error::other)?;
     let texte = std::fs::read_to_string("/proc/self/mountinfo")?;
     Ok(analyser(&texte))
 }

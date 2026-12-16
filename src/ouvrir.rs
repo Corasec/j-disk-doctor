@@ -78,6 +78,8 @@ pub fn preparer(
     path: &OsStr,
     graphique: bool,
 ) -> Result<Ouverture, String> {
+    // Couture (voir `plateforme`) : `open` sur macOS, à écrire.
+    crate::plateforme::disponible(crate::plateforme::Fonction::Ouvrir)?;
     if !graphique {
         return Err(t().pas_de_session_graphique().into());
     }
@@ -145,6 +147,7 @@ fn pourrait_s_executer(chemin: &Path, mode: u32) -> bool {
 /// lui-même confirmation. `id` doit être un numéro de jeu Steam (que des
 /// chiffres) : rien d'autre ne peut se glisser dans le lien.
 pub fn desinstaller_steam(id: &str, path: &OsStr, graphique: bool) -> Result<Ouverture, String> {
+    crate::plateforme::disponible(crate::plateforme::Fonction::Ouvrir)?;
     if id.is_empty() || id.len() > 10 || !id.bytes().all(|b| b.is_ascii_digit()) {
         return Err(t().pas_un_jeu_steam(id));
     }
