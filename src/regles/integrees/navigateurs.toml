@@ -10,6 +10,7 @@ chemins = [
     "~/.var/app/org.mozilla.firefox/cache",
     "~/snap/firefox/common/.cache",
 ]
+chemins_macos = ["~/Library/Caches/Firefox"]
 risque = "regenerable"
 c_est_quoi = "Pages et images gardées par Firefox pour charger les sites plus vite."
 on_perd = "Rien, les sites se rechargent un peu plus lentement au début."
@@ -38,11 +39,25 @@ chemins = [
     "$XDG_CACHE_HOME/microsoft-edge",
     "$XDG_CACHE_HOME/opera",
 ]
+chemins_macos = [
+    "~/Library/Caches/Google/Chrome",
+    "~/Library/Caches/Google/Chrome Beta",
+    "~/Library/Caches/Google/Chrome Canary",
+    "~/Library/Caches/Chromium",
+    "~/Library/Caches/BraveSoftware",
+    "~/Library/Caches/Vivaldi",
+    "~/Library/Caches/Microsoft Edge",
+    "~/Library/Caches/com.operasoftware.Opera",
+]
 risque = "regenerable"
 c_est_quoi = "Pages et images gardées par un navigateur basé sur Chromium (Chrome, Brave, Vivaldi, Edge, Opera)."
 on_perd = "Rien, les sites se rechargent un peu plus lentement au début."
 recuperer = "Naviguer, le cache se reconstruit tout seul."
-fermer_avant = ["chrome", "chromium", "brave", "vivaldi", "msedge", "opera"]
+fermer_avant = [
+    "chrome", "chromium", "brave", "vivaldi", "msedge", "opera",
+    # Noms des programmes sur macOS.
+    "Google Chrome", "Chromium", "Brave Browser", "Vivaldi", "Microsoft Edge", "Opera",
+]
 
 [regle.en]
 nom = "Chrome / Chromium cache"
@@ -73,6 +88,16 @@ chemins = [
     "~/.var/app/com.vivaldi.Vivaldi/config/vivaldi",
     "~/.var/app/com.microsoft.Edge/config/microsoft-edge",
     "~/snap/chromium/common/chromium",
+]
+chemins_macos = [
+    "~/Library/Application Support/Google/Chrome",
+    "~/Library/Application Support/Google/Chrome Beta",
+    "~/Library/Application Support/Google/Chrome Canary",
+    "~/Library/Application Support/Chromium",
+    "~/Library/Application Support/BraveSoftware",
+    "~/Library/Application Support/Vivaldi",
+    "~/Library/Application Support/Microsoft Edge",
+    "~/Library/Application Support/com.operasoftware.Opera",
 ]
 risque = "a-verifier"
 c_est_quoi = "Favoris, mots de passe, historique et extensions. Contient aussi des caches, signalés à part."

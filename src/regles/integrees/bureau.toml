@@ -6,6 +6,7 @@ id = "cache-utilisateur"
 nom = "Caches des applications"
 famille = "Bureau"
 chemins = ["$XDG_CACHE_HOME"]
+chemins_macos = ["~/Library/Caches"]
 risque = "regenerable"
 c_est_quoi = "Données non essentielles gardées par les applications pour aller plus vite (norme XDG)."
 on_perd = "Rien d'essentiel. Certaines applis retéléchargeront des données (modèles, paquets), ce qui peut être long."
@@ -100,6 +101,24 @@ chemins = [
     "~/snap/*/*/.config/*/Partitions/*/Cache",
     "~/snap/*/*/.config/*/CachedData",
 ]
+chemins_macos = [
+    "~/Library/Application Support/**/Code Cache",
+    "~/Library/Application Support/**/GPUCache",
+    "~/Library/Application Support/**/DawnCache",
+    "~/Library/Application Support/**/DawnGraphiteCache",
+    "~/Library/Application Support/**/DawnWebGPUCache",
+    "~/Library/Application Support/**/GrShaderCache",
+    "~/Library/Application Support/**/GraphiteDawnCache",
+    "~/Library/Application Support/**/ShaderCache",
+    "~/Library/Application Support/**/Service Worker/CacheStorage",
+    "~/Library/Application Support/**/Service Worker/ScriptCache",
+    "~/Library/Application Support/**/component_crx_cache",
+    "~/Library/Application Support/**/extensions_crx_cache",
+    "~/Library/Application Support/*/Cache",
+    "~/Library/Application Support/*/*/Cache",
+    "~/Library/Application Support/*/Partitions/*/Cache",
+    "~/Library/Application Support/*/CachedData",
+]
 risque = "regenerable"
 c_est_quoi = "Caches rangés dans ~/.config par les applis Electron (VS Code, Slack, Discord…) et les navigateurs Chromium : code compilé, shaders, pages gardées par les « service workers »."
 on_perd = "Rien, l'appli les recrée. Fermez-la avant."
@@ -120,6 +139,10 @@ chemins = [
     "~/.var/app/*/config/**/Crash Reports",
     "~/snap/*/*/.config/**/Crashpad",
     "~/snap/*/*/.config/**/Crash Reports",
+]
+chemins_macos = [
+    "~/Library/Application Support/**/Crashpad",
+    "~/Library/Application Support/**/Crash Reports",
 ]
 risque = "regenerable"
 c_est_quoi = "Rapports de plantage que les applis Chromium et Electron gardent pour les envoyer à leur éditeur."
@@ -230,6 +253,16 @@ chemins = [
     "~/snap/*/*/.config/**/User/workspaceStorage",
     "~/snap/*/*/.config/**/User/globalStorage",
 ]
+chemins_macos = [
+    "~/Library/Application Support/**/IndexedDB",
+    "~/Library/Application Support/**/Local Storage",
+    "~/Library/Application Support/**/Session Storage",
+    "~/Library/Application Support/**/WebStorage",
+    "~/Library/Application Support/**/File System",
+    "~/Library/Application Support/**/blob_storage",
+    "~/Library/Application Support/**/User/workspaceStorage",
+    "~/Library/Application Support/**/User/globalStorage",
+]
 risque = "a-verifier"
 c_est_quoi = "Données enregistrées par une appli Electron ou un navigateur Chromium : bases des sites et des extensions, état des espaces de travail de VS Code."
 on_perd = "Selon l'appli : connexions, brouillons, données hors ligne, historique d'un espace de travail. Rien qu'un cache ne recrée."
@@ -244,6 +277,10 @@ id = "config-utilisateur"
 nom = "Configuration des applications"
 famille = "Bureau"
 chemins = ["$XDG_CONFIG_HOME"]
+chemins_macos = [
+    "~/Library/Application Support",
+    "~/Library/Preferences",
+]
 risque = "a-verifier"
 c_est_quoi = "Réglages de vos applications. Certaines y rangent aussi des caches, signalés à part."
 on_perd = "Vos réglages, les applis repartent de zéro."

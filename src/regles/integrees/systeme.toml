@@ -224,13 +224,14 @@ id = "rapports-plantage"
 nom = "Rapports de plantage"
 famille = "Système"
 chemins = ["/var/crash"]
+chemins_macos = ["~/Library/Logs/DiagnosticReports"]
 risque = "regenerable"
-c_est_quoi = "Rapports laissés par les programmes qui ont planté (Ubuntu : apport). Seuls ceux qui vous appartiennent peuvent être mis à la corbeille."
+c_est_quoi = "Rapports laissés par les programmes qui ont planté (Ubuntu : apport ; macOS : DiagnosticReports). Seuls ceux qui vous appartiennent peuvent être mis à la corbeille."
 on_perd = "La possibilité d'envoyer ces rapports aux développeurs."
 recuperer = "Impossible, mais ils ne servent qu'au signalement de bogues."
 
 [regle.en]
 nom = "Crash reports"
-c_est_quoi = "Reports left by programs that crashed (Ubuntu: apport). Only the ones that belong to you can be moved to the trash."
+c_est_quoi = "Reports left by programs that crashed (Ubuntu: apport; macOS: DiagnosticReports). Only the ones that belong to you can be moved to the trash."
 on_perd = "The ability to send these reports to the developers."
 recuperer = "Impossible, but they only serve for bug reports."

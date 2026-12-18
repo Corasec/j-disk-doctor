@@ -10,6 +10,7 @@ id = "android-images-systeme"
 nom = "Images système des émulateurs Android"
 famille = "Android"
 chemins = ["~/Android/*/system-images"]
+chemins_macos = ["~/Library/Android/sdk/system-images"]
 risque = "a-verifier"
 c_est_quoi = "Les systèmes Android que démarrent les émulateurs, une image par version et architecture."
 on_perd = "Les émulateurs qui utilisent l'image ne démarrent plus tant qu'elle n'est pas retéléchargée."
@@ -32,6 +33,13 @@ chemins = [
     "~/Android/*/cmake",
     "~/Android/*/sources",
 ]
+chemins_macos = [
+    "~/Library/Android/sdk/ndk",
+    "~/Library/Android/sdk/build-tools",
+    "~/Library/Android/sdk/platforms",
+    "~/Library/Android/sdk/cmake",
+    "~/Library/Android/sdk/sources",
+]
 risque = "a-verifier"
 c_est_quoi = "Versions du NDK, des outils de build, des plateformes et de CMake installées par le SDK Manager."
 on_perd = "Un projet qui demande une version supprimée ne compile plus tant qu'elle n'est pas réinstallée. Gradle en retélécharge souvent une partie tout seul."
@@ -48,6 +56,7 @@ id = "android-sdk"
 nom = "SDK Android"
 famille = "Android"
 chemins = ["~/Android/*"]
+chemins_macos = ["~/Library/Android/sdk"]
 risque = "a-verifier"
 c_est_quoi = "Le kit de développement Android installé par Android Studio : outils, émulateur, plateformes, NDK. Ses composants ont chacun leur fiche."
 on_perd = "Android Studio et les builds Android ne fonctionnent plus tant qu'il n'est pas réinstallé."
@@ -209,11 +218,29 @@ chemins = [
     "~/snap/*/*/.config/Cursor/CachedProfilesData",
     "~/snap/*/*/.config/Cursor/logs",
 ]
+chemins_macos = [
+    "~/Library/Application Support/Code/CachedData",
+    "~/Library/Application Support/Code/CachedExtensionVSIXs",
+    "~/Library/Application Support/Code/CachedProfilesData",
+    "~/Library/Application Support/Code/logs",
+    "~/Library/Application Support/Code - Insiders/CachedData",
+    "~/Library/Application Support/Code - Insiders/CachedExtensionVSIXs",
+    "~/Library/Application Support/Code - Insiders/CachedProfilesData",
+    "~/Library/Application Support/Code - Insiders/logs",
+    "~/Library/Application Support/VSCodium/CachedData",
+    "~/Library/Application Support/VSCodium/CachedExtensionVSIXs",
+    "~/Library/Application Support/VSCodium/CachedProfilesData",
+    "~/Library/Application Support/VSCodium/logs",
+    "~/Library/Application Support/Cursor/CachedData",
+    "~/Library/Application Support/Cursor/CachedExtensionVSIXs",
+    "~/Library/Application Support/Cursor/CachedProfilesData",
+    "~/Library/Application Support/Cursor/logs",
+]
 risque = "regenerable"
 c_est_quoi = "Code compilé de l'éditeur, paquets d'extensions déjà installées et journaux."
 on_perd = "Rien. Le premier démarrage suivant est un peu plus lent."
 recuperer = "Rien à faire."
-fermer_avant = ["code", "code-oss", "codium", "cursor"]
+fermer_avant = ["code", "code-oss", "codium", "cursor", "Code", "Electron", "VSCodium", "Cursor"]
 
 [regle.en]
 nom = "VS Code caches"
@@ -226,6 +253,10 @@ id = "jetbrains-caches"
 nom = "Caches des IDE JetBrains"
 famille = "Éditeurs"
 chemins = ["$XDG_CACHE_HOME/JetBrains", "$XDG_CACHE_HOME/Google/AndroidStudio*"]
+chemins_macos = [
+    "~/Library/Caches/JetBrains",
+    "~/Library/Caches/Google/AndroidStudio*",
+]
 risque = "regenerable"
 c_est_quoi = "Index et caches d'IntelliJ, Android Studio, PyCharm…"
 on_perd = "Rien. Les projets sont réindexés à la prochaine ouverture, ce qui peut prendre quelques minutes."

@@ -40,7 +40,8 @@ commande = ["go", "clean", "-modcache"]
 | `id` | oui | Identifiant unique : minuscules, chiffres et tirets |
 | `nom` | oui | Nom affiché |
 | `famille` | oui | Regroupement : `Dev`, `Navigateurs`, `Bureau`, `Système`… |
-| `chemins` | oui | Un ou plusieurs chemins (voir plus bas) |
+| `chemins` | oui (sauf avec `chemins_macos`) | Un ou plusieurs chemins (voir plus bas) |
+| `chemins_macos` | non | Les chemins propres à macOS (`~/Library/Caches/pip`…), utilisés seulement sur un Mac (voir plus bas) |
 | `risque` | oui | `regenerable` (● régén.), `a-verifier` (▲ vérif.) ou `protege` (■ protégé) |
 | `c_est_quoi` | oui | Ce que c'est, en une phrase |
 | `on_perd` | non | Ce qu'on perd en le supprimant. C'est la phrase affichée en mode épuré |
@@ -89,6 +90,13 @@ Un chemin doit commencer par :
 `**`, seul entre deux `/`, remplace **n'importe quel nombre de niveaux**, même aucun : `$XDG_CONFIG_HOME/**/GPUCache` couvre `~/.config/GPUCache`, `~/.config/appli-a/GPUCache` et `~/.config/appli-a/Partitions/compte-1/GPUCache`. Un seul `**` par chemin, jamais en dernier (`~/.config/**` est refusé), et au moins deux dossiers avant dans un chemin écrit en dur (`/**/Cache` désignerait tout le disque, `/home/**/Cache` les dossiers de tous les comptes) ; après `~` ou une variable XDG, le dossier désigné suffit, sauf s'il est la racine. À réserver aux noms sans ambiguïté : un `**/Cache` prendrait aussi le dossier « Cache » d'un projet.
 
 Pour qu'une règle marche sur toutes les distributions, penser aux autres places d'une même appli : en flatpak (`~/.var/app/<id>/config`, `…/cache`, `…/data`), en snap (`~/snap/<appli>/<révision>/.config`, `~/snap/<appli>/common`), et aux variables XDG, que certaines installations déplacent (écrire `$XDG_CONFIG_HOME` plutôt que `~/.config`).
+
+**macOS** : une appli range souvent ses fichiers ailleurs sur un Mac (`~/Library/Caches/<appli>`, `~/Library/Application Support/<appli>`). Ajoutez ces chemins dans `chemins_macos` : ils sont vérifiés partout (une faute se voit aussi sous Linux), mais ne servent que sur macOS. Une règle propre au Mac peut n'avoir que `chemins_macos`.
+
+```toml
+chemins       = ["$XDG_CACHE_HOME/pip"]
+chemins_macos = ["~/Library/Caches/pip"]
+```
 
 Une règle couvre son chemin et tout ce qu'il contient. Le contenu affiche le risque **hérité**, atténué. Quand plusieurs règles couvrent un chemin, une règle `protege` l'emporte toujours ; sinon celle dont le dossier reconnu est le plus profond (à égalité, un chemin écrit sans `**`).
 
