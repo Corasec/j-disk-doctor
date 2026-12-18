@@ -1,0 +1,332 @@
+# Règles propres à macOS (E9-8, D-111), chargées seulement sur macOS.
+#
+# Écrites sans Mac, d'après la documentation d'Apple et des outils : à
+# vérifier sur une vraie machine (docs/ESSAI-MACOS.md, section « Règles »).
+# Les outils présents sur les deux systèmes (pip, Chrome, VS Code…) ne sont
+# pas ici : leur règle commune donne leurs chemins macOS dans `chemins_macos`.
+
+# --- Xcode et le développement pour Apple ----------------------------------------
+
+[[regle]]
+id = "xcode-derived-data"
+nom = "Données dérivées de Xcode"
+famille = "Dev"
+chemins = ["~/Library/Developer/Xcode/DerivedData"]
+risque = "regenerable"
+c_est_quoi = "Les builds intermédiaires et les index de chaque projet ouvert dans Xcode. Souvent plusieurs Go."
+on_perd = "Rien, sauf du temps : le prochain build de chaque projet repart de zéro."
+recuperer = "Ouvrir le projet dans Xcode et le recompiler."
+fermer_avant = ["Xcode"]
+
+[regle.en]
+nom = "Xcode derived data"
+c_est_quoi = "Intermediate builds and indexes of every project opened in Xcode. Often several GB."
+on_perd = "Nothing but time: the next build of each project starts from scratch."
+recuperer = "Open the project in Xcode and build it again."
+
+[[regle]]
+id = "xcode-device-support"
+nom = "Symboles des appareils (Xcode)"
+famille = "Dev"
+chemins = [
+    "~/Library/Developer/Xcode/iOS DeviceSupport",
+    "~/Library/Developer/Xcode/watchOS DeviceSupport",
+    "~/Library/Developer/Xcode/tvOS DeviceSupport",
+    "~/Library/Developer/Xcode/visionOS DeviceSupport",
+    "~/Library/Developer/Xcode/macOS DeviceSupport",
+]
+risque = "regenerable"
+c_est_quoi = "Les symboles de débogage copiés depuis chaque iPhone, iPad ou montre branché, un dossier par version du système. Ceux des anciennes versions ne servent plus."
+on_perd = "Rien. Xcode les recopie au prochain branchement de l'appareil, en quelques minutes."
+recuperer = "Brancher l'appareil et l'ouvrir dans Xcode."
+fermer_avant = ["Xcode"]
+
+[regle.en]
+nom = "Device symbols (Xcode)"
+c_est_quoi = "Debug symbols copied from each iPhone, iPad or watch plugged in, one folder per system version. Those of old versions are no longer used."
+on_perd = "Nothing. Xcode copies them again the next time the device is plugged in, in a few minutes."
+recuperer = "Plug in the device and open it in Xcode."
+
+[[regle]]
+id = "xcode-archives"
+nom = "Archives de Xcode"
+famille = "Dev"
+chemins = ["~/Library/Developer/Xcode/Archives"]
+risque = "a-verifier"
+c_est_quoi = "Les versions des applis préparées pour la publication, avec leurs symboles de débogage (dSYM)."
+on_perd = "Les symboles de ces versions : les rapports de plantage des utilisateurs ne se lisent plus, sauf s'ils sont gardés ailleurs (App Store Connect)."
+recuperer = "Impossible pour une version déjà publiée, sauf copie des dSYM ailleurs."
+
+[regle.en]
+nom = "Xcode archives"
+c_est_quoi = "App versions prepared for release, with their debug symbols (dSYM)."
+on_perd = "The symbols of these versions: user crash reports can no longer be read, unless they are kept elsewhere (App Store Connect)."
+recuperer = "Impossible for a version already released, unless the dSYMs are copied elsewhere."
+
+[[regle]]
+id = "xcode-simulateurs"
+nom = "Simulateurs de Xcode"
+famille = "Dev"
+chemins = ["~/Library/Developer/CoreSimulator/Devices"]
+risque = "a-verifier"
+c_est_quoi = "Les appareils simulés par Xcode, avec les applis et les données installées dedans."
+on_perd = "Rien d'utile : la commande ne supprime que les simulateurs des versions du système qui ne sont plus installées."
+recuperer = "Xcode, menu Window > Devices and Simulators, pour en recréer un."
+methode = "commande"
+commande = ["xcrun", "simctl", "delete", "unavailable"]
+fermer_avant = ["Simulator", "Xcode"]
+
+[regle.en]
+nom = "Xcode simulators"
+c_est_quoi = "Devices simulated by Xcode, with the apps and data installed in them."
+on_perd = "Nothing useful: the command only deletes simulators of system versions that are no longer installed."
+recuperer = "Xcode, Window > Devices and Simulators menu, to create one again."
+
+[[regle]]
+id = "xcode-caches"
+nom = "Caches de Xcode"
+famille = "Dev"
+chemins = [
+    "~/Library/Developer/CoreSimulator/Caches",
+    "~/Library/Developer/Xcode/UserData/Previews",
+    "~/Library/Developer/Xcode/DocumentationCache",
+    "~/Library/Caches/com.apple.dt.Xcode",
+]
+risque = "regenerable"
+c_est_quoi = "Caches des simulateurs, des aperçus SwiftUI et de la documentation de Xcode."
+on_perd = "Rien. Les aperçus et les simulateurs démarrent un peu plus lentement la première fois."
+recuperer = "Rien à faire."
+fermer_avant = ["Xcode", "Simulator"]
+
+[regle.en]
+nom = "Xcode caches"
+c_est_quoi = "Caches of Xcode's simulators, SwiftUI previews and documentation."
+on_perd = "Nothing. Previews and simulators start a little more slowly the first time."
+recuperer = "Nothing to do."
+
+[[regle]]
+id = "cocoapods-cache"
+nom = "Cache de CocoaPods"
+famille = "Dev"
+chemins = ["~/Library/Caches/CocoaPods"]
+risque = "regenerable"
+c_est_quoi = "Bibliothèques téléchargées par CocoaPods (projets iOS et macOS)."
+on_perd = "Rien, retéléchargées au prochain pod install."
+recuperer = "pod install dans le projet."
+methode = "commande"
+commande = ["pod", "cache", "clean", "--all"]
+
+[regle.en]
+nom = "CocoaPods cache"
+c_est_quoi = "Libraries downloaded by CocoaPods (iOS and macOS projects)."
+on_perd = "Nothing, downloaded again on the next pod install."
+recuperer = "pod install in the project."
+
+[[regle]]
+id = "swiftpm-cache"
+nom = "Cache de Swift Package Manager"
+famille = "Dev"
+chemins = ["~/Library/Caches/org.swift.swiftpm"]
+risque = "regenerable"
+c_est_quoi = "Paquets Swift téléchargés par Xcode et swift build."
+on_perd = "Rien, retéléchargés à la prochaine résolution des paquets."
+recuperer = "Rien à faire."
+
+[regle.en]
+nom = "Swift Package Manager cache"
+c_est_quoi = "Swift packages downloaded by Xcode and swift build."
+on_perd = "Nothing, downloaded again the next time packages are resolved."
+recuperer = "Nothing to do."
+
+# --- Homebrew ---------------------------------------------------------------------
+
+[[regle]]
+id = "homebrew-cache"
+nom = "Téléchargements de Homebrew"
+famille = "Système"
+chemins = ["~/Library/Caches/Homebrew"]
+risque = "regenerable"
+c_est_quoi = "Les archives des logiciels installés ou mis à jour par Homebrew, gardées après l'installation."
+on_perd = "Rien d'utile. La commande retire aussi les anciennes versions des logiciels déjà mis à jour."
+recuperer = "Rien à faire : brew retélécharge ce dont il a besoin."
+methode = "commande"
+commande = ["brew", "cleanup", "--prune=all"]
+
+[regle.en]
+nom = "Homebrew downloads"
+c_est_quoi = "Archives of the software installed or updated by Homebrew, kept after installation."
+on_perd = "Nothing useful. The command also removes old versions of software already updated."
+recuperer = "Nothing to do: brew downloads again what it needs."
+
+# --- Bureau -----------------------------------------------------------------------
+
+[[regle]]
+id = "journaux-macos"
+nom = "Journaux des applis"
+famille = "Bureau"
+chemins = ["~/Library/Logs"]
+risque = "regenerable"
+c_est_quoi = "Les journaux de fonctionnement que les applis écrivent pour votre compte."
+on_perd = "L'historique de fonctionnement des applis, utile seulement pour comprendre une panne passée."
+recuperer = "Impossible, mais les applis en écrivent de nouveaux."
+
+[regle.en]
+nom = "App logs"
+c_est_quoi = "Activity logs that apps write for your account."
+on_perd = "The apps' activity history, only useful to understand a past failure."
+recuperer = "Impossible, but apps write new ones."
+
+[[regle]]
+id = "sauvegardes-appareils"
+nom = "Sauvegardes d'iPhone et d'iPad"
+famille = "Bureau"
+chemins = ["~/Library/Application Support/MobileSync/Backup"]
+risque = "a-verifier"
+c_est_quoi = "Les sauvegardes d'iPhone et d'iPad faites par le Finder (ou iTunes) sur ce Mac. Une seule peut peser plusieurs dizaines de Go."
+on_perd = "La sauvegarde de l'appareil sur ce Mac. Une sauvegarde iCloud, si elle est activée, n'est pas touchée."
+recuperer = "Brancher l'appareil et refaire une sauvegarde depuis le Finder."
+
+[regle.en]
+nom = "iPhone and iPad backups"
+c_est_quoi = "iPhone and iPad backups made by the Finder (or iTunes) on this Mac. A single one can weigh tens of GB."
+on_perd = "The device's backup on this Mac. An iCloud backup, if enabled, is not touched."
+recuperer = "Plug in the device and make a new backup from the Finder."
+
+[[regle]]
+id = "caches-applis-isolees"
+nom = "Caches des applis isolées"
+famille = "Bureau"
+chemins = ["~/Library/Containers/*/Data/Library/Caches"]
+risque = "regenerable"
+c_est_quoi = "Les caches des applis isolées par macOS (applis de l'App Store et d'Apple), rangés dans leur conteneur."
+on_perd = "Rien, l'appli les recrée au besoin."
+recuperer = "Rien à faire."
+
+[regle.en]
+nom = "Sandboxed app caches"
+c_est_quoi = "Caches of the apps sandboxed by macOS (App Store and Apple apps), kept in their container."
+on_perd = "Nothing, the app creates them again when needed."
+recuperer = "Nothing to do."
+
+[[regle]]
+id = "conteneurs-applis"
+nom = "Conteneurs des applis isolées"
+famille = "Bureau"
+chemins = ["~/Library/Containers"]
+risque = "a-verifier"
+c_est_quoi = "Les données des applis isolées par macOS : documents, réglages et bases de chaque appli. Leurs caches sont signalés à part."
+on_perd = "Les données de ces applis, parfois sans copie ailleurs."
+recuperer = "Seulement si l'appli les synchronise avec un compte."
+
+[regle.en]
+nom = "Sandboxed app containers"
+c_est_quoi = "Data of the apps sandboxed by macOS: each app's documents, settings and databases. Their caches are shown separately."
+on_perd = "The data of these apps, sometimes with no copy elsewhere."
+recuperer = "Only if the app syncs them with an account."
+
+[[regle]]
+id = "safari-cache"
+nom = "Cache de Safari"
+famille = "Navigateurs"
+chemins = [
+    "~/Library/Caches/com.apple.Safari",
+    "~/Library/Containers/com.apple.Safari/Data/Library/Caches",
+]
+risque = "regenerable"
+c_est_quoi = "Pages et images gardées par Safari pour charger les sites plus vite."
+on_perd = "Rien, les sites se rechargent un peu plus lentement au début."
+recuperer = "Naviguer, le cache se reconstruit tout seul."
+fermer_avant = ["Safari"]
+
+[regle.en]
+nom = "Safari cache"
+c_est_quoi = "Pages and images kept by Safari to load sites faster."
+on_perd = "Nothing, sites load a little more slowly at first."
+recuperer = "Browse, the cache rebuilds itself."
+
+# --- Protégé ----------------------------------------------------------------------
+
+[[regle]]
+id = "donnees-apple"
+nom = "Données des applis d'Apple"
+famille = "Données personnelles"
+chemins = [
+    "~/Library/Mail",
+    "~/Library/Messages",
+    "~/Library/Calendars",
+    "~/Library/Safari",
+    "~/Library/Group Containers",
+]
+risque = "protege"
+c_est_quoi = "Courriels, conversations, agendas, favoris et historique de Safari, et les données partagées des applis d'Apple (Notes…)."
+on_perd = "Vos courriels, conversations et notes, s'ils ne sont pas aussi dans iCloud."
+
+[regle.en]
+nom = "Apple app data"
+c_est_quoi = "Emails, conversations, calendars, Safari bookmarks and history, and the shared data of Apple apps (Notes…)."
+on_perd = "Your emails, conversations and notes, unless they are also in iCloud."
+
+[[regle]]
+id = "fichiers-nuage"
+nom = "iCloud Drive et dossiers synchronisés"
+famille = "Données personnelles"
+chemins = ["~/Library/Mobile Documents", "~/Library/CloudStorage"]
+risque = "protege"
+c_est_quoi = "iCloud Drive et les dossiers synchronisés par Dropbox, OneDrive, Google Drive…"
+on_perd = "Supprimer ici supprime aussi dans le nuage, sur tous vos appareils."
+recuperer = "Libérer la place sans rien perdre : dans le Finder, clic droit sur un fichier, « Supprimer le téléchargement »."
+
+[regle.en]
+nom = "iCloud Drive and synced folders"
+c_est_quoi = "iCloud Drive and the folders synced by Dropbox, OneDrive, Google Drive…"
+on_perd = "Deleting here also deletes in the cloud, on all your devices."
+recuperer = "To free space without losing anything: in the Finder, right-click a file, \"Remove Download\"."
+
+[[regle]]
+id = "phototheques"
+nom = "Photothèques"
+famille = "Données personnelles"
+chemins = ["~/Pictures/*.photoslibrary"]
+risque = "protege"
+c_est_quoi = "La photothèque de l'app Photos : vos photos, vidéos et albums."
+on_perd = "Vos photos, sauf celles gardées dans Photos iCloud."
+recuperer = "Libérer la place sans rien perdre : Photos > Réglages > iCloud, « Optimiser le stockage du Mac »."
+
+[regle.en]
+nom = "Photo libraries"
+c_est_quoi = "The Photos app library: your photos, videos and albums."
+on_perd = "Your photos, except those kept in iCloud Photos."
+recuperer = "To free space without losing anything: Photos > Settings > iCloud, \"Optimize Mac Storage\"."
+
+[[regle]]
+id = "applications-macos"
+nom = "Applications"
+famille = "Système"
+chemins = ["/Applications", "~/Applications"]
+risque = "protege"
+methode = "desinstaller"
+c_est_quoi = "Les applications installées sur ce Mac."
+on_perd = "L'application. Ses réglages et ses données, dans ~/Library, restent."
+recuperer = "La désinstaller : la glisser du dossier Applications vers la corbeille dans le Finder, ou brew uninstall --cask si elle vient de Homebrew."
+
+[regle.en]
+nom = "Applications"
+c_est_quoi = "The applications installed on this Mac."
+on_perd = "The application. Its settings and data, in ~/Library, stay."
+recuperer = "Uninstall it: drag it from the Applications folder to the trash in the Finder, or brew uninstall --cask if it comes from Homebrew."
+
+[[regle]]
+id = "time-machine"
+nom = "Sauvegardes Time Machine"
+famille = "Système"
+chemins = ["/Volumes/*/Backups.backupdb", "/Volumes/.timemachine"]
+risque = "protege"
+c_est_quoi = "Les sauvegardes de Time Machine, sur un disque de sauvegarde."
+on_perd = "Vos sauvegardes. Time Machine fait lui-même la place quand le disque se remplit."
+recuperer = "Supprimer une ancienne sauvegarde depuis Time Machine ou avec tmutil delete."
+
+[regle.en]
+nom = "Time Machine backups"
+c_est_quoi = "Time Machine backups, on a backup disk."
+on_perd = "Your backups. Time Machine makes room itself when the disk fills up."
+recuperer = "Delete an old backup from Time Machine or with tmutil delete."

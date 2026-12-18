@@ -135,7 +135,46 @@ jdd scan "$BROUILLON/essai" && jdd
 
 À la fin : `unset JDD_ESSAI_MACOS`, vider le dossier jetable.
 
+## 7. Règles (`feat/macos-regles`, D-111)
+
+Les règles du Mac (`src/regles/integrees/macos.toml`, et `chemins_macos` dans
+les autres fichiers) sont écrites d'après la documentation : ici, on vérifie
+qu'elles reconnaissent les bons dossiers. **Scanner son dossier personnel est
+sans risque** (lecture seule, index rangé dans `$BROUILLON`) ; ne **rien**
+mettre au panier et ne lancer **aucune** commande pendant cette section.
+
+```sh
+jdd scan ~ && jdd
+```
+
+- [ ] Sans « Accès complet au disque » pour le terminal : comment jdd montre
+  les dossiers que macOS lui cache (`~/Library/Mail`, `Messages`,
+  `Safari`…) ? Noter le message. Puis accorder l'accès, rescanner.
+- [ ] Onglet Caches : les familles et les tailles sont plausibles ;
+  `~/Library/Caches` y est (« Caches des applications »), et, s'ils sont
+  installés : Xcode (`DerivedData`, symboles des appareils, simulateurs),
+  Homebrew, CocoaPods, Chrome, Firefox, Safari, VS Code, JetBrains.
+- [ ] Explorateur, fiche de `~/Library` : « contient un élément protégé »
+  (trousseaux, Mail…), le dossier ne peut pas aller au panier.
+- [ ] Explorateur, marques de risque : `~/Library/Mail`, `Messages`,
+  `Mobile Documents` (iCloud Drive), `CloudStorage`,
+  `~/Pictures/*.photoslibrary`, `/Applications`, `/System`, `/Library`,
+  `/opt/homebrew` (ou `/usr/local/Cellar`) en **■ protégé** ;
+  `~/Library/Containers` et `MobileSync/Backup` en **▲ vérif.** ;
+  `~/Library/Containers/<appli>/Data/Library/Caches` en **● régén.**
+- [ ] Les **gros dossiers de `~/Library` sans règle** (aucune marque) :
+  noter leur chemin, sans le nom de vos fichiers, et leur taille. Ce sont
+  les règles à ajouter.
+- [ ] Noms des programmes à fermer : Chrome, VS Code, Safari, Xcode et le
+  Simulateur ouverts, noter ce que donne
+  `ps -A -o comm= | sed 's|.*/||' | sort -u` pour chacun (jdd compare ces
+  noms à `fermer_avant`, par exemple « Google Chrome », « Electron »).
+- [ ] Commandes officielles : avec `C`, copier celles de Homebrew
+  (`brew cleanup --prune=all`) et des simulateurs
+  (`xcrun simctl delete unavailable`) **sans les lancer** ; vérifier
+  seulement qu'elles existent (`brew cleanup --help`,
+  `xcrun simctl help delete`).
+
 ## Hors de cette fiche pour l'instant
 
-- Règles de nettoyage propres au Mac (`~/Library/Caches`…) :
-  `feat/macos-regles`. Onglet Applis : `feat/macos-applis`.
+- Onglet Applis (`.app`, Homebrew, App Store) : `feat/macos-applis`.

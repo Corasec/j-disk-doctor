@@ -28,6 +28,10 @@ pub struct Environnement {
     pub donnees: PathBuf,
     /// `$XDG_STATE_HOME`, par défaut `~/.local/state`.
     pub etat: PathBuf,
+    /// Le système : les chemins `chemins_macos` d'une règle ne servent que
+    /// sur macOS (D-111). [`plateforme::ICI`](crate::plateforme::ICI) par
+    /// défaut ; les tests le changent pour couvrir macOS sous Linux.
+    pub systeme: crate::plateforme::Systeme,
 }
 
 impl Environnement {
@@ -50,6 +54,7 @@ impl Environnement {
             config: xdg("XDG_CONFIG_HOME", ".config"),
             donnees: xdg("XDG_DATA_HOME", ".local/share"),
             etat: xdg("XDG_STATE_HOME", ".local/state"),
+            systeme: crate::plateforme::ICI,
         }
     }
 

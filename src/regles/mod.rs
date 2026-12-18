@@ -2,6 +2,9 @@
 //! éléments protégés), au format TOML (décision D-24).
 //!
 //! - Les règles fournies sont dans `integrees/*.toml`, intégrées au binaire.
+//!   `macos.toml` n'est chargé que sur macOS ; les autres fichiers servent
+//!   partout, et leurs règles donnent leurs chemins propres à macOS dans
+//!   `chemins_macos` (D-111).
 //! - L'utilisateur peut ajouter les siennes dans
 //!   `$XDG_CONFIG_HOME/j-disk-doctor/regles/*.toml`. Une règle de
 //!   l'utilisateur qui porte le même `id` qu'une règle fournie la remplace.
@@ -17,6 +20,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
+use crate::plateforme::Systeme;
 use crate::risque::Risque;
 pub use motif::{Environnement, Motif};
 
@@ -37,6 +41,20 @@ const INTEGREES: &[(&str, &str)] = &[
     ("systeme.toml", include_str!("integrees/systeme.toml")),
     ("bureau.toml", include_str!("integrees/bureau.toml")),
 ];
+
+/// Les règles propres à macOS (D-111), chargées seulement sur macOS.
+/// Placées juste avant `bureau.toml`, pour la même raison que plus haut.
+const INTEGREES_MAC: (&str, &str) = ("macos.toml", include_str!("integrees/macos.toml"));
+
+/// Les fichiers de règles fournis pour ce système, dans l'ordre.
+fn fichiers_integres(systeme: Systeme) -> Vec<(&'static str, &'static str)> {
+    let mut fichiers = INTEGREES.to_vec();
+    if systeme == Systeme::Mac {
+        let bureau = fichiers.len() - 1;
+        fichiers.insert(bureau, INTEGREES_MAC);
+    }
+    fichiers
+}
 
 /// Comment enlever ce que couvre une règle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
@@ -67,7 +85,13 @@ struct RegleEcrite {
     id: String,
     nom: String,
     famille: String,
+    #[serde(default)]
     chemins: Vec<String>,
+    /// Les chemins propres à macOS (`~/Library/Caches/pip`…) : toujours
+    /// vérifiés, utilisés seulement sur macOS (D-111). Sous Linux, ils ne
+    /// coûtent donc rien à chaque fichier comparé aux règles.
+    #[serde(default)]
+    chemins_macos: Vec<String>,
     risque: Risque,
     c_est_quoi: String,
     // `default` : champ facultatif, vide s'il est absent.
@@ -119,7 +143,8 @@ pub struct Regle {
     /// La famille telle qu'écrite : la clé de regroupement. L'affichage
     /// passe par [`Regle::famille_affichee`].
     pub famille: String,
-    /// Les chemins tels qu'écrits (pour l'affichage).
+    /// Les chemins tels qu'écrits (pour l'affichage), ceux de
+    /// `chemins_macos` compris sur macOS.
     pub chemins: Vec<String>,
     motifs: Vec<Motif>,
     pub risque: Risque,
@@ -200,7 +225,7 @@ impl Regles {
     /// Les règles fournies avec l'outil.
     pub fn integrees(env: &Environnement) -> Self {
         let mut regles = Self::default();
-        for (nom, texte) in INTEGREES {
+        for (nom, texte) in fichiers_integres(env.systeme) {
             // Une règle fournie invalide est un bogue, détecté par les tests
             // (`les_regles_integrees_sont_toutes_valides`).
             let mut lues = analyser(texte, nom, env)
@@ -336,7 +361,7 @@ pub fn analyser(texte: &str, source: &str, env: &Environnement) -> Result<Vec<Re
         {
             return Err(erreur(t().nom_et_c_est_quoi_obligatoires().into()));
         }
-        if ecrite.chemins.is_empty() {
+        if ecrite.chemins.is_empty() && ecrite.chemins_macos.is_empty() {
             return Err(erreur(t().chemin_necessaire().into()));
         }
         match (ecrite.methode, ecrite.commande.is_empty()) {
@@ -361,18 +386,28 @@ pub fn analyser(texte: &str, source: &str, env: &Environnement) -> Result<Vec<Re
             return Err(erreur(t().caractere_de_controle(u32::from(c))));
         }
 
-        let motifs = ecrite
-            .chemins
-            .iter()
-            .map(|c| Motif::analyser(c, env))
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(erreur)?;
+        // Les chemins macOS sont vérifiés sur tous les systèmes : une faute
+        // se voit sous Linux aussi, sans attendre un Mac.
+        let analyser_tous = |chemins: &[String]| {
+            chemins
+                .iter()
+                .map(|c| Motif::analyser(c, env))
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(erreur)
+        };
+        let mut motifs = analyser_tous(&ecrite.chemins)?;
+        let motifs_mac = analyser_tous(&ecrite.chemins_macos)?;
+        let mut chemins = ecrite.chemins;
+        if env.systeme == Systeme::Mac {
+            motifs.extend(motifs_mac);
+            chemins.extend(ecrite.chemins_macos);
+        }
 
         regles.push(Regle {
             id: ecrite.id,
             nom: ecrite.nom,
             famille: ecrite.famille,
-            chemins: ecrite.chemins,
+            chemins,
             motifs,
             risque: ecrite.risque,
             c_est_quoi: ecrite.c_est_quoi,
@@ -464,8 +499,22 @@ fn verifier_fiable(chemin: &Path) -> Result<(), String> {
 mod tests {
     use super::*;
 
+    /// Linux, quel que soit le système qui lance les tests : les tests
+    /// compilés pour macOS (`scripts/compiler-macos.sh`) attendent la même
+    /// chose.
     fn env() -> Environnement {
-        Environnement::depuis(Path::new("/home/ana"), |_| None)
+        Environnement {
+            systeme: Systeme::Linux,
+            ..Environnement::depuis(Path::new("/home/ana"), |_| None)
+        }
+    }
+
+    /// Le même dossier personnel, sur macOS (D-111).
+    fn env_mac() -> Environnement {
+        Environnement {
+            systeme: Systeme::Mac,
+            ..Environnement::depuis(Path::new("/Users/ana"), |_| None)
+        }
     }
 
     const UNE_REGLE: &str = r#"
@@ -693,7 +742,7 @@ c_est_quoi = "x"
 
     #[test]
     fn les_regles_integrees_sont_toutes_valides() {
-        for (nom, texte) in INTEGREES {
+        for (nom, texte) in fichiers_integres(Systeme::Mac) {
             if let Err(e) = analyser(texte, nom, &env()) {
                 panic!("{e}");
             }
@@ -725,7 +774,7 @@ c_est_quoi = "x"
                     .find(|(k, _)| *k == nom)
                     .map(|(_, v)| (*v).to_string())
             });
-            for (nom, texte) in INTEGREES {
+            for (nom, texte) in fichiers_integres(Systeme::Mac) {
                 if let Err(e) = analyser(texte, nom, &env) {
                     panic!("HOME={home} {variables:?} : {e}");
                 }
@@ -735,14 +784,241 @@ c_est_quoi = "x"
 
     #[test]
     fn les_ids_des_regles_integrees_sont_uniques() {
-        let mut ids: Vec<String> = Regles::integrees(&env())
-            .iter()
-            .map(|r| r.id.clone())
-            .collect();
-        let total = ids.len();
-        ids.sort();
-        ids.dedup();
-        assert_eq!(ids.len(), total, "id en double entre deux fichiers");
+        // `Regles::ajouter` remplace une règle de même id : compter les
+        // règles écrites, pas celles chargées.
+        for systeme in [Systeme::Linux, Systeme::Mac] {
+            let mut ids: Vec<String> = fichiers_integres(systeme)
+                .into_iter()
+                .flat_map(|(nom, texte)| analyser(texte, nom, &env()).unwrap())
+                .map(|r| r.id)
+                .collect();
+            let total = ids.len();
+            ids.sort();
+            ids.dedup();
+            assert_eq!(
+                ids.len(),
+                total,
+                "id en double entre deux fichiers ({systeme:?})"
+            );
+        }
+    }
+
+    #[test]
+    fn chaque_regle_fournie_a_ses_textes_en_anglais() {
+        for regle in Regles::integrees(&env_mac()).iter() {
+            assert!(
+                regle.en.nom.is_some() && regle.en.c_est_quoi.is_some(),
+                "{} : sous-table [regle.en] incomplète",
+                regle.id
+            );
+        }
+    }
+
+    // --- macOS (D-111) ----------------------------------------------------------------
+
+    #[test]
+    fn sous_linux_les_chemins_et_les_regles_macos_ne_servent_pas() {
+        let r = Regles::integrees(&env());
+        assert!(
+            r.iter().all(|r| r.id != "xcode-derived-data"),
+            "macos.toml chargé"
+        );
+        // Un dossier « Library » dans un dossier personnel Linux reste ordinaire.
+        assert_eq!(id_pour(&r, "/home/ana/Library/Caches/pip"), None);
+        let pip = r.iter().find(|r| r.id == "pip-cache").unwrap();
+        assert_eq!(pip.chemins, ["$XDG_CACHE_HOME/pip"], "chemin macOS affiché");
+        assert_eq!(pip.motifs().len(), 1);
+    }
+
+    #[test]
+    fn sur_mac_les_regles_communes_reconnaissent_leurs_chemins_macos() {
+        let r = Regles::integrees(&env_mac());
+        for (chemin, id) in [
+            ("/Users/ana/Library/Caches/pip", "pip-cache"),
+            // Les chemins de base servent aussi (pip avec XDG_CACHE_HOME…).
+            ("/Users/ana/.cache/pip", "pip-cache"),
+            ("/Users/ana/Library/Caches/Google/Chrome", "chromium-cache"),
+            ("/Users/ana/Library/Caches/Firefox", "firefox-cache"),
+            (
+                "/Users/ana/Library/Application Support/Code/CachedData",
+                "vscode-caches",
+            ),
+            ("/Users/ana/Library/Caches/JetBrains", "jetbrains-caches"),
+            ("/Users/ana/Library/Android/sdk", "android-sdk"),
+            (
+                "/Users/ana/Library/Android/sdk/system-images",
+                "android-images-systeme",
+            ),
+            (
+                "/Users/ana/Library/Application Support/Appli A/GPUCache",
+                "electron-caches",
+            ),
+            ("/Users/ana/Library/Caches", "cache-utilisateur"),
+            (
+                "/Users/ana/Library/Application Support",
+                "config-utilisateur",
+            ),
+            (
+                "/Users/ana/Library/Logs/DiagnosticReports",
+                "rapports-plantage",
+            ),
+        ] {
+            assert_eq!(regle_de(&r, chemin), (id.to_string(), true), "{chemin}");
+        }
+        let pip = r.iter().find(|r| r.id == "pip-cache").unwrap();
+        assert!(pip.chemins.iter().any(|c| c == "~/Library/Caches/pip"));
+    }
+
+    #[test]
+    fn sur_mac_la_regle_la_plus_precise_passe_avant_les_dossiers_generaux() {
+        let r = Regles::integrees(&env_mac());
+        for (chemin, id, risque) in [
+            (
+                "/Users/ana/Library/Caches/CocoaPods",
+                "cocoapods-cache",
+                Risque::Regenerable,
+            ),
+            (
+                "/Users/ana/Library/Caches/Homebrew",
+                "homebrew-cache",
+                Risque::Regenerable,
+            ),
+            (
+                "/Users/ana/Library/Caches/com.apple.Safari",
+                "safari-cache",
+                Risque::Regenerable,
+            ),
+            (
+                "/Users/ana/Library/Logs",
+                "journaux-macos",
+                Risque::Regenerable,
+            ),
+            (
+                "/Users/ana/Library/Application Support/MobileSync/Backup",
+                "sauvegardes-appareils",
+                Risque::AVerifier,
+            ),
+            (
+                "/Users/ana/Library/Containers/com.exemple.lecteur/Data/Library/Caches",
+                "caches-applis-isolees",
+                Risque::Regenerable,
+            ),
+            (
+                "/Users/ana/Library/Containers/com.exemple.lecteur",
+                "conteneurs-applis",
+                Risque::AVerifier,
+            ),
+            (
+                "/Users/ana/Library/Containers/com.docker.docker",
+                "donnees-conteneurs",
+                Risque::Protege,
+            ),
+        ] {
+            let c = r.pour(Path::new(chemin)).unwrap();
+            assert_eq!(
+                (c.regle.id.as_str(), c.regle.risque),
+                (id, risque),
+                "{chemin}"
+            );
+        }
+        // Le contenu d'un conteneur hérite de son risque.
+        assert_eq!(
+            regle_de(
+                &r,
+                "/Users/ana/Library/Containers/com.exemple.lecteur/Data/Documents"
+            ),
+            ("conteneurs-applis".to_string(), false)
+        );
+    }
+
+    #[test]
+    fn sur_mac_xcode_est_reconnu_selon_ce_que_coute_chaque_dossier() {
+        let r = Regles::integrees(&env_mac());
+        let dev = "/Users/ana/Library/Developer";
+        let risque = |chemin: String| r.pour(Path::new(&chemin)).unwrap().regle;
+        assert_eq!(
+            risque(format!("{dev}/Xcode/DerivedData")).risque,
+            Risque::Regenerable
+        );
+        assert_eq!(
+            risque(format!("{dev}/Xcode/iOS DeviceSupport/17.0 (21A329)")).risque,
+            Risque::Regenerable
+        );
+        // Les archives gardent les symboles des versions publiées.
+        assert_eq!(
+            risque(format!("{dev}/Xcode/Archives")).risque,
+            Risque::AVerifier
+        );
+        let simulateurs = risque(format!("{dev}/CoreSimulator/Devices"));
+        assert_eq!(simulateurs.methode, Methode::Commande);
+        assert_eq!(
+            simulateurs.commande,
+            ["xcrun", "simctl", "delete", "unavailable"]
+        );
+        assert!(simulateurs.fermer_avant.iter().any(|p| p == "Simulator"));
+    }
+
+    #[test]
+    fn sur_mac_les_donnees_personnelles_et_le_systeme_sont_proteges() {
+        let r = Regles::integrees(&env_mac());
+        for chemin in [
+            "/Users/ana/Library/Keychains",
+            "/Users/ana/Library/Mail",
+            "/Users/ana/Library/Messages",
+            "/Users/ana/Library/Group Containers/groupe.exemple",
+            "/Users/ana/Library/Mobile Documents/com~apple~CloudDocs",
+            "/Users/ana/Library/CloudStorage/Dropbox",
+            "/Users/ana/Pictures/Photos Library.photoslibrary",
+            "/Users/ana/Library/Application Support/Firefox/Profiles",
+            "/Users/ana/.Trash",
+            "/Volumes/Disque A/.Trashes",
+            "/Volumes/Sauvegarde/Backups.backupdb",
+            "/System/Library",
+            "/Library/Preferences",
+            "/private/var/vm/swapfile0",
+            "/Applications/Exemple.app",
+            "/opt/homebrew/bin",
+            "/usr/local/Cellar",
+        ] {
+            let c = r
+                .pour(Path::new(chemin))
+                .unwrap_or_else(|| panic!("{chemin} inconnu"));
+            assert_eq!(c.regle.risque, Risque::Protege, "{chemin}");
+        }
+        // ~/Library ne part jamais en entier (S-6).
+        assert!(
+            r.protege_a_l_interieur(Path::new("/Users/ana/Library"))
+                .is_some()
+        );
+        assert_eq!(
+            r.pour(Path::new("/Applications")).unwrap().regle.methode,
+            Methode::Desinstaller
+        );
+    }
+
+    #[test]
+    fn une_regle_peut_n_avoir_que_des_chemins_macos() {
+        let texte = r#"
+[[regle]]
+id = "outil-mac"
+nom = "Cache d'un outil"
+famille = "Dev"
+chemins_macos = ["~/Library/Caches/outil-a"]
+risque = "regenerable"
+c_est_quoi = "Un cache."
+"#;
+        let linux = analyser(texte, "perso.toml", &env()).unwrap();
+        assert!(linux[0].motifs().is_empty(), "aucun chemin sous Linux");
+        let mac = analyser(texte, "perso.toml", &env_mac()).unwrap();
+        assert_eq!(mac[0].chemins, ["~/Library/Caches/outil-a"]);
+    }
+
+    #[test]
+    fn un_chemin_macos_invalide_est_refuse_meme_sous_linux() {
+        let texte = UNE_REGLE.replace("risque =", "chemins_macos = [\"~/Library/../x\"]\nrisque =");
+        assert!(erreur(&texte).contains("gradle-caches"));
+        let sans_chemin = UNE_REGLE.replace("chemins = [\"~/.gradle/caches\"]\n", "");
+        assert!(erreur(&sans_chemin).contains("chemin"));
     }
 
     #[test]

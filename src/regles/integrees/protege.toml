@@ -37,13 +37,14 @@ id = "mots-de-passe"
 nom = "Mots de passe et certificats"
 famille = "Données personnelles"
 chemins = ["~/.password-store", "$XDG_DATA_HOME/keyrings", "~/.pki"]
+chemins_macos = ["~/Library/Keychains"]
 risque = "protege"
-c_est_quoi = "Trousseaux de mots de passe (pass, GNOME Keyring) et certificats."
+c_est_quoi = "Trousseaux de mots de passe (pass, GNOME Keyring, trousseaux de macOS) et certificats."
 on_perd = "Vos mots de passe enregistrés."
 
 [regle.en]
 nom = "Passwords and certificates"
-c_est_quoi = "Password keyrings (pass, GNOME Keyring) and certificates."
+c_est_quoi = "Password keyrings (pass, GNOME Keyring, macOS keychains) and certificates."
 on_perd = "Your saved passwords."
 
 [[regle]]
@@ -82,6 +83,14 @@ chemins = [
     "~/.floorp",
     "~/.zen",
 ]
+chemins_macos = [
+    "~/Library/Application Support/Firefox",
+    "~/Library/Thunderbird",
+    "~/Library/Application Support/librewolf",
+    "~/Library/Application Support/Waterfox",
+    "~/Library/Application Support/Floorp",
+    "~/Library/Application Support/zen",
+]
 risque = "protege"
 c_est_quoi = "Favoris, mots de passe, historique, courriels. Le cache de Firefox est ailleurs (~/.cache/mozilla)."
 on_perd = "Vos profils de navigation et vos courriels."
@@ -96,6 +105,10 @@ id = "corbeille"
 nom = "Corbeille"
 famille = "Données personnelles"
 chemins = ["$XDG_DATA_HOME/Trash"]
+chemins_macos = [
+    "~/.Trash",
+    "/Volumes/*/.Trashes",
+]
 risque = "protege"
 c_est_quoi = "Les fichiers que vous avez mis à la corbeille. Elle se vide depuis la vue Corbeille (touche c), jamais par le panier."
 on_perd = "Vider la corbeille supprime définitivement son contenu."
@@ -126,6 +139,11 @@ id = "systeme"
 nom = "Fichiers du système"
 famille = "Système"
 chemins = ["/etc", "/boot", "/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/root"]
+chemins_macos = [
+    "/System",
+    "/Library",
+    "/private",
+]
 risque = "protege"
 c_est_quoi = "Le système d'exploitation, sa configuration et son démarrage."
 on_perd = "Le système peut ne plus démarrer."
@@ -140,6 +158,7 @@ id = "fichier-echange"
 nom = "Fichier d'échange (swap)"
 famille = "Système"
 chemins = ["/swapfile", "/swap.img", "/swap/swapfile"]
+chemins_macos = ["/private/var/vm"]
 risque = "protege"
 c_est_quoi = "La mémoire de secours du système, utilisée quand la RAM est pleine."
 on_perd = "Le système peut se bloquer ou planter. Se règle dans /etc/fstab, pas en supprimant le fichier."
@@ -249,15 +268,21 @@ id = "logiciels-homebrew"
 nom = "Logiciels Homebrew"
 famille = "Système"
 chemins = ["/home/linuxbrew/.linuxbrew", "~/.linuxbrew"]
+chemins_macos = [
+    "/opt/homebrew",
+    "/usr/local/Homebrew",
+    "/usr/local/Cellar",
+    "/usr/local/Caskroom",
+]
 risque = "protege"
 methode = "desinstaller"
-c_est_quoi = "Les logiciels installés par Homebrew sous Linux, et Homebrew lui-même."
+c_est_quoi = "Les logiciels installés par Homebrew (Linux et macOS), et Homebrew lui-même."
 on_perd = "Supprimés à la main, ils cassent brew et les logiciels qui en dépendent."
 recuperer = "brew uninstall, puis brew cleanup pour rendre la place."
 
 [regle.en]
 nom = "Homebrew software"
-c_est_quoi = "Software installed by Homebrew on Linux, and Homebrew itself."
+c_est_quoi = "Software installed by Homebrew (Linux and macOS), and Homebrew itself."
 on_perd = "Deleted by hand, they break brew and the software that depends on them."
 recuperer = "brew uninstall, then brew cleanup to free the space."
 
@@ -284,13 +309,18 @@ id = "donnees-conteneurs"
 nom = "Données de Docker et Podman"
 famille = "Système"
 chemins = ["/var/lib/docker", "/var/lib/containers", "$XDG_DATA_HOME/containers", "$XDG_DATA_HOME/docker"]
+chemins_macos = [
+    "~/Library/Containers/com.docker.docker",
+    "~/.orbstack",
+    "~/.colima",
+]
 risque = "protege"
-c_est_quoi = "Images, conteneurs, volumes et cache de construction gérés par Docker ou Podman."
+c_est_quoi = "Images, conteneurs, volumes et cache de construction gérés par Docker ou Podman (sur macOS : Docker Desktop, OrbStack, Colima)."
 on_perd = "Supprimés à la main, ces fichiers cassent le moteur ; un volume peut contenir une base de données."
 recuperer = "Passer par l'onglet Docker, qui utilise les commandes du moteur (docker image rm, builder prune…)."
 
 [regle.en]
 nom = "Docker and Podman data"
-c_est_quoi = "Images, containers, volumes and build cache managed by Docker or Podman."
+c_est_quoi = "Images, containers, volumes and build cache managed by Docker or Podman (on macOS: Docker Desktop, OrbStack, Colima)."
 on_perd = "Deleted by hand, these files break the engine; a volume may hold a database."
 recuperer = "Use the Docker tab, which runs the engine's own commands (docker image rm, builder prune…)."
