@@ -21,8 +21,9 @@
 # commence par « fr », en anglais sinon, comme jdd. Les options existent
 # sous les deux noms (--mise-a-jour et --update…).
 #
-# Étapes : architecture (uname -m) et variante (glibc 2.28 ou plus : gnu ;
-# sinon musl, statique) ; téléchargement de l'archive et de SHA256SUMS ;
+# Étapes : système (Linux ou macOS, uname -s), architecture (uname -m) et,
+# sous Linux, variante (glibc 2.28 ou plus : gnu ; sinon musl, statique) ;
+# téléchargement de l'archive et de SHA256SUMS ;
 # somme SHA-256 vérifiée (obligatoire) ; copie dans ~/.local/bin (ou
 # /usr/local/bin avec --systeme) ; licences dans le dossier doc.
 # `jdd` lui-même ne se connecte jamais au réseau : ce script est la seule
@@ -34,8 +35,8 @@ set -eu
 DEPOT="Corasec/j-disk-doctor"
 # Essais (scripts/essai-install.sh) : JDD_SOURCE=<dossier> remplace GitHub
 # par une copie locale des Releases (<dossier>/latest/download/… et
-# <dossier>/download/v<x.y.z>/…) ; JDD_ARCH et JDD_GLIBC simulent une autre
-# machine.
+# <dossier>/download/v<x.y.z>/…) ; JDD_OS, JDD_ARCH et JDD_GLIBC simulent
+# une autre machine.
 SOURCE="${JDD_SOURCE:-https://github.com/$DEPOT/releases}"
 GLIBC_MIN="2.28"
 
@@ -71,8 +72,8 @@ Actions:
 
 Options:
   --version X.Y.Z       a given version rather than the latest
-  --gnu | --musl        force the variant (otherwise detected: gnu if glibc
-                        2.28 or newer, musl otherwise)
+  --gnu | --musl        Linux: force the variant (otherwise detected: gnu if
+                        glibc 2.28 or newer, musl otherwise)
   --system              install into /usr/local/bin for all accounts
                         (sudo for the copy only)
   --delete-data         with --uninstall: also delete the index, log and
@@ -99,8 +100,8 @@ Actions :
 
 Options :
   --version X.Y.Z       une version précise plutôt que la dernière
-  --gnu | --musl        forcer la variante (sinon détectée : gnu si glibc 2.28
-                        ou plus récente, musl sinon)
+  --gnu | --musl        Linux : forcer la variante (sinon détectée : gnu si
+                        glibc 2.28 ou plus récente, musl sinon)
   --systeme             installer dans /usr/local/bin pour tous les comptes
                         (sudo pour la copie seulement)
   --effacer-donnees     avec --desinstaller : effacer aussi index, journal et
@@ -211,6 +212,16 @@ lire_installation() {
 
 # --- Ce qu'il faut installer -----------------------------------------------------
 
+# Linux ou macOS. Ailleurs (BSD…), aucun binaire publié.
+detecter_systeme() {
+  s="${JDD_OS:-$(uname -s)}"
+  case "$s" in
+    Linux) MAC=non ;;
+    Darwin) MAC=oui ;;
+    *) erreur "$(t "système $s non pris en charge (binaires publiés : Linux, et macOS plus tard). Il reste la compilation depuis les sources : voir CONTRIBUTING.md" "system $s not supported (published binaries: Linux, and macOS later). You can still build from the sources: see CONTRIBUTING.md")" ;;
+  esac
+}
+
 detecter_arch() {
   m="${JDD_ARCH:-$(uname -m)}"
   case "$m" in
@@ -221,6 +232,12 @@ detecter_arch() {
 }
 
 detecter_variante() {
+  # macOS : une seule variante. --gnu et --musl ne concernent que Linux.
+  if [ "$MAC" = oui ]; then
+    [ -z "$VARIANTE_FORCEE" ] || erreur "$(t "--$VARIANTE_FORCEE ne concerne que Linux" "--$VARIANTE_FORCEE only applies to Linux")"
+    VARIANTE=macos
+    return
+  fi
   if [ -n "$VARIANTE_FORCEE" ]; then
     VARIANTE="$VARIANTE_FORCEE"
     return
@@ -262,13 +279,14 @@ lire_sommes() { # dossier temporaire
 # --- Installation ------------------------------------------------------------------
 
 installer() {
+  detecter_systeme
   detecter_arch
   if [ "$ACTION" = mise-a-jour ]; then
     VARIANTE="$(lire_installation variante)"
     BINAIRE="$(lire_installation binaire)"
     [ "$(lire_installation systeme)" = oui ] && SYSTEME=oui
     [ -n "$VARIANTE_FORCEE" ] && VARIANTE="$VARIANTE_FORCEE"
-    case "$VARIANTE" in gnu|musl) ;; *) erreur "$(t "fichier d'installation abîmé" "damaged installation file") (variante=$VARIANTE)" ;; esac
+    case "$MAC/$VARIANTE" in non/gnu|non/musl|oui/macos) ;; *) erreur "$(t "fichier d'installation abîmé" "damaged installation file") (variante=$VARIANTE)" ;; esac
     case "$BINAIRE" in /*/jdd) ;; *) erreur "$(t "fichier d'installation abîmé" "damaged installation file") (binaire=$BINAIRE)" ;; esac
   else
     detecter_variante
@@ -300,8 +318,16 @@ installer() {
     dire "$(t "Installation de jdd $VERSION ($ARCH, $VARIANTE)." "Installing jdd $VERSION ($ARCH, $VARIANTE).")"
   fi
 
-  nom="jdd-$VERSION-$ARCH-linux-$VARIANTE"
+  if [ "$MAC" = oui ]; then
+    nom="jdd-$VERSION-$ARCH-macos"
+  else
+    nom="jdd-$VERSION-$ARCH-linux-$VARIANTE"
+  fi
   ligne="$(grep "  $nom.tar.gz\$" "$TEMP/SHA256SUMS" || true)"
+  if [ -z "$ligne" ] && [ "$MAC" = oui ]; then
+    # Les binaires macOS ne sont publiés qu'après leur essai sur un Mac.
+    erreur "$(t "pas de binaire macOS dans la version $VERSION. Compiler depuis les sources (Rust nécessaire, voir CONTRIBUTING.md) : cargo install --locked --git https://github.com/$DEPOT" "no macOS binary in version $VERSION. Build from the sources (Rust needed, see CONTRIBUTING.md): cargo install --locked --git https://github.com/$DEPOT")"
+  fi
   [ -n "$ligne" ] || erreur "$(t "$nom.tar.gz absent de cette version" "$nom.tar.gz missing from this version")"
   telecharger "$CHEMIN_VERSION/$nom.tar.gz" "$TEMP/$nom.tar.gz" \
     || erreur "$(t "téléchargement de $nom.tar.gz impossible" "cannot download $nom.tar.gz")"
@@ -385,6 +411,16 @@ desinstaller() {
       dire "$(t "Attention : des minuteries de jdd restent dans $minuteries (jdd-check, jdd-scan) ; retirez-les : systemctl --user disable --now jdd-check.timer jdd-scan.timer, puis supprimez leurs fichiers." "Warning: jdd timers remain in $minuteries (jdd-check, jdd-scan); remove them: systemctl --user disable --now jdd-check.timer jdd-scan.timer, then delete their files.")"
     else
       dire "$(t "Minuteries de jdd retirées (jdd schedule --stop)." "jdd timers removed (jdd schedule --stop).")"
+    fi
+  fi
+  # Sur macOS, ce sont des tâches launchd (D-109).
+  agents="$HOME/Library/LaunchAgents"
+  if [ -f "$agents/jdd.check.plist" ] || [ -f "$agents/jdd.scan.plist" ]; then
+    "$BINAIRE" schedule --stop >/dev/null 2>&1 || true
+    if [ -f "$agents/jdd.check.plist" ] || [ -f "$agents/jdd.scan.plist" ]; then
+      dire "$(t "Attention : des tâches de jdd restent dans $agents (jdd.check, jdd.scan) ; retirez-les : launchctl bootout gui/\$(id -u)/jdd.check ; launchctl bootout gui/\$(id -u)/jdd.scan, puis supprimez leurs fichiers." "Warning: jdd tasks remain in $agents (jdd.check, jdd.scan); remove them: launchctl bootout gui/\$(id -u)/jdd.check ; launchctl bootout gui/\$(id -u)/jdd.scan, then delete their files.")"
+    else
+      dire "$(t "Tâches launchd de jdd retirées (jdd schedule --stop)." "jdd launchd tasks removed (jdd schedule --stop).")"
     fi
   fi
 
