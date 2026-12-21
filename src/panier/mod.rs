@@ -42,6 +42,38 @@ impl Identite {
             naissance: naissance(meta),
         }
     }
+    /// Ce qui est lu maintenant sur le disque (`peripherique`, `inode`,
+    /// `naissance`) désigne-t-il encore cet élément ? Même inode, et même
+    /// périphérique ; ou, sur btrfs (`sur_btrfs`), une date de naissance
+    /// connue et identique : btrfs redonne d'autres numéros de périphérique
+    /// à chaque montage (AUDIT P-4, décidé le 2026-12-21), l'inode et la
+    /// naissance à la nanoseconde, eux, ne changent pas.
+    pub fn designe(
+        &self,
+        peripherique: u64,
+        inode: u64,
+        naissance: Option<i64>,
+        sur_btrfs: impl FnOnce() -> bool,
+    ) -> bool {
+        inode == self.inode
+            && (peripherique == self.peripherique
+                || (self.naissance.is_some() && naissance == self.naissance && sur_btrfs()))
+    }
+}
+
+/// Le dossier ou fichier ouvert est-il sur btrfs ? (AUDIT P-4)
+#[cfg(target_os = "linux")]
+#[allow(clippy::useless_conversion)]
+pub fn sur_btrfs(ouvert: impl std::os::fd::AsFd) -> bool {
+    const BTRFS: u32 = 0x9123_683e;
+    // `i64::from` : le type de `f_type` dépend de l'architecture (D-23).
+    rustix::fs::fstatfs(ouvert).is_ok_and(|s| i64::from(s.f_type) as u32 == BTRFS)
+}
+
+/// Ailleurs que sous Linux : pas de btrfs.
+#[cfg(not(target_os = "linux"))]
+pub fn sur_btrfs(_ouvert: impl std::os::fd::AsFd) -> bool {
+    false
 }
 
 // Deux identités sont égales quand elles désignent le même objet sur le
@@ -258,6 +290,47 @@ impl Panier {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // --- AUDIT P-4 : numéros de périphérique de btrfs ---
+
+    fn id(peripherique: u64, inode: u64, naissance: Option<i64>) -> Identite {
+        Identite {
+            peripherique,
+            inode,
+            naissance,
+        }
+    }
+
+    #[test]
+    fn meme_peripherique_et_meme_inode_designent_l_element() {
+        assert!(id(40, 7, Some(5)).designe(40, 7, Some(5), || false));
+    }
+
+    #[test]
+    fn un_autre_inode_ne_designe_jamais_l_element() {
+        assert!(!id(40, 7, Some(5)).designe(40, 8, Some(5), || true));
+    }
+
+    #[test]
+    fn sur_btrfs_un_autre_peripherique_avec_la_meme_naissance_designe_l_element() {
+        assert!(id(40, 7, Some(5)).designe(43, 7, Some(5), || true));
+    }
+
+    #[test]
+    fn hors_de_btrfs_un_autre_peripherique_ne_designe_pas_l_element() {
+        assert!(!id(40, 7, Some(5)).designe(43, 7, Some(5), || false));
+    }
+
+    #[test]
+    fn sur_btrfs_sans_naissance_connue_un_autre_peripherique_est_refuse() {
+        assert!(!id(40, 7, None).designe(43, 7, None, || true));
+        assert!(!id(40, 7, Some(5)).designe(43, 7, None, || true));
+    }
+
+    #[test]
+    fn sur_btrfs_une_autre_naissance_est_refusee() {
+        assert!(!id(40, 7, Some(5)).designe(43, 7, Some(6), || true));
+    }
 
     fn element(chemin: &str, taille: u64) -> Element {
         Element {

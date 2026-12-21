@@ -153,11 +153,17 @@ pub fn mettre(element: &Element, ctx: &Contexte) -> Result<PathBuf, Blocage> {
     let corbeille = emplacement::pour(&element.chemin, verifie.peripherique, &ctx.personnelle)
         .map_err(|e| Blocage::Corbeille(crate::erreur::chaine(&e)))?;
     hors_de_la_corbeille(&element.chemin, &corbeille.dossier)?;
+    // L'identité vérifiée, avec le numéro de périphérique d'aujourd'hui :
+    // btrfs a pu en changer depuis le scan (AUDIT P-4).
+    let identite = Identite {
+        peripherique: verifie.peripherique,
+        ..element.identite
+    };
     deplacer(
         &verifie.fd_parent,
         &verifie.nom,
         &element.chemin,
-        element.identite,
+        identite,
         &corbeille,
     )
 }
@@ -255,9 +261,12 @@ fn verifier(element: &Element, ctx: &Contexte) -> Result<Verifie, Blocage> {
         }
     };
     let est_dossier = FileType::from_raw_mode(infos.st_mode) == FileType::Directory;
-    if (crate::plateforme::peripherique(&infos), infos.st_ino)
-        != (element.identite.peripherique, element.identite.inode)
-    {
+    if !element.identite.designe(
+        crate::plateforme::peripherique(&infos),
+        infos.st_ino,
+        naissance_lue(&fd_parent, nom),
+        || crate::panier::sur_btrfs(&fd_parent),
+    ) {
         return Err(if numeros_instables_ici(&fd_parent) {
             Blocage::Remonte
         } else {
@@ -566,6 +575,33 @@ pub(super) fn meme_naissance(parent: &OwnedFd, nom: &OsStr, identite: &Identite)
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub(super) fn meme_naissance(_parent: &OwnedFd, _nom: &OsStr, _identite: &Identite) -> bool {
     true
+}
+
+/// La date de naissance de l'entrée `nom`, si le système la donne (même
+/// calcul que `panier::naissance`). Sert à reconnaître un élément dont btrfs
+/// a changé le numéro de périphérique (AUDIT P-4).
+#[cfg(target_os = "linux")]
+fn naissance_lue(parent: &OwnedFd, nom: &OsStr) -> Option<i64> {
+    use rustix::fs::StatxFlags;
+    let infos = rustix::fs::statx(
+        parent,
+        nom,
+        AtFlags::SYMLINK_NOFOLLOW | crate::plateforme::SANS_AUTOMONTAGE,
+        StatxFlags::BTIME,
+    )
+    .ok()?;
+    if infos.stx_mask & StatxFlags::BTIME.bits() == 0 {
+        return None;
+    }
+    let lue =
+        i128::from(infos.stx_btime.tv_sec) * 1_000_000_000 + i128::from(infos.stx_btime.tv_nsec);
+    i64::try_from(lue).ok()
+}
+
+/// Ailleurs : seul btrfs (Linux) change de numéro, la naissance ne sert pas.
+#[cfg(not(target_os = "linux"))]
+fn naissance_lue(_parent: &OwnedFd, _nom: &OsStr) -> Option<i64> {
+    None
 }
 
 /// L'entrée `nom` de `dossier` a-t-elle cette identité (disque, inode) ?
