@@ -381,6 +381,11 @@ scenario_simulation() {
     touches p;  attendre "[Simuler]"
     touches s;  attendre "rien n'a été touché"; ecran "simulation ${taille/ /×}"
     attendre "1 partirait"
+    # AUDIT P-1 : rien de partagé ici (copie ordinaire), aucune ligne.
+    if [ "$(stat -f -c %T "$T")" != btrfs ] && [ "$(stat -f -c %T "$T")" != xfs ]; then
+      tmux capture-pane -p -t "$SESSION" | grep -qF "partagés avec" \
+        && { echo "!!! ÉCHEC ($taille) : partage annoncé sans blocs partagés"; ecran "état"; exit 1; }
+    fi
     touches Escape; attendre "[Simuler]"
     arreter_jdd
     [ -f "$H/archives/2019/sauvegarde.tar" ] || { echo "!!! ÉCHEC : fichier déplacé"; exit 1; }
@@ -1961,6 +1966,39 @@ scenario_terminaux() {
     touches q; attendre "jdd sorti : 0"
     tmux kill-session -t "$SESSION" 2>/dev/null || true
     echo "----- terminaux ${taille/ /×} : OK"
+  done
+}
+
+# --- Scénario : blocs du panier partagés (AUDIT P-1)
+# Une copie « reflink » de la sauvegarde hors du dossier scanné : ses blocs sont
+# partagés, comme avec un instantané. Archives au panier : la simulation puis
+# la confirmation disent que ces blocs ne seront peut-être pas libérés. Rien
+# n'est déplacé. Seulement sur btrfs ou XFS (scripts/essai-root.sh) ; ailleurs,
+# sauté (sur ext4, la ligne n'apparaît pas : contrôlé par scenario_simulation).
+scenario_instantanes() {
+  echo essai > "$T/essai-a"
+  if ! cp --reflink=always "$T/essai-a" "$T/essai-b" 2>/dev/null; then
+    echo ">>> blocs partagés du panier : sauté, $(stat -f -c %T "$T") ne partage pas ses blocs (essayé par scripts/essai-root.sh)"
+    return 0
+  fi
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    cp --reflink=always "$H/archives/2019/sauvegarde.tar" "$T/copie.tar"
+    sync
+    # shellcheck disable=SC2086
+    lancer_jdd $taille
+    touches r;     attendre "Scan terminé"
+    touches Space; attendre "ajouté au panier"
+    touches p;     attendre "[Simuler]"
+    touches s;     attendre "partagés avec un instantané"
+    ecran "instantanés 1. simulation ${taille/ /×}"
+    touches Enter; attendre "Mettre à la corbeille"
+    attendre "partagés avec un instantané"
+    ecran "instantanés 2. confirmation ${taille/ /×}"
+    touches Escape; attendre "[Simuler]"
+    arreter_jdd
+    [ -f "$H/archives/2019/sauvegarde.tar" ] || { echo "!!! ÉCHEC : fichier déplacé"; exit 1; }
+    echo "----- blocs partagés du panier ${taille/ /×} : OK"
   done
 }
 

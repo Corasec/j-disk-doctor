@@ -373,6 +373,160 @@ fn fiemap(fichier: &File) -> Option<Vec<Etendue>> {
     }
 }
 
+// --- Part partagée d'un élément du panier (AUDIT P-1) ------------------------
+
+/// Bornes de la mesure d'un élément : au-delà, on renonce plutôt que de
+/// faire attendre (un `node_modules` peut compter 200 000 fichiers).
+#[derive(Debug, Clone, Copy)]
+pub struct Bornes {
+    pub fichiers: usize,
+    pub duree: std::time::Duration,
+}
+
+impl Bornes {
+    /// 20 000 fichiers ou 2 s par élément (validé le 2026-12-21).
+    pub const PANIER: Bornes = Bornes {
+        fichiers: 20_000,
+        duree: std::time::Duration::from_secs(2),
+    };
+}
+
+/// Ce qu'on sait du partage des blocs d'un élément (fichier ou dossier).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    /// Rien de partagé, ou système de fichiers sans partage possible (ext4,
+    /// f2fs, FAT…) : la place entière sera libérée.
+    Aucune,
+    /// Octets occupés par des blocs partagés avec autre chose : un
+    /// instantané (btrfs, APFS), une copie reflink, un outil de
+    /// déduplication. `FIEMAP` ne dit pas avec quoi : ils ne seront
+    /// peut-être pas libérés.
+    Partagee(u64),
+    /// Pas vérifiable : ZFS, appel refusé, ou élément trop gros pour les
+    /// bornes.
+    NonVerifiee,
+}
+
+/// La part partagée des blocs de `chemin`, fichier ou dossier (parcouru sans
+/// suivre les liens symboliques, sans changer de système de fichiers).
+/// Ne lit jamais le contenu : une question `FIEMAP` par fichier.
+#[cfg(unix)]
+pub fn part_partagee(chemin: &std::path::Path, bornes: Bornes) -> Part {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(racine) = std::fs::symlink_metadata(chemin) else {
+        return Part::NonVerifiee;
+    };
+    if !possible(chemin) {
+        return Part::Aucune;
+    }
+    let depart = std::time::Instant::now();
+    let mut partage = 0u64;
+    let mut fichiers = 0usize;
+    // Parcours en largeur sans récursion (même raison que AUDIT L2-3 :
+    // une arborescence très profonde ne doit pas épuiser la pile).
+    let mut a_voir = vec![(chemin.to_path_buf(), racine)];
+    while let Some((chemin, meta)) = a_voir.pop() {
+        if depart.elapsed() > bornes.duree {
+            return Part::NonVerifiee;
+        }
+        if meta.is_dir() {
+            let Ok(entrees) = std::fs::read_dir(&chemin) else {
+                return Part::NonVerifiee;
+            };
+            for entree in entrees {
+                let Ok(entree) = entree else {
+                    return Part::NonVerifiee;
+                };
+                let Ok(meta_fille) = entree.metadata() else {
+                    return Part::NonVerifiee;
+                };
+                // Un autre système de fichiers monté dessous : pas concerné.
+                if meta_fille.dev() == meta.dev() {
+                    a_voir.push((entree.path(), meta_fille));
+                }
+            }
+            continue;
+        }
+        if !meta.is_file() || meta.blocks() == 0 {
+            continue;
+        }
+        fichiers += 1;
+        if fichiers > bornes.fichiers {
+            return Part::NonVerifiee;
+        }
+        let Ok(fichier) = ouvrir_pour_fiemap(&chemin) else {
+            return Part::NonVerifiee;
+        };
+        // `blocks()` compte des blocs de 512 octets, quel que soit le
+        // système de fichiers.
+        let disque = meta.blocks().saturating_mul(512);
+        match relever(&fichier) {
+            Blocs::Prives => {}
+            Blocs::NonVerifiables => return Part::NonVerifiee,
+            Blocs::Privee(privee) => partage += disque.saturating_sub(privee),
+            Blocs::Etendues(etendues) => partage += part_des_etendues(&etendues, disque),
+        }
+    }
+    if partage == 0 {
+        Part::Aucune
+    } else {
+        Part::Partagee(partage)
+    }
+}
+
+#[cfg(not(unix))]
+pub fn part_partagee(_chemin: &std::path::Path, _bornes: Bornes) -> Part {
+    Part::Aucune
+}
+
+/// Les octets occupés par les étendues partagées d'un fichier qui occupe
+/// `disque` octets : en proportion, à cause des étendues compressées de
+/// btrfs (voir en tête).
+fn part_des_etendues(etendues: &[Etendue], disque: u64) -> u64 {
+    let total: u64 = etendues.iter().map(|e| e.longueur).sum();
+    let partagee: u64 = etendues
+        .iter()
+        .filter(|e| e.partagee && e.physique.is_some())
+        .map(|e| e.longueur)
+        .sum();
+    if total == 0 {
+        return 0;
+    }
+    (disque as u128 * partagee as u128 / total as u128) as u64
+}
+
+/// Ouvre un fichier pour `FIEMAP` : sans suivre de lien, sans bloquer (un
+/// tube nommé mis à la place entre-temps ne doit pas figer la mesure), sans
+/// changer la date d'ouverture quand c'est permis.
+#[cfg(unix)]
+fn ouvrir_pour_fiemap(chemin: &std::path::Path) -> std::io::Result<File> {
+    use rustix::fs::OFlags;
+    use std::os::unix::fs::OpenOptionsExt;
+    let ouvrir = |drapeaux: OFlags| {
+        std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(drapeaux.bits() as i32)
+            .open(chemin)
+    };
+    let base = OFlags::NOFOLLOW | OFlags::NONBLOCK;
+    let fichier = match crate::plateforme::SANS_DATE_D_OUVERTURE {
+        Some(sans_date) => match ouvrir(base | sans_date) {
+            // `EPERM` : pas propriétaire ; on ouvre quand même (FIEMAP ne
+            // lit pas le contenu, la date ne change pas pour autant).
+            Err(e) if e.raw_os_error() == Some(rustix::io::Errno::PERM.raw_os_error()) => {
+                ouvrir(base)?
+            }
+            resultat => resultat?,
+        },
+        None => ouvrir(base)?,
+    };
+    // Changé entre-temps en autre chose qu'un fichier ordinaire : on refuse.
+    if !fichier.metadata()?.is_file() {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    }
+    Ok(fichier)
+}
+
 // --- Calcul ------------------------------------------------------------------
 
 /// Un exemplaire, vu par le calcul : sa place occupée et ses blocs.
@@ -764,5 +918,48 @@ mod tests {
         assert_eq!(lire_reponse_privee(&reponse), Some(12_288));
         reponse[24..32].copy_from_slice(&(-1i64).to_ne_bytes());
         assert_eq!(lire_reponse_privee(&reponse), None);
+    }
+
+    // --- Part partagée d'un élément du panier (AUDIT P-1) ---
+
+    #[test]
+    fn la_part_partagee_d_un_fichier_se_compte_en_proportion_de_sa_place() {
+        // 100 octets d'étendues dont 25 partagés, fichier de 4 096 octets
+        // sur le disque (compression btrfs) : le quart.
+        let etendues = [etendue(0, 75, false), etendue(1000, 25, true)];
+        assert_eq!(part_des_etendues(&etendues, 4096), 1024);
+    }
+
+    #[test]
+    fn une_etendue_non_placee_ne_compte_pas_comme_partagee() {
+        let etendues = [Etendue {
+            physique: None,
+            longueur: 100,
+            partagee: true,
+        }];
+        assert_eq!(part_des_etendues(&etendues, 4096), 0);
+        assert_eq!(part_des_etendues(&[], 4096), 0);
+    }
+
+    #[test]
+    fn un_element_disparu_n_est_pas_verifie() {
+        let dossier = tempfile::tempdir().unwrap();
+        assert_eq!(
+            part_partagee(&dossier.path().join("absent"), Bornes::PANIER),
+            Part::NonVerifiee
+        );
+    }
+
+    #[test]
+    fn sans_partage_possible_rien_n_est_partage() {
+        // Le dossier temporaire des tests est sur ext4 ou tmpfs ; sur btrfs
+        // ou XFS (essai-root), la copie ordinaire ne partage rien non plus.
+        let dossier = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dossier.path().join("cache")).unwrap();
+        std::fs::write(dossier.path().join("cache/a"), vec![1u8; 8192]).unwrap();
+        assert_eq!(
+            part_partagee(&dossier.path().join("cache"), Bornes::PANIER),
+            Part::Aucune
+        );
     }
 }

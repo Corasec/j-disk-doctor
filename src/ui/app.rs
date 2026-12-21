@@ -136,6 +136,10 @@ pub struct App {
     /// premier besoin : fiche de l'Explorateur, ajout au panier hors du
     /// dossier personnel.
     pub paquets: LecturePaquets,
+    /// Part du panier partagée avec un instantané ou une autre copie (AUDIT
+    /// P-1), mesurée en arrière-plan à l'ouverture de la simulation et de
+    /// la confirmation.
+    pub partage_panier: MesurePartage,
     /// Défilement horizontal des colonnes de noms (E9-4), en colonnes ; le
     /// même pour toutes les lignes de la liste affichée.
     pub decalage: usize,
@@ -321,6 +325,29 @@ pub enum LecturePaquets {
     Prete(Arc<Proprietaires>),
 }
 
+/// Où en est la mesure du partage des blocs du panier (AUDIT P-1). Les
+/// chemins mesurés et l'heure du départ disent si elle vaut encore pour le
+/// panier affiché.
+#[derive(Debug, Default)]
+pub enum MesurePartage {
+    #[default]
+    AFaire,
+    EnCours {
+        chemins: Vec<PathBuf>,
+        depart: std::time::Instant,
+        reception: Receiver<execution::BilanPartage>,
+    },
+    Prete {
+        chemins: Vec<PathBuf>,
+        depart: std::time::Instant,
+        bilan: execution::BilanPartage,
+    },
+}
+
+/// Une mesure plus ancienne est refaite : un instantané a pu être pris ou
+/// supprimé entre-temps.
+const PARTAGE_VALABLE: std::time::Duration = std::time::Duration::from_secs(30);
+
 /// La vue corbeille : son contenu, lu à l'ouverture, et la ligne choisie.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct VueCorbeille {
@@ -385,6 +412,7 @@ impl Default for App {
             lot_a_lancer: None,
             appli_en_desinstallation: None,
             paquets: LecturePaquets::default(),
+            partage_panier: MesurePartage::default(),
             decalage: 0,
             decalage_vue: 0,
             defilement_horizontal: true,
@@ -3111,6 +3139,86 @@ impl App {
             .min(self.panier.len().saturating_sub(1));
     }
 
+    /// Lance la mesure du partage des blocs du panier (AUDIT P-1), sauf si
+    /// une mesure récente du même panier existe ou est en cours.
+    fn mesurer_partage_panier(&mut self) {
+        let chemins: Vec<PathBuf> = self
+            .panier
+            .elements()
+            .iter()
+            .map(|e| e.chemin.clone())
+            .collect();
+        let deja = match &self.partage_panier {
+            MesurePartage::EnCours { chemins: c, .. } => *c == chemins,
+            MesurePartage::Prete {
+                chemins: c, depart, ..
+            } => *c == chemins && depart.elapsed() < PARTAGE_VALABLE,
+            MesurePartage::AFaire => false,
+        };
+        if deja {
+            return;
+        }
+        let elements = self.panier.elements().to_vec();
+        let (envoi, reception) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let bilan = execution::partage_du_panier(&elements, crate::partage::Bornes::PANIER);
+            let _ = envoi.send(bilan);
+        });
+        self.partage_panier = MesurePartage::EnCours {
+            chemins,
+            depart: std::time::Instant::now(),
+            reception,
+        };
+    }
+
+    /// Relève la mesure du partage si elle est finie (sans attendre).
+    pub fn relever_partage_panier(&mut self) {
+        let MesurePartage::EnCours {
+            chemins,
+            depart,
+            reception,
+        } = &self.partage_panier
+        else {
+            return;
+        };
+        let bilan = match reception.try_recv() {
+            Ok(bilan) => bilan,
+            Err(TryRecvError::Empty) => return,
+            // Le fil s'est arrêté sans répondre : rien n'est vérifié.
+            Err(TryRecvError::Disconnected) => execution::BilanPartage {
+                partages: 0,
+                non_verifies: chemins.len(),
+            },
+        };
+        self.partage_panier = MesurePartage::Prete {
+            chemins: chemins.clone(),
+            depart: *depart,
+            bilan,
+        };
+    }
+
+    /// La mesure du partage est-elle en cours ?
+    pub fn partage_en_cours(&self) -> bool {
+        matches!(self.partage_panier, MesurePartage::EnCours { .. })
+    }
+
+    /// La mesure du partage, pour le panier affiché : `None` tant qu'elle
+    /// est en cours (ou faite pour un autre panier).
+    pub fn bilan_partage_panier(&self) -> Option<execution::BilanPartage> {
+        match &self.partage_panier {
+            MesurePartage::Prete { chemins, bilan, .. }
+                if chemins.len() == self.panier.len()
+                    && chemins
+                        .iter()
+                        .zip(self.panier.elements())
+                        .all(|(c, e)| *c == e.chemin) =>
+            {
+                Some(*bilan)
+            }
+            _ => None,
+        }
+    }
+
     /// Demander confirmation avant d'exécuter le panier.
     /// `s` dans le panier (E4-8) : les vérifications de l'exécution, sans
     /// rien déplacer, créer ni noter ; le résultat dans une fenêtre.
@@ -3127,6 +3235,7 @@ impl App {
             }
         };
         let simulation = execution::simuler(self.panier.elements(), &ctx);
+        self.mesurer_partage_panier();
         let partiraient = simulation.partiraient().count();
         let bloques = simulation.nombre_bloques();
         self.message = Some(textes::t().simulation_message(partiraient, bloques));
@@ -3135,6 +3244,7 @@ impl App {
 
     fn executer(&mut self) {
         if !self.panier.is_empty() {
+            self.mesurer_partage_panier();
             self.fenetre = Some(Fenetre::Confirmation {
                 confirmer_choisi: false,
             });

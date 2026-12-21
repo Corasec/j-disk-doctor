@@ -57,6 +57,12 @@ pub trait TextesCorbeille {
     fn recuperables_depuis_la_corbeille(&self) -> &'static str;
     fn libere_une_fois_videe(&self) -> &'static str;
     fn dont_a_verifier(&self, n: usize) -> String;
+    /// AUDIT P-1 : la mesure des blocs partagés du panier est en cours.
+    fn partage_en_cours(&self) -> &'static str;
+    /// AUDIT P-1 : blocs partagés avec un instantané ou une autre copie.
+    fn partages_peut_etre_gardes(&self, taille: &str) -> String;
+    /// AUDIT P-1 : éléments dont le partage n'a pas pu être vérifié.
+    fn partage_non_verifie(&self, n: usize) -> String;
     fn aide_confirmation(&self) -> &'static str;
     fn perdus_en_retirant(&self, nombre: &str, n: usize, taille: &str) -> String;
     fn absents_de_l_autre(&self, autre: &str) -> String;
@@ -245,6 +251,22 @@ impl TextesCorbeille for Francais {
     fn dont_a_verifier(&self, n: usize) -> String {
         format!(
             "⚠ Dont {n} élément{} « à vérifier » : relisez-les avant de confirmer.",
+            s_fr(n)
+        )
+    }
+    fn partage_en_cours(&self) -> &'static str {
+        "Recherche des blocs partagés (instantanés, copies)…"
+    }
+    fn partages_peut_etre_gardes(&self, taille: &str) -> String {
+        format!(
+            "Dont {taille} partagés avec un instantané ou une autre copie : peut-être pas \
+             libérés, même la corbeille vidée."
+        )
+    }
+    fn partage_non_verifie(&self, n: usize) -> String {
+        format!(
+            "Partage non vérifié pour {n} élément{} (ZFS, ou trop de fichiers) : un \
+             instantané peut garder leurs données.",
             s_fr(n)
         )
     }
@@ -637,6 +659,22 @@ impl TextesCorbeille for Anglais {
     fn dont_a_verifier(&self, n: usize) -> String {
         format!(
             "⚠ Including {n} item{} \"to check\": read them again before confirming.",
+            s_en(n)
+        )
+    }
+    fn partage_en_cours(&self) -> &'static str {
+        "Looking for shared blocks (snapshots, copies)…"
+    }
+    fn partages_peut_etre_gardes(&self, taille: &str) -> String {
+        format!(
+            "Including {taille} shared with a snapshot or another copy: may not be freed, \
+             even once the trash is emptied."
+        )
+    }
+    fn partage_non_verifie(&self, n: usize) -> String {
+        format!(
+            "Sharing not checked for {n} item{} (ZFS, or too many files): a snapshot may \
+             keep their data.",
             s_en(n)
         )
     }
