@@ -7,6 +7,7 @@
 //! un dossier jetable dans les tests) ; seuls rpm et nix-env sont
 //! interrogés par leur ligne de commande, faute de fichiers lisibles.
 
+pub mod bibliotheque;
 pub mod homebrew;
 pub mod jeux;
 pub mod lanceurs;
@@ -133,6 +134,20 @@ pub enum Nature {
     CacheShaders,
     /// Le dossier (ou fichier) de l'appli elle-même, au panier.
     DossierAppli,
+    /// macOS : l'état des fenêtres rouvertes au lancement
+    /// (`~/Library/Saved Application State`).
+    EtatFenetres,
+    /// macOS : les journaux (`~/Library/Logs`).
+    Journaux,
+    /// macOS : cookies et stockage des pages web de l'appli
+    /// (`HTTPStorages`, `WebKit`).
+    DonneesWeb,
+    /// macOS : une tâche de fond lancée à l'ouverture de la session
+    /// (`~/Library/LaunchAgents`).
+    TacheDeFond,
+    /// macOS : le conteneur d'une appli isolée, qui garde tout d'elle
+    /// (`~/Library/Containers`).
+    ConteneurMac,
 }
 
 impl Nature {
@@ -328,6 +343,12 @@ pub fn inventorier_sans_mesure(sources: &Sources, regles: &crate::regles::Regles
     for appli in &applis {
         installes.ajouter(&appli.id);
         installes.ajouter(&appli.nom);
+        if let Some(bundle) = &appli.bundle {
+            installes.ajouter_bundle(bundle);
+        }
+    }
+    if sources.env.systeme == crate::plateforme::Systeme::Mac {
+        macos::installes_du_systeme(sources, &mut installes);
     }
     inventaire.restes = restes::trouver(&repertoire, &applis, &installes, regles);
     for liste in [
@@ -603,6 +624,8 @@ fn correspond(dossier: &str, noms: &[String]) -> bool {
 pub struct Repertoire {
     /// (chemin, nom, profondeur, risque, nature)
     entrees: Vec<(PathBuf, String, usize, Risque, Nature)>,
+    /// macOS : les entrées de `~/Library` (D-113) ; vide ailleurs.
+    bibliotheque: Vec<bibliotheque::Entree>,
 }
 
 impl Repertoire {
@@ -642,13 +665,23 @@ impl Repertoire {
                 ));
             }
         }
-        Self { entrees }
+        let bibliotheque = if env.systeme == crate::plateforme::Systeme::Mac {
+            bibliotheque::lire(&env.home)
+        } else {
+            Vec::new()
+        };
+        Self {
+            entrees,
+            bibliotheque,
+        }
     }
 }
 
 /// Les traces d'une appli : dossiers de configuration, de cache et de
-/// données à son nom ; données propres aux snaps et aux flatpaks. Les
-/// jeux gardent leurs traces dans leur dossier ou leur préfixe : rien ici.
+/// données à son nom ; données propres aux snaps et aux flatpaks ; sur
+/// macOS, ce que `~/Library` range sous son identifiant ou son nom
+/// ([`bibliotheque::appartient`]). Les jeux gardent leurs traces dans leur
+/// dossier ou leur préfixe : rien ici.
 pub fn traces(sources: &Sources, repertoire: &Repertoire, appli: &Appli) -> Vec<Trace> {
     let env = &sources.env;
     let mut traces: Vec<Trace> = Vec::new();
@@ -702,6 +735,11 @@ pub fn traces(sources: &Sources, repertoire: &Repertoire, appli: &Appli) -> Vec<
             let candidats = if *profondeur == 1 { &noms } else { &longs };
             if correspond(nom, candidats) {
                 ajouter(chemin.clone(), *risque, *nature);
+            }
+        }
+        for entree in &repertoire.bibliotheque {
+            if bibliotheque::appartient(entree, appli) {
+                ajouter(entree.chemin.clone(), entree.risque, entree.nature);
             }
         }
     }

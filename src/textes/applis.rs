@@ -180,6 +180,11 @@ impl TextesApplis for Francais {
             Nature::Lanceur => "lanceur du menu",
             Nature::CacheShaders => "cache de shaders",
             Nature::DossierAppli => "dossier de l'appli",
+            Nature::EtatFenetres => "état des fenêtres",
+            Nature::Journaux => "journaux",
+            Nature::DonneesWeb => "données web (cookies)",
+            Nature::TacheDeFond => "tâche de fond",
+            Nature::ConteneurMac => "conteneur de l'appli",
         }
     }
     fn trace_de(&self, nature: &str, appli: &str) -> String {
@@ -631,6 +636,11 @@ impl TextesApplis for Anglais {
             Nature::Lanceur => "menu launcher",
             Nature::CacheShaders => "shader cache",
             Nature::DossierAppli => "app folder",
+            Nature::EtatFenetres => "window state",
+            Nature::Journaux => "logs",
+            Nature::DonneesWeb => "web data (cookies)",
+            Nature::TacheDeFond => "background task",
+            Nature::ConteneurMac => "app container",
         }
     }
     fn trace_de(&self, nature: &str, appli: &str) -> String {

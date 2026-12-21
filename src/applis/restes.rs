@@ -10,6 +10,11 @@
 //! bureau et du système non plus ; ni ce qu'une règle explique déjà. Tout
 //! reste est « à vérifier » (▲), jamais coché d'avance, avec la date de sa
 //! dernière modification pour aider à juger.
+//!
+//! Sur macOS, aussi les entrées de `~/Library` (D-113,
+//! [`super::bibliotheque`]) : en plus, `com.apple.*` et les dossiers du
+//! système sont écartés, et un identifiant de bundle (ou un de ses
+//! sous-identifiants) d'une appli installée n'est jamais un reste.
 
 use std::collections::HashSet;
 use std::fs;
@@ -23,9 +28,15 @@ use crate::risque::Risque;
 /// En dessous, un reste ne vaut pas qu'on s'y arrête.
 pub const TAILLE_MINIMUM: u64 = 1024 * 1024;
 
-/// Les règles qui couvrent tout `~/.config` ou tout `~/.cache` : elles
-/// n'expliquent rien d'un dossier précis.
-const REGLES_GENERIQUES: [&str; 2] = ["config-utilisateur", "cache-utilisateur"];
+/// Les règles qui couvrent tout un dossier de configuration, de cache, de
+/// journaux ou de conteneurs (`~/.config`, `~/Library/Caches`,
+/// `~/Library/Containers`…) : elles n'expliquent rien d'un dossier précis.
+const REGLES_GENERIQUES: [&str; 4] = [
+    "config-utilisateur",
+    "cache-utilisateur",
+    "journaux-macos",
+    "conteneurs-applis",
+];
 
 /// Des dossiers du bureau et du système, partagés ou sans paquet à leur
 /// nom : jamais des restes. Un `*` final couvre toute une famille
@@ -102,6 +113,8 @@ fn du_bureau(nom: &str) -> bool {
 #[derive(Debug, Default, Clone)]
 pub struct Installes {
     noms: HashSet<String>,
+    /// macOS : les identifiants de bundle (`com.exemple.lecteur`).
+    bundles: Vec<String>,
 }
 
 impl Installes {
@@ -116,6 +129,31 @@ impl Installes {
             }
             self.noms.insert(n);
         }
+    }
+
+    /// macOS : l'identifiant de bundle d'une appli installée.
+    pub fn ajouter_bundle(&mut self, identifiant: &str) {
+        if super::bibliotheque::est_identifiant(identifiant)
+            && !self.bundles.iter().any(|b| b == identifiant)
+        {
+            self.bundles.push(identifiant.to_string());
+        }
+    }
+
+    /// Ce nom est-il l'identifiant d'une appli installée, ou un de ses
+    /// sous-identifiants (`com.exemple.lecteur.assistant`) ? Le dernier
+    /// morceau d'un identifiant (`lecteur`) est aussi comparé aux noms
+    /// installés, du côté prudent.
+    pub fn reclame_bundle(&self, nom: &str) -> bool {
+        super::bibliotheque::est_identifiant(nom)
+            && (self
+                .bundles
+                .iter()
+                .any(|b| super::bibliotheque::meme_famille(nom, b))
+                || nom
+                    .rsplit('.')
+                    .next()
+                    .is_some_and(|fin| reduit(fin).chars().count() >= 3 && self.reclame(fin)))
     }
 
     /// Les programmes de chaque dossier du `PATH`.
@@ -206,37 +244,57 @@ pub fn trouver(
         {
             continue;
         }
-        let (taille, modifie) = mesurer(chemin);
-        let trace = Trace {
-            chemin: chemin.clone(),
-            taille,
-            risque: Risque::AVerifier,
-            nature: *nature,
-        };
-        let cle = reduit(nom);
-        match restes.iter_mut().find(|r| reduit(&r.id) == cle) {
-            Some(reste) => {
-                reste.taille += taille;
-                reste.modifie = reste.modifie.max(Some(modifie));
-                reste.traces.push(trace);
-            }
-            None => {
-                let mut reste = Appli::nouvelle(
-                    nom,
-                    nom,
-                    Origine::Reste,
-                    crate::textes::t().reste_sans_appli().into(),
-                );
-                reste.taille = taille;
-                reste.modifie = Some(modifie);
-                reste.traces.push(trace);
-                restes.push(reste);
-            }
+        ajouter(&mut restes, nom, chemin, *nature);
+    }
+    for entree in &repertoire.bibliotheque {
+        let nom = &entree.nom;
+        if super::bibliotheque::du_systeme(nom)
+            || installes.reclame(nom)
+            || installes.reclame_bundle(nom)
+            || reclames
+                .iter()
+                .any(|r| r.starts_with(&entree.chemin) || entree.chemin.starts_with(r))
+            || explique(regles, &entree.chemin)
+        {
+            continue;
         }
+        ajouter(&mut restes, nom, &entree.chemin, entree.nature);
     }
     restes.retain(|r| r.taille >= TAILLE_MINIMUM);
     restes.sort_by(|a, b| b.taille.cmp(&a.taille).then(a.nom.cmp(&b.nom)));
     restes
+}
+
+/// Ajoute un dossier (ou fichier) aux restes : au reste du même nom (une
+/// fois réduit) s'il y en a un, sinon à un nouveau. Toujours ▲.
+fn ajouter(restes: &mut Vec<Appli>, nom: &str, chemin: &Path, nature: super::Nature) {
+    let (taille, modifie) = mesurer(chemin);
+    let trace = Trace {
+        chemin: chemin.to_path_buf(),
+        taille,
+        risque: Risque::AVerifier,
+        nature,
+    };
+    let cle = reduit(nom);
+    match restes.iter_mut().find(|r| reduit(&r.id) == cle) {
+        Some(reste) => {
+            reste.taille += taille;
+            reste.modifie = reste.modifie.max(Some(modifie));
+            reste.traces.push(trace);
+        }
+        None => {
+            let mut reste = Appli::nouvelle(
+                nom,
+                nom,
+                Origine::Reste,
+                crate::textes::t().reste_sans_appli().into(),
+            );
+            reste.taille = taille;
+            reste.modifie = Some(modifie);
+            reste.traces.push(trace);
+            restes.push(reste);
+        }
+    }
 }
 
 /// Une règle précise explique-t-elle déjà ce dossier (un cache connu, un
