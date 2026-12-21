@@ -48,10 +48,15 @@ pub fn nombre(n: u64) -> String {
     resultat
 }
 
-/// Une durée lisible : `850 ms`, `8,4 s`, `2 min 05 s`.
+/// Une durée lisible : `< 1 ms`, `850 ms`, `8,4 s`, `2 min 05 s`.
+///
+/// Sous la milliseconde, `as_millis` tronque à 0 : « 0 ms » laisserait
+/// croire que rien n'a été mesuré (AUDIT V-1), d'où `< 1 ms`.
 pub fn duree(d: Duration) -> String {
     let ms = d.as_millis();
-    if ms < 1000 {
+    if ms == 0 {
+        "< 1 ms".to_string()
+    } else if ms < 1000 {
         format!("{ms} ms")
     } else if ms < 60_000 {
         format!("{} s", decimal(d.as_secs_f64(), 1))
@@ -301,6 +306,9 @@ mod tests {
 
     #[test]
     fn les_durees_choisissent_l_unite_adaptee() {
+        assert_eq!(duree(Duration::from_micros(400)), "< 1 ms");
+        assert_eq!(duree(Duration::ZERO), "< 1 ms");
+        assert_eq!(duree(Duration::from_millis(1)), "1 ms");
         assert_eq!(duree(Duration::from_millis(850)), "850 ms");
         assert_eq!(duree(Duration::from_millis(8_420)), "8,4 s");
         assert_eq!(duree(Duration::from_secs(125)), "2 min 05 s");

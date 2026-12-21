@@ -116,7 +116,7 @@ une branche chacune :
 
 | N° | Constat | Suite |
 |---|---|---|
-| V-1 ✅ | « Scan terminé en 1 ms » pour 147 fichiers : vraisemblable sur un petit dossier en cache, à confirmer sur la mesure de durée | Confirmé le 2026-12-21 : la durée est celle du parcours seul (`ui/tache_scan.rs`, `scan::lancer`), sans l'écriture de l'index ; 140 fichiers en cache : 0 à 1 ms, le programme entier moins de 10 ms. Reste cosmétique : sous la milliseconde, « 0 ms » s'affiche |
+| V-1 ✅ | « Scan terminé en 1 ms » pour 147 fichiers : vraisemblable sur un petit dossier en cache, à confirmer sur la mesure de durée | Confirmé le 2026-12-21 : la durée est celle du parcours seul (`ui/tache_scan.rs`, `scan::lancer`), sans l'écriture de l'index ; 140 fichiers en cache : 0 à 1 ms, le programme entier moins de 10 ms. Reste cosmétique : sous la milliseconde, « 0 ms » s'affichait : corrigé le 2026-12-21 (`fix/duree-sous-ms`), « < 1 ms » (`format::duree`, vérifié par le scénario `tailles`) |
 | V-2 ✅ | Une fois, `c` dans le Journal a semblé sans effet (corbeille non ouverte) ; non reproduit | Clos le 2026-12-21 : jamais revu depuis ; aucun sous-onglet ne garde `c` (Évolution ne prend que les flèches et les pages) ; couvert par `c_ouvre_la_corbeille_depuis_tous_les_onglets` (`tests/panier.rs`) et quatre scénarios de `scripts/essai-terminal.sh`, dont un depuis le Journal |
 
 ## E11-2 · Audit du code (2026-12-10)
