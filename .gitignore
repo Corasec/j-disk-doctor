@@ -19,3 +19,5 @@ data/
 
 # Binaires publiés, produits par scripts/compiler-binaires.sh (D-94)
 /dist
+# Archives macOS, produites par scripts/compiler-macos.sh, pas encore publiées (D-114)
+/dist-macos

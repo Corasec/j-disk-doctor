@@ -1,7 +1,8 @@
 # Essai sur un Mac
 
-jdd se compile pour macOS (`scripts/compiler-macos.sh`, D-107), mais tout ce
-qui suit a été écrit **sans Mac** (D-105), d'après la documentation d'Apple.
+jdd se compile pour macOS (`scripts/compiler-macos.sh`, D-107, D-114), mais
+tout ce qui suit a été écrit **sans Mac** (D-105), d'après la documentation
+d'Apple.
 Cette fiche dit quoi vérifier sur un vrai Mac, et comment. Elle grossit à
 chaque branche macOS ; la carte des coutures en tête de `src/plateforme.rs`
 dit où se trouve chaque version Mac dans le code.
@@ -237,3 +238,55 @@ jdd    # puis 9 (Applis)
   (conteneur et préférences ensemble), marqué ▲.
 - [ ] Temps entre l'ouverture de l'onglet Applis (`9`) et l'apparition
   de la liste : noter s'il dépasse quelques secondes.
+
+## 10. Binaire publié et `install.sh` (`ci/binaires-macos`, D-114)
+
+Les archives Mac (`jdd-<version>-<aarch64|x86_64>-macos.tar.gz`) sont
+produites par la CI locale complète (`.git/ci-locale/<commit>/macos/`) mais
+**pas publiées** : le mainteneur les transmet pour cet essai, avec leur
+somme SHA-256. Tout se passe dans `$BROUILLON`, **même le dossier
+personnel** pour `install.sh` (sinon il installe dans le vrai
+`~/.local/bin`).
+
+```sh
+cd "$BROUILLON"
+shasum -a 256 jdd-*-macos.tar.gz        # comparer aux sommes transmises
+tar -xzf jdd-*-aarch64-macos.tar.gz     # x86_64 sur un Mac Intel
+./jdd-*-macos/jdd --version
+```
+
+- [ ] La somme correspond.
+- [ ] `--version` affiche la version. Sinon, noter le message exact (par
+  exemple « ne peut pas être ouvert car le développeur ne peut pas être
+  vérifié ») ; puis `xattr -d com.apple.quarantine ./jdd-*-macos/jdd` et
+  réessayer : noter si cela suffit.
+- [ ] `codesign -dv ./jdd-*-macos/jdd 2>&1` : « Signature=adhoc » pour
+  aarch64 ; pour x86_64, « code object is not signed at all » est attendu.
+- [ ] Mac à puce Apple avec Rosetta : `arch -x86_64 ./jdd --version` avec
+  l'archive x86_64 (facultatif).
+- [ ] `install.sh` avec une Release locale, sur le vrai `/bin/sh` :
+
+  ```sh
+  mkdir -p rel/latest/download maison
+  cp jdd-*-macos.tar.gz rel/latest/download/
+  (cd rel/latest/download && shasum -a 256 *.tar.gz > SHA256SUMS)
+  HOME="$BROUILLON/maison" JDD_SOURCE="$BROUILLON/rel" sh install.sh
+  HOME="$BROUILLON/maison" JDD_SOURCE="$BROUILLON/rel" sh install.sh --desinstaller --effacer-donnees
+  ```
+
+  Noter : « Installation de jdd … (aarch64, macos) », le binaire dans
+  `maison/.local/bin`, la version vérifiée, le conseil de `PATH` pour zsh,
+  puis la désinstallation complète.
+- [ ] Sans archive Mac dans la Release (le cas de la v0.1.0, Linux
+  seulement) : une Release locale qui ne liste qu'une archive Linux.
+
+  ```sh
+  mkdir -p rel2/latest/download
+  printf '%064d  jdd-0.1.0-x86_64-linux-gnu.tar.gz\n' 0 > rel2/latest/download/SHA256SUMS
+  HOME="$BROUILLON/maison" JDD_SOURCE="$BROUILLON/rel2" sh install.sh
+  ```
+
+  Noter le message « pas de binaire macOS » et la commande
+  `cargo install --locked --git …` qu'il donne ; la lancer pour de vrai si
+  Rust est installé (avec `CARGO_HOME="$BROUILLON/cargo"` pour ne rien
+  laisser dans le vrai `~/.cargo`).

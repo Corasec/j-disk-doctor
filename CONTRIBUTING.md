@@ -183,12 +183,25 @@ commande pour l'installer à côté, sans changer le Rust par défaut
 Compter environ 400 Mo pour Zig, 550 Mo pour les trois cibles Rust de Linux
 et 300 Mo pour les deux cibles macOS.
 
-**macOS (D-105)** : `scripts/compiler-macos.sh` vérifie que jdd se compile
-pour les Mac à puce Apple et les Mac Intel, avec les mêmes outils (Zig
-fournit ce qu'il faut du système d'Apple). Le binaire n'est jamais lancé :
-pas de Mac. Ce qui ne peut pas être vérifié sans Mac est refusé sur Mac
-(`src/plateforme.rs`, la corbeille par exemple). La CI locale complète le
-lance (tâche `macos`).
+**macOS (D-105, D-114)** : `scripts/compiler-macos.sh` compile jdd pour
+les Mac à puce Apple et les Mac Intel, avec les mêmes outils (Zig fournit
+ce qu'il faut du système d'Apple), et range chaque binaire dans
+`dist-macos/jdd-<version>-<aarch64|x86_64>-macos.tar.gz`, avec les mêmes
+contrôles et la même reproductibilité que ceux de Linux
+(`scripts/commun-binaires.sh`), et en plus la **signature ad hoc** du
+binaire `aarch64` (`scripts/signature-macos.py`, sans Mac : macOS refuse
+de lancer un binaire arm64 non signé ; un binaire x86_64 n'en demande pas).
+Pas de signature par un certificat d'Apple ni de notarisation (compte
+développeur payant) : téléchargé par `install.sh` (`curl`), le binaire se
+lance ; téléchargé par un navigateur, macOS le bloque
+(`xattr -d com.apple.quarantine jdd` le débloque). Le binaire n'est jamais
+lancé : pas de Mac. Ce qui ne peut pas être vérifié sans Mac est refusé sur
+Mac (`src/plateforme.rs`, la corbeille par exemple). La CI locale complète
+le lance (tâche `macos`) et garde les archives dans
+`.git/ci-locale/<commit>/macos/`. **Elles ne sont pas publiées** tant que
+l'essai sur un Mac n'a pas réussi (`docs/ESSAI-MACOS.md`) : `dist-macos/`
+est à part de `dist/`, que lit la publication, et `install.sh` répond sur
+Mac qu'il n'y a pas de binaire et donne la voie `cargo install`.
 
 ```bash
 scripts/compiler-binaires.sh              # les 4 archives dans dist/ (≈ 2 min chacune)
@@ -570,15 +583,19 @@ Pour essayer **à la main** sur des données réalistes (parcours utilisateur, `
 ### Essai d'`install.sh`
 
 `scripts/essai-install.sh` essaie le script d'installation (D-95) dans des
-conteneurs Docker (debian:12, almalinux:8, ubuntu, alpine, busybox), sous
+conteneurs Docker (debian:12, almalinux:8, ubuntu, alpine, busybox, et
+bash:3.2 où il tourne sous `bash --posix` 3.2.57, le `/bin/sh` de macOS), sous
 `nobody` puis en root, contre une Release factice locale (`JDD_SOURCE`,
 faux `jdd`) : installation, variante détectée, « déjà à jour », mise à
 jour, somme abîmée refusée sans rien changer, architecture inconnue
 refusée (`JDD_ARCH`), glibc trop vieille → musl (`JDD_GLIBC`), `PATH`
-signalé, désinstallation qui garde puis efface les données, `--systeme`.
+signalé, désinstallation qui garde puis efface les données, `--systeme` ;
+et macOS simulé (`JDD_OS=Darwin`, D-114) : archive Mac, `--gnu` refusé,
+version sans binaire Mac refusée avec la voie `cargo install`, tâches
+launchd retirées ; système inconnu refusé.
 Moins d'une minute ; la CI locale le lance à chaque passage (tâche `install`).
 `install.sh` est écrit en `sh` POSIX (pas de bash) : il doit tourner sous
-`dash` et l'`ash` de busybox.
+`dash`, l'`ash` de busybox et le bash 3.2 de macOS.
 
 ### Essais en root (vrais montages)
 

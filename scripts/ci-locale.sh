@@ -169,7 +169,14 @@ t_binaires() {
   rm -rf dist
   CARGO_TARGET_DIR="$CACHE/cibles/binaires" scripts/compiler-binaires.sh
 }
-t_macos() { CARGO_TARGET_DIR="$CACHE/cibles/macos" scripts/compiler-macos.sh; }
+# Les archives macOS sont gardées dans la trace, jamais publiées avant
+# l'essai sur un Mac (D-105, D-114).
+t_macos() {
+  rm -rf dist-macos
+  CARGO_TARGET_DIR="$CACHE/cibles/macos" scripts/compiler-macos.sh \
+    && rm -rf "$TRACE/macos" && mkdir -p "$TRACE/macos" \
+    && cp dist-macos/*.tar.gz "$TRACE/macos/"
+}
 t_tests() { cargo test --locked; }
 t_root() { scripts/essai-root.sh; }
 t_essai_binaires() { ESSAI_ARM=obligatoire scripts/essai-binaires.sh dist/*.tar.gz; }
