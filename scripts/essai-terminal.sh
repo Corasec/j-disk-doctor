@@ -253,6 +253,8 @@ scenario_tailles() {
     # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
     lancer_jdd $taille
     touches r;  attendre "Scan terminé"
+    # Petit dossier en cache : moins d'une milliseconde, jamais « 0 ms » (AUDIT V-1)
+    ! tmux capture-pane -p -t "$SESSION" | grep -qE "Scan terminé en 0 ms" || { echo "!!! ÉCHEC ($taille) : 0 ms"; ecran "état"; exit 1; }
     attendre "9 Appli";                        # tous les onglets ont un nom
     attendre "▸ archives "                     # nom entier dans l'Explorateur
     ligne_bas | grep -qF "q quitter" || { echo "!!! ÉCHEC ($taille) : q quitter absent"; ecran "état"; exit 1; }
