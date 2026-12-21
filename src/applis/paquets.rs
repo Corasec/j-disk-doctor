@@ -2,8 +2,9 @@
 //! et xbps (Void) par leurs bases (fichiers texte), rpm par sa commande, et
 //! sur un système atomique (Fedora Silverblue…) les paquets ajoutés à
 //! l'image par `rpm-ostree status` ; snaps et flatpaks par leurs dossiers ;
-//! Nix par le manifeste du profil. Seul ce qui est présent sur la machine
-//! est lu (D-23, D-103).
+//! Nix par le manifeste du profil ; Homebrew par ses dossiers, et sur macOS
+//! les applis `.app` (D-112). Seul ce qui est présent sur la machine est lu
+//! (D-23, D-103).
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -127,6 +128,26 @@ pub fn lire_tous(
         inventaire.gestionnaires.push("nix");
     }
     paquets.extend(nix);
+    // Homebrew (macOS et Linux), puis les applis `.app` de macOS (D-112) ;
+    // un cask sans appli retrouvée est listé pour lui-même.
+    let prefixes = super::homebrew::prefixes(sources);
+    if !prefixes.is_empty() {
+        inventaire.gestionnaires.push("brew");
+    }
+    let mut casks = Vec::new();
+    for prefixe in &prefixes {
+        paquets.extend(super::homebrew::formules(prefixe));
+        casks.extend(super::homebrew::casks(prefixe));
+    }
+    let mut relies = Vec::new();
+    if sources.env.systeme == crate::plateforme::Systeme::Mac {
+        paquets.extend(super::macos::applications(sources, &casks, &mut relies));
+    }
+    for (rang, cask) in casks.iter().enumerate() {
+        if !relies.contains(&rang) {
+            paquets.push(super::homebrew::appli_du_cask(cask));
+        }
+    }
     (bases, paquets)
 }
 

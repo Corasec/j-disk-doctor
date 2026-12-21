@@ -373,7 +373,7 @@ impl Default for App {
             dev: OngletDev::default(),
             docker: OngletDocker::default(),
             applis: OngletApplis::default(),
-            racine_systeme: PathBuf::from("/"),
+            racine_systeme: crate::applis::racine_systeme(),
             environnement: Environnement::actuel(),
             couleur_treemap: Coloration::default(),
             bande_treemap: true,
@@ -1989,6 +1989,10 @@ impl App {
                 Ok(crate::applis::Desinstallation::Steam(ouverture)) => {
                     crate::ouvrir::lancer(ouverture);
                     crate::textes::t().steam_s_ouvre(&nom)
+                }
+                Ok(crate::applis::Desinstallation::Finder(ouverture)) => {
+                    crate::ouvrir::lancer(ouverture);
+                    crate::textes::t().finder_s_ouvre(&nom)
                 }
                 Ok(crate::applis::Desinstallation::Indication(texte)) => {
                     crate::textes::t().rien_a_lancer(&nom, &texte)

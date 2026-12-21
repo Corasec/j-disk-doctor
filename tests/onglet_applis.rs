@@ -705,16 +705,30 @@ fn a_la_fin_de_la_mesure_la_liste_est_triee_et_la_selection_suit_son_appli() {
     // taille, puis les autres.
     let outil = rang_manuelle(&app, "outil");
     envoi
-        .send(MessageApplis::Taille(editeur, 5_000_000_000))
+        .send(MessageApplis::Taille(
+            SousOngletApplis::Manuelles,
+            editeur,
+            5_000_000_000,
+        ))
         .unwrap();
     app.applis.relever();
     let en_cours = (
         app.applis.mesure_en_cours(),
         rang_manuelle(&app, "editeur-b"),
     );
-    envoi.send(MessageApplis::Taille(outil, 4096)).unwrap();
     envoi
-        .send(MessageApplis::Taille(android, 1_000_000))
+        .send(MessageApplis::Taille(
+            SousOngletApplis::Manuelles,
+            outil,
+            4096,
+        ))
+        .unwrap();
+    envoi
+        .send(MessageApplis::Taille(
+            SousOngletApplis::Manuelles,
+            android,
+            1_000_000,
+        ))
         .unwrap();
     app.applis.relever();
     let texte = rendu(&mut app);
@@ -755,4 +769,71 @@ fn une_mesure_interrompue_est_annoncee_et_l_appli_reste_hors_du_panier() {
     assert_eq!(app.panier.len(), 0, "{message}");
     assert!(message.contains("mesure interrompue"), "{message}");
     assert!(message.contains("a : relire"), "{message}");
+}
+
+/// Paquets mesurés après coup (logiciels Homebrew, applis macOS, D-112) :
+/// triés à la fin de la mesure, le marquage « désinstallé » suivant son
+/// paquet.
+#[test]
+fn les_paquets_mesures_apres_coup_sont_tries_et_restent_marques() {
+    // Préparer : une formule Homebrew (Linux), à mesurer ; gimp marqué
+    // désinstallé pendant la mesure.
+    let systeme = construire();
+    ecrire(
+        &systeme
+            .racine()
+            .join("home/linuxbrew/.linuxbrew/Cellar/outil-h/1.0/INSTALL_RECEIPT.json"),
+        b"{\"installed_on_request\":true}",
+    );
+    let mut app = app_sur(&systeme);
+    touche(&mut app, KeyCode::Char('9'));
+    let (envoi, reception) = channel();
+    app.applis.recevoir(reception);
+    let sources = systeme.sources();
+    let inventaire = applis::inventorier_sans_mesure(&sources, &Regles::integrees(&sources.env));
+    envoi.send(MessageApplis::Inventaire(inventaire)).unwrap();
+    app.applis.relever();
+    let rang = |app: &App, id: &str| {
+        app.applis
+            .liste(SousOngletApplis::Paquets)
+            .iter()
+            .position(|a| a.id == id)
+            .unwrap_or_else(|| panic!("{id} absent"))
+    };
+    let outil = rang(&app, "outil-h");
+    let a_la_main = app.applis.liste(SousOngletApplis::Manuelles).len();
+    let avant = app.applis.mesure_en_cours();
+    app.applis.desinstalles.insert(rang(&app, "gimp"));
+
+    // Agir : la formule mesure 9 Go, les installations à la main ensuite.
+    envoi
+        .send(MessageApplis::Taille(
+            SousOngletApplis::Paquets,
+            outil,
+            9_000_000_000,
+        ))
+        .unwrap();
+    for (i, _) in app
+        .applis
+        .liste(SousOngletApplis::Manuelles)
+        .iter()
+        .enumerate()
+    {
+        envoi
+            .send(MessageApplis::Taille(SousOngletApplis::Manuelles, i, 10))
+            .unwrap();
+    }
+    app.applis.relever();
+
+    // Vérifier : la formule comptait dans la mesure, passe en tête, et
+    // gimp reste marqué.
+    assert_eq!(avant, Some((0, a_la_main + 1)), "à la main et la formule");
+    assert_eq!(app.applis.mesure_en_cours(), None);
+    assert_eq!(rang(&app, "outil-h"), 0);
+    assert!(
+        app.applis.desinstalles.contains(&rang(&app, "gimp")),
+        "{:?}",
+        app.applis.desinstalles
+    );
+    assert_eq!(app.applis.desinstalles.len(), 1);
 }

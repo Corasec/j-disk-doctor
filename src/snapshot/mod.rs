@@ -21,7 +21,7 @@ pub mod phrase;
 pub mod secrets;
 pub mod systeme;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
@@ -481,10 +481,8 @@ pub fn lancer(liste: bool, secrets: bool, sortie: Option<&Path>) -> anyhow::Resu
         .ok_or_else(|| anyhow::anyhow!("{}", t.dossier_personnel_inconnu()))?;
     let path = std::env::var_os("PATH").unwrap_or_default();
     // `JDD_RACINE_SYSTEME` (essais) : un faux système à la place de `/`
-    // (bases de paquets, `/etc`), comme `JDD_RACINE_SCAN` pour le scan.
-    let racine = std::env::var_os("JDD_RACINE_SYSTEME")
-        .filter(|r| !r.is_empty())
-        .map_or_else(|| PathBuf::from("/"), PathBuf::from);
+    // (bases de paquets, `/etc`).
+    let racine = crate::applis::racine_systeme();
     let sources = Sources {
         racine,
         env: env.clone(),

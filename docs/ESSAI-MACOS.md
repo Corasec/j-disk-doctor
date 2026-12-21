@@ -175,6 +175,39 @@ jdd scan ~ && jdd
   seulement qu'elles existent (`brew cleanup --help`,
   `xcrun simctl help delete`).
 
+## 8. Applications (`feat/macos-applis`, D-112)
+
+L'onglet Applis lit les applis `.app` de `/Applications` et
+`~/Applications` (par leur `Contents/Info.plist`) et Homebrew (`Cellar`,
+`Caskroom`), sans lancer `brew`. **Ne rien désinstaller** pendant cette
+section : `x` ouvre une confirmation, la refuser (`Échap`).
+
+```sh
+jdd    # puis 9 (Applis)
+```
+
+- [ ] Sous-onglet Paquets, `t` (tous) : les applis de `/Applications`
+  sont là avec leur nom affiché (pas le nom du dossier quand ils
+  diffèrent), leur version et une taille plausible ; aucune appli d'Apple
+  (Safari, Mail…).
+- [ ] Origine : « brew cask » pour une appli installée par
+  `brew install --cask`, « App Store » pour une appli de l'App Store,
+  « ? » pour une appli glissée à la main ou installée par un `.pkg`.
+  Noter les applis mal classées (nom de l'appli seulement).
+- [ ] Formules Homebrew (« brew ») : seules celles demandées
+  (`brew leaves --installed-on-request` pour comparer), versions
+  identiques à `brew list --versions`.
+- [ ] Un cask sans appli (police, outil en ligne de commande) est listé
+  pour lui-même, sous son nom affiché.
+- [ ] Fiche d'une appli de cask : « Pour l'enlever : brew uninstall --cask
+  <nom> ». `x` propose la commande : **refuser**.
+- [ ] Fiche d'une appli de l'App Store ou glissée à la main : `x` ouvre le
+  Finder sur l'appli, sélectionnée (rien d'autre ne se passe).
+- [ ] Un `Info.plist` illisible ou absent (rare) : l'appli est listée sous
+  le nom de son dossier, sans planter.
+- [ ] Steam installé : les jeux sont dans le sous-onglet Jeux.
+
 ## Hors de cette fiche pour l'instant
 
-- Onglet Applis (`.app`, Homebrew, App Store) : `feat/macos-applis`.
+- Traces et restes des applis dans `~/Library` (par identifiant de
+  bundle) : `feat/macos-restes`.

@@ -470,6 +470,31 @@ scenario_restes_applis() {
   done
 }
 
+# --- Scénario : Homebrew dans l'onglet Applis (E9-8, D-112)
+# Une formule Homebrew demandée, dans ~/.linuxbrew (Homebrew installé dans le
+# dossier personnel) : listée avec `t` (tous les paquets : une formule n'a pas
+# de lanceur), origine « brew », mesurée après l'inventaire ; le système lu
+# est un faux système vide (JDD_RACINE_SYSTEME), sans les vrais paquets de la
+# machine. Rien n'est lancé.
+scenario_applis_homebrew() {
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    mkdir -p "$H/.linuxbrew/Cellar/outil-inventee-h/2.1/bin"
+    printf '{"installed_on_request":true}' > "$H/.linuxbrew/Cellar/outil-inventee-h/2.1/INSTALL_RECEIPT.json"
+    head -c 3000000 /dev/urandom > "$H/.linuxbrew/Cellar/outil-inventee-h/2.1/bin/outil"
+    mkdir -p "$T/systeme-vide"
+    # shellcheck disable=SC2086 # deux arguments voulus : largeur et hauteur
+    ENV_JDD="JDD_RACINE_SYSTEME=$T/systeme-vide" lancer_jdd $taille
+    touches 9;  attendre_applis
+    touches t;  attendre "outil-inventee-h"
+    attendre "brew";  attendre "2,9 Mo";                    ecran "homebrew 1. paquets ${taille/ /×}"
+    attendre "brew uninstall"       # la fiche : la commande pour l'enlever
+    arreter_jdd
+    [ -f "$H/.linuxbrew/Cellar/outil-inventee-h/2.1/bin/outil" ] || { echo "!!! ÉCHEC : fichier touché"; exit 1; }
+    echo "----- homebrew ${taille/ /×} : OK"
+  done
+}
+
 # --- Scénario : molette dans les listes Dev et la Treemap
 # La molette (code SGR 65, vers le bas) sur la liste déplace la sélection :
 # dans Dev, du plus gros projet au suivant ; dans la Treemap, du plus gros

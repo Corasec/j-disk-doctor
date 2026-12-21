@@ -35,6 +35,8 @@ fn racines_steam(sources: &Sources) -> Vec<PathBuf> {
         home.join(".steam/debian-installation"),
         home.join(".var/app/com.valvesoftware.Steam/.local/share/Steam"),
         home.join("snap/steam/common/.local/share/Steam"),
+        // macOS (D-112).
+        home.join("Library/Application Support/Steam"),
     ] {
         if let Ok(reel) = fs::canonicalize(&candidat)
             && reel.join("steamapps").is_dir()

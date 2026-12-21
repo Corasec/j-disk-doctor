@@ -54,11 +54,13 @@ pub enum LectureApplis {
 }
 
 /// Ce que le fil de lecture envoie : l'inventaire, puis la taille de
-/// chaque installation manuelle (son rang dans la liste reçue).
+/// chaque appli à mesurer (`taille_a_venir`) : installations manuelles,
+/// applis macOS et logiciels Homebrew (D-112), par leur sous-onglet et
+/// leur rang dans la liste reçue.
 #[derive(Debug)]
 pub enum MessageApplis {
     Inventaire(Inventaire),
-    Taille(usize, u64),
+    Taille(SousOngletApplis, usize, u64),
 }
 
 /// La mesure des installations manuelles, après l'arrivée de l'inventaire.
@@ -98,13 +100,28 @@ impl OngletApplis {
         std::thread::spawn(move || {
             crate::textes::pour_ce_fil(langue);
             let inventaire = applis::inventorier_sans_mesure(&sources, &regles);
-            let a_mesurer: Vec<Appli> = inventaire.manuelles.clone();
+            let a_mesurer: Vec<(SousOngletApplis, usize, Appli)> = [
+                (SousOngletApplis::Paquets, &inventaire.paquets),
+                (SousOngletApplis::Manuelles, &inventaire.manuelles),
+            ]
+            .into_iter()
+            .flat_map(|(sous_onglet, liste)| {
+                liste
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, a)| a.taille_a_venir)
+                    .map(move |(rang, a)| (sous_onglet, rang, a.clone()))
+            })
+            .collect();
             if envoi.send(MessageApplis::Inventaire(inventaire)).is_err() {
                 return;
             }
-            for (rang, appli) in a_mesurer.iter().enumerate() {
+            for (sous_onglet, rang, appli) in &a_mesurer {
                 let taille = applis::mesurer_manuelle(appli);
-                if envoi.send(MessageApplis::Taille(rang, taille)).is_err() {
+                if envoi
+                    .send(MessageApplis::Taille(*sous_onglet, *rang, taille))
+                    .is_err()
+                {
                     return;
                 }
             }
@@ -126,8 +143,9 @@ impl OngletApplis {
             match reception.try_recv() {
                 Ok(MessageApplis::Inventaire(inventaire)) => {
                     let total = inventaire
-                        .manuelles
+                        .paquets
                         .iter()
+                        .chain(&inventaire.manuelles)
                         .filter(|a| a.taille_a_venir)
                         .count();
                     let LectureApplis::EnCours(reception) =
@@ -171,8 +189,12 @@ impl OngletApplis {
         let mut fini = false;
         loop {
             match mesure.reception.try_recv() {
-                Ok(MessageApplis::Taille(rang, taille)) => {
-                    if let Some(appli) = inventaire.manuelles.get_mut(rang) {
+                Ok(MessageApplis::Taille(sous_onglet, rang, taille)) => {
+                    let liste = match sous_onglet {
+                        SousOngletApplis::Paquets => &mut inventaire.paquets,
+                        _ => &mut inventaire.manuelles,
+                    };
+                    if let Some(appli) = liste.get_mut(rang) {
                         appli.taille = taille;
                         appli.taille_a_venir = false;
                     }
@@ -188,24 +210,28 @@ impl OngletApplis {
         }
         if fini || mesure.faites >= mesure.total {
             self.mesure = None;
-            self.trier_manuelles();
+            self.trier(SousOngletApplis::Paquets);
+            self.trier(SousOngletApplis::Manuelles);
         }
     }
 
-    /// Trie « À la main » par taille ; la ligne choisie et les applis
-    /// dépliées restent sur les mêmes applis.
-    fn trier_manuelles(&mut self) {
-        let r = SousOngletApplis::Manuelles.rang();
+    /// Trie une liste par taille (Paquets ou « À la main ») ; la ligne
+    /// choisie, les applis dépliées et les paquets désinstallés restent
+    /// sur les mêmes applis.
+    fn trier(&mut self, sous_onglet: SousOngletApplis) {
+        let r = sous_onglet.rang();
         let choisie = self.curseurs[r].selection;
-        let lignes_avant = self.lignes(SousOngletApplis::Manuelles);
+        let lignes_avant = self.lignes(sous_onglet);
         let LectureApplis::Prete(inventaire) = &mut self.lecture else {
             return;
         };
+        let liste = match sous_onglet {
+            SousOngletApplis::Paquets => &mut inventaire.paquets,
+            _ => &mut inventaire.manuelles,
+        };
         // Le rang de départ de chaque appli suit le tri.
-        let mut ordre: Vec<(usize, Appli)> = std::mem::take(&mut inventaire.manuelles)
-            .into_iter()
-            .enumerate()
-            .collect();
+        let mut ordre: Vec<(usize, Appli)> =
+            std::mem::take(liste).into_iter().enumerate().collect();
         ordre.sort_by(|(_, a), (_, b)| b.taille.cmp(&a.taille).then(a.nom.cmp(&b.nom)));
         let nouveau_rang = |ancien: usize| ordre.iter().position(|(i, _)| *i == ancien);
         let deplies: HashSet<usize> = self.deplies[r]
@@ -216,13 +242,17 @@ impl OngletApplis {
             LigneApplis::Appli(i) => LigneApplis::Appli(nouveau_rang(i).unwrap_or(i)),
             LigneApplis::Trace(i, t) => LigneApplis::Trace(nouveau_rang(i).unwrap_or(i), t),
         });
-        inventaire.manuelles = ordre.into_iter().map(|(_, a)| a).collect();
+        if sous_onglet == SousOngletApplis::Paquets {
+            self.desinstalles = self
+                .desinstalles
+                .iter()
+                .filter_map(|&i| nouveau_rang(i))
+                .collect();
+        }
+        *liste = ordre.into_iter().map(|(_, a)| a).collect();
         self.deplies[r] = deplies;
         if let Some(ligne) = ligne
-            && let Some(position) = self
-                .lignes(SousOngletApplis::Manuelles)
-                .iter()
-                .position(|l| *l == ligne)
+            && let Some(position) = self.lignes(sous_onglet).iter().position(|l| *l == ligne)
         {
             self.curseurs[r].selection = position;
         }
