@@ -6,7 +6,18 @@
 
 # Dates des fichiers de l'archive fixées à celle du dernier commit : deux
 # compilations du même commit donnent la même archive (à binaire égal).
-SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}"
+DATE_ARCHIVE="${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}"
+
+# Pendant la compilation, SOURCE_DATE_EPOCH est une **constante**, jamais la
+# date du commit (AUDIT P-2) : `rust-embed` (par `age` et `i18n-embed`)
+# grave cette date dans le binaire sans le dire à cargo, qui ne recompile
+# donc pas `age` quand elle change. Avec la date du commit, un dossier de
+# compilation déjà rempli (le cache de la CI) gardait celle de sa première
+# compilation, et l'archive différait de celle faite dans un dossier neuf.
+# La valeur : le 1er janvier 1980, la plus petite date des archives zip,
+# convention des compilations reproductibles. Elle ne sert à rien d'autre
+# dans le binaire.
+SOURCE_DATE_EPOCH=315532800
 export SOURCE_DATE_EPOCH
 
 # Chemins de la machine qui compile remplacés par des noms neutres. Sans
@@ -60,7 +71,7 @@ archiver() { # dossier, nom, binaire
   install -m 755 "$3" "$dossier/$nom/jdd"
   install -m 644 LICENSE-MIT LICENSE-APACHE README.md "$dossier/LICENCES-TIERCES.md" "$dossier/$nom/"
   # Droits fixés aussi : l'umask de la machine ne compte plus.
-  tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 --numeric-owner --mode='u+rwX,go+rX,go-w' \
+  tar --sort=name --mtime="@$DATE_ARCHIVE" --owner=0 --group=0 --numeric-owner --mode='u+rwX,go+rX,go-w' \
     -C "$dossier" -cf - "$nom" | gzip -n -9 > "$dossier/$nom.tar.gz"
   rm -rf "${dossier:?}/$nom"
   echo "   $dossier/$nom.tar.gz ($(du -h "$dossier/$nom.tar.gz" | cut -f1))"
