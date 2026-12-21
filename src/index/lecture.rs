@@ -34,6 +34,9 @@ pub struct LigneDossier {
     pub reperes: crate::dev::reperes::Reperes,
     /// Exclu des scans (E1-9) : son contenu n'a pas été lu.
     pub exclu: bool,
+    /// Instantané non monté (btrfs, ZFS, AUDIT P-3) : non parcouru non
+    /// plus ; `exclu` est vrai aussi.
+    pub instantane: bool,
 }
 
 /// Un dossier candidat aux dossiers identiques (voir
@@ -606,7 +609,8 @@ fn ligne_dossier(r: &Row, debut: usize) -> rusqlite::Result<LigneDossier> {
         peripherique: c(11)?,
         inode: c(12)?,
         reperes: crate::dev::reperes::Reperes(c(13)?),
-        exclu: r.get(debut + 14)?,
+        exclu: r.get::<_, i64>(debut + 14)? != 0,
+        instantane: r.get::<_, i64>(debut + 14)? == 2,
         naissance: r.get(debut + 15)?,
     })
 }

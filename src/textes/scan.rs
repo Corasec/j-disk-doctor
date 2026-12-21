@@ -37,6 +37,8 @@ pub trait TextesScan {
     fn zones_illisibles(&self, n: &str) -> String;
     fn pour_les_inclure(&self) -> &'static str;
     fn dossiers_exclus(&self, n: &str) -> String;
+    /// AUDIT P-3 : instantanés non montés, non parcourus.
+    fn instantanes_non_parcourus(&self, n: &str, nombre: usize) -> String;
     fn categorie(&self, categorie: Categorie) -> &'static str;
     fn montage_en_double(&self) -> &'static str;
 
@@ -165,6 +167,13 @@ impl TextesScan for Francais {
     }
     fn dossiers_exclus(&self, n: &str) -> String {
         format!("Dossiers exclus (Réglages) : {n}, non parcourus")
+    }
+    fn instantanes_non_parcourus(&self, n: &str, nombre: usize) -> String {
+        let s = if nombre > 1 { "s" } else { "" };
+        format!(
+            "Instantané{s} btrfs ou ZFS : {n}, non parcouru{s} (leurs données sont déjà \
+             comptées dans les fichiers d'origine)"
+        )
     }
     fn categorie(&self, categorie: Categorie) -> &'static str {
         match categorie {
@@ -352,6 +361,13 @@ impl TextesScan for Anglais {
     }
     fn dossiers_exclus(&self, n: &str) -> String {
         format!("Folders excluded (Settings): {n}, not read")
+    }
+    fn instantanes_non_parcourus(&self, n: &str, nombre: usize) -> String {
+        let s = if nombre > 1 { "s" } else { "" };
+        format!(
+            "btrfs or ZFS snapshot{s}: {n}, not read (their data is already counted in the \
+             original files)"
+        )
     }
     fn categorie(&self, categorie: Categorie) -> &'static str {
         match categorie {

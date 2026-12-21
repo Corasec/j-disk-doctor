@@ -2514,6 +2514,10 @@ impl App {
         let Some(ligne) = ex.ligne_selectionnee() else {
             return;
         };
+        if ligne.est_instantane() {
+            self.message = Some(textes::t().instantane_panier().into());
+            return;
+        }
         if ligne.est_exclu() {
             self.message = Some(textes::t().dossier_exclu_panier().into());
             return;

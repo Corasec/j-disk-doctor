@@ -6,8 +6,12 @@
 //! `JDD_ESSAI_PARTAGE` (séparés par `:`), lancés par `scripts/essai-root.sh`
 //! (CI locale complète). Sans la variable, chacun s'arrête en le disant.
 //!
+//! Et le scan devant des instantanés btrfs **non montés** (AUDIT P-3) :
+//! `/.snapshots` de snapper en sous-volume imbriqué.
+//!
 //! ZFS n'est pas essayé : `FIEMAP` n'y répond pas, la mesure dit « non
-//! vérifié » (contrôlé par les tests unitaires de `partage`).
+//! vérifié » (contrôlé par les tests unitaires de `partage`) ; ses
+//! instantanés `.zfs` (P-5) sont reconnus d'après la documentation.
 
 use std::fs;
 use std::os::unix::fs::MetadataExt;
@@ -17,6 +21,7 @@ use std::process::Command;
 use j_disk_doctor::corbeille::execution::{BilanPartage, partage_du_panier};
 use j_disk_doctor::panier::{Element, Identite};
 use j_disk_doctor::partage::{Bornes, Part, part_partagee};
+use j_disk_doctor::scan::{self, progression::Progression};
 
 /// Les dossiers de l'essai (un par système de fichiers) et leur type
 /// (`btrfs`, `xfs`). Vide sans `JDD_ESSAI_PARTAGE`.
@@ -187,5 +192,89 @@ fn une_copie_reflink_rend_partage_un_seul_fichier_du_dossier() {
         assert_eq!(part_partagee(&a, Bornes::PANIER), Part::Partagee(attendu));
         let b = cache.join("b.bin");
         assert_eq!(part_partagee(&b, Bornes::PANIER), Part::Aucune);
+    }
+}
+
+/// `btrfs subvolume …`, en vérifiant qu'il réussit.
+fn btrfs(arguments: &[&str], chemin: &Path) {
+    let ok = Command::new("btrfs")
+        .args(arguments)
+        .arg(chemin)
+        .output()
+        .unwrap()
+        .status
+        .success();
+    assert!(ok, "btrfs {arguments:?} {}", chemin.display());
+}
+
+#[test]
+#[ignore = "root : scripts/essai-root.sh"]
+fn le_scan_n_entre_pas_dans_les_instantanes_btrfs_non_montes() {
+    for (racine, sorte) in terrains("non-montes") {
+        if sorte != "btrfs" {
+            continue;
+        }
+        // Préparer : un volume de 3 Mo, un sous-volume ordinaire (comme
+        // `@home`) de 3 Mo, et `/.snapshots` à la façon de snapper, non
+        // monté, avec trois instantanés en lecture seule.
+        let _ = fs::remove_dir_all(&racine);
+        fs::create_dir_all(&racine).unwrap();
+        let volume = racine.join("volume");
+        btrfs(&["subvolume", "create"], &volume);
+        remplir(&volume.join("cache"));
+        btrfs(&["subvolume", "create"], &volume.join("maison"));
+        remplir(&volume.join("maison/photos"));
+        btrfs(&["subvolume", "create"], &volume.join(".snapshots"));
+        for i in 1..=3 {
+            let dossier = volume.join(format!(".snapshots/{i}"));
+            fs::create_dir(&dossier).unwrap();
+            let ok = Command::new("btrfs")
+                .args(["subvolume", "snapshot", "-r"])
+                .arg(&volume)
+                .arg(dossier.join("snapshot"))
+                .output()
+                .unwrap()
+                .status
+                .success();
+            assert!(ok, "instantané {i}");
+        }
+        let _ = Command::new("sync").status();
+        let reel = place(&volume.join("cache")) + place(&volume.join("maison/photos"));
+
+        // Agir
+        let plan = scan::planifier(Some(&volume)).unwrap();
+        let rapports = scan::executer(&plan, &Progression::default()).unwrap();
+
+        // Vérifier : les données comptées une fois, le sous-volume ordinaire
+        // parcouru, les trois instantanés notés et non parcourus.
+        let r = &rapports[0];
+        let attendus: Vec<PathBuf> = (1..=3)
+            .map(|i| volume.join(format!(".snapshots/{i}/snapshot")))
+            .collect();
+        assert_eq!(r.instantanes, attendus);
+        assert!(r.exclus.is_empty(), "{:?}", r.exclus);
+        let fichiers = r.racine.totaux.fichiers;
+        assert_eq!(fichiers, 6, "3 fichiers du cache + 3 des photos");
+        assert!(
+            r.racine.totaux.taille_disque < reel + 1024 * 1024,
+            "compté une fois : {} pour {reel}",
+            r.racine.totaux.taille_disque
+        );
+        let instantane = r
+            .racine
+            .sous_dossier(".snapshots")
+            .and_then(|d| d.sous_dossier("1"))
+            .and_then(|d| d.sous_dossier("snapshot"))
+            .unwrap();
+        assert!(instantane.instantane && instantane.exclu);
+        assert!(
+            r.racine
+                .sous_dossier("maison")
+                .is_some_and(|m| !m.instantane && m.totaux.fichiers == 3),
+            "le sous-volume ordinaire est parcouru"
+        );
+
+        // `R` sur un instantané : rien n'est parcouru.
+        assert!(scan::planifier_rescan(&attendus[..1]).racines.is_empty());
     }
 }

@@ -43,6 +43,11 @@ const COUTURES: &[(&str, &[&str], &str)] = &[
         "SANS_AUTOMONTAGE ; fonction #[cfg(target_os = \"linux\")]",
     ),
     (
+        "GET_SUBVOL_INFO",
+        &["scan/instantanes.rs"],
+        "fonction #[cfg(target_os = \"linux\")]",
+    ),
+    (
         "FS_IOC_FIEMAP",
         &["partage.rs"],
         "fonction #[cfg(target_os = \"linux\")]",

@@ -67,7 +67,10 @@ docker run --rm --privileged \
       truncate -s 512M /image-$fs
       mkfs.$fs -q /image-$fs
       mkdir -p /mnt/$fs
-      mount -o loop /image-$fs /mnt/$fs
+      # btrfs : sous-volumes supprimables par leur propriétaire (scénario
+      # « instantanes_non_montes »).
+      options=loop; [ $fs = btrfs ] && options=loop,user_subvol_rm_allowed
+      mount -o $options /image-$fs /mnt/$fs
     done
     trap "umount /mnt/btrfs /mnt/xfs" EXIT
     JDD_ESSAI_PARTAGE=/mnt/btrfs:/mnt/xfs /essai --ignored --test-threads=1

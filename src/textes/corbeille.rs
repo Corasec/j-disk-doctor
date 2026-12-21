@@ -106,6 +106,8 @@ pub trait TextesCorbeille {
     fn restaure_dans(&self, nom: &str, dossier: &str) -> String;
     fn pas_restaure(&self, nom: &str, raison: &str) -> String;
     fn dossier_exclu_panier(&self) -> &'static str;
+    /// AUDIT P-3 : Espace sur un instantané non monté.
+    fn instantane_panier(&self) -> &'static str;
     fn partira_deja_avec(&self, nom: &str, parent: &str) -> String;
     fn ajoute_au_panier(&self, nom: &str) -> String;
     fn ajoute_remplace(&self, nom: &str, remplaces: usize) -> String;
@@ -396,6 +398,10 @@ impl TextesCorbeille for Francais {
     }
     fn dossier_exclu_panier(&self) -> &'static str {
         "Dossier exclu des scans : son contenu est inconnu, il ne peut pas aller au panier."
+    }
+    fn instantane_panier(&self) -> &'static str {
+        "Instantané : jamais au panier ; à supprimer avec l'outil qui l'a créé (snapper, \
+         Timeshift, btrfs subvolume delete)."
     }
     fn partira_deja_avec(&self, nom: &str, parent: &str) -> String {
         format!("« {nom} » partira déjà avec {parent} (dans le panier).")
@@ -796,6 +802,10 @@ impl TextesCorbeille for Anglais {
     }
     fn dossier_exclu_panier(&self) -> &'static str {
         "Folder excluded from scans: its content is unknown, it cannot go to the basket."
+    }
+    fn instantane_panier(&self) -> &'static str {
+        "Snapshot: never in the basket; delete it with the tool that created it (snapper, \
+         Timeshift, btrfs subvolume delete)."
     }
     fn partira_deja_avec(&self, nom: &str, parent: &str) -> String {
         format!("\"{nom}\" will already go with {parent} (in the basket).")

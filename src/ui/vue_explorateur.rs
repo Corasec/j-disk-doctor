@@ -66,6 +66,8 @@ pub(super) enum EtatExclusion {
     AExclure,
     /// Exclu au dernier scan, mais plus maintenant : il sera parcouru.
     AScanner,
+    /// Instantané non monté (AUDIT P-3) : jamais parcouru.
+    Instantane,
 }
 
 impl EtatExclusion {
@@ -80,6 +82,7 @@ impl EtatExclusion {
             EtatExclusion::Exclu => Exclusion::Exclu,
             EtatExclusion::AExclure => Exclusion::AExclure,
             EtatExclusion::AScanner => Exclusion::AScanner,
+            EtatExclusion::Instantane => Exclusion::Instantane,
         }
     }
 
@@ -98,6 +101,9 @@ pub(super) fn etat_exclusion(
 ) -> Option<EtatExclusion> {
     if !matches!(ligne, Ligne::Dossier(_) | Ligne::Partition { .. }) {
         return None;
+    }
+    if ligne.est_instantane() {
+        return Some(EtatExclusion::Instantane);
     }
     let maintenant = ex.chemin_de(ligne).is_some_and(|c| exclusions.exclut(&c));
     match (ligne.est_exclu(), maintenant) {
@@ -279,7 +285,9 @@ fn dessiner_liste(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zone
         return;
     }
     if ex.lignes.is_empty() {
-        let texte = if ex.dossier_courant().is_some_and(|(_, d)| d.exclu) {
+        let texte = if ex.dossier_courant().is_some_and(|(_, d)| d.instantane) {
+            format!("   {}", textes::t().instantane_non_lu())
+        } else if ex.dossier_courant().is_some_and(|(_, d)| d.exclu) {
             format!("   {}", textes::t().dossier_exclu_non_lu())
         } else {
             format!("   {}", textes::t().dossier_vide())

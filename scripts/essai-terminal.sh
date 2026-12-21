@@ -2002,6 +2002,39 @@ scenario_instantanes() {
   done
 }
 
+# --- Scénario : instantanés btrfs non montés (AUDIT P-3)
+# Un sous-volume « volume » (3 Mo) et un instantané de lui, non monté, dans le
+# dossier personnel factice (modifiable, pour que le dossier jetable se vide ;
+# reconnu comme instantané par son origine, le cas « lecture seule » est vérifié
+# par tests/instantanes.rs). Le scan ne le parcourt pas :
+# 6,0 Mo indexés (et non 9) ; sa ligne dit « ⊘ snapshot », sa fiche pourquoi,
+# et Espace ne le met pas au panier. Seulement sur btrfs (scripts/essai-root.sh).
+scenario_instantanes_non_montes() {
+  if [ "$(stat -f -c %T "$T")" != btrfs ] || ! command -v btrfs >/dev/null; then
+    echo ">>> instantanés non montés : sauté, pas de btrfs ici (essayé par scripts/essai-root.sh)"
+    return 0
+  fi
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    btrfs -q subvolume create "$H/volume" >/dev/null
+    head -c 3145728 /dev/urandom > "$H/volume/donnees.bin"
+    btrfs -q subvolume snapshot "$H/volume" "$H/zz-instantane" >/dev/null
+    sync
+    # shellcheck disable=SC2086
+    lancer_jdd $taille
+    touches r;     attendre "Scan terminé"
+    attendre "6,0 Mo indexés"
+    touches End;   attendre "⊘ snapshot"
+    ecran "instantanés non montés 1. ligne ${taille/ /×}"
+    if [ "${taille%% *}" != 80 ]; then attendre "Instantané (snapshot) btrfs"; fi
+    touches Space; attendre "jamais au panier"
+    tmux capture-pane -p -t "$SESSION" | grep -qF "Panier :" \
+      && { echo "!!! ÉCHEC ($taille) : un instantané est entré au panier"; ecran "état"; exit 1; }
+    arreter_jdd
+    echo "----- instantanés non montés ${taille/ /×} : OK"
+  done
+}
+
 # --- Scénario : copies qui partagent leurs blocs (D-105)
 # Une copie « reflink » d'une vidéo et une vraie copie d'un rapport. Le groupe
 # de la vidéo finit la liste avec « partagé, gain 0 », sa fiche dit pourquoi ;

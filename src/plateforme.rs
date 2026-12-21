@@ -30,6 +30,7 @@
 //! | Date d'ouverture : `atime::ouvrir_sans_trace` | `O_NOATIME` | lecture normale | — |
 //! | Identité, montages : `corbeille` | `statx` (naissance, racine d'un montage) | disque, inode, naissance (`st_birthtime`) ; racine d'un montage par la table seule | — |
 //! | Blocs partagés : `partage` | `FIEMAP` | place privée d'APFS (`ATTR_CMNEXT_PRIVATESIZE`) | — |
+//! | Instantanés non montés : `scan::instantanes` | sous-volume btrfs (`BTRFS_IOC_GET_SUBVOL_INFO`), `.zfs` de ZFS | aucun (les instantanés APFS ne sont pas dans l'arborescence) | — |
 //! | Règles : `regles::Regles::integrees` | règles communes | `chemins_macos` des règles communes, `integrees/macos.toml` (D-111) | vérifier les chemins sur un Mac |
 //! | Applications : `applis::paquets::lire_tous` | bases des gestionnaires (dpkg, rpm, pacman…), Homebrew | applis `.app` par leur `Info.plist` (`applis::macos`), Homebrew, App Store ; `x` montre l'appli dans le Finder (D-112) ; traces et restes dans `~/Library` (`applis::bibliotheque`, D-113) | vérifier sur un Mac (`docs/ESSAI-MACOS.md` § 8 et 9) |
 //! | Nom de la machine : `snapshot::systeme::machine` | `/proc/sys/kernel/hostname` | « machine » | (snapshot propre à Linux) |
