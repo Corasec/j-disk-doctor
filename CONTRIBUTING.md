@@ -218,7 +218,12 @@ dates et les droits fixés dans l'archive, la compilation est
 épinglées dans `scripts/rust-binaires.txt` et `scripts/outils-binaires.txt`),
 l'archive produite chez soi est identique, octet pour octet, à celle
 publiée ; chacun peut ainsi vérifier qu'une Release vient bien de ses sources
-(vérifié le 2026-12-11 sur `x86_64-musl`). Il contrôle
+(vérifié le 2026-12-11 sur `x86_64-musl` ; corrigé le 2026-12-21, D-115 :
+la compilation se fait avec un `SOURCE_DATE_EPOCH` **fixe**, la date du
+commit ne sert qu'aux dates de l'archive ; sinon `rust-embed`, par `age`,
+gravait la date de sa première compilation et un dossier de compilation
+déjà rempli ne redonnait pas le même binaire, AUDIT P-2). Pour vérifier une
+Release, compiler dans un dossier neuf (`CARGO_TARGET_DIR`). Il contrôle
 chaque binaire (architecture ; aucun chemin de la machine ; `gnu` : aucun
 symbole au-delà de `GLIBC_2.28` ; `musl` : aucune bibliothèque demandée) et le range dans `dist/jdd-<version>-<arch>-linux-<gnu|musl>.tar.gz`,
 avec les licences et `LICENCES-TIERCES.md`. `essai-binaires.sh` lance chacun,

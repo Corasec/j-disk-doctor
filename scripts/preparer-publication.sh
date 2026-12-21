@@ -18,7 +18,10 @@
 # Lancé à blanc par la CI locale complète, et pour de bon par
 # scripts/publier.sh, qui affiche la commande de création de la Release (D-98).
 set -euo pipefail
-trap 'echo "échec : ligne $LINENO : $BASH_COMMAND" >&2' ERR
+# En cas d'échec : la ligne, la commande et son code de sortie (137 : tuée
+# par le système, manque de mémoire par exemple ; 143 : arrêtée par un
+# autre programme).
+trap 'code=$?; echo "échec (code $code) : ligne $LINENO : $BASH_COMMAND" >&2' ERR
 
 RACINE="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$RACINE"

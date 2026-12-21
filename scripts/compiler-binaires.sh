@@ -23,7 +23,10 @@
 # s'il existe, ou OUTILS_ZIG=<dossier>), cargo-about, et le Rust épinglé de
 # scripts/rust-binaires.txt avec ses cibles (commande donnée plus bas si absent).
 set -euo pipefail
-trap 'echo "échec : ligne $LINENO : $BASH_COMMAND" >&2' ERR
+# En cas d'échec : la ligne, la commande et son code de sortie (137 : tuée
+# par le système, manque de mémoire par exemple ; 143 : arrêtée par un
+# autre programme).
+trap 'code=$?; echo "échec (code $code) : ligne $LINENO : $BASH_COMMAND" >&2' ERR
 
 RACINE="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$RACINE"
