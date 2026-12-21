@@ -207,7 +207,33 @@ jdd    # puis 9 (Applis)
   le nom de son dossier, sans planter.
 - [ ] Steam installé : les jeux sont dans le sous-onglet Jeux.
 
-## Hors de cette fiche pour l'instant
+## 9. Traces et restes dans `~/Library` (`feat/macos-restes`, D-113)
 
-- Traces et restes des applis dans `~/Library` (par identifiant de
-  bundle) : `feat/macos-restes`.
+Les traces d'une appli (cache, réglages, données…) sont cherchées dans
+`~/Library` par son identifiant (`com.exemple.lecteur`) et, dans `Caches`,
+`Logs` et `Application Support`, par son nom ; les restes sont ce qui n'y
+appartient à aucune appli installée. La liste des dossiers du système à
+écarter (`DU_SYSTEME` dans `src/applis/bibliotheque.rs`) est écrite sans
+Mac : **c'est surtout elle que cette section corrige**. Ne rien mettre au
+panier.
+
+```sh
+jdd    # puis 9 (Applis)
+```
+
+- [ ] Fiche d'une appli connue (navigateur, éditeur…) : ses traces sont
+  les siennes (`Caches/<id>`, `Preferences/<id>.plist`,
+  `Application Support/<nom>`, `Containers/<id>`…), avec la bonne nature
+  et le bon risque (cache ●, le reste ▲). Noter une trace manquante ou
+  d'une autre appli (chemin sans vos noms de fichiers).
+- [ ] Sous-onglet Restes : pour chaque reste, est-ce vraiment une appli
+  désinstallée ? Noter **chaque faux reste** (dossier du système, d'un
+  service d'Apple, d'un outil en ligne de commande) : son dossier de
+  `~/Library` et son nom. Ce sont les noms à ajouter à `DU_SYSTEME`.
+- [ ] Aucun reste en `com.apple.*`, ni dans `Group Containers`, ni les
+  tâches de jdd (`LaunchAgents/jdd.check.plist`, `jdd.scan.plist`).
+- [ ] Un vrai reste connu (appli supprimée depuis, glissée hors de
+  `/Applications`) : il apparaît, ses entrées de même nom regroupées
+  (conteneur et préférences ensemble), marqué ▲.
+- [ ] Temps entre l'ouverture de l'onglet Applis (`9`) et l'apparition
+  de la liste : noter s'il dépasse quelques secondes.

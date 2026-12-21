@@ -158,3 +158,32 @@ pub fn applications(
     }
     liste
 }
+
+/// Ce que le système installe, pour qu'aucun de ses dossiers ne passe
+/// pour un reste (D-113) : les applis de `/Applications`, `~/Applications`,
+/// `/System/Applications` et `/System/Library/CoreServices`, celles
+/// d'Apple comprises (nom, nom du dossier, identifiant), et les programmes
+/// de `/usr/libexec` et `/usr/sbin` (les services du système rangent leurs
+/// données sous leur nom : `~/Library/Caches/<service>`).
+pub fn installes_du_systeme(sources: &Sources, installes: &mut super::restes::Installes) {
+    for dossier in [
+        sources.sys("/Applications"),
+        sources.env.home.join("Applications"),
+        sources.sys("/System/Applications"),
+        sources.sys("/System/Library/CoreServices"),
+    ] {
+        for app in bundles(&dossier) {
+            let description = decrire(&app);
+            installes.ajouter(&description.nom);
+            if let Some(nom) = app.file_stem() {
+                installes.ajouter(&nom.to_string_lossy());
+            }
+            if let Some(id) = &description.identifiant {
+                installes.ajouter_bundle(id);
+            }
+        }
+    }
+    let programmes = std::env::join_paths([sources.sys("/usr/libexec"), sources.sys("/usr/sbin")])
+        .unwrap_or_default();
+    installes.ajouter_path(&programmes);
+}
