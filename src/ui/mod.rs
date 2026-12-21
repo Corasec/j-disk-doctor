@@ -251,6 +251,7 @@ fn boucle(terminal: &mut DefaultTerminal, app: &mut App) -> anyhow::Result<()> {
         app.docker.relever();
         app.applis.relever();
         app.relever_paquets();
+        app.relever_partage_panier();
         // Un fil d'arrière-plan a planté : on le dit, l'interface continue.
         // Après les `verifier_*`, pour remplacer leur message plus vague.
         if let Some(message) = plantage::prendre_message() {
@@ -267,6 +268,7 @@ fn boucle(terminal: &mut DefaultTerminal, app: &mut App) -> anyhow::Result<()> {
             || app.docker.en_cours()
             || app.applis.en_cours()
             || app.applis.mesure_en_cours().is_some()
+            || app.partage_en_cours()
         {
             Duration::from_millis(100)
         } else {

@@ -65,7 +65,12 @@ pub fn dessiner_fenetre(frame: &mut Frame, ecran: Rect, app: &App, zones: &mut Z
                     2 + 3 * presque as u16
                 } else {
                     0
-                };
+                }
+                // Lignes renvoyées à la ligne comprises (70 colonnes utiles).
+                + lignes_partage(app)
+                    .iter()
+                    .map(|l| l.width().max(1).div_ceil(70) as u16)
+                    .sum::<u16>();
             if let Some(interieur) = cadre(
                 frame,
                 centrer_fixe(ecran, 72, hauteur),
@@ -482,8 +487,9 @@ fn dessiner_simulation(
             format!(" {}", t.simulation_rien_touche()),
             Style::new().dim(),
         )),
-        Line::default(),
     ];
+    lignes.extend(lignes_partage(app));
+    lignes.push(Line::default());
     for (element, resultat) in &simulation.issues {
         let chemin = format::nom_affichable(&abreger(&element.chemin, home.as_deref()));
         match resultat {
@@ -569,6 +575,7 @@ fn dessiner_confirmation(
         Line::from(format!(" {}", t.recuperables_depuis_la_corbeille())),
         Line::from(format!(" {}", t.libere_une_fois_videe())),
     ];
+    lignes.extend(lignes_partage(app));
     lignes.extend(avertissements_presque(app));
     let a_verifier = panier.a_verifier();
     if a_verifier > 0 {
@@ -606,6 +613,40 @@ fn dessiner_confirmation(
         ],
         zones,
     );
+}
+
+/// AUDIT P-1 : ce que les instantanés ou d'autres copies pourraient garder,
+/// précédé d'une ligne vide ; rien quand tout sera libéré (ext4…).
+fn lignes_partage(app: &App) -> Vec<Line<'static>> {
+    let t = textes::t();
+    let attention = Style::new().fg(app.palette.couleur_risque(crate::risque::Risque::AVerifier));
+    let mut lignes = Vec::new();
+    if app.partage_en_cours() {
+        lignes.push(Line::from(Span::styled(
+            format!(" {}", t.partage_en_cours()),
+            Style::new().dim(),
+        )));
+    } else if let Some(bilan) = app.bilan_partage_panier() {
+        if bilan.partages > 0 {
+            lignes.push(Line::from(Span::styled(
+                format!(
+                    " {}",
+                    t.partages_peut_etre_gardes(&format::taille(bilan.partages))
+                ),
+                attention,
+            )));
+        }
+        if bilan.non_verifies > 0 {
+            lignes.push(Line::from(Span::styled(
+                format!(" {}", t.partage_non_verifie(bilan.non_verifies)),
+                Style::new().dim(),
+            )));
+        }
+    }
+    if !lignes.is_empty() {
+        lignes.insert(0, Line::default());
+    }
+    lignes
 }
 
 /// E7-9 : pour chaque dossier presque identique du panier (3 au plus), ce

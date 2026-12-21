@@ -106,6 +106,42 @@ pub fn simuler(elements: &[Element], ctx: &Contexte) -> Simulation {
     }
 }
 
+/// Blocs du panier partagés avec autre chose (AUDIT P-1) : un instantané
+/// btrfs (snapper, Timeshift) ou APFS, une copie reflink. Ils ne seront
+/// peut-être pas libérés, même une fois la corbeille vidée.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct BilanPartage {
+    /// Octets partagés, tous éléments réunis.
+    pub partages: u64,
+    /// Éléments dont le partage n'a pas pu être vérifié (ZFS, trop gros,
+    /// illisible).
+    pub non_verifies: usize,
+}
+
+impl BilanPartage {
+    /// Rien à dire : tout sera libéré, comme annoncé.
+    pub fn est_vide(&self) -> bool {
+        self.partages == 0 && self.non_verifies == 0
+    }
+}
+
+/// Mesure la part partagée de chaque élément du panier, dans les bornes
+/// données (lent sur un gros dossier btrfs : à lancer hors du fil de
+/// l'interface).
+pub fn partage_du_panier(elements: &[Element], bornes: crate::partage::Bornes) -> BilanPartage {
+    use crate::partage::{Part, part_partagee};
+    let mut bilan = BilanPartage::default();
+    for element in elements {
+        match part_partagee(&element.chemin, bornes) {
+            Part::Aucune => {}
+            // Jamais plus que la taille annoncée pour l'élément.
+            Part::Partagee(octets) => bilan.partages += octets.min(element.taille),
+            Part::NonVerifiee => bilan.non_verifies += 1,
+        }
+    }
+    bilan
+}
+
 /// Ce qu'a donné « Libérer l'espace maintenant ».
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Liberation {

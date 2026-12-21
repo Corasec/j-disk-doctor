@@ -12,8 +12,11 @@
 #    L'image `jdd-essai-partage` (Ubuntu + btrfs-progs, xfsprogs, tmux,
 #    procps, et un utilisateur ordinaire `essai`) est construite au premier
 #    lancement, puis gardée par Docker.
-# 3. Le scénario « copies_partagees » de scripts/essai-terminal.sh, dans un
-#    vrai terminal (tmux), son dossier jetable sur ce btrfs puis sur ce XFS.
+#    Puis tests/instantanes.rs (AUDIT P-1) : un vrai instantané btrfs et une
+#    copie reflink, ce qu'ils gardent des éléments du panier.
+# 3. Les scénarios « copies_partagees » et « instantanes » de
+#    scripts/essai-terminal.sh, dans un vrai terminal (tmux), leur dossier
+#    jetable sur ce btrfs puis sur ce XFS.
 #
 # - Le binaire de test est compilé ici, puis lancé dans le conteneur
 #   (lecture seule) ; l'image doit avoir une glibc au moins aussi récente
@@ -57,7 +60,8 @@ JDD="$(cargo build --release --message-format=json \
 # XFS : 300 Mo au moins ; les images sont creuses (rien n'est écrit d'avance).
 # Le dépôt est prêté en lecture seule (scripts et données des essais).
 docker run --rm --privileged \
-  -v "$(binaire copies_partagees):/essai:ro" -v "$JDD:/jdd:ro" -v "$PWD:/depot:ro" \
+  -v "$(binaire copies_partagees):/essai:ro" -v "$(binaire instantanes):/essai-instantanes:ro" \
+  -v "$JDD:/jdd:ro" -v "$PWD:/depot:ro" \
   -w /depot jdd-essai-partage bash -euc '
     for fs in btrfs xfs; do
       truncate -s 512M /image-$fs
@@ -67,11 +71,15 @@ docker run --rm --privileged \
     done
     trap "umount /mnt/btrfs /mnt/xfs" EXIT
     JDD_ESSAI_PARTAGE=/mnt/btrfs:/mnt/xfs /essai --ignored --test-threads=1
+    # Instantané btrfs et copie reflink dans le panier (AUDIT P-1).
+    JDD_ESSAI_PARTAGE=/mnt/btrfs:/mnt/xfs /essai-instantanes --ignored --test-threads=1
     # Interface jamais en root (D-11) : un utilisateur ordinaire.
     for fs in btrfs xfs; do
       echo "== Essai dans un vrai terminal, sur $fs"
       chown essai /mnt/$fs
       runuser -u essai -- env TMPDIR=/mnt/$fs \
         scripts/essai-terminal.sh --seul copies_partagees -j 1 /jdd
+      runuser -u essai -- env TMPDIR=/mnt/$fs \
+        scripts/essai-terminal.sh --seul instantanes -j 1 /jdd
     done
   '
