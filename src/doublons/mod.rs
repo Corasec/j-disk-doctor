@@ -714,7 +714,14 @@ fn regrouper(
 pub(crate) fn ouvrir_verifie(chemin: &Path, identite: Identite, taille: u64) -> io::Result<File> {
     let fichier = crate::atime::ouvrir_sans_trace(chemin)?;
     let infos = fichier.metadata()?;
-    if (infos.dev(), infos.ino()) != (identite.peripherique, identite.inode) {
+    // Sur btrfs, le numéro de périphérique change au remontage : l'inode et
+    // la naissance suffisent alors (AUDIT P-4).
+    if !identite.designe(
+        infos.dev(),
+        infos.ino(),
+        crate::panier::naissance(&infos),
+        || crate::panier::sur_btrfs(&fichier),
+    ) {
         return Err(io::Error::other(t().plus_le_meme_fichier()));
     }
     if !infos.is_file() || infos.len() != taille {

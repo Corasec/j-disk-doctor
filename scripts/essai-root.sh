@@ -14,6 +14,8 @@
 #    lancement, puis gardée par Docker.
 #    Puis tests/instantanes.rs (AUDIT P-1) : un vrai instantané btrfs et une
 #    copie reflink, ce qu'ils gardent des éléments du panier.
+#    Puis tests/identite_btrfs.rs (AUDIT P-4) : un btrfs démonté et remonté
+#    change de numéro de périphérique, l'élément reste reconnu.
 # 3. Les scénarios « copies_partagees » et « instantanes » de
 #    scripts/essai-terminal.sh, dans un vrai terminal (tmux), leur dossier
 #    jetable sur ce btrfs puis sur ce XFS.
@@ -47,7 +49,7 @@ echo "== Vrais montages dans la corbeille"
 docker run --rm --cap-add SYS_ADMIN --security-opt apparmor=unconfined \
   -v "$(binaire vidage_montages):/essai:ro" "$IMAGE" /essai --ignored --test-threads=1
 
-echo "== Copies qui partagent leurs blocs (btrfs, XFS)"
+echo "== Image des essais btrfs et XFS"
 docker build --quiet -t jdd-essai-partage - >/dev/null <<FIN
 FROM $IMAGE
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends btrfs-progs xfsprogs tmux procps \
@@ -57,6 +59,12 @@ FIN
 JDD="$(cargo build --release --message-format=json \
   | jq -r 'select(.target.name == "jdd" and .executable != null) | .executable')"
 [ -x "$JDD" ] || { echo "binaire jdd introuvable" >&2; exit 1; }
+
+echo "== btrfs remonté : identité par inode et naissance (AUDIT P-4)"
+docker run --rm --privileged -e JDD_ESSAI_REMONTAGE=1 \
+  -v "$(binaire identite_btrfs):/essai:ro" jdd-essai-partage /essai --ignored --test-threads=1
+
+echo "== Copies qui partagent leurs blocs (btrfs, XFS)"
 # XFS : 300 Mo au moins ; les images sont creuses (rien n'est écrit d'avance).
 # Le dépôt est prêté en lecture seule (scripts et données des essais).
 docker run --rm --privileged \

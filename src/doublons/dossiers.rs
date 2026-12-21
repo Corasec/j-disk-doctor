@@ -345,7 +345,12 @@ pub(super) fn verifier_avant_corbeille(
 ) -> Result<(), String> {
     let meme_dossier = |chemin: &Path, identite: Identite| {
         std::fs::symlink_metadata(chemin).is_ok_and(|m| {
-            m.is_dir() && (m.dev(), m.ino()) == (identite.peripherique, identite.inode)
+            // Sur btrfs, le numéro de périphérique change au remontage
+            // (AUDIT P-4).
+            m.is_dir()
+                && identite.designe(m.dev(), m.ino(), crate::panier::naissance(&m), || {
+                    std::fs::File::open(chemin).is_ok_and(crate::panier::sur_btrfs)
+                })
         })
     };
     if !meme_dossier(copie, identite_copie) {
