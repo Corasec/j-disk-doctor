@@ -31,6 +31,7 @@
 //! | Identité, montages : `corbeille` | `statx` (naissance, racine d'un montage) | disque, inode, naissance (`st_birthtime`) ; racine d'un montage par la table seule | — |
 //! | Blocs partagés : `partage` | `FIEMAP` | place privée d'APFS (`ATTR_CMNEXT_PRIVATESIZE`) | — |
 //! | Règles : `regles::Regles::integrees` | règles communes | `chemins_macos` des règles communes, `integrees/macos.toml` (D-111) | vérifier les chemins sur un Mac |
+//! | Applications : `applis::paquets::lire_tous` | bases des gestionnaires (dpkg, rpm, pacman…), Homebrew | applis `.app` par leur `Info.plist` (`applis::macos`), Homebrew, App Store ; `x` montre l'appli dans le Finder (D-112) | traces dans `~/Library` (`feat/macos-restes`) |
 //! | Nom de la machine : `snapshot::systeme::machine` | `/proc/sys/kernel/hostname` | « machine » | (snapshot propre à Linux) |
 
 use rustix::fs::{AtFlags, OFlags, Stat};

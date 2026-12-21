@@ -192,6 +192,7 @@ ci-dessous.
 | Image Docker `ubuntu:24.04` | 78 Mo | essais en root | `docker rmi ubuntu:24.04` |
 | Image Docker `jdd-essai-partage` (construite le 2026-12-16 depuis `ubuntu:24.04` : btrfs-progs, xfsprogs, tmux, procps ; paquets téléchargés une fois) | 163 Mo | essais en root des copies partagées (D-105) | `docker rmi jdd-essai-partage` |
 | Images Docker `fedora:latest`, `opensuse/tumbleweed:latest`, `archlinux:latest`, `ghcr.io/void-linux/void-glibc-full:latest`, `gentoo/stage3:latest` (téléchargées le 2026-12-14, D-103) | ≈ 2 Go | essais réels par famille de distributions (dnf 5, zypper, pacman), à commencer par `jdd snapshot --list` | `docker rmi fedora:latest opensuse/tumbleweed:latest archlinux:latest ghcr.io/void-linux/void-glibc-full:latest gentoo/stage3:latest` |
+| Image Docker `homebrew/brew` (téléchargée le 2026-12-18 avec l'accord de l'utilisateur, D-112) | 2,1 Go | `scripts/essai-homebrew.sh` : lecture d'un vrai Homebrew | `docker rmi homebrew/brew` |
 | Cache de la CI (`~/.cache/j-disk-doctor-ci` : compilations par chaîne Rust, arbre du commit vérifié) | ≈ 11 Go | CI rapide en 2 min au lieu de 13 | `rm -rf ~/.cache/j-disk-doctor-ci` (se reconstruit au passage suivant) |
 | Émulation ARM (`qemu-user-static`, `binfmt-support`, installés par l'utilisateur avec `sudo`) | — | essais des binaires aarch64 | `sudo apt remove qemu-user-static binfmt-support` |
 

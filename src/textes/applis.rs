@@ -82,12 +82,22 @@ pub trait TextesApplis {
     fn lanceur_pointe_dessus(&self, lanceur: &str) -> String;
     fn aucun_paquet(&self) -> &'static str;
     fn appimage_seule(&self) -> &'static str;
+    /// Homebrew (D-112) : une formule, demandée ou dépendance.
+    fn formule_homebrew(&self, demande: bool) -> &'static str;
+    /// Un cask sans appli `.app` retrouvée.
+    fn cask_homebrew(&self, cask: &str) -> String;
+    /// Une appli `.app` installée par un cask.
+    fn appli_du_cask(&self, cask: &str) -> String;
+    fn appli_app_store(&self) -> &'static str;
+    /// Une appli `.app` sans gestionnaire, dans `dossier`.
+    fn appli_macos(&self, dossier: &str) -> String;
     fn reste_sans_appli(&self) -> &'static str;
     fn lecture_applis_arretee(&self) -> &'static str;
     fn home_inconnu_applis(&self) -> &'static str;
 
     // --- Méthode ----------------------------------------------------------------------
     fn par_le_panier(&self) -> &'static str;
+    fn par_le_finder(&self) -> &'static str;
     fn dans_steam(&self, id: &str) -> String;
     fn dans_le_lanceur(&self, lanceur: LanceurJeux) -> &'static str;
     fn identifiant_inhabituel(&self) -> &'static str;
@@ -128,6 +138,7 @@ pub trait TextesApplis {
     fn consigne_sudo(&self) -> &'static str;
     fn consigne_commande(&self) -> &'static str;
     fn consigne_steam(&self) -> &'static str;
+    fn consigne_finder(&self) -> &'static str;
     fn consigne_corbeille(&self) -> &'static str;
 
     // --- Messages -------------------------------------------------------------------
@@ -142,6 +153,7 @@ pub trait TextesApplis {
     fn taille_inconnue_mesure(&self, nom: &str) -> String;
     fn deja_desinstalle(&self, nom: &str) -> String;
     fn steam_s_ouvre(&self, nom: &str) -> String;
+    fn finder_s_ouvre(&self, nom: &str) -> String;
     fn rien_a_lancer(&self, nom: &str, texte: &str) -> String;
     fn s_enleve_par_le_panier(&self, nom: &str) -> String;
     fn nom_raison_appli(&self, nom: &str, raison: &str) -> String;
@@ -151,7 +163,7 @@ pub trait TextesApplis {
 impl TextesApplis for Francais {
     fn origine(&self, origine: Origine) -> Option<&'static str> {
         match origine {
-            Origine::Manuelle => Some("à la main"),
+            Origine::Manuelle | Origine::AppMac => Some("à la main"),
             Origine::RestesSteam => Some("reste Steam"),
             Origine::Reste => Some("reste"),
             _ => None,
@@ -329,6 +341,28 @@ impl TextesApplis for Francais {
     fn appimage_seule(&self) -> &'static str {
         "AppImage : un seul fichier, rien d'installé ailleurs"
     }
+    fn formule_homebrew(&self, demande: bool) -> &'static str {
+        if demande {
+            "formule Homebrew (Cellar), installée à la demande"
+        } else {
+            "formule Homebrew (Cellar), installée comme dépendance"
+        }
+    }
+    fn cask_homebrew(&self, cask: &str) -> String {
+        format!("cask Homebrew « {cask} » (Caskroom)")
+    }
+    fn appli_du_cask(&self, cask: &str) -> String {
+        format!("installée par Homebrew, cask « {cask} »")
+    }
+    fn appli_app_store(&self) -> &'static str {
+        "installée par l'App Store : son reçu est dans l'appli (Contents/_MASReceipt)"
+    }
+    fn appli_macos(&self, dossier: &str) -> String {
+        format!(
+            "appli dans {dossier}, sans gestionnaire : glissée à la main ou installée par un \
+             paquet .pkg"
+        )
+    }
     fn reste_sans_appli(&self) -> &'static str {
         "aucune appli installée ne porte ce nom (paquets, lanceurs, programmes)"
     }
@@ -341,6 +375,9 @@ impl TextesApplis for Francais {
 
     fn par_le_panier(&self) -> &'static str {
         "à la corbeille par le panier, avec les traces choisies"
+    }
+    fn par_le_finder(&self) -> &'static str {
+        "la glisser dans la Corbeille depuis le Finder"
     }
     fn dans_steam(&self, id: &str) -> String {
         format!("dans Steam : Gérer › Désinstaller (ou steam://uninstall/{id})")
@@ -486,6 +523,10 @@ impl TextesApplis for Francais {
     fn consigne_steam(&self) -> &'static str {
         "x : ouvrir sa désinstallation dans Steam, qui demande confirmation."
     }
+    fn consigne_finder(&self) -> &'static str {
+        "x : la montrer dans le Finder, puis la glisser dans la Corbeille (le Finder demande \
+         le mot de passe si besoin). Ses traces restent : a relit la liste."
+    }
     fn consigne_corbeille(&self) -> &'static str {
         "Espace : le dossier, son lanceur et ses caches ● au panier ; les autres traces se \
          cochent une à une (→)."
@@ -540,6 +581,12 @@ impl TextesApplis for Francais {
     fn rien_a_lancer(&self, nom: &str, texte: &str) -> String {
         format!("« {nom} » : rien à lancer d'ici ; {texte}.")
     }
+    fn finder_s_ouvre(&self, nom: &str) -> String {
+        format!(
+            "Le Finder s'ouvre sur « {nom} » : la glisser dans la Corbeille. Ensuite, a relit \
+             la liste."
+        )
+    }
     fn s_enleve_par_le_panier(&self, nom: &str) -> String {
         format!(
             "« {nom} » s'enlève par le panier : Espace (dossier, lanceur et caches) ; → pour \
@@ -567,7 +614,7 @@ impl TextesApplis for Francais {
 impl TextesApplis for Anglais {
     fn origine(&self, origine: Origine) -> Option<&'static str> {
         match origine {
-            Origine::Manuelle => Some("by hand"),
+            Origine::Manuelle | Origine::AppMac => Some("by hand"),
             Origine::RestesSteam => Some("Steam rest"),
             Origine::Reste => Some("leftover"),
             _ => None,
@@ -730,6 +777,25 @@ impl TextesApplis for Anglais {
     fn appimage_seule(&self) -> &'static str {
         "AppImage: a single file, nothing installed elsewhere"
     }
+    fn formule_homebrew(&self, demande: bool) -> &'static str {
+        if demande {
+            "Homebrew formula (Cellar), installed on request"
+        } else {
+            "Homebrew formula (Cellar), installed as a dependency"
+        }
+    }
+    fn cask_homebrew(&self, cask: &str) -> String {
+        format!("Homebrew cask \"{cask}\" (Caskroom)")
+    }
+    fn appli_du_cask(&self, cask: &str) -> String {
+        format!("installed by Homebrew, cask \"{cask}\"")
+    }
+    fn appli_app_store(&self) -> &'static str {
+        "installed by the App Store: its receipt is inside the app (Contents/_MASReceipt)"
+    }
+    fn appli_macos(&self, dossier: &str) -> String {
+        format!("app in {dossier}, with no manager: dragged by hand or installed by a .pkg package")
+    }
     fn reste_sans_appli(&self) -> &'static str {
         "no installed app has this name (packages, launchers, programs)"
     }
@@ -742,6 +808,9 @@ impl TextesApplis for Anglais {
 
     fn par_le_panier(&self) -> &'static str {
         "to the trash through the basket, with the chosen traces"
+    }
+    fn par_le_finder(&self) -> &'static str {
+        "drag it to the Trash from the Finder"
     }
     fn dans_steam(&self, id: &str) -> String {
         format!("in Steam: Manage › Uninstall (or steam://uninstall/{id})")
@@ -888,6 +957,10 @@ impl TextesApplis for Anglais {
     fn consigne_steam(&self) -> &'static str {
         "x: open its uninstallation in Steam, which asks for confirmation."
     }
+    fn consigne_finder(&self) -> &'static str {
+        "x: show it in the Finder, then drag it to the Trash (the Finder asks for the password \
+         if needed). Its traces stay: a reads the list again."
+    }
     fn consigne_corbeille(&self) -> &'static str {
         "Space: the folder, its launcher and its ● caches to the basket; the other traces are \
          checked one by one (→)."
@@ -941,6 +1014,11 @@ impl TextesApplis for Anglais {
         format!(
             "Steam opens and asks for confirmation for \"{nom}\". Then, a reads the list again: \
              its Proton prefix and its shader cache will show up."
+        )
+    }
+    fn finder_s_ouvre(&self, nom: &str) -> String {
+        format!(
+            "The Finder opens on \"{nom}\": drag it to the Trash. Then, a reads the list again."
         )
     }
     fn rien_a_lancer(&self, nom: &str, texte: &str) -> String {

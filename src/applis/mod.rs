@@ -7,10 +7,13 @@
 //! un dossier jetable dans les tests) ; seuls rpm et nix-env sont
 //! interrogés par leur ligne de commande, faute de fichiers lisibles.
 
+pub mod homebrew;
 pub mod jeux;
 pub mod lanceurs;
+pub mod macos;
 pub mod manuelles;
 pub mod paquets;
+pub mod plist;
 pub mod proprietaires;
 pub mod restes;
 pub mod vdf;
@@ -44,6 +47,15 @@ pub enum Origine {
         systeme: bool,
     },
     Nix,
+    /// Une formule Homebrew (`Cellar`), sur macOS ou Linux (D-112).
+    Homebrew,
+    /// Un cask Homebrew (`Caskroom`) : souvent une appli `.app` sur macOS.
+    HomebrewCask,
+    /// Une appli macOS de l'App Store (reçu dans `Contents/_MASReceipt`).
+    AppStore,
+    /// Une appli macOS sans gestionnaire : glissée dans `/Applications` ou
+    /// installée par un paquet `.pkg`.
+    AppMac,
     Steam,
     Lutris,
     Heroic,
@@ -79,6 +91,9 @@ impl Origine {
             Origine::Snap => "snap",
             Origine::Flatpak { .. } => "flatpak",
             Origine::Nix => "nix",
+            Origine::Homebrew => "brew",
+            Origine::HomebrewCask => "brew cask",
+            Origine::AppStore => "App Store",
             Origine::Steam => "Steam",
             Origine::Lutris => "Lutris",
             Origine::Heroic => "Heroic",
@@ -86,7 +101,7 @@ impl Origine {
             Origine::Wine => "Wine",
             Origine::Itch => "itch",
             Origine::Minecraft => "Minecraft",
-            Origine::Manuelle | Origine::RestesSteam | Origine::Reste => "?",
+            Origine::Manuelle | Origine::AppMac | Origine::RestesSteam | Origine::Reste => "?",
         }
     }
 
@@ -155,8 +170,12 @@ pub struct Appli {
     pub taille_a_venir: bool,
     /// Le dossier (ou fichier) installé, s'il est connu.
     pub chemin: Option<PathBuf>,
-    /// Le nom du lanceur du menu, s'il y en a un.
+    /// Le nom du lanceur du menu, s'il y en a un (sur macOS : le nom de
+    /// l'appli `.app`, qui est son propre lanceur).
     pub lanceur: Option<String>,
+    /// macOS : l'identifiant du bundle (`com.exemple.lecteur`), qui nomme
+    /// ses réglages et ses données dans `~/Library`.
+    pub bundle: Option<String>,
     /// Installée à la demande de l'utilisateur (pas comme dépendance).
     /// `true` quand le gestionnaire ne le dit pas.
     pub demande: bool,
@@ -183,6 +202,7 @@ impl Appli {
             taille_a_venir: false,
             chemin: None,
             lanceur: None,
+            bundle: None,
             demande: true,
             raison,
             note: None,
@@ -204,6 +224,15 @@ pub struct Sources {
     pub racine: PathBuf,
     pub env: Environnement,
     pub path: OsString,
+}
+
+/// La racine du système à lire : `/`, ou le faux système désigné par
+/// `JDD_RACINE_SYSTEME` (essais : `scripts/essai-terminal.sh`, snapshot),
+/// comme `JDD_RACINE_SCAN` pour le scan.
+pub fn racine_systeme() -> PathBuf {
+    std::env::var_os("JDD_RACINE_SYSTEME")
+        .filter(|r| !r.is_empty())
+        .map_or_else(|| PathBuf::from("/"), PathBuf::from)
 }
 
 impl Sources {
@@ -246,18 +275,21 @@ pub fn inventorier(sources: &Sources) -> Inventaire {
 /// l'utilisateur comprises) pour écarter des restes ce qu'elles expliquent.
 pub fn inventorier_avec(sources: &Sources, regles: &crate::regles::Regles) -> Inventaire {
     let mut inventaire = inventorier_sans_mesure(sources, regles);
-    for appli in &mut inventaire.manuelles {
-        appli.taille = mesurer_manuelle(appli);
-        appli.taille_a_venir = false;
+    for liste in [&mut inventaire.paquets, &mut inventaire.manuelles] {
+        for appli in liste.iter_mut().filter(|a| a.taille_a_venir) {
+            appli.taille = mesurer_manuelle(appli);
+            appli.taille_a_venir = false;
+        }
+        trier(liste);
     }
-    trier(&mut inventaire.manuelles);
     inventaire
 }
 
 /// Comme [`inventorier_avec`], sans mesurer les installations manuelles
-/// (`taille_a_venir`) : tout le reste est prêt en une fraction de seconde,
-/// leur mesure peut durer (AUDIT L6-7). Les mesurer ensuite une à une avec
-/// [`mesurer_manuelle`], puis les [`trier`].
+/// ni les applis macOS et Homebrew (`taille_a_venir`) : tout le reste est
+/// prêt en une fraction de seconde, leur mesure peut durer (AUDIT L6-7).
+/// Les mesurer ensuite une à une avec [`mesurer_manuelle`], puis les
+/// [`trier`].
 pub fn inventorier_sans_mesure(sources: &Sources, regles: &crate::regles::Regles) -> Inventaire {
     let lanceurs = lanceurs::tous(sources);
     let mut inventaire = Inventaire::default();
@@ -313,8 +345,9 @@ pub fn trier(liste: &mut [Appli]) {
     liste.sort_by(|a, b| b.taille.cmp(&a.taille).then(a.nom.cmp(&b.nom)));
 }
 
-/// La taille d'une installation manuelle : tout son dossier (ou son
-/// fichier), parcouru. Lent à froid pour un gros dossier.
+/// La taille d'une installation manuelle, d'une appli macOS ou d'un
+/// logiciel Homebrew : tout son dossier (ou son fichier), parcouru. Lent à
+/// froid pour un gros dossier.
 pub fn mesurer_manuelle(appli: &Appli) -> u64 {
     appli.chemin.as_deref().map_or(0, taille)
 }
@@ -329,6 +362,9 @@ pub enum Methode {
     Lanceur(String),
     /// Le dossier (ou fichier) à la corbeille, par le panier.
     Corbeille,
+    /// macOS : l'appli montrée dans le Finder, à glisser dans la Corbeille
+    /// (D-112).
+    Finder,
 }
 
 impl Methode {
@@ -337,6 +373,7 @@ impl Methode {
             Methode::Commande(arguments) => crate::commande::texte_shell(arguments),
             Methode::Lanceur(texte) => texte.clone(),
             Methode::Corbeille => crate::textes::t().par_le_panier().into(),
+            Methode::Finder => crate::textes::t().par_le_finder().into(),
         }
     }
 }
@@ -373,6 +410,10 @@ pub fn methode(appli: &Appli, path: &std::ffi::OsStr) -> Methode {
         Origine::Flatpak { systeme: false } => commande(&["flatpak", "uninstall", "--user"]),
         Origine::Nix if appli.raison.contains("nix-env") => commande(&["nix-env", "--uninstall"]),
         Origine::Nix => commande(&["nix", "profile", "remove"]),
+        // Jamais `sudo` : Homebrew refuse de tourner en root.
+        Origine::Homebrew => commande(&["brew", "uninstall"]),
+        Origine::HomebrewCask => commande(&["brew", "uninstall", "--cask"]),
+        Origine::AppStore | Origine::AppMac => Methode::Finder,
         Origine::Steam => Methode::Lanceur(t().dans_steam(&appli.id)),
         Origine::Lutris => Methode::Lanceur(t().dans_le_lanceur(LanceurJeux::Lutris).into()),
         Origine::Heroic => Methode::Lanceur(t().dans_le_lanceur(LanceurJeux::Heroic).into()),
@@ -397,6 +438,8 @@ pub enum Desinstallation {
     Indication(String),
     /// Par le panier : Espace.
     Panier,
+    /// macOS : le Finder s'ouvre sur l'appli, à glisser dans la Corbeille.
+    Finder(crate::ouvrir::Ouverture),
 }
 
 /// Prépare la désinstallation d'une appli, ou dit pourquoi elle ne peut
@@ -421,6 +464,19 @@ pub fn desinstallation(
                 .map(Desinstallation::Steam)
         }
         Methode::Lanceur(texte) => Ok(Desinstallation::Indication(texte)),
+        Methode::Finder => {
+            let chemin = appli
+                .chemin
+                .as_deref()
+                .ok_or_else(|| t().n_existe_plus_nom(&appli.nom))?;
+            crate::ouvrir::preparer(
+                chemin,
+                crate::ouvrir::Mode::MontrerDansLeDossier,
+                path,
+                graphique,
+            )
+            .map(Desinstallation::Finder)
+        }
         Methode::Commande(_) if inhabituel => Err(t().identifiant_inhabituel().into()),
         Methode::Commande(arguments) => {
             let programme = crate::commande::verifier_programme(&arguments, Some(path))?;
@@ -428,6 +484,12 @@ pub fn desinstallation(
             let lieu = match appli.origine {
                 Origine::Flatpak { systeme: false } => donnees.join("flatpak"),
                 Origine::Nix => PathBuf::from("/nix"),
+                // Le dossier Homebrew : `<préfixe>/Cellar/<nom>`.
+                Origine::Homebrew => appli
+                    .chemin
+                    .as_deref()
+                    .and_then(|c| c.parent()?.parent())
+                    .map_or_else(|| PathBuf::from("/"), Path::to_path_buf),
                 _ => PathBuf::from("/"),
             };
             Ok(Desinstallation::Commande(crate::commande::Demande {

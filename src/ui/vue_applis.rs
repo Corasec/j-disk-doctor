@@ -502,6 +502,7 @@ fn fiche(app: &App, appli: &Appli) -> Vec<Line<'static>> {
         Methode::Lanceur(_) if appli.origine == Origine::Steam => Some(t.consigne_steam()),
         Methode::Lanceur(_) => None,
         Methode::Corbeille => Some(t.consigne_corbeille()),
+        Methode::Finder => Some(t.consigne_finder()),
     };
     if let Some(c) = consigne {
         lignes.push(Line::from(Span::styled(c, Style::new().dim())));
