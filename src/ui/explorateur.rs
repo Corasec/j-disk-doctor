@@ -107,6 +107,14 @@ impl Ligne {
         }
     }
 
+    /// Instantané non monté (AUDIT P-3) : non parcouru, jamais au panier.
+    pub fn est_instantane(&self) -> bool {
+        match self {
+            Ligne::Partition { dossier, .. } | Ligne::Dossier(dossier) => dossier.instantane,
+            _ => false,
+        }
+    }
+
     /// Le dossier n'a pas pu être lu entièrement (droits insuffisants).
     pub fn est_illisible(&self) -> bool {
         match self {
@@ -648,6 +656,7 @@ mod tests {
             naissance: None,
             reperes: Default::default(),
             exclu: false,
+            instantane: false,
         })
     }
 

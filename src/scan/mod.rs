@@ -8,6 +8,7 @@
 
 pub mod arbre;
 pub mod exclusions;
+pub mod instantanes;
 pub mod montages;
 pub mod parcours;
 pub mod progression;
@@ -145,6 +146,8 @@ pub fn planifier_rescan(chemins: &[PathBuf]) -> Plan {
     let mut racines: Vec<PathBuf> = chemins
         .iter()
         .filter_map(|c| std::fs::canonicalize(c).ok())
+        // `R` sur un instantané non monté (AUDIT P-3) : jamais parcouru.
+        .filter(|c| !est_un_instantane(c))
         .collect();
     // Trié, un dossier vient juste avant ce qu'il contient.
     racines.sort();
@@ -162,6 +165,17 @@ pub fn planifier_rescan(chemins: &[PathBuf]) -> Plan {
         exclusions: Exclusions::default(),
         racines_exclues: Vec::new(),
     }
+}
+
+/// Ce dossier est-il un instantané non monté (AUDIT P-3), vu depuis son
+/// dossier parent ?
+fn est_un_instantane(chemin: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let (Some(parent), Ok(meta)) = (chemin.parent(), std::fs::symlink_metadata(chemin)) else {
+        return false;
+    };
+    std::fs::symlink_metadata(parent)
+        .is_ok_and(|p| instantanes::est_instantane(chemin, &meta, p.dev()))
 }
 
 /// Parcourt toutes les racines du plan, l'une après l'autre (chacune en parallèle).

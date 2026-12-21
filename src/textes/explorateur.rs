@@ -44,6 +44,8 @@ pub enum Exclusion {
     Exclu,
     AExclure,
     AScanner,
+    /// Instantané non monté (btrfs, ZFS, AUDIT P-3).
+    Instantane,
 }
 
 /// Les textes de l'Explorateur, de Gros fichiers, de la Treemap et de la
@@ -58,6 +60,7 @@ pub trait TextesExplorateur {
     fn exclusion_etiquette(&self, e: Exclusion) -> &'static str;
     fn exclusion_phrase(&self, e: Exclusion) -> &'static str;
     fn dossier_exclu_non_lu(&self) -> &'static str;
+    fn instantane_non_lu(&self) -> &'static str;
     fn dossier_vide(&self) -> &'static str;
     fn illisible(&self) -> &'static str;
     fn bouton_epure(&self) -> &'static str;
@@ -191,6 +194,7 @@ impl TextesExplorateur for Francais {
             Exclusion::Exclu => "⊘ exclu",
             Exclusion::AExclure => "⊘ à exclure",
             Exclusion::AScanner => "⊘ à scanner",
+            Exclusion::Instantane => "⊘ snapshot",
         }
     }
     fn exclusion_phrase(&self, e: Exclusion) -> &'static str {
@@ -207,10 +211,19 @@ impl TextesExplorateur for Francais {
                 "⊘ N'est plus exclu : son contenu sera lu au prochain scan (r), ou tout de \
                  suite avec R."
             }
+            Exclusion::Instantane => {
+                "⊘ Instantané (snapshot) btrfs ou ZFS : non parcouru, ses données sont déjà \
+                 comptées dans les fichiers d'origine. À gérer avec l'outil qui l'a créé \
+                 (snapper, Timeshift, btrfs subvolume delete) ; jdd n'y touche pas."
+            }
         }
     }
     fn dossier_exclu_non_lu(&self) -> &'static str {
         "Dossier exclu des scans (Réglages) : son contenu n'a pas été lu."
+    }
+    fn instantane_non_lu(&self) -> &'static str {
+        "Instantané (snapshot) btrfs ou ZFS : non parcouru, ses données sont déjà comptées \
+         dans les fichiers d'origine."
     }
     fn dossier_vide(&self) -> &'static str {
         "Dossier vide."
@@ -661,6 +674,7 @@ impl TextesExplorateur for Anglais {
             Exclusion::Exclu => "⊘ excluded",
             Exclusion::AExclure => "⊘ to skip",
             Exclusion::AScanner => "⊘ to scan",
+            Exclusion::Instantane => "⊘ snapshot",
         }
     }
     fn exclusion_phrase(&self, e: Exclusion) -> &'static str {
@@ -677,10 +691,18 @@ impl TextesExplorateur for Anglais {
                 "⊘ No longer excluded: its content will be read at the next scan (r), or right \
                  now with R."
             }
+            Exclusion::Instantane => {
+                "⊘ btrfs or ZFS snapshot: not read, its data is already counted in the original \
+                 files. Manage it with the tool that created it (snapper, Timeshift, btrfs \
+                 subvolume delete); jdd does not touch it."
+            }
         }
     }
     fn dossier_exclu_non_lu(&self) -> &'static str {
         "Folder excluded from scans (Settings): its content was not read."
+    }
+    fn instantane_non_lu(&self) -> &'static str {
+        "btrfs or ZFS snapshot: not read, its data is already counted in the original files."
     }
     fn dossier_vide(&self) -> &'static str {
         "Empty folder."

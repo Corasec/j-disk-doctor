@@ -80,6 +80,9 @@ pub struct Dossier {
     /// Exclu des scans par l'utilisateur (E1-9) : son contenu n'a pas été
     /// parcouru ; seul le dossier lui-même est compté.
     pub exclu: bool,
+    /// Instantané non monté (btrfs, ZFS, AUDIT P-3) : comme un dossier
+    /// exclu, non parcouru ; `exclu` est vrai aussi.
+    pub instantane: bool,
     /// Les fichiers repères situés directement dans ce dossier
     /// (`package.json`, `Cargo.toml`…, voir `dev::reperes`).
     pub reperes: crate::dev::reperes::Reperes,

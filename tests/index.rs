@@ -141,6 +141,32 @@ fn la_date_de_naissance_des_dossiers_et_fichiers_est_relue_telle_quelle() {
 }
 
 #[test]
+fn un_instantane_non_monte_est_relu_comme_tel_et_un_exclu_reste_exclu() {
+    // Préparer : comme le parcours les marque (AUDIT P-3, E1-9), sans btrfs.
+    let (_arbre, mut rapport) = arbre_scanne();
+    for sous in &mut rapport.racine.sous_dossiers {
+        if sous.nom == "Videos" {
+            sous.exclu = true;
+            sous.instantane = true;
+        } else if sous.nom == "Documents" {
+            sous.exclu = true;
+        }
+    }
+    let donnees = TempDir::new().unwrap();
+
+    // Agir
+    let index = Index::ouvrir(&enregistrer_rapport(&rapport, donnees.path())).unwrap();
+    let racine = &index.racines().unwrap()[0].dossier;
+    let sous = index.sous_dossiers(racine.id).unwrap();
+    let relu = |nom: &str| sous.iter().find(|d| d.nom == nom).unwrap().clone();
+
+    // Vérifier
+    let (videos, documents) = (relu("Videos"), relu("Documents"));
+    assert!(videos.exclu && videos.instantane, "{videos:?}");
+    assert!(documents.exclu && !documents.instantane, "{documents:?}");
+}
+
+#[test]
 fn le_chemin_complet_d_un_dossier_est_reconstitue() {
     let (arbre, rapport) = arbre_scanne();
     let donnees = TempDir::new().unwrap();

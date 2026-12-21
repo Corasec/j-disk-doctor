@@ -74,6 +74,8 @@ pub struct Rapport {
     pub montages_croises: Vec<PathBuf>,
     /// Dossiers exclus rencontrés, donc non parcourus (E1-9).
     pub exclus: Vec<PathBuf>,
+    /// Instantanés non montés rencontrés, non parcourus (AUDIT P-3).
+    pub instantanes: Vec<PathBuf>,
     /// Le parcours a été arrêté avant la fin : les totaux sont incomplets.
     pub interrompu: bool,
 }
@@ -97,6 +99,7 @@ impl Rapport {
             }],
             montages_croises: Vec::new(),
             exclus: Vec::new(),
+            instantanes: Vec::new(),
             interrompu: false,
         }
     }
@@ -119,6 +122,7 @@ struct Contexte<'a> {
     illisibles: Mutex<Vec<Illisible>>,
     montages_croises: Mutex<Vec<PathBuf>>,
     exclus: Mutex<Vec<PathBuf>>,
+    instantanes: Mutex<Vec<PathBuf>>,
 }
 
 /// Parcourt `racine` et tout ce qu'elle contient.
@@ -140,6 +144,7 @@ pub fn scanner(racine: &Path, options: &Options, progression: &Progression) -> i
         illisibles: Mutex::new(Vec::new()),
         montages_croises: Mutex::new(Vec::new()),
         exclus: Mutex::new(Vec::new()),
+        instantanes: Mutex::new(Vec::new()),
     };
 
     let pool = rayon::ThreadPoolBuilder::new()
@@ -161,9 +166,14 @@ pub fn scanner(racine: &Path, options: &Options, progression: &Progression) -> i
         .into_inner()
         .unwrap_or_else(|e| e.into_inner());
     let mut exclus = ctx.exclus.into_inner().unwrap_or_else(|e| e.into_inner());
+    let mut instantanes = ctx
+        .instantanes
+        .into_inner()
+        .unwrap_or_else(|e| e.into_inner());
     illisibles.sort_by(|a, b| a.chemin.cmp(&b.chemin));
     montages_croises.sort();
     exclus.sort();
+    instantanes.sort();
 
     Ok(Rapport {
         chemin: racine.to_path_buf(),
@@ -171,6 +181,7 @@ pub fn scanner(racine: &Path, options: &Options, progression: &Progression) -> i
         illisibles,
         montages_croises,
         exclus,
+        instantanes,
         interrompu: progression.est_annule(),
     })
 }
@@ -236,9 +247,11 @@ fn scanner_dossier(chemin: &Path, nom: OsString, meta: &Metadata, ctx: &Contexte
 
         if meta.is_dir() {
             let chemin_enfant = entree.path();
+            let instantane = !ctx.options.points_de_montage.contains(&chemin_enfant)
+                && super::instantanes::est_instantane(&chemin_enfant, &meta, dossier.peripherique);
             if ctx.options.points_de_montage.contains(&chemin_enfant) {
                 ctx.noter_montage(chemin_enfant);
-            } else if ctx.options.exclusions.exclut(&chemin_enfant) {
+            } else if instantane || ctx.options.exclusions.exclut(&chemin_enfant) {
                 exclus.push(Dossier {
                     nom: entree.file_name(),
                     peripherique: meta.dev(),
@@ -250,9 +263,14 @@ fn scanner_dossier(chemin: &Path, nom: OsString, meta: &Metadata, ctx: &Contexte
                         ..Totaux::default()
                     },
                     exclu: true,
+                    instantane,
                     ..Dossier::default()
                 });
-                ctx.noter_exclu(chemin_enfant);
+                if instantane {
+                    ctx.noter_instantane(chemin_enfant);
+                } else {
+                    ctx.noter_exclu(chemin_enfant);
+                }
             } else {
                 a_explorer.push((chemin_enfant, entree.file_name(), meta));
             }
@@ -370,6 +388,13 @@ impl Contexte<'_> {
 
     fn noter_exclu(&self, chemin: PathBuf) {
         self.exclus
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(chemin);
+    }
+
+    fn noter_instantane(&self, chemin: PathBuf) {
+        self.instantanes
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .push(chemin);

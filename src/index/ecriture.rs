@@ -314,7 +314,7 @@ pub(super) fn inserer_arbre(
                         entier(dossier.peripherique),
                         entier(dossier.inode),
                         entier(dossier.reperes.0),
-                        dossier.exclu,
+                        valeur_exclu(dossier),
                         dossier.naissance,
                     ],
                 )?;
@@ -339,7 +339,7 @@ pub(super) fn inserer_arbre(
                     entier(dossier.peripherique),
                     entier(dossier.inode),
                     entier(dossier.reperes.0),
-                    dossier.exclu,
+                    valeur_exclu(dossier),
                     dossier.naissance,
                 ])?;
                 id
@@ -394,4 +394,15 @@ fn espace(chemin: &Path) -> (u64, u64) {
 /// 8 exaoctets !) est plafonnée plutôt que de faire échouer l'écriture.
 pub(super) fn entier(n: u64) -> i64 {
     i64::try_from(n).unwrap_or(i64::MAX)
+}
+
+/// La colonne `exclu` : 0 parcouru, 1 exclu par l'utilisateur (E1-9),
+/// 2 instantané non monté (AUDIT P-3). Un index plus ancien, ou une version
+/// plus ancienne de jdd, y lit simplement « exclu ».
+fn valeur_exclu(dossier: &crate::scan::arbre::Dossier) -> i64 {
+    match (dossier.instantane, dossier.exclu) {
+        (true, _) => 2,
+        (false, true) => 1,
+        (false, false) => 0,
+    }
 }

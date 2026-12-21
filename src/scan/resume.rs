@@ -143,6 +143,22 @@ pub fn rediger(
         }
     }
 
+    // Instantanés non montés (btrfs, ZFS), non parcourus (AUDIT P-3).
+    let instantanes: Vec<_> = rapports.iter().flat_map(|r| &r.instantanes).collect();
+    if !instantanes.is_empty() {
+        let _ = writeln!(
+            s,
+            "{}",
+            t.instantanes_non_parcourus(&nombre(instantanes.len() as u64), instantanes.len())
+        );
+        for chemin in instantanes.iter().take(5) {
+            let _ = writeln!(s, "  {}", chemin.display());
+        }
+        if instantanes.len() > 5 {
+            let _ = writeln!(s, "  …");
+        }
+    }
+
     s
 }
 
@@ -248,6 +264,7 @@ mod tests {
             illisibles: vec![],
             montages_croises: vec![],
             exclus: vec![],
+            instantanes: vec![],
             interrompu: false,
         }
     }
@@ -309,6 +326,24 @@ mod tests {
             "{texte}"
         );
         assert!(texte.contains("  /r/a\n"), "{texte}");
+    }
+
+    #[test]
+    fn le_resume_annonce_les_instantanes_non_parcourus() {
+        // Préparer (AUDIT P-3)
+        let mut r = rapport(Dossier::default());
+        r.instantanes = vec![PathBuf::from("/r/.snapshots/1/snapshot")];
+
+        // Agir
+        let texte = rediger(&[r], None, Duration::from_secs(1), false);
+
+        // Vérifier
+        assert!(
+            texte.contains("Instantané btrfs ou ZFS : 1, non parcouru (leurs données"),
+            "{texte}"
+        );
+        assert!(texte.contains("  /r/.snapshots/1/snapshot\n"), "{texte}");
+        assert!(!texte.contains("Dossiers exclus"), "{texte}");
     }
 
     #[test]
