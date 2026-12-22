@@ -790,6 +790,32 @@ c_est_quoi = "Vos fichiers."
     }
 
     #[test]
+    fn l_image_disque_de_docker_desktop_sous_linux_est_protegee() {
+        // AUDIT P-17 : tout Docker Desktop (volumes compris) est dans ce
+        // fichier ; Lima et Colima de même.
+        let regles = Regles::integrees(&env());
+        for chemin in [
+            "/home/ana/.docker/desktop/vms/0/data/Docker.raw",
+            "/home/ana/.lima/default/diffdisk",
+            "/home/ana/.colima/_lima/colima/diffdisk",
+        ] {
+            let regle = regles.pour(Path::new(chemin)).unwrap().regle;
+            assert_eq!(regle.risque, Risque::Protege, "{chemin}");
+        }
+        // ~/.docker entier ne part pas, son config.json reste libre.
+        assert!(
+            regles
+                .protege_a_l_interieur(Path::new("/home/ana/.docker"))
+                .is_some()
+        );
+        assert!(
+            regles
+                .pour(Path::new("/home/ana/.docker/config.json"))
+                .is_none_or(|c| c.regle.risque != Risque::Protege)
+        );
+    }
+
+    #[test]
     fn protege_l_emporte_toujours() {
         // Même si une règle plus précise existait sous un dossier protégé.
         let texte = format!(
