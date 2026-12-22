@@ -3,6 +3,8 @@
 Ce guide explique comment installer l'environnement de développement, compiler, tester et proposer des changements.
 
 > **État actuel :** voir la section [État](README.md#état) du README et le [backlog](docs/BACKLOG.md).
+>
+> **Depuis un Mac :** voir [docs/CONTRIBUER-MACOS.md](docs/CONTRIBUER-MACOS.md) (essai et corrections de la version macOS).
 
 ## Comprendre le projet d'abord
 
