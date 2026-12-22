@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use rustix::fs::{Mode, OFlags};
 
 use anyhow::{Context, bail};
-use nix::unistd::{Gid, Uid, User};
+use nix::unistd::{Uid, User};
 
 /// Nom du dossier de l'application dans le dossier de données.
 const NOM_APPLI: &str = "j-disk-doctor";
@@ -97,12 +97,12 @@ pub fn destination_utilisateur() -> anyhow::Result<Destination> {
 /// d'origine. Son `XDG_DATA_HOME` n'est pas connu sous root : on utilise
 /// l'emplacement par défaut de son dossier personnel.
 pub fn destination_privilegiee() -> anyhow::Result<Destination> {
-    let (utilisateur, gid) = compte_d_origine()?;
+    let (compte, gid) = compte_d_origine()?;
     Ok(Destination {
-        dossier: dossier_donnees(None, &utilisateur.dir),
+        dossier: dossier_donnees(None, &compte.dossier),
         proprietaire: Some(Proprietaire {
-            uid: utilisateur.uid.as_raw(),
-            gid: gid.as_raw(),
+            uid: compte.uid,
+            gid,
         }),
     })
 }
@@ -110,32 +110,97 @@ pub fn destination_privilegiee() -> anyhow::Result<Destination> {
 /// Le dossier personnel de l'utilisateur qui a lancé `sudo`, `doas` ou
 /// `pkexec` (pour lire ses préférences, E1-9).
 pub fn dossier_personnel_d_origine() -> anyhow::Result<PathBuf> {
-    Ok(compte_d_origine()?.0.dir)
+    Ok(compte_d_origine()?.0.dossier)
+}
+
+/// Ce qu'il faut savoir du compte d'origine.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Compte {
+    uid: u32,
+    gid: u32,
+    dossier: PathBuf,
 }
 
 /// Le compte de l'utilisateur d'origine, et le groupe à qui rendre les
 /// fichiers créés.
-fn compte_d_origine() -> anyhow::Result<(User, Gid)> {
-    let origine =
-        origine(|cle| std::env::var(cle).ok()).context(crate::textes::t().origine_introuvable())?;
+fn compte_d_origine() -> anyhow::Result<(Compte, u32)> {
+    let t = crate::textes::t();
+    let origine = origine(|cle| std::env::var(cle).ok()).context(t.origine_introuvable())?;
 
-    // `User::from_uid` interroge le système (NSS) : fonctionne aussi avec les
-    // comptes réseau (LDAP…), pas seulement /etc/passwd.
-    let utilisateur = match &origine {
+    // `User::from_uid` interroge le système (NSS) avec la glibc : comptes
+    // réseau (LDAP, SSSD…) compris. Le binaire musl, lui, ne lit que
+    // /etc/passwd ; `getent`, qui passe par la bibliothèque du système, prend
+    // alors le relais (AUDIT P-23).
+    let par_nix = match &origine {
         Origine::Identifiants { uid, .. } => User::from_uid(Uid::from_raw(*uid)),
         Origine::Nom(nom) => User::from_name(nom),
-    }
-    .context(crate::textes::t().lecture_compte_impossible())?
-    .context(crate::textes::t().compte_origine_introuvable())?;
+    };
+    let compte = match par_nix {
+        Ok(Some(u)) => Compte {
+            uid: u.uid.as_raw(),
+            gid: u.gid.as_raw(),
+            dossier: u.dir,
+        },
+        lu => {
+            let cle = match &origine {
+                Origine::Identifiants { uid, .. } => uid.to_string(),
+                Origine::Nom(nom) => nom.clone(),
+            };
+            match par_getent(&cle) {
+                Some(compte) => compte,
+                None => {
+                    lu.context(t.lecture_compte_impossible())?;
+                    bail!(
+                        "{}",
+                        t.compte_origine_introuvable(cfg!(target_env = "musl"))
+                    );
+                }
+            }
+        }
+    };
 
-    if utilisateur.uid.is_root() {
-        bail!("{}", crate::textes::t().origine_root());
+    if compte.uid == 0 {
+        bail!("{}", t.origine_root());
     }
     let gid = match origine {
-        Origine::Identifiants { gid: Some(gid), .. } => Gid::from_raw(gid),
-        _ => utilisateur.gid,
+        Origine::Identifiants { gid: Some(gid), .. } => gid,
+        _ => compte.gid,
     };
-    Ok((utilisateur, gid))
+    Ok((compte, gid))
+}
+
+/// Le compte d'après `getent passwd <clé>` (nom ou numéro), s'il le connaît.
+fn par_getent(cle: &str) -> Option<Compte> {
+    let sortie = crate::externe::interroger(
+        std::process::Command::new("getent").args(["passwd", cle]),
+        std::time::Duration::from_secs(5),
+    )
+    .ok()?;
+    if !sortie.statut.success() {
+        return None;
+    }
+    lire_ligne_passwd(&sortie.sortie)
+}
+
+/// Une ligne au format de /etc/passwd :
+/// `nom:mot de passe:uid:gid:commentaire:dossier:shell`.
+fn lire_ligne_passwd(octets: &[u8]) -> Option<Compte> {
+    use std::os::unix::ffi::OsStrExt;
+    let ligne = octets.split(|&o| o == b'\n').next()?;
+    let champs: Vec<&[u8]> = ligne.split(|&o| o == b':').collect();
+    if champs.len() < 7 {
+        return None;
+    }
+    let nombre = |c: &[u8]| std::str::from_utf8(c).ok()?.parse::<u32>().ok();
+    let dossier = PathBuf::from(std::ffi::OsStr::from_bytes(champs[5]));
+    if !dossier.is_absolute() {
+        return None;
+    }
+    Some(Compte {
+        uid: nombre(champs[2])?,
+        gid: nombre(champs[3])?,
+        dossier,
+    })
 }
 
 /// Droits d'un dossier privé : lecture, écriture et accès pour le seul propriétaire.
@@ -221,6 +286,34 @@ mod tests {
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect();
         move |cle| carte.get(cle).cloned()
+    }
+
+    #[test]
+    fn une_ligne_de_getent_donne_le_compte() {
+        let compte = lire_ligne_passwd(b"ana:*:1500:1500:Ana:/home/ana:/bin/bash\n");
+
+        assert_eq!(
+            compte,
+            Some(Compte {
+                uid: 1500,
+                gid: 1500,
+                dossier: PathBuf::from("/home/ana"),
+            })
+        );
+    }
+
+    #[test]
+    fn une_ligne_de_getent_incomplete_ou_sans_dossier_absolu_est_refusee() {
+        assert_eq!(lire_ligne_passwd(b"ana:*:1500:1500\n"), None);
+        assert_eq!(
+            lire_ligne_passwd(b"ana:*:x:1500:Ana:/home/ana:/bin/sh\n"),
+            None
+        );
+        assert_eq!(
+            lire_ligne_passwd(b"ana:*:1500:1500:Ana:home:/bin/sh\n"),
+            None
+        );
+        assert_eq!(lire_ligne_passwd(b""), None);
     }
 
     #[test]

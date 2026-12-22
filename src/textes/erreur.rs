@@ -96,7 +96,8 @@ pub trait Erreurs {
     fn index_autre_version_complet(&self) -> &'static str;
     fn origine_introuvable(&self) -> &'static str;
     fn lecture_compte_impossible(&self) -> &'static str;
-    fn compte_origine_introuvable(&self) -> &'static str;
+    /// `musl` : le binaire musl, qui ne voit que /etc/passwd.
+    fn compte_origine_introuvable(&self, musl: bool) -> String;
     fn origine_root(&self) -> &'static str;
     /// --- Divers ---
     fn home_introuvable(&self) -> &'static str;
@@ -264,8 +265,16 @@ impl Erreurs for Francais {
     fn lecture_compte_impossible(&self) -> &'static str {
         "lecture du compte utilisateur impossible"
     }
-    fn compte_origine_introuvable(&self) -> &'static str {
-        "compte de l'utilisateur d'origine introuvable"
+    fn compte_origine_introuvable(&self, musl: bool) -> String {
+        let mut m = "compte de l'utilisateur d'origine introuvable".to_string();
+        if musl {
+            m.push_str(
+                " (ce binaire, fait pour musl, ne lit que /etc/passwd, et `getent` ne le \
+                 connaît pas non plus : pour un compte réseau (LDAP, SSSD), prendre le \
+                 binaire glibc)",
+            );
+        }
+        m
     }
     fn origine_root(&self) -> &'static str {
         "l'utilisateur d'origine est root : rien à rendre, lancez sans sudo"
@@ -435,8 +444,15 @@ impl Erreurs for Anglais {
     fn lecture_compte_impossible(&self) -> &'static str {
         "cannot read the user account"
     }
-    fn compte_origine_introuvable(&self) -> &'static str {
-        "account of the original user not found"
+    fn compte_origine_introuvable(&self, musl: bool) -> String {
+        let mut m = "account of the original user not found".to_string();
+        if musl {
+            m.push_str(
+                " (this musl build only reads /etc/passwd, and `getent` does not know it \
+                 either: for a network account (LDAP, SSSD), use the glibc build)",
+            );
+        }
+        m
     }
     fn origine_root(&self) -> &'static str {
         "the original user is root: nothing to give back, run without sudo"
