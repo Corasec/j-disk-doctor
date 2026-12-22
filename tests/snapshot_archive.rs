@@ -202,7 +202,9 @@ fn l_archive_contient_les_reglages_le_manifeste_et_le_mode_d_emploi_pas_les_secr
 
     let lisezmoi = String::from_utf8(entrees[0].2.clone()).unwrap();
     assert!(lisezmoi.contains("tar xzf essai.tar.gz"), "{lisezmoi}");
-    assert!(lisezmoi.contains("cp -an configs/home/. ~/"), "{lisezmoi}");
+    // Pas `cp -an` : il ne copie rien avec BusyBox (AUDIT P-22).
+    assert!(lisezmoi.contains("(cd configs/home &&"), "{lisezmoi}");
+    assert!(!lisezmoi.contains("cp -an"), "{lisezmoi}");
     let readme = String::from_utf8(entrees[1].2.clone()).unwrap();
     assert!(readme.contains("Restore by hand, without jdd"), "{readme}");
 }
@@ -296,40 +298,66 @@ fn un_fichier_illisible_est_signale_et_l_archive_est_ecrite_quand_meme() {
     assert!(!noms(&entrees).contains(&"configs/home/.config/git/ignore"));
 }
 
+/// La commande « copier sans rien remplacer » du mode d'emploi extrait :
+/// de la ligne qui commence par `(cd configs/home` à celle qui finit par
+/// `sh {} +)`, telle qu'on la copierait dans un terminal.
+fn commande_du_mode_d_emploi(texte: &str) -> String {
+    let debut = texte
+        .find("(cd configs/home")
+        .expect("commande absente du mode d'emploi");
+    let fin =
+        texte[debut..].find("sh {} +)").expect("fin de la commande") + debut + "sh {} +)".len();
+    texte[debut..fin].to_string()
+}
+
 #[test]
 fn l_archive_s_ouvre_avec_le_tar_du_systeme_et_se_restaure_a_la_main() {
-    let faux = Faux::nouveau();
-    ecrire(&faux.h(".bashrc"), "alias ll='ls -l'\n");
-    ecrire(&faux.h(".config/git/config"), "[user]\n");
-    let (_, ecrite) = faux.archiver("essai");
+    for mode_d_emploi in ["LISEZMOI.txt", "README.txt"] {
+        let faux = Faux::nouveau();
+        ecrire(&faux.h(".bashrc"), "alias ll='ls -l'\n");
+        ecrire(&faux.h(".config/git/config"), "[user]\n");
+        let (_, ecrite) = faux.archiver("essai");
 
-    let ailleurs = faux.racine().join("nouvelle-machine");
-    let nouveau_home = ailleurs.join("home");
-    fs::create_dir_all(&nouveau_home).unwrap();
-    // Un réglage déjà là sur la nouvelle machine : `cp -n` ne le remplace pas.
-    ecrire(&nouveau_home.join(".bashrc"), "à moi\n");
-    let tar = Command::new("tar")
-        .arg("-xzf")
-        .arg(&ecrite.chemin)
-        .current_dir(&ailleurs)
-        .status()
-        .unwrap();
-    assert!(tar.success());
-    let cp = Command::new("cp")
-        .args(["-an", "configs/home/."])
-        .arg(&nouveau_home)
-        .current_dir(&ailleurs)
-        .status()
-        .unwrap();
-    assert!(cp.success());
-    assert_eq!(
-        fs::read_to_string(nouveau_home.join(".config/git/config")).unwrap(),
-        "[user]\n"
-    );
-    assert_eq!(
-        fs::read_to_string(nouveau_home.join(".bashrc")).unwrap(),
-        "à moi\n"
-    );
+        let ailleurs = faux.racine().join("nouvelle-machine");
+        let nouveau_home = ailleurs.join("home");
+        fs::create_dir_all(&nouveau_home).unwrap();
+        // Un réglage déjà là sur la nouvelle machine : il n'est pas remplacé.
+        ecrire(&nouveau_home.join(".bashrc"), "à moi\n");
+        let tar = Command::new("tar")
+            .arg("-xzf")
+            .arg(&ecrite.chemin)
+            .current_dir(&ailleurs)
+            .status()
+            .unwrap();
+        assert!(tar.success());
+
+        // Agir : la commande du mode d'emploi, telle quelle, par `sh`
+        // (AUDIT P-22 : `cp -an` ne copiait rien avec BusyBox).
+        let texte = fs::read_to_string(ailleurs.join(mode_d_emploi)).unwrap();
+        let copie = Command::new("sh")
+            .arg("-c")
+            .arg(commande_du_mode_d_emploi(&texte))
+            .env("HOME", &nouveau_home)
+            .current_dir(&ailleurs)
+            .output()
+            .unwrap();
+
+        // Vérifier
+        assert!(
+            copie.status.success(),
+            "{}",
+            String::from_utf8_lossy(&copie.stderr)
+        );
+        assert_eq!(
+            fs::read_to_string(nouveau_home.join(".config/git/config")).unwrap(),
+            "[user]\n"
+        );
+        assert_eq!(
+            fs::read_to_string(nouveau_home.join(".bashrc")).unwrap(),
+            "à moi\n",
+            "{mode_d_emploi} : un réglage déjà là a été remplacé"
+        );
+    }
 }
 
 // --- Ligne de commande -----------------------------------------------------------------

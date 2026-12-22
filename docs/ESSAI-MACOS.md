@@ -290,3 +290,32 @@ tar -xzf jdd-*-aarch64-macos.tar.gz     # x86_64 sur un Mac Intel
   `cargo install --locked --git …` qu'il donne ; la lancer pour de vrai si
   Rust est installé (avec `CARGO_HOME="$BROUILLON/cargo"` pour ne rien
   laisser dans le vrai `~/.cargo`).
+
+## 11. Restauration à la main d'un snapshot (`fix/lisezmoi-busybox`, D-128)
+
+Le `LISEZMOI.txt` d'un snapshot donne une commande `find` + `cp -Pp` pour
+copier les réglages sans rien remplacer. Elle est essayée avec les outils
+GNU et BusyBox ; reste le `find` et le `cp` de macOS (BSD).
+
+- [ ] Dans le brouillon, un faux snapshot et un faux dossier personnel :
+
+  ```sh
+  mkdir -p snap/configs/home/.config/git "snap/configs/home/.config/mon appli" maison2/.config/git
+  printf '[user]\n' > snap/configs/home/.config/git/config
+  printf 'alias\n' > snap/configs/home/.bashrc
+  printf 'x=1\n' > "snap/configs/home/.config/mon appli/réglages.ini"
+  ln -s .bashrc snap/configs/home/.profile
+  printf 'à moi\n' > maison2/.bashrc
+  ```
+
+  Puis, depuis `snap`, la commande copiée **telle quelle** du `LISEZMOI.txt`
+  d'un vrai snapshot (`jdd snapshot` sur le Mac, ou `src/snapshot/archive.rs`,
+  `COPIER_A_LA_MAIN`), précédée de `HOME="$BROUILLON/maison2"` :
+
+  ```sh
+  cd snap && HOME="$BROUILLON/maison2" sh -c '<la commande>'; echo $?; cd ..
+  ```
+
+  Noter : code 0 ; `maison2/.bashrc` dit toujours « à moi » ;
+  `maison2/.config/git/config` et `maison2/.config/mon appli/réglages.ini`
+  copiés ; `readlink maison2/.profile` donne `.bashrc`.
