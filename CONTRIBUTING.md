@@ -65,14 +65,22 @@ scripts/ci-locale.sh --prerequis     # dit ce qui manque, et comment l'installer
 
 | Niveau | Tâches | Durée (machine à 16 fils) |
 |---|---|---|
-| **rapide** | formatage, clippy, tests ; compilation avec Rust 1.89 ; audit des dépendances ; licences ; essai d'`install.sh` | 5 à 6 min |
-| **complet** | le niveau rapide, plus : essais en root (conteneur), les quatre binaires et leur essai sur plusieurs distributions (aarch64 émulé), l'essai complet dans un vrai terminal, la préparation de la publication à blanc | à mesurer |
+| **rapide** | formatage, clippy, tests ; compilation avec Rust 1.89 ; audit des dépendances ; licences ; essai d'`install.sh` | 2 à 5 min |
+| **complet** | le niveau rapide, plus : essais en root (conteneur), les quatre binaires et leur essai sur plusieurs distributions (aarch64 émulé), l'essai complet dans un vrai terminal, la préparation de la publication à blanc | 26 min environ (2026-12-22) |
 
 Les compilations tournent d'abord, en parallèle, chacune dans son dossier
 gardé d'une fois sur l'autre ; les essais viennent ensuite, un à un, sur une
 machine qui ne compile plus : un essai sensible au temps n'est pas ralenti
 par une compilation voisine. Avertissements du compilateur = erreurs
 (`RUSTFLAGS=-D warnings`), `--locked` partout.
+
+Le cache (`~/.cache/j-disk-doctor-ci/cibles/`, environ 24 Go : stable,
+Rust 1.89, binaires, macOS) se range tout seul : chaque dossier de
+compilation garde une signature (empreinte du `Cargo.lock`, version de
+Rust de sa chaîne) et il est vidé quand elle change, puisque cargo
+recompilerait alors presque tout sous de nouveaux noms en gardant les
+anciens. La CI dit la taille du cache à la fin. Pour tout effacer :
+`rm -rf ~/.cache/j-disk-doctor-ci/cibles` (la CI suivante recompile tout).
 
 Chaque passage laisse sa trace dans `.git/ci-locale/<commit>/` : un journal
 par tâche, `bilan` (tâche, résultat, durée) et `resultat`. Le crochet git
