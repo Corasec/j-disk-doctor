@@ -106,10 +106,10 @@ impl Faux {
         let sources = self.sources(true);
         let regles = Regles::integrees(&sources.env);
         let variable = |_: &str| None;
-        let moteur = if avec_moteur {
-            j_disk_doctor::docker::moteur(&self.racine().join("bin").into_os_string())
+        let moteurs = if avec_moteur {
+            j_disk_doctor::docker::moteurs(&self.racine().join("bin").into_os_string())
         } else {
-            None
+            Vec::new()
         };
         let contexte = Contexte {
             sources: &sources,
@@ -118,7 +118,7 @@ impl Faux {
             points_de_montage: &self.points_de_montage,
             index: index.map(Ok),
             variable: &variable,
-            moteur,
+            moteurs,
             maintenant: 1_800_000_000,
         };
         snapshot::inventorier(&contexte)
@@ -843,7 +843,7 @@ fn un_systeme_vide_n_a_rien_a_noter() {
         points_de_montage: &HashSet::new(),
         index: Some(Err("index abîmé".into())),
         variable: &variable,
-        moteur: None,
+        moteurs: Vec::new(),
         maintenant: 0,
     };
     let manifeste = snapshot::inventorier(&contexte);

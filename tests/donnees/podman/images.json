@@ -1,0 +1,90 @@
+[
+  {
+    "Id": "d36d0bb23e280db8ba257e5b63032a8ff074120863fe298b2fbc7726bd6c2044",
+    "ParentId": "846446f1570e732233d3026bfa80b922f2b2dee4a2bc9f0bf57825171ef9bd49",
+    "RepoDigests": [],
+    "Size": 8752678,
+    "SharedSize": 0,
+    "VirtualSize": 8752678,
+    "Labels": null,
+    "Containers": 0,
+    "Dangling": true,
+    "Digest": "sha256:577520873fee40ae23d3894a0288046c18d7c2b4aef913e2c68ef09b2188e760",
+    "History": [
+      "localhost/jetable:x"
+    ],
+    "Created": 1797945399,
+    "CreatedAt": "2026-12-22T13:16:39Z",
+    "Repository": "<none>",
+    "Tag": "<none>"
+  },
+  {
+    "Id": "a0d7fccf4cae8f598abd1fe04527aaa3860b779fb97d6b7303ecf6cd8765dffe",
+    "ParentId": "846446f1570e732233d3026bfa80b922f2b2dee4a2bc9f0bf57825171ef9bd49",
+    "RepoDigests": [
+      "localhost/appli@sha256:3f0a9c942b8044ce70d9c51ab62a8e203d14142ca85be2a23e0145a893f67ea5"
+    ],
+    "Size": 8752678,
+    "SharedSize": 0,
+    "VirtualSize": 8752678,
+    "Labels": null,
+    "Containers": 1,
+    "Digest": "sha256:3f0a9c942b8044ce70d9c51ab62a8e203d14142ca85be2a23e0145a893f67ea5",
+    "History": [
+      "localhost/appli:2"
+    ],
+    "Names": [
+      "localhost/appli:2"
+    ],
+    "Created": 1797945397,
+    "CreatedAt": "2026-12-22T13:16:37Z",
+    "Repository": "localhost/appli",
+    "Tag": "2"
+  },
+  {
+    "Id": "7aa958c629559f80aa997fcc21388c885c7084e4ee88f6692455dfdf112e187e",
+    "ParentId": "846446f1570e732233d3026bfa80b922f2b2dee4a2bc9f0bf57825171ef9bd49",
+    "RepoDigests": [
+      "localhost/appli@sha256:506ea0375d90c6db36068a8ae3cb12e73d8ef701794747fefbb363e4c4ecef88"
+    ],
+    "Size": 8752678,
+    "SharedSize": 0,
+    "VirtualSize": 8752678,
+    "Labels": null,
+    "Containers": 1,
+    "Digest": "sha256:506ea0375d90c6db36068a8ae3cb12e73d8ef701794747fefbb363e4c4ecef88",
+    "History": [
+      "localhost/appli:1"
+    ],
+    "Names": [
+      "localhost/appli:1"
+    ],
+    "Created": 1797945395,
+    "CreatedAt": "2026-12-22T13:16:35Z",
+    "Repository": "localhost/appli",
+    "Tag": "1"
+  },
+  {
+    "Id": "846446f1570e732233d3026bfa80b922f2b2dee4a2bc9f0bf57825171ef9bd49",
+    "ParentId": "",
+    "RepoDigests": [
+      "docker.io/library/alpine@sha256:f167ca49d36d1398a877b356f4d83416f4a4c5948259b09e97af6a98e3dcc586"
+    ],
+    "Size": 8750979,
+    "SharedSize": 0,
+    "VirtualSize": 8750979,
+    "Labels": null,
+    "Containers": 0,
+    "Digest": "sha256:f167ca49d36d1398a877b356f4d83416f4a4c5948259b09e97af6a98e3dcc586",
+    "History": [
+      "docker.io/library/alpine:latest"
+    ],
+    "Names": [
+      "docker.io/library/alpine:latest"
+    ],
+    "Created": 1797383628,
+    "CreatedAt": "2026-12-16T01:13:48Z",
+    "Repository": "docker.io/library/alpine",
+    "Tag": "latest"
+  }
+]

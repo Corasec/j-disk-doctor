@@ -170,6 +170,8 @@ pub trait Cadre {
     fn nettoyer_n(&self, n: usize) -> String;
     fn garder_tags(&self, n: usize) -> String;
     fn garder_jours(&self, n: i64) -> String;
+    /// Docker et Podman ensemble (AUDIT P-19) : passer à `moteur`.
+    fn voir_moteur(&self, moteur: &str) -> String;
     fn tri_valeur(&self, valeur: &str) -> String;
     fn suffixe_onglets(&self) -> &'static str;
 
@@ -436,6 +438,9 @@ impl Cadre for Francais {
     }
     fn garder_jours(&self, n: i64) -> String {
         format!("garder {n} j")
+    }
+    fn voir_moteur(&self, moteur: &str) -> String {
+        format!("voir {moteur}")
     }
     fn tri_valeur(&self, valeur: &str) -> String {
         format!("tri : {valeur}")
@@ -772,6 +777,9 @@ impl Cadre for Anglais {
     }
     fn garder_jours(&self, n: i64) -> String {
         format!("keep {n} d")
+    }
+    fn voir_moteur(&self, moteur: &str) -> String {
+        format!("show {moteur}")
     }
     fn tri_valeur(&self, valeur: &str) -> String {
         format!("sort: {valeur}")

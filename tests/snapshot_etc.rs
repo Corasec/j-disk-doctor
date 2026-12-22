@@ -83,7 +83,7 @@ impl Faux {
             points_de_montage: &HashSet::new(),
             index: None,
             variable: &variable,
-            moteur: None,
+            moteurs: Vec::new(),
             maintenant: 1_800_000_000,
         };
         snapshot::inventorier_tout(&contexte)

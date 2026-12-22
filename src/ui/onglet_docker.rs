@@ -71,7 +71,11 @@ fn suivant_dans<T: Copy + PartialOrd>(cycle: &[T], actuelle: T) -> T {
 
 #[derive(Debug)]
 pub struct OngletDocker {
+    /// Le moteur montré, parmi [`Self::moteurs`].
     pub moteur: Option<Moteur>,
+    /// Les moteurs installés (Docker et Podman peuvent cohabiter, AUDIT
+    /// P-19) ; `m` passe de l'un à l'autre.
+    pub moteurs: Vec<Moteur>,
     pub lecture: Lecture,
     pub sous_onglet: SousOngletDocker,
     /// Un curseur par sous-onglet (le cache n'a pas de liste).
@@ -91,6 +95,7 @@ impl Default for OngletDocker {
     fn default() -> Self {
         Self {
             moteur: None,
+            moteurs: Vec::new(),
             lecture: Lecture::AFaire,
             sous_onglet: SousOngletDocker::Images,
             curseurs: Default::default(),
@@ -109,7 +114,16 @@ impl OngletDocker {
     pub fn charger(&mut self, path: &OsStr, projets: &[Projet]) {
         self.references = docker::references(projets);
         self.noms_projets = projets.iter().map(Projet::nom).collect();
-        self.moteur = docker::moteur(path);
+        // Le moteur montré reste le même d'une lecture à l'autre, s'il est
+        // encore là.
+        let montre = self.moteur.as_ref().map(|m| m.nom.clone());
+        self.moteurs = docker::moteurs(path);
+        self.moteur = self
+            .moteurs
+            .iter()
+            .find(|m| Some(&m.nom) == montre.as_ref())
+            .or(self.moteurs.first())
+            .cloned();
         let Some(moteur) = self.moteur.clone() else {
             self.lecture = Lecture::SansMoteur;
             return;
@@ -232,6 +246,25 @@ impl OngletDocker {
         if let Some(c) = self.curseur() {
             c.aller(ligne, n);
         }
+    }
+
+    /// L'autre moteur, quand Docker et Podman sont là tous les deux.
+    pub fn autre_moteur(&self) -> Option<&Moteur> {
+        let montre = self.moteur.as_ref()?;
+        self.moteurs.iter().find(|m| m.nom != montre.nom)
+    }
+
+    /// Passe à l'autre moteur (`m`) : la sélection, faite chez le premier,
+    /// est vidée (ses commandes iraient au mauvais moteur). `false` : un
+    /// seul moteur. La lecture est à relancer ensuite.
+    pub fn moteur_suivant(&mut self) -> bool {
+        let Some(autre) = self.autre_moteur().cloned() else {
+            return false;
+        };
+        self.moteur = Some(autre);
+        self.choisis.clear();
+        self.curseurs = Default::default();
+        true
     }
 
     /// Sous-onglet suivant, ou `false` après le dernier (`Tab` passe alors à

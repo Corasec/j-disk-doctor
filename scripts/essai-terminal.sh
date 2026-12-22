@@ -2063,6 +2063,43 @@ scenario_docker_desktop() {
   done
 }
 
+# --- Scénario : Docker et Podman ensemble (AUDIT P-18, P-19)
+# Deux faux moteurs en tête du PATH (jamais ceux de la machine) : docker
+# répond l'inventaire des tests ; podman, les réponses d'un vrai Podman 6.2
+# (tests/donnees/podman) et, comme lui, refuse « system df -v --format ».
+# « m » passe de l'un à l'autre ; les volumes de Podman ont leur taille.
+scenario_docker_podman() {
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    mkdir -p "$T/bin"
+    printf '#!/bin/sh\nif [ "$1" = system ]; then cat "%s"; fi\n' "$DONNEES_TESTS/docker-system-df.json" > "$T/bin/docker"
+    P="$DONNEES_TESTS/podman"
+    cat > "$T/bin/podman" <<FIN
+#!/bin/sh
+case "\$1" in
+  images) cat "$P/images.json" ;;
+  ps) cat "$P/ps.json" ;;
+  container) cat "$P/inspect.json" ;;
+  volume) cat "$P/volumes.json" ;;
+  system) [ "\$3" = --format ] && { echo "Error: cannot combine --format and --verbose flags" >&2; exit 125; }
+          cat "$P/system-df.txt" ;;
+esac
+FIN
+    chmod +x "$T/bin/docker" "$T/bin/podman"
+    # shellcheck disable=SC2086
+    CHEMINS="$T/bin:/usr/bin:/bin" lancer_jdd $taille
+    touches 6;      attendre "Docker · docker (m : podman)"; attendre "postgres"
+    ecran "docker podman 1. Docker ${taille/ /×}"
+    touches m;      attendre "Docker · podman (m : docker)"; attendre "localhost/appli"
+    ecran "docker podman 2. Podman ${taille/ /×}"
+    touches Tab Tab; attendre "cache-projet"; attendre "2,9 Mo"
+    ecran "docker podman 3. volumes de Podman ${taille/ /×}"
+    touches m;      attendre "Docker · docker (m : podman)"
+    arreter_jdd
+    echo "----- docker podman ${taille/ /×} : OK"
+  done
+}
+
 # --- Scénario : clés déplacées (AUDIT P-11)
 # « rangement » contient un dossier GnuPG (trustdb.gpg, pubring.kbx), sans
 # variable qui le désigne : reconnu à son contenu après le scan. « coffre »

@@ -773,6 +773,9 @@ fn dessiner_bas(frame: &mut Frame, zone: Rect, app: &App, zones: &mut Zones) {
             t.mot(Mot::SousOnglet).to_string(),
             Action::OngletSuivant,
         ));
+        if let Some(autre) = app.docker.autre_moteur() {
+            actions.push(("m", t.voir_moteur(&autre.nom), Action::MoteurSuivant));
+        }
         actions.push((
             t.touche(Touche::Espace),
             t.mot(Mot::Selection).to_string(),

@@ -411,3 +411,74 @@ fn la_molette_deplace_la_selection_dans_la_liste() {
     molette(&mut app, MouseEventKind::ScrollUp);
     assert_eq!(app.docker.selection(), 0);
 }
+
+// --- Docker et Podman ensemble (AUDIT P-19) ----------------------------------------
+
+/// Attend la fin de la lecture du moteur.
+fn attendre_lecture(app: &mut App) {
+    let debut = Instant::now();
+    while app.docker.en_cours() {
+        assert!(
+            debut.elapsed() < Duration::from_secs(20),
+            "faux moteur trop lent"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+        app.docker.relever();
+    }
+}
+
+#[test]
+fn avec_docker_et_podman_m_passe_a_l_autre_et_vide_la_selection() {
+    // Préparer : un faux podman à côté du faux docker du banc ; une image
+    // de Docker choisie.
+    let (mut app, bin) = banc();
+    let donnees = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/donnees/podman");
+    let podman = bin.path().join("podman");
+    fs::write(
+        &podman,
+        format!(
+            "#!/bin/sh\ncase \"$1\" in\n\
+             images) cat '{donnees}/images.json' ;;\nps) cat '{donnees}/ps.json' ;;\n\
+             container) cat '{donnees}/inspect.json' ;;\nvolume) cat '{donnees}/volumes.json' ;;\n\
+             system) cat '{donnees}/system-df.txt' ;;\nesac\n"
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&podman, fs::Permissions::from_mode(0o755)).unwrap();
+    touche(&mut app, KeyCode::Char('a'));
+    attendre_lecture(&mut app);
+    app.docker.choisis.push(Choix::Image("redis:6".into()));
+    let ecran = rendu(&mut app);
+    assert!(ecran.contains("Docker · docker (m : podman)"), "{ecran}");
+    assert!(ecran.contains("m voir podman"), "{ecran}");
+
+    // Agir
+    touche(&mut app, KeyCode::Char('m'));
+    attendre_lecture(&mut app);
+
+    // Vérifier : Podman montré, sélection de Docker oubliée.
+    assert_eq!(app.docker.moteur.as_ref().unwrap().nom, "podman");
+    assert!(app.docker.choisis.is_empty());
+    let ecran = rendu(&mut app);
+    assert!(ecran.contains("Docker · podman (m : docker)"), "{ecran}");
+    assert!(ecran.contains("localhost/appli"), "{ecran}");
+    assert!(ecran.contains("m voir docker"), "{ecran}");
+
+    // Et retour à Docker.
+    touche(&mut app, KeyCode::Char('m'));
+    attendre_lecture(&mut app);
+    assert_eq!(app.docker.moteur.as_ref().unwrap().nom, "docker");
+}
+
+#[test]
+fn avec_un_seul_moteur_m_ne_fait_rien() {
+    // Préparer
+    let (mut app, _bin) = banc();
+
+    // Agir
+    touche(&mut app, KeyCode::Char('m'));
+
+    // Vérifier
+    assert_eq!(app.docker.moteur.as_ref().unwrap().nom, "docker");
+    assert!(!rendu(&mut app).contains("m voir"));
+}

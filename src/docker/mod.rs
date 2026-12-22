@@ -37,15 +37,61 @@ pub struct Moteur {
     pub programme: PathBuf,
 }
 
-/// Le moteur à interroger : `docker`, sinon `podman` (même ligne de
-/// commande). `path` : la variable `PATH`.
+/// Le premier moteur de [`moteurs`] : `docker`, sinon `podman`.
 pub fn moteur(path: &OsStr) -> Option<Moteur> {
-    ["docker", "podman"].iter().find_map(|nom| {
-        commande::trouver(nom, path).map(|programme| Moteur {
-            nom: nom.to_string(),
+    moteurs(path).into_iter().next()
+}
+
+/// Les moteurs installés, `docker` d'abord (AUDIT P-19 : Docker et Podman
+/// peuvent cohabiter, chacun avec ses images). Un `docker` qui n'est que
+/// Podman (paquet `podman-docker`, ou lien) compte pour Podman, une fois.
+/// `path` : la variable `PATH`.
+pub fn moteurs(path: &OsStr) -> Vec<Moteur> {
+    let docker = commande::trouver("docker", path);
+    let podman = commande::trouver("podman", path);
+    let mut liste = Vec::new();
+    match docker {
+        Some(programme) if est_podman_deguise(&programme) => {
+            if podman.is_none() {
+                liste.push(Moteur {
+                    nom: "podman".into(),
+                    programme,
+                });
+            }
+        }
+        Some(programme) => liste.push(Moteur {
+            nom: "docker".into(),
             programme,
-        })
-    })
+        }),
+        None => {}
+    }
+    if let Some(programme) = podman {
+        liste.push(Moteur {
+            nom: "podman".into(),
+            programme,
+        });
+    }
+    liste
+}
+
+/// Ce `docker` est-il Podman ? Un lien vers `podman`, ou le petit script du
+/// paquet `podman-docker` (`exec /usr/bin/podman "$@"`). Lu sans le lancer.
+fn est_podman_deguise(programme: &Path) -> bool {
+    if std::fs::canonicalize(programme)
+        .ok()
+        .and_then(|c| c.file_name().map(|n| n == "podman"))
+        .unwrap_or(false)
+    {
+        return true;
+    }
+    let Some(texte) = lire_petit(programme).filter(|t| t.starts_with("#!") && t.len() < 4096)
+    else {
+        return false;
+    };
+    texte
+        .lines()
+        .map(str::trim)
+        .any(|l| l.starts_with("exec ") && l.contains("podman"))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -114,6 +160,9 @@ impl Conteneur {
 pub struct Volume {
     pub nom: String,
     pub taille: u64,
+    /// `false` : le moteur n'a pas dit la taille (Podman ne la donne qu'en
+    /// tableau texte) ; `taille` vaut alors 0 et s'affiche « ? ».
+    pub taille_connue: bool,
     /// Nombre de conteneurs qui le montent (même arrêtés).
     pub liens: u32,
     /// Créé sans nom par un conteneur (`com.docker.volume.anonymous`).
@@ -331,6 +380,7 @@ pub fn analyser(json: &str) -> Result<Inventaire, String> {
             Volume {
                 nom: champ(v, "Name").to_string(),
                 taille: octets(v, "Size"),
+                taille_connue: true,
                 liens: nombre(v, "Links"),
                 anonyme: etiquettes.contains("com.docker.volume.anonymous"),
                 projet_compose: etiquettes
@@ -363,9 +413,45 @@ pub fn analyser(json: &str) -> Result<Inventaire, String> {
 /// Interroge le moteur. Bloquant (jusqu'à [`DELAI`]) : à appeler hors de
 /// l'interface.
 pub fn lire(moteur: &Moteur) -> Result<Inventaire, String> {
+    if moteur.nom == "podman" {
+        return lire_podman(moteur);
+    }
+    analyser(&interroger_moteur(
+        moteur,
+        &["system", "df", "-v", "--format", "{{json .}}"],
+    )?)
+}
+
+/// Podman refuse `system df -v --format` (« cannot combine --format and
+/// --verbose flags », AUDIT P-18) : il est lu par ses commandes JSON, et la
+/// taille des volumes, qu'il ne donne qu'en tableau, par `system df -v`.
+fn lire_podman(moteur: &Moteur) -> Result<Inventaire, String> {
+    let images = interroger_moteur(moteur, &["images", "--format", "json"])?;
+    let conteneurs = interroger_moteur(moteur, &["ps", "-a", "--size", "--format", "json"])?;
+    let ids: Vec<String> = serde_json::from_str::<Vec<Value>>(conteneurs.trim())
+        .unwrap_or_default()
+        .iter()
+        .map(|c| champ(c, "Id").to_string())
+        .filter(|id| !id.is_empty())
+        .collect();
+    let montages = if ids.is_empty() {
+        "[]".to_string()
+    } else {
+        let mut args = vec!["container", "inspect"];
+        args.extend(ids.iter().map(String::as_str));
+        interroger_moteur(moteur, &args)?
+    };
+    let volumes = interroger_moteur(moteur, &["volume", "ls", "--format", "json"])?;
+    // Les tailles des volumes seulement : un échec ne fait que les taire.
+    let tableau = interroger_moteur(moteur, &["system", "df", "-v"]).unwrap_or_default();
+    analyser_podman(&images, &conteneurs, &montages, &volumes, &tableau)
+}
+
+/// Lance le moteur avec `args` et rend sa sortie, ou l'erreur expliquée.
+fn interroger_moteur(moteur: &Moteur, args: &[&str]) -> Result<String, String> {
     use crate::externe::{Echec, interroger};
     let mut commande = Command::new(&moteur.programme);
-    commande.args(["system", "df", "-v", "--format", "{{json .}}"]);
+    commande.args(args);
     let s = match interroger(&mut commande, DELAI) {
         Ok(s) => s,
         Err(Echec::Lancement(e)) => {
@@ -381,7 +467,156 @@ pub fn lire(moteur: &Moteur) -> Result<Inventaire, String> {
             &String::from_utf8_lossy(&s.erreurs),
         ));
     }
-    analyser(&String::from_utf8_lossy(&s.sortie))
+    Ok(String::from_utf8_lossy(&s.sortie).into_owned())
+}
+
+/// Lit les réponses de Podman : `images --format json`, `ps -a --size
+/// --format json`, `container inspect` (les volumes montés), `volume ls
+/// --format json`, et le tableau de `system df -v` (taille des volumes ;
+/// vide ou illisible : tailles inconnues).
+pub fn analyser_podman(
+    images: &str,
+    conteneurs: &str,
+    montages: &str,
+    volumes: &str,
+    tableau: &str,
+) -> Result<Inventaire, String> {
+    let liste = |json: &str| -> Result<Vec<Value>, String> {
+        match serde_json::from_str::<Value>(json.trim())
+            .map_err(|e| crate::textes::t().reponse_moteur_illisible(&e.to_string()))?
+        {
+            Value::Array(l) => Ok(l),
+            Value::Null => Ok(Vec::new()),
+            _ => Err(crate::textes::t().reponse_moteur_inattendue().into()),
+        }
+    };
+    let images = liste(images)?
+        .iter()
+        .map(|i| {
+            let taille = octets(i, "Size");
+            let partagee = octets(i, "SharedSize");
+            Image {
+                id: id_court(champ(i, "Id")),
+                depot: non_vide(champ(i, "Repository")),
+                tag: non_vide(champ(i, "Tag")),
+                creee: entier(i, "Created").unwrap_or(0),
+                taille,
+                unique: taille.saturating_sub(partagee),
+                conteneurs: nombre(i, "Containers"),
+                gardee: None,
+            }
+        })
+        .collect();
+    // Les volumes montés, par identifiant de conteneur.
+    let mut montes: std::collections::HashMap<String, Vec<String>> = Default::default();
+    for c in liste(montages)? {
+        let noms = c
+            .get("Mounts")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter(|m| champ(m, "Type") == "volume")
+            .map(|m| champ(m, "Name").to_string())
+            .filter(|n| !n.is_empty())
+            .collect();
+        montes.insert(champ(&c, "Id").to_string(), noms);
+    }
+    let conteneurs = liste(conteneurs)?
+        .iter()
+        .map(|c| Conteneur {
+            id: id_court(champ(c, "Id")),
+            nom: c
+                .get("Names")
+                .and_then(Value::as_array)
+                .and_then(|n| n.first())
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            image: champ(c, "Image").to_string(),
+            etat: champ(c, "State").to_string(),
+            statut: champ(c, "Status").to_string(),
+            cree: entier(c, "Created").unwrap_or(0),
+            taille: c
+                .get("Size")
+                .and_then(|t| t.get("rwSize"))
+                .and_then(Value::as_u64)
+                .unwrap_or(0),
+            volumes: montes.remove(champ(c, "Id")).unwrap_or_default(),
+            gardee: None,
+        })
+        .collect();
+    let tailles = tailles_volumes(tableau);
+    let volumes = liste(volumes)?
+        .iter()
+        .map(|v| {
+            let nom = champ(v, "Name").to_string();
+            let etiquette = |cle: &str| {
+                v.get("Labels")
+                    .and_then(|l| l.get(cle))
+                    .and_then(Value::as_str)
+                    .map(String::from)
+            };
+            let (taille, liens) = tailles.get(&nom).copied().unzip();
+            Volume {
+                taille: taille.unwrap_or(0),
+                taille_connue: taille.is_some(),
+                liens: liens.unwrap_or(0),
+                anonyme: v.get("Anonymous").and_then(Value::as_bool) == Some(true)
+                    || etiquette("com.docker.volume.anonymous").is_some(),
+                projet_compose: etiquette("io.podman.compose.project")
+                    .or_else(|| etiquette("com.docker.compose.project")),
+                nom,
+                gardee: None,
+            }
+        })
+        .collect();
+    // Pas de cache BuildKit chez Podman (Buildah garde ses couches comme
+    // des images).
+    Ok(Inventaire {
+        images,
+        conteneurs,
+        volumes,
+        cache: Vec::new(),
+    })
+}
+
+/// `<none>` pour un champ vide (une image sans nom chez Podman peut n'avoir
+/// ni dépôt ni tag).
+fn non_vide(texte: &str) -> String {
+    if texte.is_empty() {
+        "<none>".into()
+    } else {
+        texte.to_string()
+    }
+}
+
+/// Un champ entier (date en secondes chez Podman).
+fn entier(objet: &Value, nom: &str) -> Option<i64> {
+    objet.get(nom).and_then(Value::as_i64)
+}
+
+/// Taille et liens de chaque volume, lus dans la section « Local Volumes »
+/// du tableau de `podman system df -v` : `NOM  LIENS  TAILLE` (un nom de
+/// volume n'a pas d'espace). Une ligne illisible est sautée.
+fn tailles_volumes(tableau: &str) -> std::collections::HashMap<String, (u64, u32)> {
+    let mut tailles = std::collections::HashMap::new();
+    let mut dans_la_section = false;
+    for ligne in tableau.lines() {
+        if ligne.trim_end().ends_with(':') {
+            dans_la_section = ligne.trim_start().starts_with("Local Volumes");
+            continue;
+        }
+        if !dans_la_section {
+            continue;
+        }
+        let mots: Vec<&str> = ligne.split_whitespace().collect();
+        if let [nom, liens, taille_texte] = mots.as_slice()
+            && let (Ok(liens), Some(taille)) = (liens.parse::<u32>(), taille(taille_texte))
+        {
+            tailles.insert((*nom).to_string(), (taille, liens));
+        }
+    }
+    tailles
 }
 
 /// Une erreur du moteur, dite simplement.
@@ -705,6 +940,65 @@ pub fn racine(moteur: &Moteur, donnees_utilisateur: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn le_tableau_des_volumes_de_podman_donne_taille_et_liens() {
+        let tableau = "Images space usage:\n\nREPOSITORY  TAG  IMAGE ID  CREATED  SIZE\nx  1  abc  1 day  9MB\n\n\
+                       Local Volumes space usage:\n\nVOLUME NAME  LINKS  SIZE\n\
+                       donnees      1      3MB\nvide  0  0B\nillisible  ?  1MB\n";
+        let tailles = tailles_volumes(tableau);
+        assert_eq!(tailles.get("donnees"), Some(&(3_000_000, 1)));
+        assert_eq!(tailles.get("vide"), Some(&(0, 0)));
+        // Ni la ligne illisible, ni une ligne d'une autre section.
+        assert_eq!(tailles.len(), 2);
+    }
+
+    fn programme(dossier: &Path, nom: &str, texte: &str) {
+        let chemin = dossier.join(nom);
+        std::fs::write(&chemin, texte).unwrap();
+        std::fs::set_permissions(&chemin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[test]
+    fn docker_et_podman_ensemble_sont_deux_moteurs() {
+        let bin = tempfile::tempdir().unwrap();
+        programme(bin.path(), "docker", "#!/bin/sh\necho docker\n");
+        programme(bin.path(), "podman", "#!/bin/sh\necho podman\n");
+        let noms: Vec<String> = moteurs(bin.path().as_os_str())
+            .into_iter()
+            .map(|m| m.nom)
+            .collect();
+        assert_eq!(noms, ["docker", "podman"]);
+    }
+
+    #[test]
+    fn le_docker_de_podman_docker_ne_compte_qu_une_fois() {
+        // Le script du paquet podman-docker.
+        let script = "#!/bin/sh\n[ -e /etc/containers/nodocker ] || \\\n\
+                      echo \"Emulate Docker CLI using podman.\" >&2\nexec /usr/bin/podman \"$@\"\n";
+        let bin = tempfile::tempdir().unwrap();
+        programme(bin.path(), "docker", script);
+        programme(bin.path(), "podman", "#!/bin/sh\n");
+        let liste = moteurs(bin.path().as_os_str());
+        assert_eq!(liste.len(), 1);
+        assert_eq!(liste[0].nom, "podman");
+        assert_eq!(liste[0].programme, bin.path().join("podman"));
+
+        // Seul, ce docker est lu comme Podman.
+        let seul = tempfile::tempdir().unwrap();
+        programme(seul.path(), "docker", script);
+        let liste = moteurs(seul.path().as_os_str());
+        assert_eq!(liste.len(), 1);
+        assert_eq!(liste[0].nom, "podman");
+
+        // Un lien docker → podman de même.
+        let lien = tempfile::tempdir().unwrap();
+        programme(lien.path(), "podman", "#!/bin/sh\n");
+        std::os::unix::fs::symlink(lien.path().join("podman"), lien.path().join("docker")).unwrap();
+        assert_eq!(moteurs(lien.path().as_os_str()).len(), 1);
+    }
 
     #[test]
     fn les_commandes_suivent_l_ordre_sur_et_ne_forcent_jamais() {
@@ -750,7 +1044,6 @@ mod tests {
             "podman"
         );
     }
-    use super::*;
 
     #[test]
     fn les_tailles_du_moteur_se_lisent_en_octets() {

@@ -153,6 +153,8 @@ pub enum Action {
     TousPaquets,
     /// Nombre suivant de tags gardés par dépôt (Docker, E6-2).
     TagsGardes,
+    /// Docker et Podman ensemble : passer à l'autre moteur (AUDIT P-19).
+    MoteurSuivant,
     /// Depuis le compte rendu : « Libérer l'espace maintenant… » (D-12).
     Liberer,
     ConfirmerLiberation,

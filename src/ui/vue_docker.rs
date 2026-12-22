@@ -29,9 +29,16 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
         Constraint::Length(largeur_fiche(zone.width)),
     ])
     .areas(zone);
-    let titre = match &app.docker.moteur {
-        Some(m) => format!(" Docker · {} ", m.nom),
-        None => " Docker ".to_string(),
+    // Docker et Podman ensemble : l'autre est rappelé (AUDIT P-19).
+    let titre = match (&app.docker.moteur, app.docker.autre_moteur()) {
+        (Some(m), Some(autre)) => format!(
+            " Docker · {} (m{}{}) ",
+            m.nom,
+            textes::t().deux_points(),
+            autre.nom
+        ),
+        (Some(m), None) => format!(" Docker · {} ", m.nom),
+        _ => " Docker ".to_string(),
     };
     let cadre = Block::bordered().title(titre);
     let interieur = cadre.inner(liste);
@@ -364,6 +371,15 @@ fn dessiner_conteneurs(
     dessiner_lignes(frame, corps, app, zones, lignes);
 }
 
+/// La taille d'un volume, ou « ? » quand le moteur ne l'a pas dite.
+fn taille_volume(v: &crate::docker::Volume) -> String {
+    if v.taille_connue {
+        format::taille(v.taille)
+    } else {
+        "?".into()
+    }
+}
+
 /// Le nom affiché d'un volume : un volume anonyme n'a qu'un long
 /// identifiant, raccourci.
 fn nom_volume(nom: &str, anonyme: bool) -> String {
@@ -411,7 +427,7 @@ fn dessiner_volumes(
                     place,
                     app.decalage,
                 )),
-                Span::raw(format!("{:>LARGEUR_TAILLE$}  ", format::taille(v.taille))),
+                Span::raw(format!("{:>LARGEUR_TAILLE$}  ", taille_volume(v))),
                 statut(app, v.gardee.as_ref(), true),
             ])
         })
@@ -537,7 +553,7 @@ fn lignes_fiche(app: &App) -> Vec<Line<'static>> {
                         nom_volume(&v.nom, v.anonyme),
                         Style::new().bold(),
                     )),
-                    Line::from(format::taille(v.taille)),
+                    Line::from(taille_volume(v)),
                 ];
                 if let Some(p) = &v.projet_compose {
                     lignes.push(Line::from(t.cree_par_compose(p)));

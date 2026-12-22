@@ -1,0 +1,20 @@
+Images space usage:
+
+REPOSITORY                TAG         IMAGE ID      CREATED     SIZE        SHARED SIZE  UNIQUE SIZE  CONTAINERS
+docker.io/library/alpine  latest      846446f1570e  6 days      8.751MB     8.75MB       1.411kB      0
+localhost/appli           1           7aa958c62955  5 seconds   8.753MB     8.751MB      2.086kB      1
+localhost/appli           2           a0d7fccf4cae  3 seconds   8.753MB     8.751MB      2.086kB      1
+<none>                    <none>      d36d0bb23e28  1 second    8.753MB     8.751MB      2.086kB      0
+
+Containers space usage:
+
+CONTAINER ID  IMAGE         COMMAND                                                                                                              LOCAL VOLUMES  SIZE        CREATED             STATUS      NAMES
+35147596761e  7aa958c62955  sh -c head -c 3000000 /dev/zero > /d/f; head -c 1500000 /dev/zero > /anonyme/g; head -c 1000000 /dev/zero > /couche  2              1.012MB     Less than a second  exited      ancien
+bbeaca0c5380  a0d7fccf4cae  sleep 600                                                                                                            0              11.59kB     Less than a second  running     serveur
+
+Local Volumes space usage:
+
+VOLUME NAME                                                       LINKS       SIZE
+donnees                                                           1           3MB
+cache-projet                                                      0           0B
+a70d38c70c3524f4076b1c647e3fb34965129d7f3abd373730b21fa8ab5abe44  1           1.5MB
