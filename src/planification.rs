@@ -32,6 +32,94 @@ use anyhow::{Context, bail};
 
 use crate::textes::t;
 
+/// Les variables XDG que les tâches doivent recevoir (AUDIT P-12). systemd
+/// (session de l'utilisateur), cron et launchd ne lisent pas `~/.bashrc` ni
+/// `~/.profile` : une variable qui y déplace les données ou les réglages de
+/// jdd (`XDG_DATA_HOME`…) leur manquerait, et le scan planifié écrirait son
+/// index ailleurs que là où l'interface le lit. Seules celles qui diffèrent
+/// de leur valeur par défaut sont gardées, avec les mêmes exigences que
+/// [`crate::regles::Environnement`] (absolue, pas `/`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Variables(Vec<(&'static str, String)>);
+
+impl Variables {
+    pub fn depuis(home: &Path, variable: impl Fn(&str) -> Option<String>) -> Self {
+        let mut liste = Vec::new();
+        for (nom, defaut) in [
+            ("XDG_CONFIG_HOME", ".config"),
+            ("XDG_DATA_HOME", ".local/share"),
+            ("XDG_STATE_HOME", ".local/state"),
+            ("XDG_CACHE_HOME", ".cache"),
+        ] {
+            if let Some(valeur) = variable(nom) {
+                let chemin = Path::new(&valeur);
+                if chemin.is_absolute() && chemin != Path::new("/") && chemin != home.join(defaut) {
+                    liste.push((nom, valeur));
+                }
+            }
+        }
+        Self(liste)
+    }
+
+    /// Celles de l'environnement en cours.
+    pub fn actuelles(home: &Path) -> Self {
+        Self::depuis(home, |nom| std::env::var(nom).ok())
+    }
+
+    /// Leurs noms, pour le message.
+    pub fn noms(&self) -> Vec<&'static str> {
+        self.0.iter().map(|(nom, _)| *nom).collect()
+    }
+
+    /// La première dont la valeur ne s'écrit ni dans une unité, ni dans une
+    /// crontab, ni dans un `.plist` (retour à la ligne, `%`, caractère de
+    /// contrôle).
+    pub fn inutilisable(&self) -> Option<&'static str> {
+        self.0
+            .iter()
+            .find(|(_, v)| v.contains('%') || v.chars().any(char::is_control))
+            .map(|(nom, _)| *nom)
+    }
+
+    /// Lignes `Environment=` d'une unité systemd, valeurs échappées comme le
+    /// binaire ([`binaire_pour_systemd`]).
+    fn pour_systemd(&self) -> String {
+        self.0
+            .iter()
+            .map(|(nom, v)| {
+                let echappe = v.replace('\\', "\\\\").replace('"', "\\\"");
+                format!("Environment=\"{nom}={echappe}\"\n")
+            })
+            .collect()
+    }
+
+    /// Préfixe d'une ligne `crontab` : `NOM='valeur' ` pour chacune.
+    fn pour_shell(&self) -> String {
+        self.0
+            .iter()
+            .map(|(nom, v)| format!("{nom}='{}' ", v.replace('\'', "'\\''")))
+            .collect()
+    }
+
+    /// La clé `EnvironmentVariables` d'un `.plist` (vide sans variable).
+    fn pour_plist(&self) -> String {
+        if self.0.is_empty() {
+            return String::new();
+        }
+        let entrees: String = self
+            .0
+            .iter()
+            .map(|(nom, v)| {
+                format!(
+                    "    <key>{nom}</key>\n    <string>{}</string>\n",
+                    echapper_xml(v)
+                )
+            })
+            .collect();
+        format!("<key>EnvironmentVariables</key>\n  <dict>\n{entrees}  </dict>\n  ")
+    }
+}
+
 /// Les deux minuteries, et ce qu'elles lancent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Minuterie {
@@ -65,8 +153,9 @@ impl Minuterie {
         }
     }
 
-    /// Le fichier `.service` : ce qui est lancé, et comment.
-    pub fn service(self, binaire: &str) -> String {
+    /// Le fichier `.service` : ce qui est lancé, et comment, avec les
+    /// variables à transmettre (AUDIT P-12).
+    pub fn service(self, binaire: &str, variables: &Variables) -> String {
         let (conditions, priorite) = match self {
             Minuterie::Verifier => ("", "Nice=10\n"),
             // Sur batterie, le scan attend : pas la peine de vider la
@@ -84,8 +173,10 @@ impl Minuterie {
              {conditions}\n\
              [Service]\n\
              Type=oneshot\n\
+             {environnement}\
              ExecStart={binaire} {arguments}\n\
              {priorite}",
+            environnement = variables.pour_systemd(),
             entete = t().fichier_ecrit_par_jdd(),
             description = self.description(),
             arguments = self.arguments(),
@@ -127,7 +218,7 @@ impl Minuterie {
     /// Le fichier `.plist` de la tâche launchd (macOS). `binaire` : déjà
     /// échappé pour XML ([`binaire_pour_plist`]). Une échéance manquée
     /// pendant la veille est lancée au réveil.
-    pub fn plist(self, binaire: &str) -> String {
+    pub fn plist(self, binaire: &str, variables: &Variables) -> String {
         let (arguments, quand, priorite) = match self {
             Minuterie::Verifier => (
                 "<string>check</string>",
@@ -156,21 +247,24 @@ impl Minuterie {
              <key>ProgramArguments</key>\n  <array>\n    \
              <string>{binaire}</string>\n    {arguments}\n  </array>\n  \
              {quand}\n  \
+             {environnement}\
              <key>ProcessType</key>\n  <string>Background</string>\n  \
              {priorite}\n\
              </dict>\n\
              </plist>\n",
             entete = echapper_xml(t().fichier_ecrit_par_jdd()).replace("--", "-"),
             etiquette = self.etiquette(),
+            environnement = variables.pour_plist(),
         )
     }
 
     /// La ligne `crontab` équivalente, pour les systèmes sans systemd.
-    pub fn ligne_crontab(self, binaire_shell: &str) -> String {
+    pub fn ligne_crontab(self, binaire_shell: &str, variables: &Variables) -> String {
+        let env = variables.pour_shell();
         match self {
-            Minuterie::Verifier => format!("17 * * * * {binaire_shell} check"),
+            Minuterie::Verifier => format!("17 * * * * {env}{binaire_shell} check"),
             Minuterie::Scan => {
-                format!("30 3 * * 0 nice -n 19 ionice -c 3 {binaire_shell} scan --scheduled")
+                format!("30 3 * * 0 {env}nice -n 19 ionice -c 3 {binaire_shell} scan --scheduled")
             }
         }
     }
@@ -230,6 +324,17 @@ pub fn dossier_unites(config: &Path) -> PathBuf {
     config.join("systemd").join("user")
 }
 
+/// Le dossier où **systemd** cherche les unités de l'utilisateur (AUDIT
+/// P-12) : selon son propre `XDG_CONFIG_HOME` (lu dans `systemctl --user
+/// show-environment`), qui peut différer de celui du shell, sinon
+/// `~/.config`. Une unité écrite ailleurs ne serait jamais trouvée.
+pub fn config_de_systemd(environnement: &str, home: &Path) -> PathBuf {
+    propriete(environnement, "XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|c| c.is_absolute() && c != Path::new("/"))
+        .unwrap_or_else(|| home.join(".config"))
+}
+
 /// `systemctl --user …`, 30 secondes au plus.
 fn systemctl(arguments: &[&str]) -> Result<crate::externe::Sortie, String> {
     let mut commande = Command::new("systemctl");
@@ -272,20 +377,40 @@ pub fn lancer(demande: Demande) -> anyhow::Result<()> {
         .map_err(anyhow::Error::msg)?;
     let env = crate::regles::Environnement::actuel().context(t().dossier_personnel_inconnu())?;
     #[cfg(target_os = "macos")]
-    return launchd::lancer(demande, &dossier_taches_mac(&env.home));
+    return launchd::lancer(
+        demande,
+        &dossier_taches_mac(&env.home),
+        &Variables::actuelles(&env.home),
+    );
+    // Les unités vont là où systemd les cherche ; celles d'une version
+    // précédente de jdd, écrites selon le XDG_CONFIG_HOME du shell, sont
+    // aussi retirées par --stop (AUDIT P-12).
     #[cfg(not(target_os = "macos"))]
-    let dossier = dossier_unites(&env.config);
+    let (dossier, ancien) = {
+        let du_shell = dossier_unites(&env.config);
+        let dossier = match systemctl(&["show-environment"]) {
+            Ok(sortie) => dossier_unites(&config_de_systemd(
+                &String::from_utf8_lossy(&sortie.sortie),
+                &env.home,
+            )),
+            Err(_) => du_shell.clone(),
+        };
+        (dossier, du_shell)
+    };
     #[cfg(not(target_os = "macos"))]
     match demande {
-        Demande::Activer => activer(&dossier),
-        Demande::Arreter => arreter(&dossier),
+        Demande::Activer => activer(&dossier, &Variables::actuelles(&env.home)),
+        Demande::Arreter => arreter(&[dossier, ancien]),
         Demande::Etat => etat(&dossier),
     }
 }
 
 // systemd : inutilisée sur macOS (launchd).
 #[cfg_attr(target_os = "macos", allow(dead_code))]
-fn activer(dossier: &Path) -> anyhow::Result<()> {
+fn activer(dossier: &Path, variables: &Variables) -> anyhow::Result<()> {
+    if let Some(nom) = variables.inutilisable() {
+        bail!("{}", t().variable_inutilisable(nom));
+    }
     let binaire = binaire_actuel()?;
     let chemin = binaire.display().to_string();
     // Un binaire de compilation (`target/release/jdd`) peut disparaître à
@@ -296,7 +421,7 @@ fn activer(dossier: &Path) -> anyhow::Result<()> {
     if !systemd_utilisateur() {
         let ligne = |m: Minuterie| {
             binaire_pour_shell(&binaire)
-                .map(|b| m.ligne_crontab(&b))
+                .map(|b| m.ligne_crontab(&b, variables))
                 .ok_or_else(|| anyhow::anyhow!("{}", t().chemin_inutilisable(&chemin)))
         };
         println!("{}", t().sans_systemd());
@@ -311,7 +436,10 @@ fn activer(dossier: &Path) -> anyhow::Result<()> {
     };
     std::fs::create_dir_all(dossier).with_context(|| t().creation_impossible(dossier))?;
     for m in Minuterie::TOUTES {
-        for (extension, contenu) in [("service", m.service(&exec)), ("timer", m.minuterie())] {
+        for (extension, contenu) in [
+            ("service", m.service(&exec, variables)),
+            ("timer", m.minuterie()),
+        ] {
             let fichier = dossier.join(format!("{}.{extension}", m.nom()));
             std::fs::write(&fichier, contenu)
                 .with_context(|| t().fichier_non_ecrit(&fichier.display().to_string()))?;
@@ -329,15 +457,28 @@ fn activer(dossier: &Path) -> anyhow::Result<()> {
         "{}",
         t().minuteries_activees(&dossier.display().to_string(), &chemin)
     );
+    annoncer_variables(variables);
     Ok(())
+}
+
+/// Dit quelles variables les tâches reçoivent, s'il y en a.
+fn annoncer_variables(variables: &Variables) {
+    if !variables.noms().is_empty() {
+        println!("{}", t().variables_transmises(&variables.noms().join(", ")));
+    }
 }
 
 // systemd : inutilisée sur macOS (launchd).
 #[cfg_attr(target_os = "macos", allow(dead_code))]
-fn arreter(dossier: &Path) -> anyhow::Result<()> {
+fn arreter(dossiers: &[PathBuf]) -> anyhow::Result<()> {
+    let present = |m: Minuterie| {
+        dossiers
+            .iter()
+            .any(|d| d.join(format!("{}.timer", m.nom())).exists())
+    };
     let presentes: Vec<Minuterie> = Minuterie::TOUTES
         .into_iter()
-        .filter(|m| dossier.join(format!("{}.timer", m.nom())).exists())
+        .filter(|m| present(*m))
         .collect();
     if presentes.is_empty() {
         println!("{}", t().aucune_minuterie());
@@ -358,15 +499,18 @@ fn arreter(dossier: &Path) -> anyhow::Result<()> {
             eprintln!("{}", t().systemctl_refus(&e));
         }
     }
-    for m in Minuterie::TOUTES {
-        for extension in ["service", "timer"] {
-            let fichier = dossier.join(format!("{}.{extension}", m.nom()));
-            match std::fs::remove_file(&fichier) {
-                Ok(()) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => {
-                    return Err(e)
-                        .with_context(|| t().fichier_non_retire(&fichier.display().to_string()));
+    for dossier in dossiers {
+        for m in Minuterie::TOUTES {
+            for extension in ["service", "timer"] {
+                let fichier = dossier.join(format!("{}.{extension}", m.nom()));
+                match std::fs::remove_file(&fichier) {
+                    Ok(()) => {}
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => {
+                        return Err(e).with_context(|| {
+                            t().fichier_non_retire(&fichier.display().to_string())
+                        });
+                    }
                 }
             }
         }
@@ -459,15 +603,18 @@ mod launchd {
         dossier.join(format!("{}.plist", m.etiquette()))
     }
 
-    pub fn lancer(demande: Demande, dossier: &Path) -> anyhow::Result<()> {
+    pub fn lancer(demande: Demande, dossier: &Path, variables: &Variables) -> anyhow::Result<()> {
         match demande {
-            Demande::Activer => activer(dossier),
+            Demande::Activer => activer(dossier, variables),
             Demande::Arreter => arreter(dossier),
             Demande::Etat => etat(dossier),
         }
     }
 
-    fn activer(dossier: &Path) -> anyhow::Result<()> {
+    fn activer(dossier: &Path, variables: &Variables) -> anyhow::Result<()> {
+        if let Some(nom) = variables.inutilisable() {
+            bail!("{}", t().variable_inutilisable(nom));
+        }
         let binaire = binaire_actuel()?;
         let chemin = binaire.display().to_string();
         if binaire.components().any(|c| c.as_os_str() == "target") {
@@ -479,7 +626,7 @@ mod launchd {
         std::fs::create_dir_all(dossier).with_context(|| t().creation_impossible(dossier))?;
         for m in Minuterie::TOUTES {
             let plist = fichier(dossier, m);
-            std::fs::write(&plist, m.plist(&exec))
+            std::fs::write(&plist, m.plist(&exec, variables))
                 .with_context(|| t().fichier_non_ecrit(&plist.display().to_string()))?;
             // Déjà chargée (jdd schedule relancé) : on la décharge d'abord,
             // pour que la nouvelle version soit prise.
@@ -492,6 +639,7 @@ mod launchd {
             "{}",
             t().taches_launchd_activees(&dossier.display().to_string(), &chemin)
         );
+        annoncer_variables(variables);
         Ok(())
     }
 
@@ -604,7 +752,7 @@ mod tests {
         let _fr = textes::pour_ce_test(Langue::Francais);
         let exec = binaire_pour_plist(Path::new("/Users/ana/outils & co/<jdd>")).unwrap();
         assert_eq!(exec, "/Users/ana/outils &amp; co/&lt;jdd&gt;");
-        let verifier = Minuterie::Verifier.plist(&exec);
+        let verifier = Minuterie::Verifier.plist(&exec, &Variables::default());
         assert!(
             verifier.contains("<string>jdd.check</string>"),
             "{verifier}"
@@ -620,7 +768,7 @@ mod tests {
             "{commentaire}"
         );
 
-        let scan = Minuterie::Scan.plist(&exec);
+        let scan = Minuterie::Scan.plist(&exec, &Variables::default());
         assert!(scan.contains("<string>jdd.scan</string>"));
         assert!(scan.contains("<string>scan</string>\n    <string>--scheduled</string>"));
         assert!(scan.contains("<key>Weekday</key>\n    <integer>0</integer>"));
@@ -641,9 +789,91 @@ mod tests {
     }
 
     #[test]
+    fn les_variables_xdg_deplacees_sont_transmises_aux_taches() {
+        // Préparer : XDG_DATA_HOME déplacé (avec une apostrophe et un
+        // guillemet), XDG_CONFIG_HOME à sa valeur par défaut, XDG_CACHE_HOME
+        // relatif (ignoré), XDG_STATE_HOME à `/` (ignoré).
+        let variables = Variables::depuis(Path::new("/home/ana"), |nom| match nom {
+            "XDG_DATA_HOME" => Some("/home/ana/données d'ana \"x\"".into()),
+            "XDG_CONFIG_HOME" => Some("/home/ana/.config".into()),
+            "XDG_CACHE_HOME" => Some("cache".into()),
+            "XDG_STATE_HOME" => Some("/".into()),
+            _ => None,
+        });
+        assert_eq!(variables.noms(), ["XDG_DATA_HOME"]);
+        assert_eq!(variables.inutilisable(), None);
+
+        // systemd : une ligne Environment= avant ExecStart, guillemet échappé.
+        let service = Minuterie::Scan.service("\"/usr/bin/jdd\"", &variables);
+        assert!(
+            service.contains(
+                "Environment=\"XDG_DATA_HOME=/home/ana/données d'ana \\\"x\\\"\"\nExecStart="
+            ),
+            "{service}"
+        );
+        // cron : préfixe de la commande, apostrophe protégée.
+        let ligne = Minuterie::Verifier.ligne_crontab("'/usr/bin/jdd'", &variables);
+        assert_eq!(
+            ligne,
+            "17 * * * * XDG_DATA_HOME='/home/ana/données d'\\''ana \"x\"' '/usr/bin/jdd' check"
+        );
+        let scan = Minuterie::Scan.ligne_crontab("'/usr/bin/jdd'", &variables);
+        assert!(scan.starts_with("30 3 * * 0 XDG_DATA_HOME='"), "{scan}");
+        // launchd : la clé EnvironmentVariables, balises refermées.
+        let plist = Minuterie::Verifier.plist("/usr/bin/jdd", &variables);
+        assert!(plist.contains("<key>EnvironmentVariables</key>"), "{plist}");
+        assert!(plist.contains("<string>/home/ana/données d'ana \"x\"</string>"));
+        assert_eq!(
+            plist.matches("<dict>").count(),
+            plist.matches("</dict>").count()
+        );
+        // Sans variable déplacée : rien de plus qu'avant.
+        let rien = Variables::default();
+        assert!(
+            !Minuterie::Verifier
+                .service("jdd", &rien)
+                .contains("Environment=")
+        );
+        assert!(
+            !Minuterie::Verifier
+                .plist("jdd", &rien)
+                .contains("EnvironmentVariables")
+        );
+    }
+
+    #[test]
+    fn une_valeur_impossible_a_ecrire_est_refusee() {
+        let variables = Variables::depuis(Path::new("/home/ana"), |nom| {
+            (nom == "XDG_CONFIG_HOME").then(|| "/home/ana/100%".to_string())
+        });
+        assert_eq!(variables.inutilisable(), Some("XDG_CONFIG_HOME"));
+    }
+
+    #[test]
+    fn les_unites_vont_ou_systemd_les_cherche() {
+        let home = Path::new("/home/ana");
+        let sortie = "HOME=/home/ana\nXDG_CONFIG_HOME=/home/ana/reglages\nLANG=fr_FR.UTF-8\n";
+        assert_eq!(
+            config_de_systemd(sortie, home),
+            Path::new("/home/ana/reglages")
+        );
+        // Sans la variable dans l'environnement de systemd : ~/.config,
+        // quel que soit celui du shell.
+        assert_eq!(
+            config_de_systemd("HOME=/home/ana\n", home),
+            Path::new("/home/ana/.config")
+        );
+        assert_eq!(
+            config_de_systemd("XDG_CONFIG_HOME=relatif\n", home),
+            Path::new("/home/ana/.config")
+        );
+    }
+
+    #[test]
     fn le_service_du_scan_tourne_en_priorite_minimale_et_sur_secteur() {
         let _fr = textes::pour_ce_test(Langue::Francais);
-        let service = Minuterie::Scan.service("\"/home/ana/.local/bin/jdd\"");
+        let service =
+            Minuterie::Scan.service("\"/home/ana/.local/bin/jdd\"", &Variables::default());
         assert!(service.contains("ExecStart=\"/home/ana/.local/bin/jdd\" scan --scheduled\n"));
         assert!(service.contains("Nice=19\n"));
         assert!(service.contains("IOSchedulingClass=idle\n"));
@@ -653,7 +883,7 @@ mod tests {
 
     #[test]
     fn la_verification_tourne_meme_sur_batterie() {
-        let service = Minuterie::Verifier.service("\"/usr/local/bin/jdd\"");
+        let service = Minuterie::Verifier.service("\"/usr/local/bin/jdd\"", &Variables::default());
         assert!(service.contains("ExecStart=\"/usr/local/bin/jdd\" check\n"));
         assert!(!service.contains("ConditionACPower"));
     }
@@ -692,13 +922,13 @@ mod tests {
 
     #[test]
     fn la_ligne_crontab_du_scan_est_de_basse_priorite() {
-        let ligne = Minuterie::Scan.ligne_crontab("'/usr/bin/jdd'");
+        let ligne = Minuterie::Scan.ligne_crontab("'/usr/bin/jdd'", &Variables::default());
         assert_eq!(
             ligne,
             "30 3 * * 0 nice -n 19 ionice -c 3 '/usr/bin/jdd' scan --scheduled"
         );
         assert_eq!(
-            Minuterie::Verifier.ligne_crontab("'/usr/bin/jdd'"),
+            Minuterie::Verifier.ligne_crontab("'/usr/bin/jdd'", &Variables::default()),
             "17 * * * * '/usr/bin/jdd' check"
         );
     }
