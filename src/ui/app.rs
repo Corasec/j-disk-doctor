@@ -661,6 +661,13 @@ impl App {
         self.docker.charger(&path, &self.dev.projets);
     }
 
+    /// Docker et Podman ensemble : montre l'autre (AUDIT P-19).
+    pub fn moteur_docker_suivant(&mut self) {
+        if self.docker.moteur_suivant() {
+            self.charger_docker();
+        }
+    }
+
     /// L'onglet Applications est-il à l'écran et utilisable ?
     pub fn applis_actif(&self) -> bool {
         self.onglet_actif == Onglet::Applis && self.scan.is_none() && self.fenetre.is_none()
@@ -1834,6 +1841,7 @@ impl App {
             KeyCode::Tab => return self.docker.sous_onglet_suivant(),
             KeyCode::BackTab => return self.docker.sous_onglet_precedent(),
             KeyCode::Char('a') => self.charger_docker(),
+            KeyCode::Char('m') => self.moteur_docker_suivant(),
             KeyCode::Char(' ') => self.message = Some(self.docker.basculer()),
             KeyCode::Char('x') => self.demander_nettoyage_docker(),
             KeyCode::Char('j') if self.docker.sous_onglet == SousOngletDocker::Cache => {
@@ -4666,6 +4674,7 @@ impl App {
             Cible::Action(Action::ActualiserDocker) => self.charger_docker(),
             Cible::Action(Action::RetentionCache) => self.docker.retention_suivante(),
             Cible::Action(Action::TagsGardes) => self.docker.tags_suivants(),
+            Cible::Action(Action::MoteurSuivant) => self.moteur_docker_suivant(),
             Cible::Action(Action::OuvrirPanier) => self.ouvrir_panier(),
             Cible::Action(Action::ChercherDoublons) => self.chercher_doublons(),
             Cible::Action(Action::AnnulerDoublons) => self.doublons.annuler_recherche(),

@@ -1,0 +1,44 @@
+[
+  {
+    "Name": "donnees",
+    "Driver": "local",
+    "Mountpoint": "/var/lib/containers/storage/volumes/donnees/_data",
+    "CreatedAt": "2026-12-22T13:16:40.132062167Z",
+    "Labels": {},
+    "Scope": "local",
+    "Options": {},
+    "MountCount": 0,
+    "NeedsCopyUp": true,
+    "NeedsChown": true,
+    "LockNumber": 0
+  },
+  {
+    "Name": "cache-projet",
+    "Driver": "local",
+    "Mountpoint": "/var/lib/containers/storage/volumes/cache-projet/_data",
+    "CreatedAt": "2026-12-22T13:16:40.165705197Z",
+    "Labels": {
+      "io.podman.compose.project": "projet-a"
+    },
+    "Scope": "local",
+    "Options": {},
+    "MountCount": 0,
+    "NeedsCopyUp": true,
+    "NeedsChown": true,
+    "LockNumber": 1
+  },
+  {
+    "Name": "a70d38c70c3524f4076b1c647e3fb34965129d7f3abd373730b21fa8ab5abe44",
+    "Driver": "local",
+    "Mountpoint": "/var/lib/containers/storage/volumes/a70d38c70c3524f4076b1c647e3fb34965129d7f3abd373730b21fa8ab5abe44/_data",
+    "CreatedAt": "2026-12-22T13:16:40.241068716Z",
+    "Labels": {},
+    "Scope": "local",
+    "Options": {},
+    "Anonymous": true,
+    "MountCount": 0,
+    "NeedsCopyUp": true,
+    "NeedsChown": true,
+    "LockNumber": 3
+  }
+]

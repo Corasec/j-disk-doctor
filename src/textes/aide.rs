@@ -310,6 +310,10 @@ const RACCOURCIS_FR: Raccourcis = &[
                 "réinterroger docker (ou podman) ; jamais de fichiers de /var/lib/docker",
             ),
             (
+                "m",
+                "Docker et Podman installés ensemble : passer de l'un à l'autre (sélection vidée)",
+            ),
+            (
                 "j",
                 "Build cache : durée gardée (1, 7, 30, 90 jours) et place libérée",
             ),
@@ -625,6 +629,10 @@ const RACCOURCIS_EN: Raccourcis = &[
             (
                 "a",
                 "ask docker (or podman) again; never any file of /var/lib/docker",
+            ),
+            (
+                "m",
+                "Docker and Podman installed together: switch from one to the other (selection cleared)",
             ),
             (
                 "j",

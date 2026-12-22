@@ -51,7 +51,15 @@ pub fn analyser(moteur: &str, sortie: &str) -> (Vec<ImageDocker>, Vec<String>) {
         let Ok(json) = serde_json::from_str::<serde_json::Value>(ligne) else {
             continue;
         };
-        let champ = |nom: &str| json[nom].as_str().unwrap_or_default().trim().to_string();
+        // Podman écrit `repository` et `tag` en minuscules (AUDIT P-18).
+        let champ = |nom: &str| {
+            json.get(nom)
+                .or_else(|| json.get(nom.to_lowercase()))
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default()
+                .trim()
+                .to_string()
+        };
         let (depot, tag, empreinte) = (champ("Repository"), champ("Tag"), champ("Digest"));
         let sans = |v: &str| v.is_empty() || v == "<none>";
         if sans(&depot) || sans(&tag) {
@@ -79,6 +87,19 @@ pub fn analyser(moteur: &str, sortie: &str) -> (Vec<ImageDocker>, Vec<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn les_champs_en_minuscules_de_podman_sont_lus() {
+        // Sortie réelle de `podman image ls --digests --format '{{json .}}'`
+        // (Podman 6.2), réduite aux champs lus.
+        let sortie = r#"{"repository":"docker.io/library/alpine","tag":"latest","Id":"8464","Digest":"sha256:f167"}
+{"repository":"localhost/appli","tag":"1","Id":"a7f1","Digest":"sha256:a04b"}
+"#;
+        let (images, locales) = analyser("podman", sortie);
+        assert_eq!(images.len(), 1);
+        assert_eq!(images[0].nom, "docker.io/library/alpine:latest");
+        assert_eq!(locales, vec!["localhost/appli:1".to_string()]);
+    }
 
     #[test]
     fn seules_les_images_d_un_registre_sont_notees() {

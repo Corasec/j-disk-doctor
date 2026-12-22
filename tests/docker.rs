@@ -190,3 +190,146 @@ fn un_acces_refuse_au_demon_est_explique_sans_passer_root() {
     assert!(erreur.contains("groupe « docker »"), "{erreur}");
     assert!(erreur.contains("jamais root"), "{erreur}");
 }
+
+// --- Podman (AUDIT P-18) ---------------------------------------------------------
+
+/// Les réponses d'un vrai Podman 6.2 (essai en conteneur, `tests/donnees/
+/// podman/`) : images appli:1 et appli:2, une image sans nom, alpine ; le
+/// conteneur « ancien » (arrêté, sur appli:1, volumes « donnees » et un
+/// anonyme) et « serveur » (en marche, sur appli:2) ; le volume
+/// « cache-projet » d'un projet podman-compose, monté par personne.
+const PODMAN_IMAGES: &str = include_str!("donnees/podman/images.json");
+const PODMAN_PS: &str = include_str!("donnees/podman/ps.json");
+const PODMAN_INSPECT: &str = include_str!("donnees/podman/inspect.json");
+const PODMAN_VOLUMES: &str = include_str!("donnees/podman/volumes.json");
+const PODMAN_TABLEAU: &str = include_str!("donnees/podman/system-df.txt");
+
+fn inventaire_podman(tableau: &str) -> Inventaire {
+    let mut inventaire = docker::analyser_podman(
+        PODMAN_IMAGES,
+        PODMAN_PS,
+        PODMAN_INSPECT,
+        PODMAN_VOLUMES,
+        tableau,
+    )
+    .unwrap();
+    docker::evaluer(&mut inventaire, &[], &[], 1);
+    inventaire
+}
+
+#[test]
+fn podman_est_lu_et_seuls_l_image_sans_nom_et_le_conteneur_arrete_sont_proposes() {
+    // Agir
+    let inventaire = inventaire_podman(PODMAN_TABLEAU);
+
+    // Vérifier : les images des deux conteneurs gardées, alpine gardée
+    // (dernière de son dépôt), l'image sans nom proposée.
+    assert_eq!(inventaire.images.len(), 4);
+    assert_eq!(proposees(&inventaire), ["<none> (d36d0bb23e28)"]);
+    let appli_1 = inventaire
+        .images
+        .iter()
+        .find(|i| i.nom() == "localhost/appli:1")
+        .unwrap();
+    assert_eq!(appli_1.gardee, Some(Garde::ParConteneur));
+    assert_eq!(appli_1.taille, 8_752_678);
+    // Le conteneur en marche gardé, l'arrêté proposé, avec sa couche.
+    let serveur = inventaire
+        .conteneurs
+        .iter()
+        .find(|c| c.nom == "serveur")
+        .unwrap();
+    assert!(matches!(serveur.gardee, Some(Garde::EnMarche(_))));
+    let ancien = inventaire
+        .conteneurs
+        .iter()
+        .find(|c| c.nom == "ancien")
+        .unwrap();
+    assert_eq!(ancien.gardee, None);
+    assert_eq!(ancien.taille, 1_012_063);
+    assert!(ancien.volumes.contains(&"donnees".to_string()));
+}
+
+#[test]
+fn les_volumes_de_podman_ont_leur_taille_leurs_liens_et_leur_projet() {
+    // Agir
+    let inventaire = inventaire_podman(PODMAN_TABLEAU);
+
+    // Vérifier
+    let volume = |debut: &str| {
+        inventaire
+            .volumes
+            .iter()
+            .find(|v| v.nom.starts_with(debut))
+            .unwrap()
+    };
+    let donnees = volume("donnees");
+    assert_eq!((donnees.taille, donnees.taille_connue), (3_000_000, true));
+    assert_eq!(donnees.gardee, Some(Garde::MontePar(1)));
+    let anonyme = volume("a70d38c7");
+    assert!(anonyme.anonyme);
+    assert_eq!(anonyme.taille, 1_500_000);
+    assert_eq!(anonyme.gardee, Some(Garde::MontePar(1)));
+    let projet = volume("cache-projet");
+    assert_eq!(projet.projet_compose.as_deref(), Some("projet-a"));
+    assert_eq!(projet.gardee, None);
+}
+
+#[test]
+fn sans_le_tableau_de_podman_les_volumes_restent_gardes_par_leurs_conteneurs() {
+    // Préparer : `podman system df -v` a échoué (tableau vide).
+
+    // Agir
+    let inventaire = inventaire_podman("");
+
+    // Vérifier : tailles inconnues, mais le volume monté reste gardé (le
+    // lien vient de `container inspect`).
+    assert!(inventaire.volumes.iter().all(|v| !v.taille_connue));
+    let donnees = inventaire
+        .volumes
+        .iter()
+        .find(|v| v.nom == "donnees")
+        .unwrap();
+    assert_eq!(donnees.gardee, Some(Garde::MontePar(1)));
+}
+
+/// Un faux `podman` qui répond les captures selon sa commande.
+fn faux_podman() -> (TempDir, docker::Moteur) {
+    let bin = TempDir::new().unwrap();
+    let donnees = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/donnees/podman");
+    let programme = bin.path().join("podman");
+    fs::write(
+        &programme,
+        format!(
+            "#!/bin/sh\ncase \"$1\" in\n\
+             images) cat '{donnees}/images.json' ;;\n\
+             ps) cat '{donnees}/ps.json' ;;\n\
+             container) cat '{donnees}/inspect.json' ;;\n\
+             volume) cat '{donnees}/volumes.json' ;;\n\
+             system) [ \"$3\" = --format ] && {{ echo 'Error: cannot combine --format and --verbose flags' >&2; exit 125; }}\n\
+             cat '{donnees}/system-df.txt' ;;\n\
+             esac\n"
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&programme, fs::Permissions::from_mode(0o755)).unwrap();
+    let moteur = docker::moteur(bin.path().as_os_str()).unwrap();
+    (bin, moteur)
+}
+
+#[test]
+fn podman_est_interroge_par_ses_propres_commandes() {
+    // Préparer : un faux podman qui, comme le vrai, refuse `system df -v
+    // --format`.
+    let (_bin, moteur) = faux_podman();
+
+    // Agir
+    let inventaire = docker::lire(&moteur).unwrap();
+
+    // Vérifier
+    assert_eq!(moteur.nom, "podman");
+    assert_eq!(inventaire.images.len(), 4);
+    assert_eq!(inventaire.conteneurs.len(), 2);
+    assert_eq!(inventaire.volumes.len(), 3);
+    assert!(inventaire.volumes.iter().all(|v| v.taille_connue));
+}

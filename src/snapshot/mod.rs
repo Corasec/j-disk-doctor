@@ -373,8 +373,9 @@ pub struct Contexte<'a> {
     pub index: Option<Result<&'a Index, String>>,
     /// Les variables d'environnement (`CARGO_HOME`…).
     pub variable: &'a (dyn Fn(&str) -> Option<String> + Sync),
-    /// Le moteur de conteneurs, s'il y en a un.
-    pub moteur: Option<crate::docker::Moteur>,
+    /// Les moteurs de conteneurs installés (Docker et Podman peuvent
+    /// cohabiter, AUDIT P-19).
+    pub moteurs: Vec<crate::docker::Moteur>,
     pub maintenant: i64,
 }
 
@@ -398,7 +399,7 @@ pub fn inventorier_tout(contexte: &Contexte) -> (Manifeste, Vec<configs::APrendr
     paquets::lire(sources, &mut manifeste);
     depots::lire(contexte, &mut manifeste);
     outils::lire(contexte, &mut manifeste);
-    if let Some(moteur) = &contexte.moteur {
+    for moteur in &contexte.moteurs {
         images::lire(moteur, &mut manifeste);
     }
     (manifeste, a_prendre)
@@ -510,7 +511,7 @@ pub fn lancer(liste: bool, secrets: bool, sortie: Option<&Path>) -> anyhow::Resu
         points_de_montage: &points_de_montage,
         index: index.as_ref().map(|i| i.as_ref().map_err(String::clone)),
         variable: &variable,
-        moteur: crate::docker::moteur(&path),
+        moteurs: crate::docker::moteurs(&path),
         maintenant: std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs() as i64),
