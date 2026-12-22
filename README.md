@@ -109,6 +109,10 @@ sudo apk add wl-clipboard xclip                # Alpine
 - [Backlog](docs/BACKLOG.md)
 - [Décisions](docs/DECISIONS.md)
 
+## Sécurité
+
+Une faille qui met des données en danger se signale en privé : voir [SECURITY.md](SECURITY.md).
+
 ## Licence
 
 J Disk Doctor est publié sous **MIT OU Apache-2.0**, au choix de qui reprend le code : voir [LICENSE-MIT](LICENSE-MIT) et [LICENSE-APACHE](LICENSE-APACHE). Sauf mention contraire, toute contribution proposée pour être incluse au projet est acceptée sous ces deux licences, sans condition supplémentaire.
