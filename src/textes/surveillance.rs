@@ -36,6 +36,10 @@ pub trait TextesSurveillance {
     fn sans_systemd_retirer(&self) -> &'static str;
     fn sans_systemd_etat(&self) -> &'static str;
     fn minuteries_activees(&self, dossier: &str, binaire: &str) -> String;
+    /// AUDIT P-12 : les variables écrites dans les tâches.
+    fn variables_transmises(&self, noms: &str) -> String;
+    /// AUDIT P-12 : une valeur impossible à écrire dans une tâche.
+    fn variable_inutilisable(&self, nom: &str) -> String;
     /// macOS (D-105) : tâches launchd.
     fn taches_launchd_activees(&self, dossier: &str, binaire: &str) -> String;
     fn launchctl_refus(&self, erreur: &str) -> String;
@@ -156,6 +160,18 @@ impl TextesSurveillance for Francais {
              est rattrapée au démarrage suivant.\n\
              Fichiers : {dossier} (jdd-check, jdd-scan). Binaire lancé : {binaire}.\n\
              État : jdd schedule --status. Pour tout retirer : jdd schedule --stop."
+        )
+    }
+    fn variables_transmises(&self, noms: &str) -> String {
+        format!(
+            "Les tâches planifiées ne lisent pas les fichiers de votre shell : ces variables \
+             leur sont transmises : {noms}. Si vous les changez, relancez jdd schedule."
+        )
+    }
+    fn variable_inutilisable(&self, nom: &str) -> String {
+        format!(
+            "la valeur de {nom} ne peut pas s'écrire dans une tâche planifiée (retour à la \
+             ligne ou %) : rien n'a été installé"
         )
     }
     fn taches_launchd_activees(&self, dossier: &str, binaire: &str) -> String {
@@ -301,6 +317,18 @@ impl TextesSurveillance for Anglais {
              priority, on AC power only). A missed run is caught up at the next boot.\n\
              Files: {dossier} (jdd-check, jdd-scan). Program run: {binaire}.\n\
              Status: jdd schedule --status. To remove everything: jdd schedule --stop."
+        )
+    }
+    fn variables_transmises(&self, noms: &str) -> String {
+        format!(
+            "Scheduled tasks do not read your shell's files: these variables are passed to \
+             them: {noms}. If you change them, run jdd schedule again."
+        )
+    }
+    fn variable_inutilisable(&self, nom: &str) -> String {
+        format!(
+            "the value of {nom} cannot be written in a scheduled task (line break or %): \
+             nothing was installed"
         )
     }
     fn taches_launchd_activees(&self, dossier: &str, binaire: &str) -> String {

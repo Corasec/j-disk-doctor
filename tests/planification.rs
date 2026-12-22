@@ -54,11 +54,16 @@ impl Compte {
         fs::set_permissions(&fichier, fs::Permissions::from_mode(0o755)).unwrap();
     }
 
-    /// Un `systemctl --user` qui fonctionne.
+    /// Un `systemctl --user` qui fonctionne, dont l'environnement a le même
+    /// `XDG_CONFIG_HOME` que le shell (session de bureau qui l'importe).
     fn avec_systemd(&self) {
         self.faux(
             "systemctl",
-            "ActiveState=active\nNextElapseUSecRealtime=Mon 2026-12-14 00:00:00 CET\nLastTriggerUSec=n/a\n",
+            &format!(
+                "ActiveState=active\nNextElapseUSecRealtime=Mon 2026-12-14 00:00:00 CET\n\
+                 LastTriggerUSec=n/a\nXDG_CONFIG_HOME={}\n",
+                self.chemin("config").display()
+            ),
             0,
         );
     }
@@ -158,13 +163,58 @@ fn sans_systemd_planifier_n_ecrit_rien_et_donne_les_lignes_crontab() {
         texte.contains("systemd ne gère pas votre session"),
         "{texte}"
     );
-    assert!(texte.contains("17 * * * * '"), "{texte}");
+    // Les dossiers déplacés du shell sont transmis (AUDIT P-12).
+    let config = compte.chemin("config");
+    assert!(
+        texte.contains(&format!(
+            "17 * * * * XDG_CONFIG_HOME='{}' ",
+            config.display()
+        )),
+        "{texte}"
+    );
     assert!(texte.contains("' check"), "{texte}");
     assert!(texte.contains("nice -n 19 ionice -c 3 '"), "{texte}");
     assert!(
         !compte.unites().exists(),
         "aucun fichier ne doit être écrit"
     );
+}
+
+#[test]
+fn les_unites_vont_ou_systemd_les_cherche_avec_les_dossiers_du_shell() {
+    // Préparer : le gestionnaire systemd n'a pas XDG_CONFIG_HOME (le shell
+    // l'a posé dans ~/.bashrc) : il cherche dans ~/.config (AUDIT P-12).
+    let compte = Compte::nouveau();
+    compte.faux("systemctl", "HOME=/ailleurs\nLANG=fr_FR.UTF-8\n", 0);
+
+    // Agir
+    let resultat = compte.jdd(&["schedule"]);
+
+    // Vérifier : unités dans ~/.config/systemd/user, dossiers transmis.
+    assert!(resultat.status.success(), "{}", erreurs(&resultat));
+    let unites = compte.chemin("home/.config/systemd/user");
+    let service = fs::read_to_string(unites.join("jdd-scan.service")).unwrap();
+    let donnees = compte.chemin("donnees");
+    assert!(
+        service.contains(&format!(
+            "Environment=\"XDG_DATA_HOME={}\"\n",
+            donnees.display()
+        )),
+        "{service}"
+    );
+    assert!(
+        !compte.unites().exists(),
+        "rien dans le XDG_CONFIG_HOME du shell"
+    );
+    assert!(sortie(&resultat).contains("XDG_CONFIG_HOME, XDG_DATA_HOME"));
+
+    // --stop retire aussi les unités qu'une ancienne version aurait
+    // écrites selon le shell.
+    fs::create_dir_all(compte.unites()).unwrap();
+    fs::write(compte.unites().join("jdd-check.timer"), "ancienne").unwrap();
+    assert!(compte.jdd(&["schedule", "--stop"]).status.success());
+    assert!(!compte.unites().join("jdd-check.timer").exists());
+    assert!(!unites.join("jdd-scan.service").exists());
 }
 
 #[test]
