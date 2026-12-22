@@ -176,6 +176,14 @@ pub fn dessiner_confirmation_docker(
     let attention = Style::new().fg(app.palette.couleur_risque(Risque::AVerifier));
     let t = textes::t();
     let mut lignes = Vec::new();
+    // Un moteur distant : la place se libère là-bas (AUDIT P-20).
+    if let Some(hote) = app.docker.inventaire().and_then(|i| i.distant.as_ref()) {
+        lignes.push(Line::from(Span::styled(
+            format!(" {}", t.nettoyage_distant(hote)),
+            attention.bold(),
+        )));
+        lignes.push(Line::default());
+    }
     if etape_volumes {
         lignes.push(Line::from(Span::styled(
             format!(" {}", t.supprimer_volumes(volumes.len())),

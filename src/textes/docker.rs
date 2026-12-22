@@ -113,6 +113,11 @@ pub trait TextesDocker {
     // --- Confirmation et compte rendu ---------------------------------------------
     fn supprimer_volumes(&self, n: usize) -> String;
     fn volume_irrecuperable(&self) -> &'static str;
+    /// Le moteur est sur une autre machine (AUDIT P-20) : en tête de
+    /// l'onglet. `hote` vide : inconnu.
+    fn moteur_distant(&self, hote: &str) -> String;
+    /// Dans la confirmation du nettoyage d'un moteur distant.
+    fn nettoyage_distant(&self, hote: &str) -> String;
     fn lancer_ces_commandes(&self) -> &'static str;
     fn nom_on_perd(&self, nom: &str, on_perd: &str) -> String;
     fn liberes_estimation(&self, taille: &str) -> String;
@@ -386,6 +391,23 @@ impl TextesDocker for Francais {
     }
     fn volume_irrecuperable(&self) -> &'static str {
         "Un volume peut contenir les données d'une base. Rien ne permet de le récupérer."
+    }
+    fn moteur_distant(&self, hote: &str) -> String {
+        if hote.is_empty() {
+            "▲ Moteur distant : rien de ceci n'est sur ce disque.".into()
+        } else {
+            format!("▲ Moteur distant « {hote} » : rien de ceci n'est sur ce disque.")
+        }
+    }
+    fn nettoyage_distant(&self, hote: &str) -> String {
+        let machine = if hote.is_empty() {
+            "une autre machine".to_string()
+        } else {
+            format!("la machine « {hote} »")
+        };
+        format!(
+            "▲ Ces commandes agissent sur {machine} : la place se libère là-bas, pas sur ce disque."
+        )
     }
     fn lancer_ces_commandes(&self) -> &'static str {
         "Lancer ces commandes de nettoyage ?"
@@ -675,6 +697,21 @@ impl TextesDocker for Anglais {
     }
     fn volume_irrecuperable(&self) -> &'static str {
         "A volume may hold the data of a database. Nothing can bring it back."
+    }
+    fn moteur_distant(&self, hote: &str) -> String {
+        if hote.is_empty() {
+            "▲ Remote engine: none of this is on this disk.".into()
+        } else {
+            format!("▲ Remote engine \"{hote}\": none of this is on this disk.")
+        }
+    }
+    fn nettoyage_distant(&self, hote: &str) -> String {
+        let machine = if hote.is_empty() {
+            "another machine".to_string()
+        } else {
+            format!("the machine \"{hote}\"")
+        };
+        format!("▲ These commands act on {machine}: space is freed there, not on this disk.")
     }
     fn lancer_ces_commandes(&self) -> &'static str {
         "Run these cleaning commands?"

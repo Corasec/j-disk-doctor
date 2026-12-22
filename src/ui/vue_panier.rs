@@ -225,7 +225,11 @@ pub fn dessiner_fenetre(frame: &mut Frame, ecran: Rect, app: &App, zones: &mut Z
             etape_volumes,
             confirmer_choisi,
         }) => {
-            let hauteur = u16::try_from(11 + lot.len() * 2 + volumes.len()).unwrap_or(u16::MAX);
+            // Deux lignes de plus pour un moteur distant (AUDIT P-20).
+            let distant = app.docker.inventaire().is_some_and(|i| i.distant.is_some());
+            let hauteur =
+                u16::try_from(11 + lot.len() * 2 + volumes.len() + if distant { 3 } else { 0 })
+                    .unwrap_or(u16::MAX);
             if let Some(interieur) = cadre(
                 frame,
                 centrer_fixe(ecran, 90, hauteur),
