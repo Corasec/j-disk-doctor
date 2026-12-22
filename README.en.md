@@ -123,6 +123,10 @@ on_perd    = "Nothing but time."
 
 If you write your rules in English only, put the English text directly in the base fields. The full format (paths, `*` and `**` patterns, official commands, security) is described in [docs/REGLES.md](docs/REGLES.md), in French.
 
+## Security
+
+Report a flaw that puts data at risk privately: see [SECURITY.md](SECURITY.md).
+
 ## Licence
 
 J Disk Doctor is released under **MIT OR Apache-2.0**, at your option: see [LICENSE-MIT](LICENSE-MIT) and [LICENSE-APACHE](LICENSE-APACHE). Unless stated otherwise, any contribution submitted for inclusion in the project is accepted under both licences, without any additional condition.
