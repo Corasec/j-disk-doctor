@@ -222,6 +222,23 @@ c_est_quoi = "Activity logs of Electron apps (Slack, Discord, Signal, Element, O
 on_perd = "Nothing useful to you: the app writes new ones."
 
 [[regle]]
+id = "trousseaux-flatpak"
+nom = "Mots de passe d'une appli flatpak"
+famille = "Bureau"
+# Le portail des secrets range ceux d'une appli flatpak dans son propre
+# dossier (AUDIT P-13). Pas protégé : les restes d'une appli désinstallée
+# doivent pouvoir partir.
+chemins = ["~/.var/app/*/data/keyrings"]
+risque = "a-verifier"
+c_est_quoi = "Mots de passe et connexions enregistrés par cette appli flatpak, chiffrés avec une clé de votre trousseau."
+on_perd = "Les mots de passe et connexions de cette appli, à ressaisir. Sans importance si l'appli est désinstallée."
+
+[regle.en]
+nom = "Passwords of a flatpak app"
+c_est_quoi = "Passwords and logins saved by this flatpak app, encrypted with a key from your keyring."
+on_perd = "This app's passwords and logins, to be entered again. Of no importance if the app is uninstalled."
+
+[[regle]]
 id = "donnees-applis"
 nom = "Données d'applis Electron et Chromium"
 famille = "Bureau"

@@ -140,6 +140,7 @@ fn banc() -> Banc {
         donnees: h.join(".local/share"),
         etat: h.join(".local/state"),
         systeme: j_disk_doctor::plateforme::ICI,
+        outils: Default::default(),
     };
     app.regles = Regles::integrees(&env);
     app.contexte_corbeille = Some(Contexte {
