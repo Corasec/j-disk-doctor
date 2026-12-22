@@ -112,7 +112,10 @@ fn defaut_pyenv(env: &Environnement, _: &str) -> Vec<String> {
 }
 
 fn defaut_rustup(env: &Environnement, _: &str) -> Vec<String> {
-    let Ok(texte) = std::fs::read_to_string(env.home.join(".rustup/settings.toml")) else {
+    let rustup = env
+        .outil("RUSTUP_HOME")
+        .unwrap_or_else(|| env.home.join(".rustup"));
+    let Ok(texte) = std::fs::read_to_string(rustup.join("settings.toml")) else {
         return Vec::new();
     };
     texte
@@ -344,7 +347,7 @@ pub const GESTIONNAIRES: &[Gestionnaire] = &[
     Gestionnaire {
         outil: Some("Gradle"),
         nom: "wrapper",
-        motifs: &["~/.gradle/wrapper/dists/*"],
+        motifs: &["$GRADLE_USER_HOME/wrapper/dists/*"],
         libelle: "{v}",
         desinstaller: &[],
         reinstaller: &[],
@@ -355,7 +358,7 @@ pub const GESTIONNAIRES: &[Gestionnaire] = &[
     Gestionnaire {
         outil: Some("Gradle"),
         nom: "caches",
-        motifs: &["~/.gradle/caches/*"],
+        motifs: &["$GRADLE_USER_HOME/caches/*"],
         libelle: "{v}",
         desinstaller: &[],
         reinstaller: &[],
@@ -445,7 +448,7 @@ pub const GESTIONNAIRES: &[Gestionnaire] = &[
     Gestionnaire {
         outil: Some("Rust"),
         nom: "rustup",
-        motifs: &["~/.rustup/toolchains/*"],
+        motifs: &["$RUSTUP_HOME/toolchains/*"],
         libelle: "{v}",
         desinstaller: &["rustup", "toolchain", "uninstall", "{v}"],
         reinstaller: &["rustup", "toolchain", "install", "{v}"],

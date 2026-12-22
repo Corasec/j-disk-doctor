@@ -290,8 +290,8 @@ id = "outils-dev"
 nom = "Réglages d'outils de développement"
 famille = "Dev"
 chemins = [
-    "~/.cargo/config.toml",
-    "~/.cargo/config",
+    "$CARGO_HOME/config.toml",
+    "$CARGO_HOME/config",
     "~/.editorconfig",
     "~/.clang-format",
     "~/.gdbinit",
@@ -369,7 +369,7 @@ c_est_quoi = "SSH private keys, config and known hosts."
 id = "gnupg"
 nom = "Clés GnuPG"
 famille = "Secrets"
-chemins = ["~/.gnupg"]
+chemins = ["$GNUPGHOME"]
 decision = "secret"
 c_est_quoi = "Clés privées et trousseau de GnuPG."
 [sauvegarde.en]
@@ -389,9 +389,9 @@ chemins = [
     "~/.npmrc",
     "~/.yarnrc.yml",
     "~/.pypirc",
-    "~/.cargo/credentials.toml",
-    "~/.cargo/credentials",
-    "~/.gradle/gradle.properties",
+    "$CARGO_HOME/credentials.toml",
+    "$CARGO_HOME/credentials",
+    "$GRADLE_USER_HOME/gradle.properties",
     "~/.m2/settings.xml",
     "~/.m2/settings-security.xml",
     "~/.aws/credentials",
@@ -418,8 +418,8 @@ nom = "Outils installés"
 famille = "Dev"
 # Réinstallés d'après l'inventaire (versions d'outils, extensions, cargo).
 chemins = [
-    "~/.rustup",
-    "~/.cargo",
+    "$RUSTUP_HOME",
+    "$CARGO_HOME",
     "~/.nvm",
     "~/.pyenv",
     "~/.rbenv",
@@ -432,7 +432,7 @@ chemins = [
     "~/.nuget",
     "~/.conda",
     "~/.julia",
-    "~/.gradle",
+    "$GRADLE_USER_HOME",
     "~/.m2",
     "~/.npm",
     "~/.yarn",

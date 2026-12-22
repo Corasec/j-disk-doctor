@@ -1,4 +1,5 @@
-//! Les chemins des règles : résolution de `~` et des variables XDG, motifs `*`.
+//! Les chemins des règles : résolution de `~`, des variables XDG et de
+//! celles des outils ([`VARIABLES_OUTILS`]), motifs `*`.
 //!
 //! Dans un fichier de règles, un chemin s'écrit pour toutes les machines
 //! (`~/.gradle/caches`, `$XDG_CACHE_HOME/pip`). Au chargement, il devient un
@@ -32,7 +33,26 @@ pub struct Environnement {
     /// sur macOS (D-111). [`plateforme::ICI`](crate::plateforme::ICI) par
     /// défaut ; les tests le changent pour couvrir macOS sous Linux.
     pub systeme: crate::plateforme::Systeme,
+    /// Les variables d'outils posées (AUDIT P-11), déjà vérifiées ; les
+    /// autres prennent leur place par défaut ([`Environnement::outil`]).
+    pub outils: std::collections::BTreeMap<String, PathBuf>,
 }
+
+/// Les variables propres aux outils qui déplacent leurs dossiers (AUDIT
+/// P-11), et leur place par défaut dans le dossier personnel. Un dossier
+/// rangé à la manière de `xdg-ninja` pose `GNUPGHOME=~/.local/share/gnupg`,
+/// `CARGO_HOME=~/.local/share/cargo`… : les règles s'écrivent
+/// `$GNUPGHOME`, `$CARGO_HOME/registry/cache` et suivent. `GOMODCACHE`
+/// vaut par défaut `$GOPATH/pkg/mod` (voir [`Environnement::outil`]).
+pub const VARIABLES_OUTILS: [(&str, &str); 7] = [
+    ("GNUPGHOME", ".gnupg"),
+    ("PASSWORD_STORE_DIR", ".password-store"),
+    ("CARGO_HOME", ".cargo"),
+    ("RUSTUP_HOME", ".rustup"),
+    ("GOPATH", "go"),
+    ("GOMODCACHE", "go/pkg/mod"),
+    ("GRADLE_USER_HOME", ".gradle"),
+];
 
 impl Environnement {
     /// L'environnement à partir du dossier personnel et d'une fonction qui
@@ -48,6 +68,21 @@ impl Environnement {
             }
             _ => home.join(defaut),
         };
+        // Mêmes exigences pour les variables d'outils. `GOPATH` peut être
+        // une liste (`a:b`) : Go range ses modules dans la première.
+        let mut outils = std::collections::BTreeMap::new();
+        for (nom, _) in VARIABLES_OUTILS {
+            let valeur = variable(nom).map(|v| match nom {
+                "GOPATH" => v.split(':').next().unwrap_or_default().to_string(),
+                _ => v,
+            });
+            if let Some(v) = valeur
+                && Path::new(&v).is_absolute()
+                && Path::new(&v) != Path::new("/")
+            {
+                outils.insert(nom.to_string(), PathBuf::from(v));
+            }
+        }
         Self {
             home: home.to_path_buf(),
             cache: xdg("XDG_CACHE_HOME", ".cache"),
@@ -55,7 +90,24 @@ impl Environnement {
             donnees: xdg("XDG_DATA_HOME", ".local/share"),
             etat: xdg("XDG_STATE_HOME", ".local/state"),
             systeme: crate::plateforme::ICI,
+            outils,
         }
+    }
+
+    /// Le dossier désigné par une variable d'outil de [`VARIABLES_OUTILS`] :
+    /// sa valeur si elle est posée, sinon sa place par défaut (`GOMODCACHE` :
+    /// `$GOPATH/pkg/mod`). `None` pour une autre variable.
+    pub fn outil(&self, nom: &str) -> Option<PathBuf> {
+        if let Some(valeur) = self.outils.get(nom) {
+            return Some(valeur.clone());
+        }
+        if nom == "GOMODCACHE" {
+            return Some(self.outil("GOPATH")?.join("pkg/mod"));
+        }
+        VARIABLES_OUTILS
+            .iter()
+            .find(|(n, _)| *n == nom)
+            .map(|(_, defaut)| self.home.join(defaut))
     }
 
     /// L'environnement du processus en cours (`None` si `HOME` est absent).
@@ -80,11 +132,34 @@ pub struct Motif {
 pub const JOKER: &str = "**";
 
 impl Motif {
+    /// Le motif qui désigne ce chemin absolu, trouvé sur le disque (AUDIT
+    /// P-11). Un `*` dans un nom y garde son sens : il ne peut qu'élargir ce
+    /// qui est désigné, jamais le réduire. `None` pour la racine ou un
+    /// chemin relatif.
+    pub fn exact(chemin: &Path) -> Option<Self> {
+        if !chemin.is_absolute() {
+            return None;
+        }
+        let composants: Vec<OsString> = chemin
+            .components()
+            .filter_map(|c| match c {
+                Component::Normal(nom) => Some(nom.to_owned()),
+                _ => None,
+            })
+            .collect();
+        (!composants.is_empty()).then_some(Self {
+            composants,
+            joker: None,
+        })
+    }
+
     /// Résout un chemin écrit dans une règle. Il doit commencer par `~`, par
-    /// une variable XDG (`$XDG_CACHE_HOME`…) ou par `/`.
+    /// une variable XDG (`$XDG_CACHE_HOME`…) ou d'outil (`$CARGO_HOME`…,
+    /// [`VARIABLES_OUTILS`]), ou par `/`.
     pub fn analyser(texte: &str, env: &Environnement) -> Result<Self, String> {
         // `split_once` coupe au premier `/` : (`$XDG_CACHE_HOME`, `pip`).
         let (debut, reste) = texte.split_once('/').unwrap_or((texte, ""));
+        let outil;
         let base: &Path = match debut {
             "~" => &env.home,
             "$XDG_CACHE_HOME" => &env.cache,
@@ -92,9 +167,13 @@ impl Motif {
             "$XDG_DATA_HOME" => &env.donnees,
             "$XDG_STATE_HOME" => &env.etat,
             "" => Path::new("/"),
-            v if v.starts_with('$') => {
-                return Err(t().variable_inconnue(texte, v));
-            }
+            v if v.starts_with('$') => match env.outil(&v[1..]) {
+                Some(chemin) => {
+                    outil = chemin;
+                    &outil
+                }
+                None => return Err(t().variable_inconnue(texte, v)),
+            },
             _ => {
                 return Err(t().debut_de_chemin(texte));
             }
@@ -380,6 +459,51 @@ mod tests {
             gradle.couvre(Path::new("/home/ana/.gradle/caches")),
             Some(true)
         );
+    }
+
+    #[test]
+    fn les_variables_d_outils_sont_suivies_avec_leur_place_par_defaut() {
+        // Préparer : un dossier rangé à la manière de xdg-ninja, et un
+        // GOPATH en liste.
+        let range = env_test(&[
+            ("GNUPGHOME", "/home/ana/.local/share/gnupg"),
+            ("CARGO_HOME", "/home/ana/.local/share/cargo"),
+            ("GOPATH", "/home/ana/.local/share/go:/home/ana/autre"),
+            ("RUSTUP_HOME", "relatif"),
+            ("GRADLE_USER_HOME", "/"),
+        ]);
+        let defaut = env_test(&[]);
+
+        // Agir, vérifier
+        let couvre = |env: &Environnement, texte: &str, chemin: &str| {
+            Motif::analyser(texte, env)
+                .unwrap()
+                .couvre(Path::new(chemin))
+                == Some(true)
+        };
+        assert!(couvre(&range, "$GNUPGHOME", "/home/ana/.local/share/gnupg"));
+        assert!(couvre(
+            &range,
+            "$CARGO_HOME/registry/cache",
+            "/home/ana/.local/share/cargo/registry/cache"
+        ));
+        assert!(couvre(
+            &range,
+            "$GOMODCACHE",
+            "/home/ana/.local/share/go/pkg/mod"
+        ));
+        // Relative ou `/` : ignorée, la place par défaut reste.
+        assert!(couvre(&range, "$RUSTUP_HOME", "/home/ana/.rustup"));
+        assert!(couvre(&range, "$GRADLE_USER_HOME", "/home/ana/.gradle"));
+        // Sans variable : les places habituelles.
+        assert!(couvre(&defaut, "$GNUPGHOME", "/home/ana/.gnupg"));
+        assert!(couvre(
+            &defaut,
+            "$PASSWORD_STORE_DIR",
+            "/home/ana/.password-store"
+        ));
+        assert!(couvre(&defaut, "$GOMODCACHE", "/home/ana/go/pkg/mod"));
+        assert!(Motif::analyser("$EDITOR/x", &defaut).is_err());
     }
 
     #[test]

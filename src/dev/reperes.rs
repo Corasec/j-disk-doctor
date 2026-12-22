@@ -9,7 +9,7 @@
 /// Les repères, dans l'ordre de leurs bits. **Ne jamais réordonner** sans
 /// changer la version du schéma de l'index : le masque enregistré en dépend.
 /// Ajouter à la fin est sans risque (au plus 63 repères).
-pub const REPERES: [&str; 28] = [
+pub const REPERES: [&str; 31] = [
     // Projets (0 à 22).
     "package.json",
     "composer.json",
@@ -44,6 +44,12 @@ pub const REPERES: [&str; 28] = [
     ".nvmrc",
     ".python-version",
     ".tool-versions",
+    // Dossiers de clés reconnus à leur contenu (AUDIT P-11) : GnuPG
+    // (`pubring.kbx` depuis GnuPG 2.1, `trustdb.gpg` toujours), coffre de
+    // `pass` (`.gpg-id`, aussi dans ses sous-dossiers).
+    "pubring.kbx",
+    "trustdb.gpg",
+    ".gpg-id",
 ];
 
 /// Les repères `0..PROJETS` font d'un dossier un projet.
@@ -51,6 +57,12 @@ const PROJETS: usize = 23;
 
 /// Le masque des repères de projet (pour chercher dans l'index).
 pub const MASQUE_PROJETS: u64 = (1 << PROJETS) - 1;
+
+/// Les repères d'un dossier GnuPG (`pubring.kbx`, `trustdb.gpg`).
+pub const MASQUE_GNUPG: u64 = (1 << 28) | (1 << 29);
+
+/// Le repère d'un coffre `pass` (`.gpg-id`).
+pub const MASQUE_PASS: u64 = 1 << 30;
 
 /// Un ensemble de repères (le masque d'un dossier).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]

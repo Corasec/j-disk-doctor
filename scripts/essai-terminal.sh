@@ -2039,6 +2039,37 @@ scenario_instantanes_non_montes() {
   done
 }
 
+# --- Scénario : clés déplacées (AUDIT P-11)
+# « rangement » contient un dossier GnuPG (trustdb.gpg, pubring.kbx), sans
+# variable qui le désigne : reconnu à son contenu après le scan. « coffre »
+# est le coffre de pass par PASSWORD_STORE_DIR. Aucun des deux n'entre au
+# panier, et la fiche dit pourquoi.
+scenario_cles_deplacees() {
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    mkdir -p "$H/rangement/gpg" "$H/coffre/banque"
+    : > "$H/rangement/gpg/trustdb.gpg"; : > "$H/rangement/gpg/pubring.kbx"
+    head -c 6291456 /dev/zero > "$H/rangement/photos.tar"
+    head -c 5242880 /dev/zero > "$H/coffre/banque/compte.gpg"
+    # shellcheck disable=SC2086
+    ENV_JDD="PASSWORD_STORE_DIR=$H/coffre" lancer_jdd $taille
+    touches r;      attendre "Scan terminé"
+    touches 1; touches Home; attendre "▸ rangement"
+    touches Space;  attendre "Pas de panier"; attendre "(Clés GPG)"
+    ecran "clés 1. dossier qui contient des clés GnuPG ${taille/ /×}"
+    touches Enter;  attendre "gpg"
+    touches End;    touches Space; attendre "Pas de panier"
+    touches BSpace; attendre "▸ rangement"
+    touches Down;   attendre "■ protégé"
+    touches Space;  attendre "Pas de panier"
+    ecran "clés 2. coffre pass par sa variable ${taille/ /×}"
+    tmux capture-pane -p -t "$SESSION" | grep -qF "Panier :" \
+      && { echo "!!! ÉCHEC ($taille) : des clés sont entrées au panier"; ecran "état"; exit 1; }
+    arreter_jdd
+    echo "----- clés déplacées ${taille/ /×} : OK"
+  done
+}
+
 # --- Scénario : corbeille d'un sous-volume btrfs imbriqué (AUDIT P-8, P-9)
 # « projets » est un sous-volume non monté à part : son rapport va dans
 # projets/.Trash-<uid> (un renommage n'en sort pas). La vue Corbeille le

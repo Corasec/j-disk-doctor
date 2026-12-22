@@ -222,11 +222,11 @@ pub fn analyser(
         };
         let mut motifs = Vec::new();
         for chemin in &ecrite.chemins {
-            // Le dossier personnel, les dossiers XDG, et `/etc` (lu à part,
-            // `super::etc`).
+            // Le dossier personnel, les dossiers XDG et d'outils (`$CARGO_HOME`,
+            // AUDIT P-11), et `/etc` (lu à part, `super::etc`).
             if !(chemin == "~"
                 || chemin.starts_with("~/")
-                || chemin.starts_with("$XDG_")
+                || chemin.starts_with('$')
                 || chemin.starts_with("/etc/"))
             {
                 return Err(erreur(t().sauvegarde_hors_du_dossier_personnel(chemin)));
@@ -697,6 +697,31 @@ mod tests {
                 .iter()
                 .any(|r| r.id == "ssh" && r.decision == Decision::Secret)
         );
+    }
+
+    #[test]
+    fn un_cargo_ou_des_cles_deplaces_gardent_leur_decision() {
+        // AUDIT P-11 : CARGO_HOME et GNUPGHOME rangés sous ~/.local/share.
+        let env = Environnement::depuis(Path::new("/home/ana"), |v| match v {
+            "CARGO_HOME" => Some("/home/ana/.local/share/cargo".into()),
+            "GNUPGHOME" => Some("/home/ana/.local/share/gnupg".into()),
+            _ => None,
+        });
+        let regles = ReglesSauvegarde::integrees(&env);
+        let pour = |c: &str| regles.pour(Path::new(c)).map(|r| r.id.as_str());
+        assert_eq!(
+            pour("/home/ana/.local/share/cargo"),
+            Some("outils-installes")
+        );
+        assert_eq!(
+            pour("/home/ana/.local/share/cargo/config.toml"),
+            Some("outils-dev")
+        );
+        assert_eq!(
+            pour("/home/ana/.local/share/cargo/credentials.toml"),
+            Some("identifiants")
+        );
+        assert_eq!(pour("/home/ana/.local/share/gnupg"), Some("gnupg"));
     }
 
     #[test]

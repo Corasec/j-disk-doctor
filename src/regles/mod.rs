@@ -255,6 +255,33 @@ impl Regles {
         (regles, avertissements)
     }
 
+    /// Protège aussi, **d'après leur contenu**, les dossiers de clés trouvés
+    /// par le scan où qu'ils soient (AUDIT P-11) : la variable qui les
+    /// déplace (`GNUPGHOME`…) peut manquer à l'environnement de jdd (posée
+    /// pour la seule session graphique, par exemple). Ils prennent les
+    /// textes de la règle fournie `modele` (`cles-gpg`), sous l'id
+    /// `<modele>-par-contenu` ; ceux qu'elle couvre déjà sont laissés.
+    /// Remplace la liste précédente (nouveau scan).
+    pub fn proteger_par_contenu(&mut self, modele: &str, dossiers: &[PathBuf]) {
+        let id = format!("{modele}-par-contenu");
+        self.regles.retain(|r| r.id != id);
+        let Some(base) = self.regles.iter().find(|r| r.id == modele) else {
+            return;
+        };
+        let motifs: Vec<Motif> = dossiers
+            .iter()
+            .filter(|d| !base.motifs.iter().any(|m| m.couvre(d) == Some(true)))
+            .filter_map(|d| Motif::exact(d))
+            .collect();
+        if motifs.is_empty() {
+            return;
+        }
+        let mut regle = base.clone();
+        regle.id = id;
+        regle.motifs = motifs;
+        self.regles.push(regle);
+    }
+
     /// Ajoute des règles ; une règle de même `id` qu'une existante la remplace.
     pub fn ajouter(&mut self, regles: Vec<Regle>) {
         for regle in regles {
@@ -681,6 +708,84 @@ c_est_quoi = "Vos fichiers."
         assert_eq!(
             id_pour(&r, "/home/ana/.cache/pip/http/a/b"),
             Some(("pip".into(), false))
+        );
+    }
+
+    #[test]
+    fn des_cles_gnupg_deplacees_par_leur_variable_sont_protegees() {
+        // Préparer : GNUPGHOME et PASSWORD_STORE_DIR à la manière de xdg-ninja.
+        let env = Environnement {
+            systeme: Systeme::Linux,
+            ..Environnement::depuis(Path::new("/home/ana"), |v| match v {
+                "GNUPGHOME" => Some("/home/ana/.local/share/gnupg".into()),
+                "PASSWORD_STORE_DIR" => Some("/home/ana/.local/share/pass".into()),
+                _ => None,
+            })
+        };
+        let regles = Regles::integrees(&env);
+
+        // Vérifier : protégées, et leur dossier parent ne part pas en entier.
+        for chemin in [
+            "/home/ana/.local/share/gnupg",
+            "/home/ana/.local/share/pass",
+        ] {
+            let regle = regles.pour(Path::new(chemin)).unwrap().regle;
+            assert_eq!(regle.risque, Risque::Protege, "{chemin}");
+        }
+        assert!(
+            regles
+                .protege_a_l_interieur(Path::new("/home/ana/.local/share"))
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn des_cles_trouvees_au_scan_sont_protegees_d_apres_leur_contenu() {
+        // Préparer : sans variable, un dossier GnuPG trouvé ailleurs.
+        let mut regles = Regles::integrees(&env());
+        let trouve = PathBuf::from("/home/ana/rangement/gpg");
+
+        // Agir : la liste du scan, plus ~/.gnupg (déjà couvert).
+        regles.proteger_par_contenu("cles-gpg", &[trouve.clone(), "/home/ana/.gnupg".into()]);
+
+        // Vérifier : protégé, sous le nom de la règle fournie ; le parent
+        // ne part pas en entier.
+        let regle = regles.pour(&trouve).unwrap().regle;
+        assert_eq!(regle.risque, Risque::Protege);
+        assert_eq!(regle.id, "cles-gpg-par-contenu");
+        assert_eq!(regle.motifs().len(), 1, "~/.gnupg n'est pas répété");
+        assert!(
+            regles
+                .protege_a_l_interieur(Path::new("/home/ana/rangement"))
+                .is_some()
+        );
+        assert!(
+            regles
+                .pour(Path::new("/home/ana/rangement/gpg/trustdb.gpg"))
+                .is_some()
+        );
+
+        // Un nouveau scan remplace la liste : le dossier disparu ne l'est plus.
+        regles.proteger_par_contenu("cles-gpg", &[]);
+        assert!(
+            regles
+                .pour(&trouve)
+                .is_none_or(|c| c.regle.risque != Risque::Protege)
+        );
+        assert!(regles.iter().all(|r| r.id != "cles-gpg-par-contenu"));
+    }
+
+    #[test]
+    fn les_mots_de_passe_d_une_appli_flatpak_sont_a_verifier_avec_leur_raison() {
+        let regles = Regles::integrees(&env());
+        let chemin = Path::new("/home/ana/.var/app/org.exemple.Appli/data/keyrings");
+        let regle = regles.pour(chemin).unwrap().regle;
+        assert_eq!(regle.id, "trousseaux-flatpak");
+        assert_eq!(regle.risque, Risque::AVerifier);
+        assert!(
+            regles
+                .protege_a_l_interieur(Path::new("/home/ana/.var/app/org.exemple.Appli"))
+                .is_none()
         );
     }
 

@@ -530,6 +530,21 @@ impl App {
                 self.explorateur.charger(index);
                 // Les autres onglets lisent le même index (un seul est ouvert).
                 if let Some(index) = self.explorateur.index() {
+                    // Clés GnuPG et coffres `pass` trouvés par le scan, où
+                    // qu'ils soient : protégés d'après leur contenu (AUDIT
+                    // P-11), avant que les onglets ne lisent les règles.
+                    for (modele, masque) in [
+                        ("cles-gpg", crate::dev::reperes::MASQUE_GNUPG),
+                        ("mots-de-passe", crate::dev::reperes::MASQUE_PASS),
+                    ] {
+                        let dossiers: Vec<_> = index
+                            .dossiers_avec_reperes(masque)
+                            .unwrap_or_default()
+                            .into_iter()
+                            .filter_map(|d| index.chemin(d.id).ok())
+                            .collect();
+                        self.regles.proteger_par_contenu(modele, &dossiers);
+                    }
                     self.gros.charger(index);
                     if let Ok(ctx) = self.contexte() {
                         let corbeilles = self
