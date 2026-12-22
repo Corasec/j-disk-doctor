@@ -55,9 +55,27 @@ Première version publiée.
   minuteries systemd de l'utilisateur (sans `sudo`, sans service
   permanent ; lignes `crontab` sans systemd) ; seuil réglable ; l'interface
   le dit aussi à son ouverture.
+- **Changer de machine** : `jdd snapshot` écrit une archive des fichiers de
+  configuration et de la liste de ce qui est à réinstaller (paquets,
+  Flatpak et Snap, dépôts git, outils, extensions, images Docker), lisible
+  sans jdd, avec son mode d'emploi ; `--secrets` y ajoute clés SSH et
+  jetons, chiffrés par une phrase de passe (format `age`) ; les fichiers de
+  `/etc` modifiés sont gardés à part, pour comparer. `jdd restore` la
+  restaure étape par étape, sans rien écraser, et reprend là où on s'est
+  arrêté ; `--plan` montre le plan, `--script` l'écrit en script `sh`.
+- **Au-delà d'Ubuntu** : glibc ou musl ; btrfs (sous-volumes, instantanés
+  non montés écartés du scan, corbeille propre à chaque sous-volume), XFS,
+  copies « reflink » et instantanés qui partagent leurs blocs ; systèmes
+  immuables (rpm-ostree) ; outils dont les dossiers sont déplacés par des
+  variables (`GNUPGHOME`, `CARGO_HOME`…) ; Podman ; moteur Docker distant
+  (`DOCKER_HOST`, contexte) signalé avant tout nettoyage ; comptes réseau
+  (LDAP, SSSD) avec `sudo` ; sessions sans systemd (`cron`) ; dossiers
+  imbriqués très profondément.
 - Binaires pour Linux `x86_64` et `aarch64`, en deux variantes : `gnu`
   (glibc 2.28 ou plus récente) et `musl` (statique). `aarch64` n'est encore
-  essayé qu'en émulation.
+  essayé qu'en émulation (les binaires, et toute la suite de tests).
+- Pas encore de version macOS : le code se compile pour macOS, mais n'a pas
+  été essayé sur un vrai Mac (`docs/CONTRIBUER-MACOS.md`).
 - Script `install.sh` : installation sans `sudo` dans `~/.local/bin` (ou
   `--systeme`), choix de la variante, somme SHA-256 vérifiée, mise à jour
   (`--mise-a-jour` ou `--update`) et désinstallation (`--desinstaller` ou

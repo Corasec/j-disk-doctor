@@ -30,9 +30,9 @@ Press `?` in the application for every key; the mouse works everywhere.
 
 🟢 **First version (0.1.0) in preparation**, not yet released: until then, build it [from source](#from-source).
 
-- **Done**: the 9 tabs above, the basket, the trash and restoring from it, the log, the settings (light or dark theme, language, exclusions), and rules you can extend ([Your own rules](#your-own-rules)).
-- **Tried** mostly on Ubuntu (ext4, GNOME); the binaries are tried on AlmaLinux 8 and 9, Debian 12, Ubuntu, Alpine and BusyBox, on `x86_64` and `aarch64`. Reading the installed packages (Apps tab, `jdd snapshot --list`) is tried on Debian, Ubuntu, AlmaLinux 9, Fedora, openSUSE, Arch, Alpine, Void and Gentoo (`scripts/essai-distros.sh`). The formats of Podman, rpm-ostree, Flatpak, Nix, Bottles and itch are read from their documentation, not tried on a real machine: feedback is welcome.
-- **Coming**: *Snapshot & Migration*, to back up what matters (configuration) and set up a new machine.
+- **Done**: the 9 tabs above, the basket, the trash and restoring from it, the log, the settings (light or dark theme, language, exclusions), rules you can extend ([Your own rules](#your-own-rules)), the "disk almost full" alert, and moving to a new machine ([`jdd snapshot` and `jdd restore`](#moving-to-a-new-machine)).
+- **Tried** mostly on Ubuntu (ext4, GNOME); the binaries are tried on AlmaLinux 8 and 9, Debian 12, Ubuntu, Alpine and BusyBox, on `x86_64` and `aarch64`; the whole test suite also passes on `aarch64` (emulated, `scripts/essai-tests-arm.sh`). Reading the installed packages (Apps tab, `jdd snapshot --list`) is tried on Debian, Ubuntu, AlmaLinux 9, Fedora, openSUSE, Arch, Alpine, Void and Gentoo (`scripts/essai-distros.sh`). Podman is tried on a real installation (6.2). The formats of rpm-ostree, Flatpak, Nix, Bottles and itch are read from their documentation, not tried on a real machine: feedback is welcome.
+- **Coming**: the **macOS** version. The code already builds for macOS, but has not been tried on a real Mac yet: it will come after that trial ([docs/CONTRIBUER-MACOS.md](docs/CONTRIBUER-MACOS.md), in French).
 
 ## Installation
 
@@ -77,6 +77,18 @@ jdd schedule --stop         # remove it all
 ```
 
 `jdd schedule` installs two systemd timers of your account (no `sudo`, no permanent service): a desktop notification warns when both less than 10% and less than 5 GB are free (adjustable in Settings), and the weekly scan runs at low priority, on AC power only, never while the interface is open. Nothing is scheduled until you ask. Without systemd, `jdd schedule` shows the lines to add to your crontab. Notifications go through `notify-send` (package `libnotify-bin` or `libnotify`), present on most desktops.
+
+### Moving to a new machine
+
+```bash
+jdd snapshot --list            # what would be kept, without writing anything
+jdd snapshot                   # the archive jdd-snapshot-<machine>-<date>.tar.gz
+jdd snapshot --secrets         # with SSH keys and tokens, encrypted with a passphrase
+jdd restore <archive>          # on the new machine, step by step
+jdd restore <archive> --plan   # only the plan
+```
+
+`jdd snapshot` keeps what you need to get your working environment back, without the data: the configuration files, and the list of what is to be reinstalled (packages, Flatpaks and Snaps, git repositories, tools, extensions, Docker images). The archive is readable by you only and opens without jdd (`tar xzf`), with instructions. `jdd restore` shows the plan, then asks before each step; nothing is overwritten (a different file already there first goes to jdd's trash), and you can resume where you stopped. `--script <file>` writes the same plan as an `sh` script, for a machine without jdd. What is kept is set by rules, like the rest (`jdd snapshot --help`).
 
 ## Language
 
