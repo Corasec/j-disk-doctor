@@ -28,7 +28,7 @@ Press `?` in the application for every key; the mouse works everywhere.
 
 ## Status
 
-🟢 **First version (0.1.0) in preparation**, not yet released: until then, build it [from source](#from-source).
+🟢 **First release: 0.1.0** (Linux). What changed from one version to the next: [CHANGELOG.md](CHANGELOG.md) (in French).
 
 - **Done**: the 9 tabs above, the basket, the trash and restoring from it, the log, the settings (light or dark theme, language, exclusions), rules you can extend ([Your own rules](#your-own-rules)), the "disk almost full" alert, and moving to a new machine ([`jdd snapshot` and `jdd restore`](#moving-to-a-new-machine)).
 - **Tried** mostly on Ubuntu (ext4, GNOME); the binaries are tried on AlmaLinux 8 and 9, Debian 12, Ubuntu, Alpine and BusyBox, on `x86_64` and `aarch64`; the whole test suite also passes on `aarch64` (emulated, `scripts/essai-tests-arm.sh`). Reading the installed packages (Apps tab, `jdd snapshot --list`) is tried on Debian, Ubuntu, AlmaLinux 9, Fedora, openSUSE, Arch, Alpine, Void and Gentoo (`scripts/essai-distros.sh`). Podman is tried on a real installation (6.2). The formats of rpm-ostree, Flatpak, Nix, Bottles and itch are read from their documentation, not tried on a real machine: feedback is welcome.

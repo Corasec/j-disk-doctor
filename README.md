@@ -28,7 +28,7 @@ L'interface existe en **français et en anglais**.
 
 ## État
 
-🟢 **Première version (0.1.0) en préparation**, pas encore publiée : en attendant, installer [depuis les sources](#depuis-les-sources).
+🟢 **Première version publiée : 0.1.0** (Linux). Ce qui a changé de version en version : [CHANGELOG.md](CHANGELOG.md).
 
 - **Fait** : les 9 onglets ci-dessus, le panier, la corbeille et sa restauration, le journal, les réglages (thème clair ou sombre, langue, exclusions), les règles que vous pouvez compléter ([docs/REGLES.md](docs/REGLES.md)), l'alerte « disque presque plein », et le passage à une nouvelle machine ([`jdd snapshot` et `jdd restore`](#changer-de-machine)).
 - **Essayé** surtout sur Ubuntu (ext4, GNOME) ; les binaires sont essayés sur AlmaLinux 8 et 9, Debian 12, Ubuntu, Alpine et BusyBox, en `x86_64` et en `aarch64` ; toute la suite de tests passe aussi sur `aarch64` (en émulation, `scripts/essai-tests-arm.sh`). La lecture des paquets installés (onglet Applis, `jdd snapshot --list`) est essayée sur Debian, Ubuntu, AlmaLinux 9, Fedora, openSUSE, Arch, Alpine, Void et Gentoo (`scripts/essai-distros.sh`). Podman est essayé sur une vraie installation (6.2). Les formats de rpm-ostree, Flatpak, Nix, Bottles et itch sont lus d'après leur documentation, sans essai sur une vraie machine : un retour est bienvenu.

@@ -11,7 +11,7 @@ La section d'une version sert de texte à sa Release GitHub
 `## [<version>] - <AAAA-MM-JJ>`, avec la date de publication.
 `non publiée` à la place de la date tant que la version est en préparation.
 
-## [0.1.0] - non publiée
+## [0.1.0] - 2026-12-22
 
 Première version publiée.
 
