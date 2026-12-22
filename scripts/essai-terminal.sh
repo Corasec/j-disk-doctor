@@ -639,8 +639,12 @@ scenario_atime() {
     ouvert_explique "Explorateur ${taille/ /×}"
     ecran "atime 2. Explorateur ${taille/ /×}"
     touches '?';  attendre "Aide"
-    touches End
-    attendre "Bon à savoir";  attendre "antivirus"
+    touches End;    attendre "antivirus"
+    # À 80×24, le titre de la section est juste au-dessus de la fin.
+    if ! tmux capture-pane -p -t "$SESSION" | grep -qF "Bon à savoir"; then
+      for _ in 1 2 3 4 5 6; do touches Up; done
+      attendre "Bon à savoir"
+    fi
     ecran "atime 3. aide ${taille/ /×}"
     touches Escape
     arreter_jdd

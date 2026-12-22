@@ -112,6 +112,12 @@ pub fn planifier(chemin: Option<&Path>) -> anyhow::Result<Plan> {
                 .map_err(anyhow::Error::msg)?;
             let mut selection = montages::selectionner(&tous_les_montages);
             montages::ecarter_fichiers(&mut selection, montages::est_un_dossier);
+            // AUDIT P-6 : le parcours d'un montage s'arrête devant ce qui
+            // est scanné ailleurs, à sa place habituelle.
+            let points_de_montage: HashSet<PathBuf> = points_de_montage
+                .into_iter()
+                .chain(selection.scannes_ailleurs.iter().cloned())
+                .collect();
             let mut racines: Vec<PathBuf> = selection
                 .a_scanner
                 .iter()
