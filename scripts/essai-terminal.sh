@@ -2039,6 +2039,51 @@ scenario_instantanes_non_montes() {
   done
 }
 
+# --- Scénario : corbeille d'un sous-volume btrfs imbriqué (AUDIT P-8, P-9)
+# « projets » est un sous-volume non monté à part : son rapport va dans
+# projets/.Trash-<uid> (un renommage n'en sort pas). La vue Corbeille le
+# montre (corbeilles notées au Journal) et le restaure. Le sous-volume
+# lui-même au panier : la simulation dit pourquoi il ne partira pas. Seulement
+# sur btrfs (scripts/essai-root.sh) ; ailleurs, sauté.
+scenario_corbeille_sous_volume() {
+  if [ "$(stat -f -c %T "$T")" != btrfs ] || ! command -v btrfs >/dev/null; then
+    echo ">>> corbeille d'un sous-volume : sauté, pas de btrfs ici (essayé par scripts/essai-root.sh)"
+    return 0
+  fi
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    btrfs -q subvolume create "$H/projets" >/dev/null
+    head -c 5242880 /dev/urandom > "$H/projets/rapport.pdf"
+    # shellcheck disable=SC2086
+    lancer_jdd $taille
+    touches r;      attendre "Scan terminé"
+    touches 1; touches Home; attendre "▸ projets"
+    touches Enter;  attendre "rapport.pdf"
+    touches Space;  attendre "Panier :"
+    touches p;      attendre "Exécuter"
+    touches Enter;  attendre "[Annuler]"; touches Tab; touches Enter; attendre "Compte rendu"
+    touches Escape
+    [ -f "$H/projets/rapport.pdf" ] && { echo "!!! ÉCHEC ($taille) : rapport.pdf pas parti"; exit 1; }
+    ls "$H/projets"/.Trash-*/files/rapport.pdf >/dev/null \
+      || { echo "!!! ÉCHEC ($taille) : rapport.pdf pas dans la corbeille du sous-volume"; exit 1; }
+    touches c;      attendre "~/projets/rapport.pdf"
+    ecran "sous-volume 1. vue Corbeille ${taille/ /×}"
+    touches Home; touches r; attendre "restauré dans"
+    touches Escape
+    [ -f "$H/projets/rapport.pdf" ] || { echo "!!! ÉCHEC ($taille) : rapport.pdf pas restauré"; exit 1; }
+    # Le sous-volume lui-même : la simulation le refuse, avec la raison.
+    touches 1; touches BSpace; touches Home; attendre "▸ projets"
+    touches Space;  attendre "Panier :"
+    touches p;      attendre "[Simuler]"
+    touches s;      attendre "sous-volume btrfs"
+    ecran "sous-volume 2. simulation ${taille/ /×}"
+    touches Escape
+    arreter_jdd
+    [ -f "$H/projets/rapport.pdf" ] || { echo "!!! ÉCHEC ($taille) : le sous-volume a bougé"; exit 1; }
+    echo "----- corbeille d'un sous-volume ${taille/ /×} : OK"
+  done
+}
+
 # --- Scénario : copies qui partagent leurs blocs (D-105)
 # Une copie « reflink » d'une vidéo et une vraie copie d'un rapport. Le groupe
 # de la vidéo finit la liste avec « partagé, gain 0 », sa fiche dit pourquoi ;

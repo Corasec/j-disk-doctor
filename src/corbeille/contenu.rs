@@ -14,7 +14,7 @@ use std::ffi::{CString, OsStr, OsString};
 use std::io::Read;
 use std::os::fd::OwnedFd;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
-use std::path::{Component, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 
 use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags};
@@ -87,6 +87,44 @@ pub fn corbeilles_connues(ctx: &Contexte) -> Vec<Emplacement> {
         }
     }
     liste
+}
+
+/// Ajoute à `liste` les corbeilles où jdd a lui-même mis des éléments
+/// ([`crate::journal::Journal::corbeilles_utilisees`]), si elles existent
+/// encore et n'y sont pas déjà (AUDIT P-8). Ce sont celles qu'aucun point de
+/// montage ne désigne : un sous-volume btrfs non monté à part a sa propre
+/// corbeille à sa racine, car un renommage n'en sort pas.
+pub fn ajouter_utilisees(liste: &mut Vec<Emplacement>, utilisees: &[PathBuf]) {
+    for dossier in utilisees {
+        let deja = liste.iter().any(|e| &e.dossier == dossier);
+        if !deja && dossier.is_dir() {
+            liste.push(Emplacement {
+                dossier: dossier.clone(),
+                racine: racine_d_apres_le_nom(crate::plateforme::ICI, dossier),
+            });
+        }
+    }
+}
+
+/// La racine du système de fichiers d'une corbeille de partition, d'après
+/// son nom : `<racine>/.Trash-<uid>` ou `<racine>/.Trash/<uid>` (macOS :
+/// `<racine>/.Trashes/<uid>`). `None` pour une autre forme : celle d'une
+/// corbeille personnelle, dont les chemins d'origine sont absolus.
+fn racine_d_apres_le_nom(systeme: crate::plateforme::Systeme, dossier: &Path) -> Option<PathBuf> {
+    let nom = |chemin: &Path| chemin.file_name().map(|n| n.as_bytes().to_vec());
+    let parent = dossier.parent()?;
+    let partage = match systeme {
+        crate::plateforme::Systeme::Linux => {
+            if nom(dossier)?.starts_with(b".Trash-") {
+                return Some(parent.to_path_buf());
+            }
+            ".Trash"
+        }
+        crate::plateforme::Systeme::Mac => ".Trashes",
+    };
+    (nom(parent)? == partage.as_bytes())
+        .then(|| parent.parent().map(Path::to_path_buf))
+        .flatten()
 }
 
 /// Tout le contenu de ces corbeilles, du plus récent au plus ancien.
@@ -522,6 +560,55 @@ mod tests {
         assert_eq!(complete.naissance, Some(1_765_880_000_123_456_789));
         for abimee in ["12", "1:x", "1:2:3:4", "1:2:n"] {
             assert_eq!(lire_identite(abimee), None, "{abimee}");
+        }
+    }
+
+    #[test]
+    fn la_racine_d_une_corbeille_se_lit_dans_son_nom() {
+        use crate::plateforme::Systeme::{Linux, Mac};
+        let racine = |systeme, chemin: &str| racine_d_apres_le_nom(systeme, Path::new(chemin));
+        assert_eq!(
+            racine(Linux, "/mnt/d/projets/.Trash-1000"),
+            Some("/mnt/d/projets".into())
+        );
+        assert_eq!(
+            racine(Linux, "/mnt/d/projets/.Trash/1000"),
+            Some("/mnt/d/projets".into())
+        );
+        assert_eq!(racine(Linux, "/home/ana/.local/share/Trash"), None);
+        assert_eq!(
+            racine(Mac, "/Volumes/Cle/.Trashes/501"),
+            Some("/Volumes/Cle".into())
+        );
+        assert_eq!(racine(Mac, "/Users/ana/.Trash"), None);
+    }
+
+    #[test]
+    fn une_corbeille_utilisee_s_ajoute_une_fois_si_elle_existe() {
+        // Préparer : la personnelle déjà listée, une corbeille de
+        // sous-volume qui existe, une qui a disparu.
+        let tmp = tempfile::TempDir::new().unwrap();
+        let personnelle = tmp.path().join("Trash");
+        let sous_volume = tmp.path().join("projets/.Trash-1000");
+        std::fs::create_dir_all(&personnelle).unwrap();
+        std::fs::create_dir_all(&sous_volume).unwrap();
+        let mut liste = vec![Emplacement {
+            dossier: personnelle.clone(),
+            racine: None,
+        }];
+
+        // Agir
+        let disparue = tmp.path().join("ancienne/.Trash-1000");
+        ajouter_utilisees(
+            &mut liste,
+            &[personnelle.clone(), sous_volume.clone(), disparue],
+        );
+
+        // Vérifier
+        assert_eq!(liste.len(), 2);
+        assert_eq!(liste[1].dossier, sous_volume);
+        if crate::plateforme::ICI == crate::plateforme::Systeme::Linux {
+            assert_eq!(liste[1].racine, Some(tmp.path().join("projets")));
         }
     }
 }

@@ -532,7 +532,8 @@ impl App {
                 if let Some(index) = self.explorateur.index() {
                     self.gros.charger(index);
                     if let Ok(ctx) = self.contexte() {
-                        let corbeilles = contenu::corbeilles_connues(&ctx)
+                        let corbeilles = self
+                            .corbeilles_connues(&ctx)
                             .into_iter()
                             .map(|c| c.dossier)
                             .collect();
@@ -595,7 +596,7 @@ impl App {
             });
         }
         if let Ok(ctx) = self.contexte() {
-            for corbeille in contenu::corbeilles_connues(&ctx) {
+            for corbeille in self.corbeilles_connues(&ctx) {
                 // La corbeille entière : ses fichiers et leurs fiches.
                 let dossier = corbeille.dossier;
                 if let Ok(Some((id, _))) = index.retrouver(&dossier)
@@ -3397,6 +3398,22 @@ impl App {
         Ok(ctx)
     }
 
+    /// Les corbeilles de l'utilisateur, avec celles où jdd a mis des
+    /// éléments d'après le Journal (AUDIT P-8 : corbeille d'un sous-volume
+    /// btrfs non monté à part). Sans journal, celles des points de montage.
+    fn corbeilles_connues(&self, ctx: &Contexte) -> Vec<contenu::Emplacement> {
+        let mut liste = contenu::corbeilles_connues(ctx);
+        let utilisees = self
+            .config
+            .as_ref()
+            .filter(|c| c.destination.dossier.join(journal::NOM_JOURNAL).is_file())
+            .and_then(|_| self.ouvrir_journal().ok())
+            .and_then(|j| j.corbeilles_utilisees().ok())
+            .unwrap_or_default();
+        contenu::ajouter_utilisees(&mut liste, &utilisees);
+        liste
+    }
+
     /// Ouvre la vue corbeille, en relisant son contenu.
     pub fn ouvrir_corbeille(&mut self) {
         let ctx = match self.contexte() {
@@ -3411,7 +3428,7 @@ impl App {
             Some(Fenetre::Corbeille(vue)) => vue.selection,
             _ => 0,
         };
-        let entrees = contenu::lister(&contenu::corbeilles_connues(&ctx));
+        let entrees = contenu::lister(&self.corbeilles_connues(&ctx));
         let selection = selection.min(entrees.len().saturating_sub(1));
         self.fenetre = Some(Fenetre::Corbeille(VueCorbeille {
             entrees,
