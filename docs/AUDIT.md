@@ -172,7 +172,7 @@ définitive), **faible** (cas rare, ou conséquence bénigne), **cosmétique**,
 ### Téléchargements de l'audit (à supprimer)
 
 Tenu à jour à chaque téléchargement, pour ne rien oublier d'une session à
-l'autre. Relu le 2026-12-13 (D-98) : une partie est devenue l'outillage de
+l'autre. Relu le 2026-12-13 (D-98), puis le 2026-12-22 (fin d'E11-5 : chaque image gardée sert à un script d'essai) : une partie est devenue l'outillage de
 la CI locale et reste installée ; le reste est supprimé. Seule
 l'émulation ARM a été installée avec `sudo`, par l'utilisateur.
 
@@ -192,12 +192,11 @@ ci-dessous.
 | Image Docker `ubuntu:24.04` | 78 Mo | essais en root | `docker rmi ubuntu:24.04` |
 | Image Docker `jdd-essai-partage` (construite le 2026-12-16 depuis `ubuntu:24.04` : btrfs-progs, xfsprogs, tmux, procps ; dosfstools et exfatprogs ajoutés le 2026-12-22 ; paquets téléchargés une fois) | ~165 Mo | essais en root des copies partagées (D-105), instantanés (P-1, P-3), identité btrfs (P-4), corbeille par système de fichiers (E11-5 lot 2) | `docker rmi jdd-essai-partage` |
 | Image Docker `jdd-essai-systemd` (construite le 2026-12-22 depuis `ubuntu:24.04` : systemd, dbus, session utilisateur ; paquets téléchargés une fois) | 103 Mo | essai réel de `jdd schedule` sous systemd (`scripts/essai-systemd.sh`, AUDIT P-12) | `docker rmi jdd-essai-systemd` |
-| Image Docker `jdd-essai-podman` (construite le 2026-12-22 depuis `alpine:latest` + `apk add podman tmux` ; l'image `alpine` lui est donnée par `docker save`, sans autre téléchargement) | 102 Mo | essai réel de Podman (AUDIT P-18, P-19) : réponses capturées dans `tests/donnees/podman/` | `docker rmi jdd-essai-podman` |
 | Image Docker `jdd-essai-arm` (construite le 2026-12-22 par `scripts/essai-tests-arm.sh` : `alpine:3.21` arm64 + `git`, téléchargés) et la cible de compilation aarch64 (~13 Go, `target/essai-arm` ou celle donnée par `CIBLE_ARM`) | 21 Mo + 13 Go | suite de tests sur aarch64 (AUDIT P-24), à relancer avant une version | `docker rmi jdd-essai-arm` ; `rm -rf target/essai-arm` |
 | Images Docker `fedora:latest`, `opensuse/tumbleweed:latest`, `archlinux:latest`, `ghcr.io/void-linux/void-glibc-full:latest`, `gentoo/stage3:latest` (téléchargées le 2026-12-14, D-103) | ≈ 2 Go | essais réels par famille de distributions (dnf 5, zypper, pacman), à commencer par `jdd snapshot --list` | `docker rmi fedora:latest opensuse/tumbleweed:latest archlinux:latest ghcr.io/void-linux/void-glibc-full:latest gentoo/stage3:latest` |
 | Image Docker `bash:3.2` (téléchargée le 2026-12-21 avec l'accord de l'utilisateur, D-114) | 12 Mo | `scripts/essai-install.sh` : `install.sh` sous le bash 3.2 de macOS | `docker rmi bash:3.2` |
 | Image Docker `homebrew/brew` (téléchargée le 2026-12-18 avec l'accord de l'utilisateur, D-112) | 2,1 Go | `scripts/essai-homebrew.sh` : lecture d'un vrai Homebrew | `docker rmi homebrew/brew` |
-| Cache de la CI (`~/.cache/j-disk-doctor-ci` : compilations par chaîne Rust, arbre du commit vérifié) | ≈ 11 Go | CI rapide en 2 min au lieu de 13 | `rm -rf ~/.cache/j-disk-doctor-ci` (se reconstruit au passage suivant) |
+| Cache de la CI (`~/.cache/j-disk-doctor-ci` : compilations par chaîne Rust, arbre du commit vérifié) | ≈ 24 Go (2026-12-22) ; vidé tout seul, chaîne par chaîne, quand le `Cargo.lock` ou Rust changent | CI rapide en 2 min au lieu de 13 | `rm -rf ~/.cache/j-disk-doctor-ci` (se reconstruit au passage suivant) |
 | Émulation ARM (`qemu-user-static`, `binfmt-support`, installés par l'utilisateur avec `sudo`) | — | essais des binaires aarch64 | `sudo apt remove qemu-user-static binfmt-support` |
 
 **Supprimés**
@@ -210,6 +209,8 @@ ci-dessous.
 | Premier Zig et cargo-zigbuild, dans le brouillon (remplacés par `~/.local/share/jdd-zig`) | 2026-12-11 | 2026-12-11 |
 | Dossier factice (`scripts/dossier-factice.sh`, ≈ 240 Mo), dans le brouillon | 2026-12-10 | brouillon vidé (constaté le 2026-12-13) |
 | Cibles musl et aarch64 du Rust **stable** (≈ 540 Mo ; les binaires utilisent le Rust épinglé, qui a les siennes) | 2026-12-11 | 2026-12-13 |
+| Image Docker `jdd-essai-podman` (102 Mo ; essai réel de Podman, réponses gardées dans `tests/donnees/podman/`) | 2026-12-22 | 2026-12-22 |
+| Compilations périmées du cache de la CI (22 Go, partition du cache pleine), avec l'accord de l'utilisateur ; cible de compilation aarch64 du premier essai de P-24 (13 Go, brouillon) | 2026-12-15 à 2026-12-22 | 2026-12-22 |
 
 ### Lot 1 · Sécurité des suppressions
 
