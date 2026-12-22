@@ -419,6 +419,11 @@ const BON_A_SAVOIR_FR: &[&str] = &[
      reste moins de 10 % et moins de 5 Go (seuil dans les Réglages) ; il scanne \
      aussi le disque chaque semaine, en priorité basse, jamais pendant que \
      l'interface est ouverte. jdd schedule --stop retire tout.",
+    "Disques réseau et instantanés : le scan complet ne parcourt ni les partages \
+     réseau (NFS, Samba, sshfs) ni les instantanés (snapper, Timeshift, btrfs, \
+     ZFS), dont les données sont déjà comptées ailleurs. jdd scan <dossier> sur un \
+     partage NFS coupé peut rester bloqué, même à la fermeture : remontez le \
+     partage, ou scannez-le quand il répond.",
 ];
 
 /// The shortcuts, by section: (section, [(key, description)]).
@@ -724,6 +729,10 @@ const BON_A_SAVOIR_EN: &[&str] = &[
      5 GB are free (threshold in the Settings); it also scans the disk every \
      week, at low priority, never while the interface is open. jdd schedule \
      --stop removes it all.",
+    "Network disks and snapshots: the full scan reads neither network shares \
+     (NFS, Samba, sshfs) nor snapshots (snapper, Timeshift, btrfs, ZFS), whose \
+     data is already counted elsewhere. jdd scan <folder> on a cut NFS share may \
+     hang, even when quitting: mount the share again, or scan it when it answers.",
 ];
 
 #[cfg(test)]

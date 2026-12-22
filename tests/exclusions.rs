@@ -198,6 +198,7 @@ fn une_partition_exclue_n_est_pas_parcourue_du_tout() {
             a_scanner: Vec::new(),
             ignores: Vec::new(),
             doublons: Vec::new(),
+            scannes_ailleurs: Vec::new(),
         }),
         points_de_montage: Default::default(),
         exclusions: Exclusions::default(),

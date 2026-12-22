@@ -360,9 +360,25 @@ pub struct Selection {
     pub ignores: Vec<(Montage, Categorie)>,
     /// Montages « bind » d'une partie d'un système déjà scanné.
     pub doublons: Vec<Montage>,
+    /// Dossiers d'un montage scanné qui le sont **ailleurs**, à leur place
+    /// habituelle (AUDIT P-6) : le parcours de ce montage s'y arrête.
+    pub scannes_ailleurs: Vec<PathBuf>,
+}
+
+/// Le montage est-il en lecture seule (option `ro`) ?
+fn lecture_seule(montage: &Montage) -> bool {
+    montage.options.split(',').any(|o| o == "ro")
 }
 
 /// Choisit les montages à scanner, sans double comptage.
+///
+/// Un montage « bind » d'une partie d'un système déjà retenu est d'ordinaire
+/// un doublon. Sauf s'il est en écriture et que celui qui le couvre est en
+/// lecture seule (AUDIT P-6) : sur les Fedora atomiques (Silverblue,
+/// Kinoite, Bazzite), `/sysroot` (lecture seule) couvre `/var` et `/etc` ;
+/// on les scanne à leur place habituelle (`/var/lib/flatpak`, et non
+/// `/sysroot/ostree/deploy/fedora/var/lib/flatpak`, pour que les règles
+/// s'appliquent), et le parcours de `/sysroot` s'arrête devant eux.
 pub fn selectionner(montages: &[Montage]) -> Selection {
     let mut selection = Selection::default();
 
@@ -377,21 +393,28 @@ pub fn selectionner(montages: &[Montage]) -> Selection {
     // On examine d'abord les montages qui couvrent le plus (racine la plus courte).
     disques.sort_by_key(|m| m.racine.components().count());
     for m in disques {
-        // Un montage est un doublon si un montage déjà retenu du même
-        // système de fichiers couvre déjà sa racine (montage « bind »).
-        let couvert = selection
+        // Le montage déjà retenu du même système de fichiers qui couvre au
+        // plus près la racine de celui-ci (montage « bind »), s'il y en a.
+        let couvrant = selection
             .a_scanner
             .iter()
-            .any(|k| k.peripherique == m.peripherique && m.racine.starts_with(&k.racine));
-        if couvert {
-            selection.doublons.push(m.clone());
-        } else {
-            selection.a_scanner.push(m.clone());
+            .filter(|k| k.peripherique == m.peripherique && m.racine.starts_with(&k.racine))
+            .max_by_key(|k| k.racine.components().count())
+            .cloned();
+        match couvrant {
+            None => selection.a_scanner.push(m.clone()),
+            Some(k) if lecture_seule(&k) && !lecture_seule(m) && m.racine != k.racine => {
+                let reste = m.racine.strip_prefix(&k.racine).unwrap_or(&m.racine);
+                selection.scannes_ailleurs.push(k.point.join(reste));
+                selection.a_scanner.push(m.clone());
+            }
+            Some(_) => selection.doublons.push(m.clone()),
         }
     }
 
     // Ordre d'affichage stable : par point de montage.
     selection.a_scanner.sort_by(|a, b| a.point.cmp(&b.point));
+    selection.scannes_ailleurs.sort();
     selection
 }
 
@@ -426,6 +449,18 @@ mod tests {
     /// Fabrique une ligne de mountinfo minimale.
     fn ligne(periph: &str, racine: &str, point: &str, type_fs: &str, source: &str) -> String {
         format!("1 0 {periph} {racine} {point} rw,relatime shared:1 - {type_fs} {source} rw")
+    }
+
+    /// Une ligne de mountinfo avec ses options de montage (`ro`, `rw`…).
+    fn ligne_avec(
+        periph: &str,
+        racine: &str,
+        point: &str,
+        options: &str,
+        type_fs: &str,
+        source: &str,
+    ) -> String {
+        format!("1 0 {periph} {racine} {point} {options} shared:1 - {type_fs} {source} rw")
     }
 
     fn points(montages: &[Montage]) -> Vec<&str> {
@@ -624,6 +659,148 @@ mod tests {
 
         assert_eq!(points(&selection.a_scanner), vec!["/"]);
         assert_eq!(points(&selection.doublons), vec!["/srv/donnees"]);
+    }
+
+    #[test]
+    fn fedora_atomique_var_et_etc_sont_scannes_a_leur_place_et_non_sous_sysroot() {
+        // Silverblue 41 et plus (AUDIT P-6) : `/` est un composefs, `/sysroot`
+        // (lecture seule) couvre `/etc` et `/var`, montés en écriture.
+        let deploiement = "/root/ostree/deploy/fedora/deploy/0a1b2c.0";
+        let texte = [
+            ligne_avec("0:40", "/", "/", "ro,relatime", "overlay", "composefs"),
+            ligne_avec(
+                "0:35",
+                "/root",
+                "/sysroot",
+                "ro,relatime",
+                "btrfs",
+                "/dev/vda3",
+            ),
+            ligne_avec(
+                "0:35",
+                &format!("{deploiement}/etc"),
+                "/etc",
+                "rw,relatime",
+                "btrfs",
+                "/dev/vda3",
+            ),
+            ligne_avec(
+                "0:35",
+                "/root/ostree/deploy/fedora/var",
+                "/var",
+                "rw,relatime",
+                "btrfs",
+                "/dev/vda3",
+            ),
+            ligne_avec(
+                "0:35",
+                "/home",
+                "/var/home",
+                "rw,relatime",
+                "btrfs",
+                "/dev/vda3",
+            ),
+        ]
+        .join("\n");
+
+        let selection = selectionner(&analyser(&texte));
+
+        assert_eq!(
+            points(&selection.a_scanner),
+            vec!["/etc", "/sysroot", "/var", "/var/home"]
+        );
+        assert!(selection.doublons.is_empty());
+        assert_eq!(
+            selection.scannes_ailleurs,
+            vec![
+                PathBuf::from("/sysroot/ostree/deploy/fedora/deploy/0a1b2c.0/etc"),
+                PathBuf::from("/sysroot/ostree/deploy/fedora/var"),
+            ]
+        );
+    }
+
+    #[test]
+    fn fedora_atomique_avant_composefs_la_racine_est_scannee_a_sa_place() {
+        // Silverblue 39 : `/` est le déploiement, en écriture ; `/usr` en est
+        // un bind en lecture seule, couvert par `/` : un doublon.
+        let deploiement = "/root/ostree/deploy/fedora/deploy/0a1b2c.0";
+        let texte = [
+            ligne_avec(
+                "0:35",
+                deploiement,
+                "/",
+                "rw,relatime",
+                "btrfs",
+                "/dev/vda3",
+            ),
+            ligne_avec(
+                "0:35",
+                "/root",
+                "/sysroot",
+                "ro,relatime",
+                "btrfs",
+                "/dev/vda3",
+            ),
+            ligne_avec(
+                "0:35",
+                &format!("{deploiement}/usr"),
+                "/usr",
+                "ro,relatime",
+                "btrfs",
+                "/dev/vda3",
+            ),
+            ligne_avec(
+                "0:35",
+                "/root/ostree/deploy/fedora/var",
+                "/var",
+                "rw,relatime",
+                "btrfs",
+                "/dev/vda3",
+            ),
+        ]
+        .join("\n");
+
+        let selection = selectionner(&analyser(&texte));
+
+        assert_eq!(points(&selection.a_scanner), vec!["/", "/sysroot", "/var"]);
+        assert_eq!(points(&selection.doublons), vec!["/usr"]);
+        assert_eq!(
+            selection.scannes_ailleurs,
+            vec![
+                PathBuf::from("/sysroot/ostree/deploy/fedora/deploy/0a1b2c.0"),
+                PathBuf::from("/sysroot/ostree/deploy/fedora/var"),
+            ]
+        );
+    }
+
+    #[test]
+    fn un_bind_en_lecture_seule_ou_sous_un_montage_en_ecriture_reste_un_doublon() {
+        let texte = [
+            ligne_avec("8:2", "/", "/", "rw,relatime", "ext4", "/dev/sda2"),
+            ligne_avec(
+                "8:2",
+                "/srv/a",
+                "/mnt/a",
+                "ro,relatime",
+                "ext4",
+                "/dev/sda2",
+            ),
+            ligne_avec(
+                "8:2",
+                "/srv/b",
+                "/mnt/b",
+                "rw,relatime",
+                "ext4",
+                "/dev/sda2",
+            ),
+        ]
+        .join("\n");
+
+        let selection = selectionner(&analyser(&texte));
+
+        assert_eq!(points(&selection.a_scanner), vec!["/"]);
+        assert_eq!(points(&selection.doublons), vec!["/mnt/a", "/mnt/b"]);
+        assert!(selection.scannes_ailleurs.is_empty());
     }
 
     #[test]
