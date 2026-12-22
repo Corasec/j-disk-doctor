@@ -9,7 +9,8 @@
 #
 # Zig fournit les en-têtes et les bibliothèques système du Mac nécessaires à
 # l'édition des liens et au SQLite intégré (du C). Le binaire produit, et
-# les tests, compilés aussi, ne sont **jamais lancés** ici : compiler ne veut
+# les tests, compilés aussi (une architecture, en debug), ne sont **jamais
+# lancés** ici : compiler ne veut
 # pas dire marcher. L'essai réel se fait sur un Mac (docs/ESSAI-MACOS.md).
 # **Ces archives ne sont pas publiées** tant que cet essai n'a pas réussi
 # (D-105, D-114) : dist-macos/ est à part de dist/, que lit la publication.
@@ -93,9 +94,14 @@ for c in "${CIBLES[@]}"; do
     aarch64-*) [ "$signature" = "ad hoc" ] || { echo "$binaire : signature ad hoc absente (obligatoire sur arm64)" >&2; exit 1; } ;;
   esac
   archiver dist-macos "jdd-$VERSION-${c%%-*}-macos" "$binaire"
-  # Les tests aussi doivent compiler : un contributeur sur Mac lance
-  # `cargo test` (docs/ESSAI-MACOS.md). Compilés, jamais lancés ici.
-  cargo "+$RUST_BINAIRES" zigbuild --release --locked --tests --target "$c"
-  echo "   tests compilés"
 done
+# Les tests aussi doivent compiler : un contributeur sur Mac lance
+# `cargo test` (docs/ESSAI-MACOS.md). Compilés, jamais lancés ici. Une seule
+# architecture suffit (le code propre au Mac est le même pour Apple et
+# Intel : `target_os = "macos"`), et en mode debug : seule compte la
+# compilation, pas l'optimisation (44 des 52 minutes de l'étape avant le
+# 2026-12-22, variante b' validée par l'utilisateur).
+echo "== tests (${CIBLES[0]}, debug)"
+cargo "+$RUST_BINAIRES" zigbuild --locked --tests --target "${CIBLES[0]}"
+echo "   tests compilés"
 rm -f dist-macos/LICENCES-TIERCES.md
