@@ -160,6 +160,9 @@ pub trait TextesCorbeille {
     fn nom_deja_pris(&self) -> &'static str;
     fn origine_autre_disque(&self) -> &'static str;
     fn plus_dans_la_corbeille(&self) -> &'static str;
+    /// Plus de dossiers imbriqués que de fichiers ouverts permis (AUDIT
+    /// P-21) ; `limite` : la limite du système, si elle est connue.
+    fn trop_profond(&self, limite: Option<u64>) -> String;
     fn restauration_impossible(&self, erreur: &str) -> String;
     fn montages_illisibles_rien_supprime(&self, erreur: &str) -> String;
     fn corbeille_introuvable_court(&self, erreur: &str) -> String;
@@ -560,6 +563,13 @@ impl TextesCorbeille for Francais {
     }
     fn plus_dans_la_corbeille(&self) -> &'static str {
         "il n'est plus dans la corbeille"
+    }
+    fn trop_profond(&self, limite: Option<u64>) -> String {
+        let limite = limite.map_or_else(String::new, |l| format!(" ({l})"));
+        format!(
+            "dossiers imbriqués trop profondément : il faudrait plus de fichiers ouverts à la fois \
+             que le système n'en permet{limite}. Relevez la limite (ulimit -n) puis relancez jdd"
+        )
     }
     fn restauration_impossible(&self, erreur: &str) -> String {
         format!("restauration impossible : {erreur}")
@@ -973,6 +983,13 @@ impl TextesCorbeille for Anglais {
     }
     fn plus_dans_la_corbeille(&self) -> &'static str {
         "it is no longer in the trash"
+    }
+    fn trop_profond(&self, limite: Option<u64>) -> String {
+        let limite = limite.map_or_else(String::new, |l| format!(" ({l})"));
+        format!(
+            "folders nested too deeply: more files would have to be open at once than the system \
+             allows{limite}. Raise the limit (ulimit -n), then start jdd again"
+        )
     }
     fn restauration_impossible(&self, erreur: &str) -> String {
         format!("cannot restore: {erreur}")

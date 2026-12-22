@@ -1312,6 +1312,47 @@ scenario_corbeille_partout() {
   done
 }
 
+# --- Scénario : vider une arborescence très profonde (AUDIT P-21)
+# 1500 dossiers imbriqués dans la corbeille, jdd lancé sous la limite
+# courante de 1024 fichiers ouverts (défaut de systemd) : jdd relève sa
+# limite au lancement et vide tout.
+scenario_vidage_profond() {
+  local vrai_j="$J"
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    mkdir -p "$T/donnees/Trash/files" "$T/donnees/Trash/info" "$T/bin"
+    python3 -I -c '
+import os, sys
+fd = os.open(sys.argv[1], os.O_RDONLY)
+os.mkdir("profond", dir_fd=fd)
+for i in range(1500):
+    n = os.open("profond" if i == 0 else "d", os.O_RDONLY, dir_fd=fd); os.close(fd); fd = n
+    os.mkdir("d", dir_fd=fd)
+f = os.open("f", os.O_WRONLY | os.O_CREAT, 0o600, dir_fd=fd); os.write(f, b"x")' "$T/donnees/Trash/files"
+    printf '[Trash Info]\nPath=%s\nDeletionDate=2026-11-02T10:15:00\n' "$H/profond" \
+      > "$T/donnees/Trash/info/profond.trashinfo"
+    printf '#!/bin/sh\nulimit -Sn 1024 || exit 1\nulimit -Sn > "%s"\nexec "%s" "$@"\n' "$T/limite" "$vrai_j" > "$T/bin/jdd-1024"
+    chmod +x "$T/bin/jdd-1024"
+    J="$T/bin/jdd-1024"
+    # shellcheck disable=SC2086
+    lancer_jdd $taille
+    [ "$(cat "$T/limite" 2>/dev/null)" = 1024 ] \
+      || { echo "!!! ÉCHEC ($taille) : jdd pas lancé sous la limite de 1024"; exit 1; }
+    touches c;      attendre "~/profond"
+    touches v;      attendre "Vider la corbeille : 1 élément"
+    touches Tab Enter
+    for _ in $(seq 150); do [ -e "$T/donnees/Trash/files/profond" ] || break; sleep 0.2; done
+    [ -e "$T/donnees/Trash/files/profond" ] \
+      && { echo "!!! ÉCHEC ($taille) : profond toujours dans la corbeille"; ecran "état"; exit 1; }
+    ecran "vidage profond 1. corbeille vidée ${taille/ /×}"
+    tmux capture-pane -p -t "$SESSION" | grep -q "trop profondément" \
+      && { echo "!!! ÉCHEC ($taille) : jdd n'a pas relevé sa limite"; ecran "état"; exit 1; }
+    J="$vrai_j"
+    arreter_jdd
+    echo "----- vidage profond ${taille/ /×} : OK"
+  done
+}
+
 # --- Scénario : dossiers ignorés par git dans un projet jamais poussé (AUDIT D-1)
 # target/ (ignoré) part avec un avertissement ; src/ (le code) est refusé ; le
 # panier garde « ⚠ » sur la ligne ; la fiche Dev dit ce qui peut partir.

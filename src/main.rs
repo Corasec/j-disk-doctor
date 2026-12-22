@@ -12,6 +12,9 @@ use j_disk_doctor::{
 // `ExitCode` : le code de sortie rendu au shell (0 : réussi ; 1 : erreur ;
 // 2 : ligne de commande incorrecte, comme le veut l'usage).
 fn main() -> ExitCode {
+    // Assez de fichiers ouverts pour vider une arborescence très profonde
+    // (AUDIT P-21).
+    j_disk_doctor::ressources::relever_fichiers_ouverts();
     // La langue d'abord (E9-7) : l'aide et les erreurs de la ligne de
     // commande sont déjà dans la bonne.
     textes::choisir(langue_au_demarrage());
