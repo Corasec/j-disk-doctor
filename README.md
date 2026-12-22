@@ -30,9 +30,9 @@ L'interface existe en **français et en anglais**.
 
 🟢 **Première version (0.1.0) en préparation**, pas encore publiée : en attendant, installer [depuis les sources](#depuis-les-sources).
 
-- **Fait** : les 9 onglets ci-dessus, le panier, la corbeille et sa restauration, le journal, les réglages (thème clair ou sombre, langue, exclusions), les règles que vous pouvez compléter ([docs/REGLES.md](docs/REGLES.md)).
-- **Essayé** surtout sur Ubuntu (ext4, GNOME) ; les binaires sont essayés sur AlmaLinux 8 et 9, Debian 12, Ubuntu, Alpine et BusyBox, en `x86_64` et en `aarch64`. La lecture des paquets installés (onglet Applis, `jdd snapshot --list`) est essayée sur Debian, Ubuntu, AlmaLinux 9, Fedora, openSUSE, Arch, Alpine, Void et Gentoo (`scripts/essai-distros.sh`). Les formats de Podman, rpm-ostree, Flatpak, Nix, Bottles et itch sont lus d'après leur documentation, sans essai sur une vraie machine : un retour est bienvenu.
-- **À venir** : *Snapshot & Migration*, pour sauvegarder l'essentiel (configurations) et réinstaller une nouvelle machine ([backlog](docs/BACKLOG.md), jalon M5).
+- **Fait** : les 9 onglets ci-dessus, le panier, la corbeille et sa restauration, le journal, les réglages (thème clair ou sombre, langue, exclusions), les règles que vous pouvez compléter ([docs/REGLES.md](docs/REGLES.md)), l'alerte « disque presque plein », et le passage à une nouvelle machine ([`jdd snapshot` et `jdd restore`](#changer-de-machine)).
+- **Essayé** surtout sur Ubuntu (ext4, GNOME) ; les binaires sont essayés sur AlmaLinux 8 et 9, Debian 12, Ubuntu, Alpine et BusyBox, en `x86_64` et en `aarch64` ; toute la suite de tests passe aussi sur `aarch64` (en émulation, `scripts/essai-tests-arm.sh`). La lecture des paquets installés (onglet Applis, `jdd snapshot --list`) est essayée sur Debian, Ubuntu, AlmaLinux 9, Fedora, openSUSE, Arch, Alpine, Void et Gentoo (`scripts/essai-distros.sh`). Podman est essayé sur une vraie installation (6.2). Les formats de rpm-ostree, Flatpak, Nix, Bottles et itch sont lus d'après leur documentation, sans essai sur une vraie machine : un retour est bienvenu.
+- **À venir** : la version **macOS**. Le code se compile déjà pour macOS, mais n'a pas encore été essayé sur un vrai Mac : elle sortira après cet essai ([docs/CONTRIBUER-MACOS.md](docs/CONTRIBUER-MACOS.md)).
 
 ## Installation
 
@@ -65,6 +65,18 @@ jdd
 ```
 
 Prérequis détaillés, compilation, tests et workflow git : voir **[CONTRIBUTING.md](CONTRIBUTING.md)**.
+
+### Changer de machine
+
+```bash
+jdd snapshot --list            # ce qui serait gardé, sans rien écrire
+jdd snapshot                   # l'archive jdd-snapshot-<machine>-<date>.tar.gz
+jdd snapshot --secrets         # avec clés SSH et jetons, chiffrés par une phrase de passe
+jdd restore <archive>          # sur la nouvelle machine, étape par étape
+jdd restore <archive> --plan   # seulement le plan
+```
+
+`jdd snapshot` garde ce qu'il faut pour retrouver son environnement de travail, sans les données : les fichiers de configuration, et la liste de ce qui est à réinstaller (paquets, Flatpak et Snap, dépôts git, outils, extensions, images Docker). L'archive n'est lisible que par vous et s'ouvre sans jdd (`tar xzf`), avec un mode d'emploi. `jdd restore` montre le plan, puis demande avant chaque étape ; rien n'est écrasé (un fichier différent déjà là part d'abord dans la corbeille de jdd), et on peut reprendre là où on s'est arrêté. `--script <fichier>` écrit le même plan en script `sh`, pour une machine sans jdd. Ce qui est gardé se règle par des règles, comme le reste (`jdd snapshot --help`).
 
 ### Facultatif : être prévenu quand le disque se remplit
 
