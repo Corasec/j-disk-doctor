@@ -43,12 +43,42 @@ pub fn dessiner(frame: &mut Frame, zone: Rect, app: &mut App, zones: &mut Zones)
     let cadre = Block::bordered().title(titre);
     let interieur = cadre.inner(liste);
     frame.render_widget(cadre, liste);
-    let [titres, entete, corps] = Layout::vertical([
+    // Un moteur distant : une ligne d'avertissement en tête (AUDIT P-20).
+    // Sur deux lignes si la largeur manque.
+    let distant = app
+        .docker
+        .inventaire()
+        .and_then(|i| i.distant.as_deref())
+        .map(|hote| textes::t().moteur_distant(hote));
+    // Une colonne de marge, sur chaque ligne.
+    let largeur = interieur.width.saturating_sub(1);
+    let hauteur_avertissement = match &distant {
+        None => 0,
+        Some(texte) if texte.width() <= usize::from(largeur) => 1,
+        Some(_) => 2,
+    };
+    let [avertissement, titres, entete, corps] = Layout::vertical([
+        Constraint::Length(hauteur_avertissement),
         Constraint::Length(1),
         Constraint::Length(1),
         Constraint::Min(0),
     ])
     .areas(interieur);
+    if let Some(texte) = distant {
+        frame.render_widget(
+            Paragraph::new(texte).wrap(Wrap { trim: false }).style(
+                Style::new()
+                    .fg(app.palette.couleur_risque(crate::risque::Risque::AVerifier))
+                    .bold(),
+            ),
+            Rect::new(
+                avertissement.x + 1,
+                avertissement.y,
+                largeur,
+                avertissement.height,
+            ),
+        );
+    }
 
     let t = textes::t();
     let message = match &app.docker.lecture {

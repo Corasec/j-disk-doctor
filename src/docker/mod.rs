@@ -188,6 +188,10 @@ pub struct Inventaire {
     pub conteneurs: Vec<Conteneur>,
     pub volumes: Vec<Volume>,
     pub cache: Vec<ElementCache>,
+    /// Le moteur tourne sur une autre machine (AUDIT P-20) : son nom
+    /// d'hôte (vide s'il est inconnu). Rien de l'inventaire n'est alors sur
+    /// ce disque. `None` : moteur de cette machine.
+    pub distant: Option<String>,
 }
 
 impl Inventaire {
@@ -407,19 +411,114 @@ pub fn analyser(json: &str) -> Result<Inventaire, String> {
         conteneurs,
         volumes,
         cache,
+        distant: None,
     })
 }
 
 /// Interroge le moteur. Bloquant (jusqu'à [`DELAI`]) : à appeler hors de
 /// l'interface.
 pub fn lire(moteur: &Moteur) -> Result<Inventaire, String> {
-    if moteur.nom == "podman" {
-        return lire_podman(moteur);
+    let mut inventaire = if moteur.nom == "podman" {
+        lire_podman(moteur)?
+    } else {
+        analyser(&interroger_moteur(
+            moteur,
+            &["system", "df", "-v", "--format", "{{json .}}"],
+        )?)?
+    };
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    inventaire.distant = distant(&moteur.nom, &|nom| std::env::var(nom).ok(), home.as_deref());
+    Ok(inventaire)
+}
+
+/// Le moteur tourne-t-il sur une autre machine (AUDIT P-20) ? Lu sans le
+/// lancer, comme il le lit lui-même :
+/// - Docker : `DOCKER_HOST`, sinon le contexte choisi (`DOCKER_CONTEXT`, ou
+///   `currentContext` de `config.json`) et son adresse, dans
+///   `contexts/meta/<sha256 du nom>/meta.json` du dossier de Docker
+///   (`DOCKER_CONFIG`, ou `~/.docker`) ;
+/// - Podman : `CONTAINER_HOST`, sinon la connexion de `CONTAINER_CONNECTION`
+///   (`~/.config/containers/podman-connections.json`).
+///
+/// Rend le nom de l'hôte distant (vide : inconnu).
+pub fn distant(
+    nom: &str,
+    variable: &dyn Fn(&str) -> Option<String>,
+    home: Option<&Path>,
+) -> Option<String> {
+    let variable = |n: &str| variable(n).filter(|v| !v.trim().is_empty());
+    let adresse = if nom == "podman" {
+        variable("CONTAINER_HOST").or_else(|| {
+            let connexion = variable("CONTAINER_CONNECTION")?;
+            let config = variable("XDG_CONFIG_HOME")
+                .map(PathBuf::from)
+                .or_else(|| home.map(|h| h.join(".config")))?;
+            let json: Value = serde_json::from_str(&lire_petit(
+                &config.join("containers/podman-connections.json"),
+            )?)
+            .ok()?;
+            let uri = json
+                .pointer(&format!("/Connection/Connections/{connexion}/URI"))?
+                .as_str()?;
+            Some(uri.to_string())
+        })?
+    } else {
+        variable("DOCKER_HOST").or_else(|| {
+            let dossier = variable("DOCKER_CONFIG")
+                .map(PathBuf::from)
+                .or_else(|| home.map(|h| h.join(".docker")))?;
+            let contexte = variable("DOCKER_CONTEXT").or_else(|| {
+                let config: Value =
+                    serde_json::from_str(&lire_petit(&dossier.join("config.json"))?).ok()?;
+                Some(config.get("currentContext")?.as_str()?.to_string())
+            })?;
+            if contexte == "default" {
+                return None;
+            }
+            use sha2::Digest;
+            let empreinte: String = sha2::Sha256::digest(contexte.as_bytes())
+                .iter()
+                .map(|o| format!("{o:02x}"))
+                .collect();
+            let meta: Value = serde_json::from_str(&lire_petit(
+                &dossier
+                    .join("contexts/meta")
+                    .join(empreinte)
+                    .join("meta.json"),
+            )?)
+            .ok()?;
+            Some(
+                meta.pointer("/Endpoints/docker/Host")?
+                    .as_str()?
+                    .to_string(),
+            )
+        })?
+    };
+    hote_distant(&adresse)
+}
+
+/// L'hôte d'une adresse de moteur, s'il n'est pas cette machine :
+/// `ssh://ana@serveur:22` → `serveur` ; `unix://…`, `npipe://…`, `fd://`,
+/// `localhost`, `127.0.0.1`, `::1` (une machine virtuelle locale : Podman
+/// machine, Colima) → `None`.
+pub fn hote_distant(adresse: &str) -> Option<String> {
+    let adresse = adresse.trim();
+    let (schema, reste) = adresse.split_once("://").unwrap_or(("tcp", adresse));
+    if !matches!(schema, "tcp" | "ssh" | "http" | "https") {
+        return None;
     }
-    analyser(&interroger_moteur(
-        moteur,
-        &["system", "df", "-v", "--format", "{{json .}}"],
-    )?)
+    let autorite = reste.split('/').next().unwrap_or_default();
+    let autorite = autorite.rsplit_once('@').map_or(autorite, |(_, h)| h);
+    let hote = if let Some(ipv6) = autorite.strip_prefix('[') {
+        ipv6.split(']').next().unwrap_or_default()
+    } else {
+        autorite.split(':').next().unwrap_or_default()
+    };
+    let local = hote.is_empty()
+        || hote.eq_ignore_ascii_case("localhost")
+        || hote == "::1"
+        || hote.starts_with("127.");
+    (!local).then(|| hote.to_string())
 }
 
 /// Podman refuse `system df -v --format` (« cannot combine --format and
@@ -577,6 +676,7 @@ pub fn analyser_podman(
         conteneurs,
         volumes,
         cache: Vec::new(),
+        distant: None,
     })
 }
 
@@ -959,6 +1059,96 @@ mod tests {
         let chemin = dossier.join(nom);
         std::fs::write(&chemin, texte).unwrap();
         std::fs::set_permissions(&chemin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[test]
+    fn l_hote_d_un_moteur_distant_est_reconnu() {
+        assert_eq!(
+            hote_distant("ssh://ana@serveur:2222"),
+            Some("serveur".into())
+        );
+        assert_eq!(
+            hote_distant("tcp://192.0.2.10:2376"),
+            Some("192.0.2.10".into())
+        );
+        assert_eq!(
+            hote_distant("tcp://[2001:db8::1]:2375"),
+            Some("2001:db8::1".into())
+        );
+        // Cette machine : socket, ou machine virtuelle locale.
+        assert_eq!(
+            hote_distant("unix:///run/user/1000/podman/podman.sock"),
+            None
+        );
+        assert_eq!(
+            hote_distant("ssh://core@127.0.0.1:50123/run/podman.sock"),
+            None
+        );
+        assert_eq!(hote_distant("tcp://localhost:2375"), None);
+        assert_eq!(hote_distant("npipe:////./pipe/docker_engine"), None);
+    }
+
+    #[test]
+    fn le_contexte_docker_choisi_est_lu_dans_ses_fichiers() {
+        // Préparer : le contexte « serveur » choisi, comme l'écrit
+        // `docker context create serveur --docker host=ssh://ana@serveur`.
+        let home = tempfile::tempdir().unwrap();
+        let docker = home.path().join(".docker");
+        // sha256("serveur")
+        use sha2::Digest;
+        let empreinte: String = sha2::Sha256::digest(b"serveur")
+            .iter()
+            .map(|o| format!("{o:02x}"))
+            .collect();
+        let meta = docker.join("contexts/meta").join(&empreinte);
+        std::fs::create_dir_all(&meta).unwrap();
+        std::fs::write(
+            meta.join("meta.json"),
+            r#"{"Name":"serveur","Metadata":{},"Endpoints":{"docker":{"Host":"ssh://ana@serveur","SkipTLSVerify":false}}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            docker.join("config.json"),
+            r#"{"currentContext":"serveur"}"#,
+        )
+        .unwrap();
+        let aucune = |_: &str| None;
+
+        // Vérifier
+        assert_eq!(
+            distant("docker", &aucune, Some(home.path())),
+            Some("serveur".into())
+        );
+        // DOCKER_CONTEXT=default l'emporte sur config.json.
+        let defaut = |n: &str| (n == "DOCKER_CONTEXT").then(|| "default".to_string());
+        assert_eq!(distant("docker", &defaut, Some(home.path())), None);
+        // DOCKER_HOST l'emporte sur tout.
+        let hote =
+            |n: &str| (n == "DOCKER_HOST").then(|| "unix:///var/run/docker.sock".to_string());
+        assert_eq!(distant("docker", &hote, Some(home.path())), None);
+    }
+
+    #[test]
+    fn la_connexion_podman_choisie_est_lue() {
+        let home = tempfile::tempdir().unwrap();
+        let config = home.path().join(".config/containers");
+        std::fs::create_dir_all(&config).unwrap();
+        std::fs::write(
+            config.join("podman-connections.json"),
+            r#"{"Connection":{"Default":"local","Connections":{"local":{"URI":"ssh://core@127.0.0.1:50123/run/podman/podman.sock"},"serveur":{"URI":"ssh://ana@serveur.example:22/run/user/1000/podman/podman.sock"}}}}"#,
+        )
+        .unwrap();
+        let choisie = |n: &str| (n == "CONTAINER_CONNECTION").then(|| "serveur".to_string());
+        assert_eq!(
+            distant("podman", &choisie, Some(home.path())),
+            Some("serveur.example".into())
+        );
+        let hote = |n: &str| (n == "CONTAINER_HOST").then(|| "tcp://192.0.2.5:8888".to_string());
+        assert_eq!(
+            distant("podman", &hote, Some(home.path())),
+            Some("192.0.2.5".into())
+        );
+        assert_eq!(distant("podman", &|_| None, Some(home.path())), None);
     }
 
     #[test]

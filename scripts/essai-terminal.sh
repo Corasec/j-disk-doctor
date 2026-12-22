@@ -2100,6 +2100,28 @@ FIN
   done
 }
 
+# --- Scénario : moteur distant (AUDIT P-20)
+# DOCKER_HOST désigne une autre machine : l'onglet le dit en tête, et la
+# confirmation du nettoyage dit où la place se libère. Faux docker (jamais
+# le moteur de la machine) ; rien n'est lancé (Échap).
+scenario_docker_distant() {
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    mkdir -p "$T/bin"
+    printf '#!/bin/sh\nif [ "$1" = system ]; then cat "%s"; fi\n' "$DONNEES_TESTS/docker-system-df.json" > "$T/bin/docker"
+    chmod +x "$T/bin/docker"
+    # shellcheck disable=SC2086
+    CHEMINS="$T/bin:/usr/bin:/bin" ENV_JDD="DOCKER_HOST=ssh://ana@serveur.example" lancer_jdd $taille
+    touches 6;      attendre "Moteur distant"; attendre "serveur.example"; attendre "postgres"
+    ecran "docker distant 1. onglet ${taille/ /×}"
+    touches Down Down Down Space x; attendre "agissent sur"; attendre "image rm"
+    ecran "docker distant 2. confirmation ${taille/ /×}"
+    touches Escape
+    arreter_jdd
+    echo "----- docker distant ${taille/ /×} : OK"
+  done
+}
+
 # --- Scénario : clés déplacées (AUDIT P-11)
 # « rangement » contient un dossier GnuPG (trustdb.gpg, pubring.kbx), sans
 # variable qui le désigne : reconnu à son contenu après le scan. « coffre »

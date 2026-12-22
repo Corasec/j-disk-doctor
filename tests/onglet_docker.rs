@@ -482,3 +482,58 @@ fn avec_un_seul_moteur_m_ne_fait_rien() {
     assert_eq!(app.docker.moteur.as_ref().unwrap().nom, "docker");
     assert!(!rendu(&mut app).contains("m voir"));
 }
+
+// --- Moteur distant (AUDIT P-20) ---------------------------------------------------
+
+/// Le banc, avec un moteur dit distant (comme si `DOCKER_HOST` désignait
+/// `serveur` : la variable n'est pas posée, elle toucherait les autres tests).
+fn banc_distant() -> (App, TempDir) {
+    let (mut app, bin) = banc();
+    if let j_disk_doctor::ui::onglet_docker::Lecture::Prete(inventaire) = &mut app.docker.lecture {
+        inventaire.distant = Some("serveur".into());
+    }
+    (app, bin)
+}
+
+#[test]
+fn un_moteur_distant_est_annonce_en_tete_de_l_onglet() {
+    // Préparer
+    let (mut app, _bin) = banc_distant();
+
+    // Agir
+    let ecran = rendu(&mut app);
+
+    // Vérifier : l'avertissement, et la liste toujours là.
+    assert!(ecran.contains("Moteur distant « serveur »"), "{ecran}");
+    assert!(ecran.contains("postgres"), "{ecran}");
+    // À 80 colonnes, replié sur deux lignes, entier.
+    let petit = rendu_de_taille(&mut app, 80, 24);
+    assert!(petit.contains("Moteur distant « serveur »"), "{petit}");
+    assert!(petit.contains("ce disque"), "{petit}");
+    // La seconde ligne garde sa marge : pas de texte collé au cadre.
+    assert!(
+        !petit.contains("│n'est") && !petit.contains("│ce disque"),
+        "{petit}"
+    );
+}
+
+#[test]
+fn la_confirmation_d_un_nettoyage_distant_dit_ou_la_place_se_libere() {
+    // Préparer : postgres:14 choisie.
+    let (mut app, _bin) = banc_distant();
+    for _ in 0..3 {
+        touche(&mut app, KeyCode::Down);
+    }
+    touche(&mut app, KeyCode::Char(' '));
+
+    // Agir
+    touche(&mut app, KeyCode::Char('x'));
+    let ecran = rendu(&mut app);
+
+    // Vérifier
+    assert!(ecran.contains("la machine « serveur »"), "{ecran}");
+    assert!(
+        ecran.contains("$ docker image rm -- postgres:14"),
+        "{ecran}"
+    );
+}
