@@ -111,7 +111,22 @@ fn dans_l_archive(chemin: &Path, home: &Path) -> PathBuf {
 
 /// Le `LISEZMOI.txt` (français) ou le `README.txt` (anglais) : les deux
 /// sont toujours écrits, quelle que soit la langue de l'interface.
+/// Copier les réglages à la main, sans rien remplacer de ce qui est déjà
+/// là : fichier par fichier, comme le script de `jdd restore --script`.
+/// Pas `cp -an configs/home/. ~/` : le `cp` de BusyBox (Alpine) saute alors
+/// tout le dossier, qui existe déjà, et sort avec 0 sans rien copier ; pas
+/// `tar -k` non plus, que BusyBox arrête au premier fichier présent (AUDIT
+/// P-22). Essayée avec les outils de GNU et de BusyBox ; liens copiés comme
+/// liens (`-P`), droits et dates gardés (`-p`).
+pub const COPIER_A_LA_MAIN: &str = "\
+\x20 (cd configs/home &&
+   find . -type d -exec sh -c 'for d; do mkdir -p \"$HOME/$d\"; done' sh {} + &&
+   find . ! -type d -exec sh -c 'for f; do [ -e \"$HOME/$f\" ] || [ -L \"$HOME/$f\" ] ||
+     cp -Pp \"$f\" \"$HOME/$f\"; done' sh {} +)
+";
+
 pub fn lisezmoi(anglais: bool, machine: &str, date: &str, archive: &str, secrets: bool) -> String {
+    let copier = COPIER_A_LA_MAIN;
     if secrets {
         return lisezmoi_avec_secrets(anglais, machine, date, archive);
     }
@@ -132,7 +147,8 @@ pub fn lisezmoi(anglais: bool, machine: &str, date: &str, archive: &str, secrets
              \n\
              Restore by hand, without jdd\n\
              \x20 tar xzf {archive}\n\
-             \x20 cp -an configs/home/. ~/                  copies without replacing anything (-n)\n\
+             \x20 then, to copy the settings without replacing anything already there:\n\
+             {copier}\
              \x20 dconf load / < configs/texte/dconf.txt\n\
              \x20 crontab configs/texte/crontab.txt          (replaces the current crontab)\n\
              \x20 The packages and tools to reinstall are listed in manifeste.toml.\n\
@@ -159,7 +175,8 @@ pub fn lisezmoi(anglais: bool, machine: &str, date: &str, archive: &str, secrets
              \n\
              Restaurer à la main, sans jdd\n\
              \x20 tar xzf {archive}\n\
-             \x20 cp -an configs/home/. ~/                  copie sans rien remplacer (-n)\n\
+             \x20 puis, pour copier les réglages sans rien remplacer de ce qui est déjà là :\n\
+             {copier}\
              \x20 dconf load / < configs/texte/dconf.txt\n\
              \x20 crontab configs/texte/crontab.txt          (remplace la crontab actuelle)\n\
              \x20 Les paquets et outils à réinstaller sont listés dans manifeste.toml.\n\
@@ -173,6 +190,7 @@ pub fn lisezmoi(anglais: bool, machine: &str, date: &str, archive: &str, secrets
 /// Le mode d'emploi d'une archive faite avec `--secrets` : le
 /// déchiffrement à la main passe par l'outil `age`.
 fn lisezmoi_avec_secrets(anglais: bool, machine: &str, date: &str, archive: &str) -> String {
+    let copier = COPIER_A_LA_MAIN;
     if anglais {
         format!(
             "J Disk Doctor snapshot of the machine \"{machine}\", {date}.\n\
@@ -193,7 +211,8 @@ fn lisezmoi_avec_secrets(anglais: bool, machine: &str, date: &str, archive: &str
              Restore by hand, without jdd\n\
              \x20 tar xzf {archive}\n\
              \x20 age -d secrets.age | tar xzf -           asks for the passphrase (tool: age)\n\
-             \x20 cp -an configs/home/. ~/                  copies without replacing anything (-n)\n\
+             \x20 then, to copy the settings without replacing anything already there:\n\
+             {copier}\
              \x20 dconf load / < configs/texte/dconf.txt\n\
              \x20 crontab configs/texte/crontab.txt          (replaces the current crontab)\n\
              \x20 The packages and tools to reinstall are listed in manifeste.toml.\n\
@@ -222,7 +241,8 @@ fn lisezmoi_avec_secrets(anglais: bool, machine: &str, date: &str, archive: &str
              Restaurer à la main, sans jdd\n\
              \x20 tar xzf {archive}\n\
              \x20 age -d secrets.age | tar xzf -           demande la phrase (outil : age)\n\
-             \x20 cp -an configs/home/. ~/                  copie sans rien remplacer (-n)\n\
+             \x20 puis, pour copier les réglages sans rien remplacer de ce qui est déjà là :\n\
+             {copier}\
              \x20 dconf load / < configs/texte/dconf.txt\n\
              \x20 crontab configs/texte/crontab.txt          (remplace la crontab actuelle)\n\
              \x20 Les paquets et outils à réinstaller sont listés dans manifeste.toml.\n\
