@@ -32,6 +32,10 @@ pub trait TextesSurveillance {
     fn fichier_non_ecrit(&self, chemin: &str) -> String;
     fn fichier_non_retire(&self, chemin: &str) -> String;
     fn sans_systemd(&self) -> &'static str;
+    /// AUDIT P-15 : sans systemd ni cron installé.
+    fn sans_systemd_ni_cron(&self) -> &'static str;
+    /// AUDIT P-16 : en SSH, sans linger.
+    fn sans_linger(&self) -> &'static str;
     fn sans_systemd_notification(&self) -> &'static str;
     fn sans_systemd_retirer(&self) -> &'static str;
     fn sans_systemd_etat(&self) -> &'static str;
@@ -141,6 +145,17 @@ impl TextesSurveillance for Francais {
     fn sans_systemd(&self) -> &'static str {
         "systemd ne gère pas votre session : rien n'a été installé. Pour planifier quand \
          même, ajoutez ces lignes à votre crontab (crontab -e) :"
+    }
+    fn sans_systemd_ni_cron(&self) -> &'static str {
+        "systemd ne gère pas votre session, et aucun cron n'est installé (crontab \
+         introuvable) : rien n'a été installé. Pour planifier quand même, installez un cron \
+         (cronie, ou le crond de BusyBox), activez son service, puis ajoutez ces lignes à \
+         votre crontab (crontab -e) :"
+    }
+    fn sans_linger(&self) -> &'static str {
+        "Vous êtes connecté par SSH : ces minuteries ne tournent que pendant qu'une de vos \
+         sessions est ouverte (une échéance manquée est rattrapée à la connexion suivante). \
+         Pour qu'elles tournent aussi quand vous n'êtes pas connecté : loginctl enable-linger"
     }
     fn sans_systemd_notification(&self) -> &'static str {
         "Lancé par cron, jdd ne peut souvent pas afficher de notification de bureau : \
@@ -300,6 +315,17 @@ impl TextesSurveillance for Anglais {
     fn sans_systemd(&self) -> &'static str {
         "systemd does not manage your session: nothing was installed. To schedule anyway, \
          add these lines to your crontab (crontab -e):"
+    }
+    fn sans_systemd_ni_cron(&self) -> &'static str {
+        "systemd does not manage your session, and no cron is installed (crontab not \
+         found): nothing was installed. To schedule anyway, install a cron (cronie, or \
+         BusyBox's crond), enable its service, then add these lines to your crontab \
+         (crontab -e):"
+    }
+    fn sans_linger(&self) -> &'static str {
+        "You are connected over SSH: these timers only run while one of your sessions is \
+         open (a missed run is caught up at the next login). To have them run when you \
+         are not logged in too: loginctl enable-linger"
     }
     fn sans_systemd_notification(&self) -> &'static str {
         "Run by cron, jdd often cannot show a desktop notification: the alert then goes to \

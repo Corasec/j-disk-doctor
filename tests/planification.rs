@@ -152,6 +152,7 @@ fn sans_systemd_planifier_n_ecrit_rien_et_donne_les_lignes_crontab() {
     // Préparer : `systemctl --user` échoue (pas de session systemd).
     let compte = Compte::nouveau();
     compte.faux("systemctl", "", 1);
+    compte.faux("crontab", "", 0);
 
     // Agir
     let resultat = compte.jdd(&["schedule"]);
@@ -178,6 +179,31 @@ fn sans_systemd_planifier_n_ecrit_rien_et_donne_les_lignes_crontab() {
         !compte.unites().exists(),
         "aucun fichier ne doit être écrit"
     );
+}
+
+#[test]
+fn sans_systemd_ni_cron_le_message_dit_d_installer_un_cron() {
+    // Préparer : ni session systemd, ni `crontab` (Void, Gentoo de base) ;
+    // PATH réduit aux faux programmes (AUDIT P-15).
+    let compte = Compte::nouveau();
+    compte.faux("systemctl", "", 1);
+
+    // Agir
+    let resultat = Command::new(env!("CARGO_BIN_EXE_jdd"))
+        .arg("schedule")
+        .env_clear()
+        .env("PATH", compte.chemin("bin"))
+        .env("HOME", compte.chemin("home"))
+        .env("LC_MESSAGES", "fr_FR.UTF-8")
+        .output()
+        .unwrap();
+
+    // Vérifier : le message le dit, les lignes restent données.
+    assert!(resultat.status.success(), "{}", erreurs(&resultat));
+    let texte = sortie(&resultat);
+    assert!(texte.contains("aucun cron n'est installé"), "{texte}");
+    assert!(texte.contains("cronie"), "{texte}");
+    assert!(texte.contains("' check >/dev/null"), "{texte}");
 }
 
 #[test]
