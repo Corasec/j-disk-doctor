@@ -2039,6 +2039,30 @@ scenario_instantanes_non_montes() {
   done
 }
 
+# --- Scénario : image disque de Docker Desktop (AUDIT P-17)
+# Docker.raw contient tout Docker Desktop, volumes compris : en tête de Gros
+# fichiers, il est marqué protégé et n'entre pas au panier.
+scenario_docker_desktop() {
+  for taille in "80 24" "120 32" "200 50"; do
+    preparer
+    mkdir -p "$H/.docker/desktop/vms/0/data"
+    head -c 8388608 /dev/zero > "$H/.docker/desktop/vms/0/data/Docker.raw"
+    # shellcheck disable=SC2086
+    lancer_jdd $taille
+    touches r;      attendre "Scan terminé"
+    touches 3;      attendre "Docker.raw"
+    touches Home;   attendre "■"
+    touches Space;  attendre "ne peut pas aller"
+    ecran "docker desktop 1. Gros fichiers ${taille/ /×}"
+    tmux capture-pane -p -t "$SESSION" | grep -qF "Panier vide" \
+      || { echo "!!! ÉCHEC ($taille) : Docker.raw est entré au panier"; ecran "état"; exit 1; }
+    tmux capture-pane -p -t "$SESSION" | grep -qE "\[.\] Docker\.raw" \
+      && { echo "!!! ÉCHEC ($taille) : Docker.raw a une case à cocher"; ecran "état"; exit 1; }
+    arreter_jdd
+    echo "----- docker desktop ${taille/ /×} : OK"
+  done
+}
+
 # --- Scénario : clés déplacées (AUDIT P-11)
 # « rangement » contient un dossier GnuPG (trustdb.gpg, pubring.kbx), sans
 # variable qui le désigne : reconnu à son contenu après le scan. « coffre »

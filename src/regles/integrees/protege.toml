@@ -308,19 +308,30 @@ recuperer = "rpm-ostree cleanup -p or -r removes old deployments, never by hand.
 id = "donnees-conteneurs"
 nom = "Données de Docker et Podman"
 famille = "Système"
-chemins = ["/var/lib/docker", "/var/lib/containers", "$XDG_DATA_HOME/containers", "$XDG_DATA_HOME/docker"]
+# Sous Linux aussi, les moteurs dans une machine virtuelle de l'utilisateur
+# (AUDIT P-17) : Docker Desktop (~/.docker/desktop/vms/0/data/Docker.raw,
+# une seule image disque qui contient tout, volumes compris), Lima, Colima.
+chemins = [
+    "/var/lib/docker",
+    "/var/lib/containers",
+    "$XDG_DATA_HOME/containers",
+    "$XDG_DATA_HOME/docker",
+    "~/.docker/desktop",
+    "~/.lima",
+    "~/.colima",
+]
 chemins_macos = [
     "~/Library/Containers/com.docker.docker",
     "~/.orbstack",
     "~/.colima",
 ]
 risque = "protege"
-c_est_quoi = "Images, conteneurs, volumes et cache de construction gérés par Docker ou Podman (sur macOS : Docker Desktop, OrbStack, Colima)."
+c_est_quoi = "Images, conteneurs, volumes et cache de construction gérés par Docker ou Podman, ou par la machine virtuelle de Docker Desktop, Lima ou Colima (sur macOS aussi OrbStack)."
 on_perd = "Supprimés à la main, ces fichiers cassent le moteur ; un volume peut contenir une base de données."
 recuperer = "Passer par l'onglet Docker, qui utilise les commandes du moteur (docker image rm, builder prune…)."
 
 [regle.en]
 nom = "Docker and Podman data"
-c_est_quoi = "Images, containers, volumes and build cache managed by Docker or Podman (on macOS: Docker Desktop, OrbStack, Colima)."
+c_est_quoi = "Images, containers, volumes and build cache managed by Docker or Podman, or by the virtual machine of Docker Desktop, Lima or Colima (on macOS also OrbStack)."
 on_perd = "Deleted by hand, these files break the engine; a volume may hold a database."
 recuperer = "Use the Docker tab, which runs the engine's own commands (docker image rm, builder prune…)."
