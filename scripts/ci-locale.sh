@@ -212,6 +212,32 @@ relever() { # noms…
 echo "CI locale $NIVEAU de $COURT ($(git log -1 --format=%s "$COMMIT"))"
 DEBUT=$SECONDS
 
+# --- Ménage du cache ---------------------------------------------------------------
+# Quand le Cargo.lock ou la version de Rust d'une chaîne change, cargo
+# recompile presque tout sous de nouveaux noms et garde les anciens : le
+# cache gonflait de plusieurs Go à chaque mise à jour des dépendances
+# (2026-12-22 : 28 Go, partition pleine). Chaque dossier de compilation garde
+# donc une signature (empreinte du Cargo.lock, version de Rust) ; si elle a
+# changé, il est vidé avant de compiler. Les dates des fichiers ne disent pas
+# ce qui a servi : cargo ne touche rien de ce qu'il réutilise, et la date
+# d'accès n'est pas tenue sur une partition montée en noatime.
+preparer_cible() { # dossier chaîne
+  local dossier="$1" signature
+  signature="$(sha256sum Cargo.lock | cut -d' ' -f1) $(rustc "+$2" -V 2>/dev/null || echo "$2")"
+  mkdir -p "$dossier"
+  if [ -f "$dossier/.signature-ci" ] && [ "$(cat "$dossier/.signature-ci")" != "$signature" ]; then
+    echo "   cache ${dossier##*/} vidé : dépendances ou Rust changés ($(du -sh "$dossier" | cut -f1))"
+    find "$dossier" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+  fi
+  echo "$signature" >"$dossier/.signature-ci"
+}
+preparer_cible "$CACHE/cibles/stable" stable
+preparer_cible "$CACHE/cibles/$RUST_MIN" "$RUST_MIN"
+if [ "$NIVEAU" = complete ]; then
+  preparer_cible "$CACHE/cibles/binaires" "$RUST_BINAIRES"
+  preparer_cible "$CACHE/cibles/macos" "$RUST_BINAIRES"
+fi
+
 COMPILATIONS=(verifications_compilation rust_minimal audit licences install)
 [ "$NIVEAU" = complete ] && COMPILATIONS+=(binaires macos)
 echo "1. Compilations et vérifications en parallèle : ${COMPILATIONS[*]}"
@@ -248,6 +274,7 @@ cat "$TRACE/bilan"
 if [ ${#echecs[@]} -eq 0 ]; then
   echo "ok $NIVEAU" >"$TRACE/resultat"
   echo "CI locale $NIVEAU VERTE pour $COURT en $((DUREE_TOTALE / 60)) min $((DUREE_TOTALE % 60)) s."
+  echo "Cache : $(du -sh "$CACHE/cibles" 2>/dev/null | cut -f1) ($CACHE/cibles)"
   echo "Trace : $TRACE"
   exit 0
 fi
