@@ -152,7 +152,7 @@ fn supprimer_entree(
             let infos_sous = rustix::fs::statat(&haut.fd, sous, AtFlags::SYMLINK_NOFOLLOW)
                 .map_err(|e| erreur(sous, e))?;
             if est_dossier(&infos_sous) {
-                let niveau = Niveau::ouvrir(&haut.fd, sous, &infos_sous, peripherique)?;
+                let niveau = Niveau::ouvrir(&haut.fd, sous, &infos_sous, haut.peripherique)?;
                 pile.push(niveau);
             } else {
                 compter(&infos_sous, bilan);
@@ -167,8 +167,15 @@ fn supprimer_entree(
         compter(&vide.infos, bilan);
         let au_dessus = pile.last().map_or(parent, |n| &n.fd);
         let nom_vide = OsStr::from_bytes(vide.nom.as_bytes());
-        rustix::fs::unlinkat(au_dessus, nom_vide, AtFlags::REMOVEDIR)
-            .map_err(|e| erreur(nom_vide, e))?;
+        // Un sous-volume btrfs vide se retire comme un dossier depuis
+        // Linux 4.18 ; avant, le noyau refuse : le message dit quoi faire.
+        rustix::fs::unlinkat(au_dessus, nom_vide, AtFlags::REMOVEDIR).map_err(|e| {
+            if vide.sous_volume {
+                crate::textes::t().sous_volume_a_supprimer_a_la_main(&affichable(nom_vide))
+            } else {
+                erreur(nom_vide, e)
+            }
+        })?;
     }
     Ok(())
 }
@@ -185,6 +192,10 @@ struct Niveau {
     nom: CString,
     infos: Stat,
     restants: Vec<CString>,
+    /// Le numéro de disque attendu dedans : le sien.
+    peripherique: u64,
+    /// La racine d'un sous-volume btrfs imbriqué (AUDIT P-10).
+    sous_volume: bool,
 }
 
 impl Niveau {
@@ -198,13 +209,14 @@ impl Niveau {
         peripherique: u64,
     ) -> Result<Self, String> {
         // S-5, ensuite en chemin (un montage apparu pendant la suppression) :
-        // autre numéro de disque, ou racine d'un montage selon le noyau.
-        if crate::plateforme::peripherique(infos) != peripherique
-            || est_point_de_montage(parent, nom) == Some(true)
-        {
-            return Err(crate::textes::t().monte_pendant_suppression(
-                &crate::format::nom_affichable(&nom.to_string_lossy()),
-            ));
+        // racine d'un montage selon le noyau, ou autre numéro de disque.
+        let monte = est_point_de_montage(parent, nom);
+        if monte == Some(true) {
+            return Err(crate::textes::t().monte_pendant_suppression(&affichable(nom)));
+        }
+        let sous_volume = crate::plateforme::peripherique(infos) != peripherique;
+        if sous_volume {
+            entrer_dans_un_sous_volume(parent, nom, infos, monte)?;
         }
         let fd = ouvrir_pour_vider(parent, nom, infos)?;
         let mut restants = Vec::new();
@@ -222,7 +234,50 @@ impl Niveau {
             nom: CString::new(nom.as_bytes()).map_err(|_| erreur(nom, Errno::INVAL))?,
             infos: *infos,
             restants,
+            peripherique: crate::plateforme::peripherique(infos),
+            sous_volume,
         })
+    }
+}
+
+/// Le nom à montrer dans un message.
+fn affichable(nom: &OsStr) -> String {
+    crate::format::nom_affichable(&nom.to_string_lossy())
+}
+
+/// Un dossier d'un autre numéro de disque que son parent, dans ce qu'on
+/// vide : on n'y entre que si c'est la racine d'un sous-volume btrfs
+/// imbriqué, ordinaire (AUDIT P-10). Il fait alors partie de l'élément,
+/// emporté avec lui par le renommage. La table des montages a déjà été lue
+/// au départ (S-5) ; le noyau doit dire en plus que ce n'est pas un point
+/// de montage (`monte`, `statx`, Linux 5.8). Un instantané arrête tout :
+/// il se supprime avec l'outil qui l'a créé (snapper, Timeshift).
+fn entrer_dans_un_sous_volume(
+    parent: &OwnedFd,
+    nom: &OsStr,
+    infos: &Stat,
+    monte: Option<bool>,
+) -> Result<(), String> {
+    use crate::scan::instantanes::{SousVolume, sous_volume};
+    let t = crate::textes::t();
+    let fd = rustix::fs::openat(
+        parent,
+        nom,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+    .map_err(|e| erreur(nom, e))?;
+    let ouvert = rustix::fs::fstat(&fd).map_err(|e| erreur(nom, e))?;
+    if (crate::plateforme::peripherique(&ouvert), ouvert.st_ino)
+        != (crate::plateforme::peripherique(infos), infos.st_ino)
+    {
+        return Err(t.change_pendant_suppression(&affichable(nom)));
+    }
+    match (sous_volume(&fd, ouvert.st_ino), monte) {
+        (SousVolume::Ordinaire, Some(false)) => Ok(()),
+        (SousVolume::Ordinaire, None) => Err(t.sous_volume_a_supprimer_a_la_main(&affichable(nom))),
+        (SousVolume::Instantane, _) => Err(t.instantane_pendant_suppression(&affichable(nom))),
+        _ => Err(t.monte_pendant_suppression(&affichable(nom))),
     }
 }
 

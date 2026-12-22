@@ -90,6 +90,9 @@ pub enum Blocage {
     Panier(Refus),
     /// L'élément contient la corbeille, ou est dedans.
     DansLaCorbeille,
+    /// L'élément est la racine d'un sous-volume btrfs non monté à part
+    /// (AUDIT P-9) : sa corbeille serait en lui.
+    RacineDeSousVolume,
     /// Copie d'un doublon : l'exemplaire gardé a disparu ou n'est plus
     /// identique (S-14). Dossier presque identique (E7-9) : l'autre version
     /// a disparu ou changé, ou le dossier contient du nouveau.
@@ -126,6 +129,7 @@ impl Blocage {
             Blocage::ProgrammesLances(noms) => t.fermez_d_abord(&noms.join(", ")),
             Blocage::Panier(refus) => refus.explication(),
             Blocage::DansLaCorbeille => t.dans_la_corbeille().into(),
+            Blocage::RacineDeSousVolume => t.racine_de_sous_volume().into(),
             Blocage::Doublon(detail) => t.laisse_par_securite(detail),
             Blocage::AutrePartition => t.autre_partition().into(),
             Blocage::Corbeille(detail) => t.corbeille_inutilisable(detail),
@@ -150,6 +154,7 @@ pub(crate) fn disponible(sur_ce_systeme: bool) -> Result<(), String> {
 /// dernière minute. Renvoie où il se trouve maintenant.
 pub fn mettre(element: &Element, ctx: &Contexte) -> Result<PathBuf, Blocage> {
     let verifie = verifier(element, ctx)?;
+    pas_une_racine(&element.chemin, &verifie)?;
     let corbeille = emplacement::pour(&element.chemin, verifie.peripherique, &ctx.personnelle)
         .map_err(|e| Blocage::Corbeille(crate::erreur::chaine(&e)))?;
     hors_de_la_corbeille(&element.chemin, &corbeille.dossier)?;
@@ -173,6 +178,7 @@ pub fn mettre(element: &Element, ctx: &Contexte) -> Result<PathBuf, Blocage> {
 /// créer. Rien n'est écrit, rien ne bouge.
 pub fn simuler(element: &Element, ctx: &Contexte) -> Result<emplacement::Prevue, Blocage> {
     let verifie = verifier(element, ctx)?;
+    pas_une_racine(&element.chemin, &verifie)?;
     let prevue = emplacement::prevoir(&element.chemin, verifie.peripherique, &ctx.personnelle)
         .map_err(|e| Blocage::Corbeille(crate::erreur::chaine(&e)))?;
     hors_de_la_corbeille(&element.chemin, &prevue.dossier)?;
@@ -382,6 +388,34 @@ pub(crate) fn ouvrir_sans_lien(chemin: &Path) -> Result<OwnedFd, Errno> {
         )?;
     }
     Ok(fd)
+}
+
+/// Un élément sur un autre système de fichiers que son dossier parent en
+/// est la racine. Un point de montage est déjà refusé par la table (S-5) :
+/// reste la racine d'un sous-volume btrfs non monté à part (AUDIT P-9),
+/// dont la corbeille serait en lui. Refusé avant de rien créer ; ce que le
+/// noyau ne reconnaît pas comme sous-volume l'est comme un montage.
+fn pas_une_racine(chemin: &Path, verifie: &Verifie) -> Result<(), Blocage> {
+    use crate::scan::instantanes::{SousVolume, sous_volume};
+    let parent = rustix::fs::fstat(&verifie.fd_parent).map_err(|e| Blocage::Erreur(e.texte()))?;
+    if crate::plateforme::peripherique(&parent) == verifie.peripherique {
+        return Ok(());
+    }
+    let reconnu = rustix::fs::openat(
+        &verifie.fd_parent,
+        &verifie.nom,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+    .ok()
+    .and_then(|fd| {
+        let infos = rustix::fs::fstat(&fd).ok()?;
+        Some(sous_volume(&fd, infos.st_ino))
+    });
+    Err(match reconnu {
+        Some(SousVolume::Ordinaire | SousVolume::Instantane) => Blocage::RacineDeSousVolume,
+        _ => Blocage::Montage(chemin.to_path_buf()),
+    })
 }
 
 /// L'élément ne doit ni contenir la corbeille ni être dedans.

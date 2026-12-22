@@ -91,27 +91,64 @@ const LECTURE_SEULE: u64 = 1 << 1;
 #[cfg(target_os = "linux")]
 fn sous_volume_instantane(chemin: &Path) -> bool {
     use rustix::fs::{Mode, OFlags};
-    let Ok(dossier) = rustix::fs::open(
+    rustix::fs::open(
         chemin,
         OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
         Mode::empty(),
-    ) else {
-        return false;
-    };
-    // `unsafe` : le noyau remplit la structure ; elle a la forme et la
-    // taille attendues par cet appel (vérifiées plus haut à la compilation).
-    let infos = unsafe {
-        rustix::ioctl::ioctl(
-            &dossier,
-            rustix::ioctl::Getter::<BTRFS_IOC_GET_SUBVOL_INFO, InfosSousVolume>::new(),
-        )
-    };
-    infos.is_ok_and(|i| est_un_instantane(&i.parent_uuid, i.drapeaux))
+    )
+    .is_ok_and(|dossier| infos_sous_volume(&dossier) == Some(true))
 }
 
 #[cfg(not(target_os = "linux"))]
 fn sous_volume_instantane(_chemin: &Path) -> bool {
     false
+}
+
+/// Ce qu'est un dossier ouvert pour btrfs (AUDIT P-10).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SousVolume {
+    /// La racine d'un sous-volume ordinaire.
+    Ordinaire,
+    /// La racine d'un instantané.
+    Instantane,
+    /// Pas la racine d'un sous-volume btrfs, ou le noyau ne le dit pas.
+    Non,
+}
+
+/// Le dossier ouvert `dossier`, d'inode `inode`, est-il la racine d'un
+/// sous-volume btrfs, et lequel ? L'appel répond pour tout dossier d'un
+/// btrfs (il décrit le sous-volume qui le contient) : seule la racine a
+/// l'inode 256.
+pub fn sous_volume(dossier: &impl std::os::fd::AsFd, inode: u64) -> SousVolume {
+    if inode != 256 {
+        return SousVolume::Non;
+    }
+    match infos_sous_volume(dossier) {
+        Some(true) => SousVolume::Instantane,
+        Some(false) => SousVolume::Ordinaire,
+        None => SousVolume::Non,
+    }
+}
+
+/// `BTRFS_IOC_GET_SUBVOL_INFO` sur un dossier ouvert : est-ce un
+/// instantané ? `None` hors de btrfs ou si l'appel est refusé.
+#[cfg(target_os = "linux")]
+fn infos_sous_volume(dossier: &impl std::os::fd::AsFd) -> Option<bool> {
+    // `unsafe` : le noyau remplit la structure ; elle a la forme et la
+    // taille attendues par cet appel (vérifiées plus haut à la compilation).
+    let infos = unsafe {
+        rustix::ioctl::ioctl(
+            dossier,
+            rustix::ioctl::Getter::<BTRFS_IOC_GET_SUBVOL_INFO, InfosSousVolume>::new(),
+        )
+    }
+    .ok()?;
+    Some(est_un_instantane(&infos.parent_uuid, infos.drapeaux))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn infos_sous_volume(_dossier: &impl std::os::fd::AsFd) -> Option<bool> {
+    None
 }
 
 /// Décision, séparée de l'appel pour être testée sans btrfs.

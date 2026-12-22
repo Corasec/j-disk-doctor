@@ -4,13 +4,15 @@
 # (`--rm`).
 #
 # 1. Vrais montages dans la corbeille : tests/vidage_montages.rs.
-# 2. Copies qui partagent leurs blocs (D-105) : tests/copies_partagees.rs,
+# 2. Corbeille sur de vrais systèmes de fichiers (E11-5 lot 2) :
+#    tests/corbeille_systemes.rs, vfat, exFAT, XFS, btrfs et sous-volume.
+#    Puis copies qui partagent leurs blocs (D-105) : tests/copies_partagees.rs,
 #    sur un btrfs et un XFS créés dans des fichiers image **à l'intérieur**
 #    du conteneur. Le montage d'une image passe par un périphérique
 #    « loop » de la machine : le conteneur est donc `--privileged` ; le
 #    montage disparaît avec lui et le périphérique est rendu (`autoclear`).
-#    L'image `jdd-essai-partage` (Ubuntu + btrfs-progs, xfsprogs, tmux,
-#    procps, et un utilisateur ordinaire `essai`) est construite au premier
+#    L'image `jdd-essai-partage` (Ubuntu + btrfs-progs, xfsprogs, dosfstools,
+#    exfatprogs, tmux, procps, et un utilisateur ordinaire `essai`) est construite au premier
 #    lancement, puis gardée par Docker.
 #    Puis tests/instantanes.rs (AUDIT P-1) : un vrai instantané btrfs et une
 #    copie reflink, ce qu'ils gardent des éléments du panier.
@@ -52,7 +54,7 @@ docker run --rm --cap-add SYS_ADMIN --security-opt apparmor=unconfined \
 echo "== Image des essais btrfs et XFS"
 docker build --quiet -t jdd-essai-partage - >/dev/null <<FIN
 FROM $IMAGE
-RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends btrfs-progs xfsprogs tmux procps \
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends btrfs-progs xfsprogs dosfstools exfatprogs tmux procps \
  && rm -rf /var/lib/apt/lists/* \
  && useradd -m essai
 FIN
@@ -63,6 +65,10 @@ JDD="$(cargo build --release --message-format=json \
 echo "== btrfs remonté : identité par inode et naissance (AUDIT P-4)"
 docker run --rm --privileged -e JDD_ESSAI_REMONTAGE=1 \
   -v "$(binaire identite_btrfs):/essai:ro" jdd-essai-partage /essai --ignored --test-threads=1
+
+echo "== Corbeille sur vfat, exFAT, XFS, btrfs (E11-5 lot 2)"
+docker run --rm --privileged -e JDD_ESSAI_CORBEILLE=1 \
+  -v "$(binaire corbeille_systemes):/essai:ro" jdd-essai-partage /essai --ignored --test-threads=1
 
 echo "== Copies qui partagent leurs blocs (btrfs, XFS)"
 # XFS : 300 Mo au moins ; les images sont creuses (rien n'est écrit d'avance).
@@ -92,5 +98,7 @@ docker run --rm --privileged \
         scripts/essai-terminal.sh --seul copies_partagees -j 1 /jdd
       runuser -u essai -- env TMPDIR=/mnt/$fs \
         scripts/essai-terminal.sh --seul instantanes -j 1 /jdd
+      runuser -u essai -- env TMPDIR=/mnt/$fs \
+        scripts/essai-terminal.sh --seul corbeille_sous_volume -j 1 /jdd
     done
   '

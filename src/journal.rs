@@ -178,6 +178,28 @@ impl Journal {
         Ok(lignes.collect::<Result<_, _>>()?)
     }
 
+    /// Les corbeilles où jdd a mis des éléments (AUDIT P-8) : le dossier de
+    /// chaque destination notée (`<corbeille>/files/<nom>` sous Linux,
+    /// `<corbeille>/<nom>` sur macOS), sans doublon. La vue Corbeille y
+    /// retrouve celles qui ne sont pas à un point de montage, comme la
+    /// corbeille d'un sous-volume btrfs non monté à part.
+    pub fn corbeilles_utilisees(&self) -> anyhow::Result<Vec<PathBuf>> {
+        use std::ffi::OsString;
+        use std::os::unix::ffi::OsStringExt;
+        let mut requete = self.connexion.prepare(
+            "SELECT DISTINCT destination FROM actions
+             WHERE action = 'corbeille' AND resultat = 'fait' AND destination IS NOT NULL",
+        )?;
+        let mut corbeilles = std::collections::BTreeSet::new();
+        for destination in requete.query_map([], |r| r.get::<_, Vec<u8>>(0))? {
+            let destination = PathBuf::from(OsString::from_vec(destination?));
+            if let Some(dossier) = crate::corbeille::emplacement::dossier_de_ici(&destination) {
+                corbeilles.insert(dossier.to_path_buf());
+            }
+        }
+        Ok(corbeilles.into_iter().collect())
+    }
+
     /// L'espace rendu au disque par jdd entre deux dates (E1-8) : les actions
     /// faites, sauf la mise à la corbeille et la restauration, qui ne font
     /// que déplacer (la corbeille est sur le même disque).
@@ -357,5 +379,52 @@ mod tests {
         assert_eq!(lignes[1].chemin, PathBuf::from("/h/a"));
         assert_eq!(lignes[1].reinstaller, None);
         assert_eq!(lignes[1].commande, None);
+    }
+
+    #[test]
+    fn les_corbeilles_utilisees_viennent_des_mises_a_la_corbeille_faites() {
+        // Préparer : deux éléments dans la même corbeille, un dans une
+        // autre, un refus et une suppression (sans corbeille).
+        let tmp = TempDir::new().unwrap();
+        let journal = Journal::ouvrir(tmp.path()).unwrap();
+        let noter = |action: &str, destination: Result<Option<PathBuf>, String>| {
+            let entree = Entree::maintenant(action, "/h/ana/x".into(), 1, destination);
+            journal.noter(&entree).unwrap();
+        };
+        noter(
+            "corbeille",
+            Ok(Some("/mnt/d/projets/.Trash-1000/files/a".into())),
+        );
+        noter(
+            "corbeille",
+            Ok(Some("/mnt/d/projets/.Trash-1000/files/b".into())),
+        );
+        noter(
+            "corbeille",
+            Ok(Some("/h/ana/.local/share/Trash/files/c".into())),
+        );
+        noter("corbeille", Err("refusé".into()));
+        noter(
+            "suppression",
+            Ok(Some("/ailleurs/.Trash-1000/files/d".into())),
+        );
+
+        // Agir
+        let corbeilles = journal.corbeilles_utilisees().unwrap();
+
+        // Vérifier : chaque corbeille une fois, rien d'autre.
+        let attendues: Vec<PathBuf> = if crate::plateforme::ICI == crate::plateforme::Systeme::Linux
+        {
+            vec![
+                "/h/ana/.local/share/Trash".into(),
+                "/mnt/d/projets/.Trash-1000".into(),
+            ]
+        } else {
+            vec![
+                "/h/ana/.local/share/Trash/files".into(),
+                "/mnt/d/projets/.Trash-1000/files".into(),
+            ]
+        };
+        assert_eq!(corbeilles, attendues);
     }
 }

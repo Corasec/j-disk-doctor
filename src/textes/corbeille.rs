@@ -122,6 +122,8 @@ pub trait TextesCorbeille {
     fn programmes_l_utilisent(&self, noms: &str) -> String;
     fn fermez_d_abord(&self, noms: &str) -> String;
     fn dans_la_corbeille(&self) -> &'static str;
+    /// AUDIT P-9 : l'élément est la racine d'un sous-volume btrfs.
+    fn racine_de_sous_volume(&self) -> &'static str;
     fn laisse_par_securite(&self, detail: &str) -> String;
     fn autre_partition(&self) -> &'static str;
     fn corbeille_inutilisable(&self, detail: &str) -> String;
@@ -165,6 +167,11 @@ pub trait TextesCorbeille {
     fn plus_le_meme_rien_supprime(&self) -> &'static str;
     fn supprime_sans_trashinfo(&self, erreur: &str) -> String;
     fn monte_pendant_suppression(&self, nom: &str) -> String;
+    /// AUDIT P-10 : un instantané btrfs dans ce qu'on vide.
+    fn instantane_pendant_suppression(&self, nom: &str) -> String;
+    /// AUDIT P-10 : un sous-volume btrfs que le noyau ne permet pas de
+    /// vérifier, ou de supprimer.
+    fn sous_volume_a_supprimer_a_la_main(&self, nom: &str) -> String;
     fn change_pendant_suppression(&self, nom: &str) -> String;
     fn suppression_impossible(&self, nom: &str, erreur: &str) -> String;
 }
@@ -452,6 +459,9 @@ impl TextesCorbeille for Francais {
     fn dans_la_corbeille(&self) -> &'static str {
         "il contient la corbeille ou il est dedans"
     }
+    fn racine_de_sous_volume(&self) -> &'static str {
+        "c'est la racine d'un sous-volume btrfs : à supprimer avec « btrfs subvolume delete »"
+    }
     fn laisse_par_securite(&self, detail: &str) -> String {
         format!("laissé en place par sécurité : {detail}")
     }
@@ -574,6 +584,18 @@ impl TextesCorbeille for Francais {
     }
     fn monte_pendant_suppression(&self, nom: &str) -> String {
         format!("un disque ou un dossier est monté dans « {nom} » : suppression arrêtée")
+    }
+    fn instantane_pendant_suppression(&self, nom: &str) -> String {
+        format!(
+            "« {nom} » est un instantané btrfs : à supprimer avec l'outil qui l'a créé ; \
+             suppression arrêtée"
+        )
+    }
+    fn sous_volume_a_supprimer_a_la_main(&self, nom: &str) -> String {
+        format!(
+            "« {nom} » est un sous-volume btrfs que ce noyau ne laisse pas supprimer ici : \
+             « btrfs subvolume delete » le fera ; suppression arrêtée"
+        )
     }
     fn change_pendant_suppression(&self, nom: &str) -> String {
         format!("« {nom} » a changé pendant la suppression : arrêtée")
@@ -853,6 +875,9 @@ impl TextesCorbeille for Anglais {
     fn dans_la_corbeille(&self) -> &'static str {
         "it contains the trash or is inside it"
     }
+    fn racine_de_sous_volume(&self) -> &'static str {
+        "it is the root of a btrfs subvolume: delete it with \"btrfs subvolume delete\""
+    }
     fn laisse_par_securite(&self, detail: &str) -> String {
         format!("left in place for safety: {detail}")
     }
@@ -971,6 +996,18 @@ impl TextesCorbeille for Anglais {
     }
     fn monte_pendant_suppression(&self, nom: &str) -> String {
         format!("a disk or folder is mounted in \"{nom}\": deletion stopped")
+    }
+    fn instantane_pendant_suppression(&self, nom: &str) -> String {
+        format!(
+            "\"{nom}\" is a btrfs snapshot: delete it with the tool that created it; \
+             deletion stopped"
+        )
+    }
+    fn sous_volume_a_supprimer_a_la_main(&self, nom: &str) -> String {
+        format!(
+            "\"{nom}\" is a btrfs subvolume this kernel does not let us delete here: \
+             \"btrfs subvolume delete\" will; deletion stopped"
+        )
     }
     fn change_pendant_suppression(&self, nom: &str) -> String {
         format!("\"{nom}\" changed during the deletion: stopped")
