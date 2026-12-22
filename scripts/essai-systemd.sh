@@ -9,7 +9,9 @@
 #   2. le scan planifié, lancé par systemd, écrit son index là où
 #      l'interface le lit ($XDG_DATA_HOME/j-disk-doctor), pas ailleurs ;
 #   3. la vérification de l'espace libre passe ;
-#   4. `jdd schedule --stop` retire tout.
+#   4. `jdd schedule --stop` retire tout ;
+#   5. connecté par SSH sans « linger », jdd dit que les minuteries ne
+#      tournent qu'avec une session ouverte (AUDIT P-16) ; avec, rien.
 #
 # L'image `jdd-essai-systemd` (Ubuntu 24.04 + systemd, session utilisateur
 # par D-Bus) est construite au premier lancement (téléchargement de paquets,
@@ -67,7 +69,7 @@ done
 H=/home/essai
 utilisateur() {
   docker exec -u essai -w "$H" \
-    -e HOME="$H" -e LANG=C.UTF-8 -e LC_MESSAGES=fr_FR.UTF-8 \
+    -e HOME="$H" -e USER=essai -e LANG=C.UTF-8 -e LC_MESSAGES=fr_FR.UTF-8 \
     -e XDG_RUNTIME_DIR="/run/user/$UID_ESSAI" \
     -e DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$UID_ESSAI/bus" \
     -e XDG_CONFIG_HOME="$H/reglages" -e XDG_DATA_HOME="$H/donnees" \
@@ -115,5 +117,18 @@ utilisateur sh -c "! ls $H/.config/systemd/user/jdd-* $H/reglages/systemd/user/j
 if utilisateur systemctl --user is-enabled jdd-check.timer >/dev/null 2>&1; then
   echec "jdd-check.timer encore activée"
 fi
+
+echo "== 5. connecté par SSH, avec puis sans linger"
+avec_ssh() { utilisateur env SSH_CONNECTION="192.0.2.1 50000 192.0.2.2 22" jdd schedule; }
+avec_ssh | grep -q "loginctl enable-linger" \
+  && echec "linger activé : la phrase ne devait pas apparaître"
+utilisateur jdd schedule --stop >/dev/null
+# Sans linger, le gestionnaire de la session ne tourne que pendant une
+# connexion : on le démarre comme le ferait une connexion SSH.
+docker exec "$NOM" loginctl disable-linger essai
+docker exec "$NOM" systemctl start "user@$UID_ESSAI.service"
+avec_ssh | grep -q "loginctl enable-linger" \
+  || echec "sans linger, en SSH : la phrase manque"
+utilisateur jdd schedule --stop >/dev/null
 
 echo "OK : jdd schedule sous systemd, dossiers XDG déplacés dans le shell"

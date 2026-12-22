@@ -262,10 +262,13 @@ impl Minuterie {
     pub fn ligne_crontab(self, binaire_shell: &str, variables: &Variables) -> String {
         let env = variables.pour_shell();
         match self {
-            Minuterie::Verifier => format!("17 * * * * {env}{binaire_shell} check"),
-            Minuterie::Scan => {
-                format!("30 3 * * 0 {env}nice -n 19 ionice -c 3 {binaire_shell} scan --scheduled")
-            }
+            // La sortie normale est jetée : cron enverrait sinon un courriel
+            // à chaque passage. Restent les erreurs, et l'alerte qui n'a pas
+            // pu partir en notification (AUDIT P-14).
+            Minuterie::Verifier => format!("17 * * * * {env}{binaire_shell} check >/dev/null"),
+            Minuterie::Scan => format!(
+                "30 3 * * 0 {env}nice -n 19 ionice -c 3 {binaire_shell} scan --scheduled >/dev/null"
+            ),
         }
     }
 }
@@ -424,7 +427,13 @@ fn activer(dossier: &Path, variables: &Variables) -> anyhow::Result<()> {
                 .map(|b| m.ligne_crontab(&b, variables))
                 .ok_or_else(|| anyhow::anyhow!("{}", t().chemin_inutilisable(&chemin)))
         };
-        println!("{}", t().sans_systemd());
+        // Sans cron installé (Void, Gentoo de base), le dire (AUDIT P-15).
+        let chemins = std::env::var_os("PATH").unwrap_or_default();
+        if crate::commande::trouver("crontab", &chemins).is_some() {
+            println!("{}", t().sans_systemd());
+        } else {
+            println!("{}", t().sans_systemd_ni_cron());
+        }
         for m in Minuterie::TOUTES {
             println!("  {}", ligne(m)?);
         }
@@ -458,7 +467,31 @@ fn activer(dossier: &Path, variables: &Variables) -> anyhow::Result<()> {
         t().minuteries_activees(&dossier.display().to_string(), &chemin)
     );
     annoncer_variables(variables);
+    let utilisateur = std::env::var("USER")
+        .or_else(|_| std::env::var("LOGNAME"))
+        .ok();
+    if en_ssh(|nom| std::env::var_os(nom).is_some())
+        && linger(utilisateur, Path::new("/var/lib/systemd/linger")) == Some(false)
+    {
+        println!("{}", t().sans_linger());
+    }
     Ok(())
+}
+
+/// La session est-elle une connexion SSH ?
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+fn en_ssh(definie: impl Fn(&str) -> bool) -> bool {
+    definie("SSH_CONNECTION") || definie("SSH_TTY")
+}
+
+/// Le « linger » de l'utilisateur (AUDIT P-16) : son gestionnaire systemd
+/// tourne-t-il même sans session ouverte ? systemd le note par un fichier à
+/// son nom dans `/var/lib/systemd/linger` (`loginctl enable-linger`).
+/// `None` : nom de l'utilisateur inconnu.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+fn linger(utilisateur: Option<String>, dossier: &Path) -> Option<bool> {
+    let nom = utilisateur.filter(|n| !n.is_empty() && !n.contains('/'))?;
+    Some(dossier.join(nom).exists())
 }
 
 /// Dit quelles variables les tâches reçoivent, s'il y en a.
@@ -815,7 +848,7 @@ mod tests {
         let ligne = Minuterie::Verifier.ligne_crontab("'/usr/bin/jdd'", &variables);
         assert_eq!(
             ligne,
-            "17 * * * * XDG_DATA_HOME='/home/ana/données d'\\''ana \"x\"' '/usr/bin/jdd' check"
+            "17 * * * * XDG_DATA_HOME='/home/ana/données d'\\''ana \"x\"' '/usr/bin/jdd' check >/dev/null"
         );
         let scan = Minuterie::Scan.ligne_crontab("'/usr/bin/jdd'", &variables);
         assert!(scan.starts_with("30 3 * * 0 XDG_DATA_HOME='"), "{scan}");
@@ -921,16 +954,35 @@ mod tests {
     }
 
     #[test]
-    fn la_ligne_crontab_du_scan_est_de_basse_priorite() {
+    fn la_ligne_crontab_du_scan_est_de_basse_priorite_et_silencieuse() {
+        // Sortie normale jetée : pas un courriel de cron par passage ; les
+        // erreurs et l'alerte non notifiée restent (AUDIT P-14).
         let ligne = Minuterie::Scan.ligne_crontab("'/usr/bin/jdd'", &Variables::default());
         assert_eq!(
             ligne,
-            "30 3 * * 0 nice -n 19 ionice -c 3 '/usr/bin/jdd' scan --scheduled"
+            "30 3 * * 0 nice -n 19 ionice -c 3 '/usr/bin/jdd' scan --scheduled >/dev/null"
         );
         assert_eq!(
             Minuterie::Verifier.ligne_crontab("'/usr/bin/jdd'", &Variables::default()),
-            "17 * * * * '/usr/bin/jdd' check"
+            "17 * * * * '/usr/bin/jdd' check >/dev/null"
         );
+    }
+
+    #[test]
+    fn le_linger_se_lit_au_fichier_que_systemd_ecrit() {
+        let dossier = tempfile::tempdir().unwrap();
+        std::fs::write(dossier.path().join("ana"), "").unwrap();
+        assert_eq!(linger(Some("ana".into()), dossier.path()), Some(true));
+        assert_eq!(linger(Some("bob".into()), dossier.path()), Some(false));
+        assert_eq!(linger(None, dossier.path()), None);
+        assert_eq!(linger(Some("../ana".into()), dossier.path()), None);
+    }
+
+    #[test]
+    fn une_session_ssh_se_reconnait_a_ses_variables() {
+        assert!(en_ssh(|n| n == "SSH_CONNECTION"));
+        assert!(en_ssh(|n| n == "SSH_TTY"));
+        assert!(!en_ssh(|n| n == "DISPLAY"));
     }
 
     #[test]

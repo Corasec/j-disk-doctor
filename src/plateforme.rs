@@ -23,7 +23,7 @@
 //! | Volumes : `scan::montages::lire` | `/proc/self/mountinfo` | `getfsstat` | — |
 //! | Scan de tout le disque : `scan::planifier` | partitions de la table | `/` ; `/System/Volumes/*` écartés (déjà vus sous `/` par les « firmlinks ») | — |
 //! | Ouvrir, montrer dans le dossier : `ouvrir::preparer`, `ouvrir::desinstaller_steam` | `xdg-open`, `gio`, `dbus-send` | `open`, `open -R` ; applications (`.app`…) jamais ouvertes | — |
-//! | Scans planifiés : `planification::lancer` | minuteries systemd, ou `crontab` | tâches launchd `jdd.check`, `jdd.scan` (`~/Library/LaunchAgents`) | — |
+//! | Scans planifiés : `planification::lancer` | minuteries systemd (linger lu dans `/var/lib/systemd/linger`), ou `crontab` | tâches launchd `jdd.check`, `jdd.scan` (`~/Library/LaunchAgents`) | — |
 //! | Presse-papiers : `presse_papiers::moyens` | `wl-copy`, `xclip`, `xsel`, OSC 52 | `pbcopy`, OSC 52 | — |
 //! | Notification : `surveillance::notifier` | `notify-send` | `osascript` | — |
 //! | Corbeille : `corbeille` | freedesktop.org, `/proc` (programmes ouverts, droits par `/proc/self/fd`) | `~/.Trash`, `.Trashes/<uid>` du Finder, descriptions dans les données de jdd, `lsof` et `ps` ; **seulement avec `JDD_ESSAI_MACOS=1`** ([`corbeille_disponible`]) | essai réel, puis retrait du verrou |
