@@ -3,7 +3,7 @@
 jdd se compile pour macOS (`scripts/compiler-macos.sh`, D-107, D-114), mais
 tout ce qui suit a été écrit **sans Mac** (D-105), d'après la documentation
 d'Apple.
-Cette fiche dit quoi vérifier sur un vrai Mac, et comment. Elle grossit à
+Cette fiche dit quoi vérifier sur un vrai Mac, et comment ; comment s'organiser (accès, branches, corrections) : `docs/CONTRIBUER-MACOS.md`. Elle grossit à
 chaque branche macOS ; la carte des coutures en tête de `src/plateforme.rs`
 dit où se trouve chaque version Mac dans le code.
 

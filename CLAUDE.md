@@ -1,5 +1,7 @@
 # J Disk Doctor — contexte pour les sessions de travail
 
+- **Contributeur sur Mac** : suivre `docs/CONTRIBUER-MACOS.md` (branches `mac/…`, jamais de push sur `main`) ; dans ce fichier, « l'utilisateur » désigne l'auteur du projet, et ses règles (données personnelles, dossier jetable, discussion avant de faire) valent pour tout contributeur.
+
 - Langue : l'utilisateur échange en **français** ; docs et interface en français.
 - Phase actuelle : M2, M3, M4 et Docker faits ; **E10 Applications**, E0-8 (CI), E9-1, E9-4, E9-9, E1-9 et E9-10 (ergonomie selon la taille du terminal) faits (voir le point de reprise plus bas). Lire `docs/SCOPE.md`, `docs/DECISIONS.md`, `docs/BACKLOG.md` avant toute chose.
 - Stack : **Rust + Ratatui** (interface terminal pilotable à la souris), binaire `jdd`. L'utilisateur apprend Rust avec ce projet : expliquer les notions Rust nouvelles au fil du code.
