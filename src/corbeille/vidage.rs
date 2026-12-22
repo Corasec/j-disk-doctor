@@ -220,9 +220,12 @@ impl Niveau {
         }
         let fd = ouvrir_pour_vider(parent, nom, infos)?;
         let mut restants = Vec::new();
-        for entree in
-            Dir::read_from(&fd).map_err(|e| crate::textes::t().lecture_impossible(&e.texte()))?
-        {
+        let dossier = match Dir::read_from(&fd) {
+            Ok(dossier) => dossier,
+            Err(Errno::MFILE) => return Err(trop_profond()),
+            Err(e) => return Err(crate::textes::t().lecture_impossible(&e.texte())),
+        };
+        for entree in dossier {
             let entree = entree.map_err(|e| crate::textes::t().lecture_impossible(&e.texte()))?;
             let sous = entree.file_name();
             if sous != c"." && sous != c".." {
@@ -306,6 +309,7 @@ fn ouvrir_pour_vider(parent: &OwnedFd, nom: &OsStr, infos: &Stat) -> Result<Owne
             ouvrir(crate::plateforme::REPERE_SEUL).map_err(|e| erreur(nom, e))?,
             false,
         ),
+        Err(Errno::MFILE) => return Err(trop_profond()),
         Err(e) => return Err(erreur(nom, e)),
     };
     let ouvert = rustix::fs::fstat(&fd).map_err(|e| erreur(nom, e))?;
@@ -401,6 +405,11 @@ fn compter(infos: &Stat, bilan: &mut Bilan) {
     } else {
         bilan.liberes += octets;
     }
+}
+
+/// Plus de dossiers ouverts que le système n'en permet (AUDIT P-21).
+fn trop_profond() -> String {
+    crate::textes::t().trop_profond(crate::ressources::fichiers_ouverts())
 }
 
 fn erreur(nom: &OsStr, e: Errno) -> String {
@@ -617,6 +626,64 @@ pub(crate) mod tests {
         )
         .unwrap();
         rustix::io::write(&f, b"x").unwrap();
+    }
+
+    /// Relance ce test dans un processus à part, sous `ulimit -n 1024` (la
+    /// limite courante des distributions) : changer la limite ici toucherait
+    /// les autres tests qui tournent en même temps.
+    fn sous_limite_1024(test: &str, variable: &str) -> std::process::Output {
+        std::process::Command::new("sh")
+            .arg("-c")
+            .arg("ulimit -Sn 1024 && exec \"$0\" \"$@\"")
+            .arg(std::env::current_exe().unwrap())
+            .args(["--exact", test, "--nocapture", "--test-threads=1"])
+            .env(variable, "1")
+            .output()
+            .unwrap()
+    }
+
+    #[test]
+    fn sous_la_limite_courante_1500_niveaux_se_vident_une_fois_la_limite_relevee() {
+        if std::env::var_os("JDD_ENFANT_LIMITE").is_some() {
+            // Dans le processus à part : comme au lancement de jdd.
+            crate::ressources::relever_fichiers_ouverts();
+            let tmp = TempDir::new().unwrap();
+            let corbeille = corbeille_avec(&tmp, "profond", |p| imbriquer(p, 1500));
+            let resultat = supprimer(&corbeille, OsStr::new("profond"), None);
+            assert!(resultat.is_ok(), "{resultat:?}");
+            assert!(!tmp.path().join("Trash/files/profond").exists());
+            return;
+        }
+        let sortie = sous_limite_1024(
+            "corbeille::vidage::tests::sous_la_limite_courante_1500_niveaux_se_vident_une_fois_la_limite_relevee",
+            "JDD_ENFANT_LIMITE",
+        );
+        assert!(
+            sortie.status.success(),
+            "{}",
+            String::from_utf8_lossy(&sortie.stdout)
+        );
+    }
+
+    #[test]
+    fn sans_limite_relevee_le_message_dit_que_c_est_trop_profond() {
+        if std::env::var_os("JDD_ENFANT_SANS_RELEVER").is_some() {
+            let tmp = TempDir::new().unwrap();
+            let corbeille = corbeille_avec(&tmp, "profond", |p| imbriquer(p, 1500));
+            let erreur = supprimer(&corbeille, OsStr::new("profond"), None).unwrap_err();
+            assert!(erreur.contains("trop profondément"), "{erreur}");
+            assert!(erreur.contains("ulimit -n"), "{erreur}");
+            return;
+        }
+        let sortie = sous_limite_1024(
+            "corbeille::vidage::tests::sans_limite_relevee_le_message_dit_que_c_est_trop_profond",
+            "JDD_ENFANT_SANS_RELEVER",
+        );
+        assert!(
+            sortie.status.success(),
+            "{}",
+            String::from_utf8_lossy(&sortie.stdout)
+        );
     }
 
     #[test]

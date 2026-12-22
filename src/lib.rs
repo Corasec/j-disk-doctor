@@ -31,6 +31,7 @@ pub mod preferences;
 pub mod presse_papiers;
 pub mod regles;
 pub mod repartition;
+pub mod ressources;
 pub mod restauration;
 pub mod risque;
 pub mod scan;
