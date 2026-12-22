@@ -655,6 +655,8 @@ Le but est une **traçabilité complète sur GitHub** : chaque branche et chaque
    Si la CI complète est rouge : `git reset --hard origin/main` (la fusion n'était pas poussée), corriger sur la branche, recommencer.
 6. Passer à la tâche suivante seulement après ce merge.
 
+**En train** (D-126, 2026-12-22) : plusieurs branches peuvent partager **une seule** CI complète, qui est longue. Chaque branche du train suit les étapes 1 à 4 (CI rapide verte, essais ciblés, branche poussée), puis elle est fusionnée `--no-ff` dans `main` **en local**, et la branche suivante part de ce `main` local. Après la dernière branche, une CI complète sur le dernier commit de fusion, puis le push de `main` : le crochet `pre-push` ne vérifie que ce commit. Le contenu du train est annoncé avant de commencer. Si la CI complète est rouge, on cherche la fusion en cause et on la corrige sur une branche du même train. Une version (`docs/version-*`) a toujours sa propre CI complète : ses archives deviennent la Release.
+
 Messages de commit : en français, préfixés comme les branches (`feat:`, `fix:`, `docs:`, `chore:`), avec une première ligne courte qui dit ce qui change.
 
 Mettre à jour les statuts dans [docs/BACKLOG.md](docs/BACKLOG.md) et [docs/DECISIONS.md](docs/DECISIONS.md) dans la même branche que le travail correspondant.
