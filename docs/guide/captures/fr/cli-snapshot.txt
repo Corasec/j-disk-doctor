@@ -1,0 +1,9 @@
+Inventaire en cours (quelques secondes)…
+Snapshot écrit : /home/ana/jdd-snapshot-machine-ana-2026-12-23.tar.gz (3,7 Ko), lisible par vous seul.
+  4 réglages (4 fichiers), 99 éléments à réinstaller.
+  1 secret non inclus : jdd snapshot --secrets les ajoute, chiffrés.
+  3 éléments à décider non inclus : jdd snapshot --list les montre.
+
+À signaler (2)
+  ~/Projets/analyse-donnees : aucun dépôt distant : un git clone ne le rendrait pas, à copier à part
+  ~/Projets/outil-rust : aucun dépôt distant : un git clone ne le rendrait pas, à copier à part

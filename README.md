@@ -6,7 +6,7 @@ Application terminal (Rust + Ratatui, pilotable à la souris) pour **comprendre,
 
 > Libérer de l'espace sans rien perdre d'important.
 
-L'interface existe en **français et en anglais**.
+L'interface existe en **français et en anglais**. **[Guide des fonctions, écran par écran](docs/GUIDE.md)**.
 
 ## Ce que fait l'application
 
@@ -103,6 +103,7 @@ sudo apk add wl-clipboard xclip                # Alpine
 
 ## Documentation
 
+- [Guide des fonctions, avec captures d'écran](docs/GUIDE.md) ([English](docs/GUIDE.en.md))
 - [Contribuer : installation, développement, workflow](CONTRIBUTING.md)
 - [Journal des versions](CHANGELOG.md)
 - [Périmètre et principes](docs/SCOPE.md)

@@ -11,6 +11,12 @@ La section d'une version sert de texte à sa Release GitHub
 `## [<version>] - <AAAA-MM-JJ>`, avec la date de publication.
 `non publiée` à la place de la date tant que la version est en préparation.
 
+## [0.1.1] - non publiée
+
+### Ajouté
+
+- Guide des fonctions, écran par écran, avec captures : [docs/GUIDE.md](docs/GUIDE.md) et [docs/GUIDE.en.md](docs/GUIDE.en.md) ; `scripts/captures-guide.sh` refait les captures, `scripts/guide-pdf.sh` en fait des PDF.
+
 ## [0.1.0] - 2026-12-22
 
 Première version publiée.
