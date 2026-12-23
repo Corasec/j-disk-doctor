@@ -1,0 +1,17 @@
+Restoring the snapshot of "machine-ana" (Ubuntu 24.04.5 LTS (x86_64), 2026-12-23)
+on this machine: Ubuntu 24.04.5 LTS (x86_64), Debian/Ubuntu family
+
+1. Files of /etc, set aside (nothing is written into /etc)
+   configs/etc/ → ~/etc-de-machine-ana/ (4)
+
+2. Git repositories (a folder already there is left alone)
+   git clone --branch master /home/ana/.serveur-git/site-vitrine.git ~/Projets/site-vitrine
+   git clone --branch master /home/ana/.serveur-git/vieux-prototype.git ~/Projets/vieux-prototype
+
+To do by hand
+  /etc of the old machine, compare then carry over with sudo: diff -ru ~/etc-de-machine-ana /etc
+
+Nothing was run. To restore step by step:
+  jdd restore /home/ana/jdd-snapshot-machine-ana-2026-12-23.tar.gz
+Or as a script, to read first:
+  jdd restore /home/ana/jdd-snapshot-machine-ana-2026-12-23.tar.gz --script restore.sh

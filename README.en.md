@@ -6,7 +6,7 @@ A terminal application (Rust + Ratatui, mouse-friendly) to **understand, clean u
 
 > Free up disk space without losing anything that matters.
 
-The interface is available in **English and French**. The detailed documentation (`docs/`, `CONTRIBUTING.md`) is written in French.
+The interface is available in **English and French**. **[Feature guide, screen by screen](docs/GUIDE.en.md)**. The rest of the detailed documentation (`docs/`, `CONTRIBUTING.md`) is written in French.
 
 ## What it does
 
